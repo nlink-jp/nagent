@@ -20,7 +20,8 @@ func writeConfig(t *testing.T, content string) string {
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{"NAGENT_PROJECT", "NAGENT_LOCATION", "NAGENT_MODEL",
-		"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"} {
+		"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
+		"NAGENT_PROVIDER", "NAGENT_BASE_URL", "NAGENT_API_KEY", "NAGENT_LLM_TRACE"} {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}
@@ -29,21 +30,22 @@ func clearEnv(t *testing.T) {
 func TestLoadFileWithDefaults(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "example-project"
 
-[model]
+[model.main]
 name = "example-model"
 `)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.GCP.Project != "example-project" {
-		t.Errorf("project = %q", cfg.GCP.Project)
+	if cfg.Uses.Main.Profile.Project != "example-project" {
+		t.Errorf("project = %q", cfg.Uses.Main.Profile.Project)
 	}
-	if cfg.GCP.Location != "global" {
-		t.Errorf("default location = %q, want global (the Gemini 3 default; single regions 404 it)", cfg.GCP.Location)
+	if cfg.Uses.Main.Profile.Location != "global" {
+		t.Errorf("default location = %q, want global (the Gemini 3 default; single regions 404 it)", cfg.Uses.Main.Profile.Location)
 	}
 	if !cfg.Sandbox.Enabled {
 		t.Error("sandbox should default to enabled")
@@ -66,7 +68,7 @@ name = "example-model"
 func TestImagesSettingIsValidated(t *testing.T) {
 	for _, v := range []string{"auto", "off", "iterm", "kitty"} {
 		clearEnv(t)
-		path := writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[tui]\nimages = \""+v+"\"\n")
+		path := writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n\n[tui]\nimages = \""+v+"\"\n")
 		cfg, err := Load(path)
 		if err != nil {
 			t.Fatalf("%q should be accepted: %v", v, err)
@@ -76,13 +78,13 @@ func TestImagesSettingIsValidated(t *testing.T) {
 		}
 	}
 	clearEnv(t)
-	path := writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[tui]\nimages = \"sixel\"\n")
+	path := writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n\n[tui]\nimages = \"sixel\"\n")
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "[tui].images") {
 		t.Fatalf("an unsupported protocol should be rejected by name, got %v", err)
 	}
 	// The default is what a file that says nothing gets.
 	clearEnv(t)
-	path = writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n")
+	path = writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +100,7 @@ func TestImagesSettingIsValidated(t *testing.T) {
 func TestNotifySettingIsValidated(t *testing.T) {
 	for _, v := range []string{"bell", "osc9", "off"} {
 		clearEnv(t)
-		path := writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[tui]\nnotify = \""+v+"\"\n")
+		path := writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n\n[tui]\nnotify = \""+v+"\"\n")
 		cfg, err := Load(path)
 		if err != nil {
 			t.Fatalf("%q should be accepted: %v", v, err)
@@ -111,12 +113,12 @@ func TestNotifySettingIsValidated(t *testing.T) {
 		}
 	}
 	clearEnv(t)
-	path := writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[tui]\nnotify = \"osc777\"\n")
+	path := writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n\n[tui]\nnotify = \"osc777\"\n")
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "[tui].notify") {
 		t.Fatalf("an unsupported value should be rejected by name, got %v", err)
 	}
 	clearEnv(t)
-	path = writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n")
+	path = writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -132,10 +134,11 @@ func TestNotifySettingIsValidated(t *testing.T) {
 func TestInvalidThemeRejected(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
 
-[model]
+[model.main]
 name = "m"
 
 [tui]
@@ -149,10 +152,11 @@ theme = "solarized"
 func TestEnvPrecedence(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "file-project"
 
-[model]
+[model.main]
 name = "file-model"
 `)
 	// GOOGLE_CLOUD_* beats file.
@@ -161,8 +165,8 @@ name = "file-model"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.GCP.Project != "gcloud-project" {
-		t.Errorf("GOOGLE_CLOUD_PROJECT should beat file: got %q", cfg.GCP.Project)
+	if cfg.Uses.Main.Profile.Project != "gcloud-project" {
+		t.Errorf("GOOGLE_CLOUD_PROJECT should beat file: got %q", cfg.Uses.Main.Profile.Project)
 	}
 
 	// NAGENT_* beats GOOGLE_CLOUD_*.
@@ -172,11 +176,11 @@ name = "file-model"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.GCP.Project != "tool-project" {
-		t.Errorf("NAGENT_PROJECT should beat GOOGLE_CLOUD_PROJECT: got %q", cfg.GCP.Project)
+	if cfg.Uses.Main.Profile.Project != "tool-project" {
+		t.Errorf("NAGENT_PROJECT should beat GOOGLE_CLOUD_PROJECT: got %q", cfg.Uses.Main.Profile.Project)
 	}
-	if cfg.Model.Name != "tool-model" {
-		t.Errorf("NAGENT_MODEL should beat file: got %q", cfg.Model.Name)
+	if cfg.Uses.Main.Model != "tool-model" {
+		t.Errorf("NAGENT_MODEL should beat file: got %q", cfg.Uses.Main.Model)
 	}
 }
 
@@ -188,7 +192,7 @@ func TestMissingFileEnvOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.GCP.Project != "env-project" || cfg.Model.Name != "env-model" {
+	if cfg.Uses.Main.Profile.Project != "env-project" || cfg.Uses.Main.Model != "env-model" {
 		t.Errorf("env-only config = %+v", cfg)
 	}
 }
@@ -201,8 +205,8 @@ func TestFlagOverrideBeatsEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model.Name != "flag-model" {
-		t.Errorf("flag should beat env: got %q", cfg.Model.Name)
+	if cfg.Uses.Main.Model != "flag-model" {
+		t.Errorf("flag should beat env: got %q", cfg.Uses.Main.Model)
 	}
 }
 
@@ -259,11 +263,12 @@ func TestAutoFlagOverride(t *testing.T) {
 func TestUnknownKeyIsError(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
 locaton = "typo"
 
-[model]
+[model.main]
 name = "m"
 `)
 	_, err := Load(path)
@@ -278,8 +283,19 @@ func TestMissingRequiredFields(t *testing.T) {
 	if err == nil {
 		t.Fatal("missing project/model should be an error")
 	}
-	if !strings.Contains(err.Error(), "[gcp].project") || !strings.Contains(err.Error(), "[model].name") {
-		t.Errorf("error should name both missing fields: %v", err)
+	// With no profile at all, the error names both ways to make one.
+	if !strings.Contains(err.Error(), "[backend.<name>]") || !strings.Contains(err.Error(), "NAGENT_PROJECT") {
+		t.Errorf("error should name the profile table and NAGENT_PROJECT: %v", err)
+	}
+	// A profile without its project, and main without its model, are
+	// each named.
+	_, err = Load(writeConfig(t, "[backend.gemini]\nkind = \"vertex\"\n[model.main]\nname = \"m\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "[backend.gemini].project") {
+		t.Errorf("missing project: %v", err)
+	}
+	_, err = Load(writeConfig(t, "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "[model.main].name") {
+		t.Errorf("missing model name: %v", err)
 	}
 }
 
@@ -287,9 +303,10 @@ func TestCompactThresholdIsRangeChecked(t *testing.T) {
 	clearEnv(t)
 	for _, pct := range []int{0, 5, 100, 200, -1} {
 		path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
-[model]
+[model.main]
 name = "m"
 [agent]
 compact_at_pct = `+itoa(pct)+`
@@ -301,9 +318,10 @@ compact_at_pct = `+itoa(pct)+`
 	// 100 would fire only after the request that already failed; 80 is
 	// the default and must load.
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
-[model]
+[model.main]
 name = "m"
 [agent]
 compact_at_pct = 90
@@ -368,9 +386,10 @@ func TestLoadProjectMissingFileIsNotAnError(t *testing.T) {
 func TestTrustedProjectsMatchesExactPaths(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
-[model]
+[model.main]
 name = "m"
 [approval]
 trusted_projects = ["/work/mine"]
@@ -401,9 +420,10 @@ trusted_projects = ["/work/mine"]
 func TestConfigRecordsWhereEachValueCameFrom(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "file-project"
-[model]
+[model.main]
 name = "file-model"
 [agent]
 max_turns = 7
@@ -414,8 +434,8 @@ max_turns = 7
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"model.name":              FromFlag,
-		"gcp.project":             FromEnv + ":NAGENT_PROJECT",
+		"model.main.name":         FromFlag,
+		"backend.gemini.project":  FromEnv + ":NAGENT_PROJECT",
 		"agent.max_turns":         FromFile,
 		"agent.shell_timeout_sec": FromDefault,
 		"tui.theme":               FromDefault,
@@ -433,9 +453,10 @@ func TestHooksConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 	good := `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "p"
-[model]
+[model.main]
 name = "m"
 [[hooks.pre_tool_use]]
 matcher = "shell_exec|Bash"
@@ -497,7 +518,7 @@ command = "/Users/you/hooks/session-end.sh"
 		"session_end with matcher":       "[[hooks.session_end]]\nmatcher = \"*\"\ncommand = \"x\"\n",
 		"session_end without command":    "[[hooks.session_end]]\ntimeout_sec = 3\n",
 	} {
-		bad := "[gcp]\nproject = \"p\"\n[model]\nname = \"m\"\n" + frag
+		bad := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n" + frag
 		if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -560,7 +581,7 @@ func TestScratchCachesTable(t *testing.T) {
 // line, not a refusal to start (gem-agent ADR-0092 §6). A leading ~ is the home.
 func TestDiagramFontSetting(t *testing.T) {
 	clearEnv(t)
-	path := writeConfig(t, "\n[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[tui.diagram]\nfont = \"~/fonts/Body.ttc\"\nfont_name = \"Body-W3\"\nbold_font_name = \"no bold_font\"\n")
+	path := writeConfig(t, "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n\n[tui.diagram]\nfont = \"~/fonts/Body.ttc\"\nfont_name = \"Body-W3\"\nbold_font_name = \"no bold_font\"\n")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("a [tui.diagram] table, even an inconsistent one, must load: %v", err)
@@ -591,10 +612,11 @@ func TestDirectoriesAreGlobalOnly(t *testing.T) {
 	}
 	clearEnv(t)
 	path := writeConfig(t, `
-[gcp]
+[backend.gemini]
+kind = "vertex"
 project = "example-project"
 
-[model]
+[model.main]
 name = "example-model"
 
 [directories]

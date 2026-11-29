@@ -109,7 +109,7 @@ The committed templates (`.env.example` and friends) are ordinary files.
 See [approval](approval.md).
 
 `summarize_file` returns a short summary instead of the bytes, produced
-by `[model].summary` — a lightweight model sharing the main model's
+by `[model.summary]` — a lightweight model sharing the main model's
 client — or the main model when unset. File content reaches the
 summariser nonce-wrapped with no tools, exactly like compaction; a
 blocked summary is a reported error, never a silent empty one.
@@ -306,7 +306,7 @@ makes them usable in `-p` one-shot mode.
   so claims can be checked rather than believed. First-party and
   ToS-clean — the reason plain search APIs were not used.
 - **`web_fetch(url, focus?)`** — the URL Context tool on the
-  `[model].summary` model, or the main model when that is unset: the page is fetched by the provider's
+  `[model.summary]` model, or the main model when that is unset: the page is fetched by the provider's
   infrastructure and read in the digest model's own context; only an
   **organized extraction** (key points with exact
   names/numbers/dates, caveats) enters this conversation. Server-side
@@ -337,7 +337,7 @@ load.
   **withheld** — absent from the list and unreachable by name — and
   shown on `/mcp`; `/mcp load <server>` overrides. Names the
   librarian invents are ignored and said so. The call bills the
-  librarian's slot (`[model].librarian`, unset = the model tier's
+  librarian's slot (`[model.librarian]`, unset = the model tier's
   backend) and fails closed: on any error nothing loads.
 - **`mcp_load(server)`** — when the model already knows the server
   (mcp-tactics names them), it loads the whole server without a

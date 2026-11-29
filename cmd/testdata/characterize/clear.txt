@@ -24,6 +24,7 @@ Hello again.
 
 === stderr
 nagent v0.0.0-characterize — scripted-main
+uses main, risk, summary, librarian: gemini (vertex) scripted-main default
 instructions: AGENTS.md
 skills: 1 (/skills)
 sandbox: DISABLED — shell commands run unconfined; restart with the sandbox enabled to confine them

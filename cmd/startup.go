@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"os"
 	"path/filepath"
 	"strings"
@@ -318,7 +319,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 		if sess.sessionDirErr != nil {
 			return opened{}, fmt.Errorf("cannot resume: %w", sess.sessionDirErr)
 		}
-		meta, err := resolveResume(sess.sessionDir, sess.projectDir, sess.cfg.Model.Name, fl.resume)
+		meta, err := resolveResume(sess.sessionDir, sess.projectDir, sess.cfg.Uses.Main.Model, fl.resume)
 		if err != nil {
 			return opened{}, err
 		}
@@ -344,7 +345,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 	if sess.sessionDirErr != nil {
 		fmt.Fprintf(sess.stderr, "warning: session log disabled: %v\n", sess.sessionDirErr)
 	} else {
-		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Model.Name, sess.cfg.GCP.Location, sess.version)
+		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version)
 		switch {
 		case err != nil && resumedID != "":
 			return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)
@@ -639,7 +640,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 			Enabled: true, Backend: sess.cfg.Telemetry.Backend,
 			Endpoint: sess.cfg.Telemetry.Endpoint, Insecure: sess.cfg.Telemetry.Insecure,
 			HeadersFile: sess.cfg.Telemetry.HeadersFile,
-		}, sess.cfg.GCP.Project, cmd.Root().Version, sess.sessionID, sess.projectDir, sess.surf.backgroundWarning); err != nil {
+		}, sess.cfg.Uses.Main.Profile.Project, cmd.Root().Version, sess.sessionID, sess.projectDir, sess.surf.backgroundWarning); err != nil {
 			fmt.Fprintf(sess.stderr, "warning: telemetry disabled: %v\n", err)
 		} else {
 			sess.sink = s
@@ -658,11 +659,22 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// The effective auto state, not the raw config field: one-shot mode
 	// disarms auto-approve, and an audit event claiming it was armed in
 	// a run where it never could be is a false record (gem-agent ADR-0053 §4).
-	sess.sink.SessionStart(sess.cfg.Model.Name, sess.sandboxOn, rs.autoOn, len(sess.mcpClients))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients))
 	cl.push("end the telemetry session", sess.sink.SessionEnd) // last-first: runs before Shutdown's flush
 
 	// --- LLM backend ---
-	sess.backend, err = newModelClient(sess.ctx, sess.cfg)
+	uses := sess.cfg.Uses
+	// What configuration found and nothing else will say (design §2.2,
+	// §2.4): an environment variable that did not apply, and risk
+	// evaluation on a local model. Written to the startup stream, so they
+	// ride the banner too.
+	for _, n := range sess.cfg.Notes {
+		fmt.Fprintf(sess.stderr, "note: %s\n", n)
+	}
+	if n := backend.RiskOnLocalNote(uses); n != "" {
+		fmt.Fprintf(sess.stderr, "note: %s\n", n)
+	}
+	sess.backend, err = newModelClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)
 	if err != nil {
 		return models{}, err
 	}
@@ -673,12 +685,12 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// Per-category token accounting for /usage (gem-agent ADR-0019).
 	tally := newUsageTally()
 
-	// Media uploads (gem-agent ADR-0027): with [gcp].bucket set, audio/video
+	// Media uploads (gem-agent ADR-0027): with main's profile's bucket set, audio/video
 	// attachments route through the operator's bucket as gs:// URIs.
 	// The client is created lazily on first use — most sessions attach
 	// no media.
 	var mediaUpload func(callCtx context.Context, f *os.File, name, mime string) (string, error)
-	if sess.cfg.GCP.Bucket != "" {
+	if uses.Main.Profile.Bucket != "" {
 		// Lazy, but retryable: sync.Once pinned the FIRST construction
 		// error (a transient DNS/ADC hiccup) for the whole session
 		// (review round 2). Only success is cached. The client rides
@@ -691,7 +703,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		mediaUpload = func(callCtx context.Context, f *os.File, name, mime string) (string, error) {
 			upMu.Lock()
 			if up == nil {
-				u, err := mediastore.New(sess.ctx, sess.cfg.GCP.Project, sess.cfg.GCP.Bucket)
+				u, err := mediastore.New(sess.ctx, uses.Main.Profile.Project, uses.Main.Profile.Bucket)
 				if err != nil {
 					upMu.Unlock()
 					return "", err
@@ -712,22 +724,27 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		}
 	}
 
-	// --- summarize_file: the summary model shares the client (gem-agent ADR-0014) ---
-	summaryModel := sess.cfg.Model.Summary
+	// --- summarize_file: the summary model rides main's client until
+	// [model.summary] names a slot (gem-agent ADR-0014; design §2.2) ---
+	summaryModel := uses.Summary.Model
 	summaryBackend := sess.backend
-	if summaryModel == "" {
-		summaryModel = sess.cfg.Model.Name
-	} else {
-		summaryBackend = sess.backend.WithModel(summaryModel)
+	if uses.Summary.Own {
+		if summaryBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Summary, "[model.summary].thinking"); err != nil {
+			return models{}, err
+		}
 	}
 	// --- the model tier: risk evaluation, progress review, and the
-	// read-only watcher run on their own slot once the operator names
-	// one (gem-agent ADR-0082). Same client; a nil backend means "ride the main
-	// backend", which is what the agent does with it.
-	riskModel := sess.cfg.Model.RiskModel()
+	// read-only watcher run on their own slot once [model.risk] names one
+	// (gem-agent ADR-0082). A nil backend means "ride the main backend",
+	// which is what the agent does with it.
+	riskModel := uses.Risk.Model
 	var riskBackend llm.Backend
-	if sess.cfg.Model.RiskSlot() {
-		riskBackend = sess.backend.WithModel(riskModel).WithThinking(sess.cfg.Model.RiskThinking, "[model].risk_thinking")
+	if uses.Risk.Own {
+		rb, err := slotClient(sess.ctx, sess.backend, uses.Main, uses.Risk, "[model.risk].thinking")
+		if err != nil {
+			return models{}, err
+		}
+		riskBackend = rb
 	}
 	// sideLog forwards to the transcript in use: /clear swaps it
 	// (gem-agent ADR-0071 §2), and a tool that captured the value at startup wrote
@@ -738,7 +755,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	}
 	// Web access (gem-agent ADR-0017): grounded search on the main model, digested
 	// fetch on the lightweight one. Both egress-gated by default.
-	if err := registerWebTools(sess.registry, sess.backend, summaryBackend, sess.cfg.Model.Name, summaryModel, sideLog, tally); err != nil {
+	if err := registerWebTools(sess.registry, sess.backend, summaryBackend, uses.Main.Model, summaryModel, sideLog, tally); err != nil {
 		return models{}, err
 	}
 	// --- on-request MCP (gem-agent ADR-0083): the two loading tools, and the
@@ -749,9 +766,11 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	if librarianBackend == nil {
 		librarianBackend = sess.backend
 	}
-	if sess.cfg.Model.LibrarianSlot() {
-		librarianModel = sess.cfg.Model.LibrarianModel()
-		librarianBackend = sess.backend.WithModel(librarianModel).WithThinking(sess.cfg.Model.LibrarianThinking, "[model].librarian_thinking")
+	if uses.Librarian.Own {
+		librarianModel = uses.Librarian.Model
+		if librarianBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Librarian, "[model.librarian].thinking"); err != nil {
+			return models{}, err
+		}
 	}
 	if sess.cfg.MCP.OnRequest() {
 		if err := registerMCPLoadTool(sess.registry, sess.adv); err != nil {
@@ -872,12 +891,12 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		return infoSnapshot{
 			Version:        cmd.Root().Version,
 			OSVersion:      macOSVersion(),
-			Model:          sess.cfg.Model.Name,
+			Model:          sess.cfg.Uses.Main.Model,
 			SummaryModel:   md.summaryModel,
 			Thinking:       sess.backend.Thinking(),
 			RiskModel:      md.riskModel,
-			RiskThinking:   sess.cfg.Model.RiskThinking,
-			RiskSlot:       sess.cfg.Model.RiskSlot(),
+			RiskThinking:   sess.cfg.Uses.Risk.Thinking,
+			RiskSlot:       sess.cfg.Uses.Risk.Own,
 			MCPOnRequest:   sess.cfg.MCP.OnRequest(),
 			MCPRegistered:  mcpRegistered,
 			MCPAdvertised:  mcpAdvertised,
@@ -895,7 +914,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 			MCPServers:     sess.mcpSummary,
 			SkillCount:     len(sess.skillsList),
 			MemoryOn:       ld.memBase != "",
-			MediaBucket:    sess.cfg.GCP.Bucket != "",
+			MediaBucket:    sess.cfg.Uses.Main.Profile.Bucket != "",
 			ProjectTrusted: sess.grant.trusted,
 		}
 	}); err != nil {
@@ -910,7 +929,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 	// watches the delegation happen instead of a silent pause.
 	if err := registerAgenticSearch(sess.registry, agenticSearchOptions{
 		backend:     sess.backend,
-		modelName:   sess.cfg.Model.Name,
+		modelName:   sess.cfg.Uses.Main.Model,
 		riskBackend: md.riskBackend,
 		riskModel:   md.riskModel,
 		log:         md.sideLog,
@@ -988,7 +1007,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		Msgs: sess.msgs,
 		// Accounting only (gem-agent ADR-0057): the model name that goes into
 		// this session's usage records.
-		Model:   sess.cfg.Model.Name,
+		Model:   sess.cfg.Uses.Main.Model,
 		Backend: sess.backend,
 		// The model tier's slot (gem-agent ADR-0082); nil rides Backend.
 		RiskBackend: md.riskBackend,
@@ -1174,7 +1193,7 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 		thinking: sess.backend,
 	}
 	settingsData := sess.settings.data()
-	// /thinking turns the same dial the panel's model.thinking row does
+	// /thinking turns the same dial the panel's model.main.thinking row does
 	// (gem-agent ADR-0098 §2).
 	thinkingSlash := func(args []string) (string, bool) {
 		return thinkingCmd(args, sess.backend, sess.cfg, sess.msgs)

@@ -56,7 +56,7 @@ Attach recordings and clips with `@memo.m4a` / `@clip.mp4` (in-project,
 absolute, or ~ paths) — the model transcribes and understands them
 natively.
 
-With `[gcp] bucket` set, media ALWAYS routes through your GCS bucket as
+With `[backend.<name>].bucket` set, media ALWAYS routes through your GCS bucket as
 a `gs://` URI (content-addressed, deduplicated, verified against the
 hash during upload, never deleted by nagent — set a bucket lifecycle
 rule): inline bytes would be re-sent with every round's history replay,

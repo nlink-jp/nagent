@@ -31,30 +31,35 @@ cp mcp.example.json    ~/.config/nagent/mcp.json   # optional, MCP servers
 `~/.config/nagent/config.toml`:
 
 ```toml
-[gcp]
+[backend.gemini]          # a profile; the name is yours (design §2.1)
+kind     = "vertex"        # vertex | openai
 project  = "your-project-id"
-location = "global"        # default; Gemini 3: "global", "us", or "eu" only
+location = "global"        # default; Gemini 3 and 4: "global", "us", or "eu" only
+# safety = "default"       # default | relaxed | off (see Content filters)
 # bucket = "your-bucket"   # optional; routes audio/video through GCS (gem-agent ADR-0027)
 
-[model]
+[model.main]
 name = "<gemini model id>"
-# summary = "<light model>" # optional; summarize_file / web_fetch digests (gem-agent ADR-0014)
+# backend = "gemini"       # optional with one profile; required with more
 # context_window = 1048576  # optional; exact window for the footer and compaction
 # thinking = "high"         # optional; thinking level: minimal|low|medium|high|xhigh
-#                           # (unset = model default; supported levels are model-dependent —
-#                           #  e.g. Gemini 4 Hydrogen takes xhigh, gem-agent ADR-0118;
-#                           #  a named summary model unaffected — gem-agent ADR-0025; /thinking changes it
-#                           #  for the session — gem-agent ADR-0098)
-# risk = "<judge model>"    # optional; the model tier — auto mode's risk evaluation, the
-#                           # progress review, the read-only watcher (gem-agent ADR-0082); unset = main model
-# risk_thinking = "low"     # optional; that slot's thinking level (unset = its model's default;
-#                           #  with risk also unset, the tier follows model.thinking).
-#                           # A cheaper judge is not a safer one: run the model-tier bench
-#                           # (CHANGELOG, gem-agent ADR-0082) before pointing risk at a model it has not seen
-# librarian = "<judge model>"        # optional; the find_tools librarian under [mcp].advertise =
-#                                    # "on-request" (gem-agent ADR-0083); unset = the model tier's backend
-# librarian_thinking = "low"         # optional; that slot's thinking level, risk_thinking's rules
-# safety = "default"        # default | relaxed | off (see Content filters)
+#                           # (none too on an openai profile; unset = model default; supported
+#                           #  levels are model-dependent — e.g. Gemini 4 Hydrogen takes xhigh,
+#                           #  gem-agent ADR-0118; /thinking changes it for the session —
+#                           #  gem-agent ADR-0098)
+
+# [model.risk], [model.summary], [model.librarian] take the same keys (backend, name,
+# thinking). Nothing written = the same as main (the librarian: the same as risk); anything
+# written = a slot of its own, whose unwritten backend and name are main's and whose unwritten
+# thinking is the model's default (gem-agent ADR-0082, ADR-0083; design §2.2).
+# [model.risk]              # the model tier — auto mode's risk evaluation, the progress
+# name = "<judge model>"    # review, the read-only watcher (gem-agent ADR-0082). A cheaper
+# thinking = "low"          # judge is not a safer one: run the model-tier bench (CHANGELOG,
+#                           # gem-agent ADR-0082) before pointing risk at a model it has not seen
+# [model.summary]           # summarize_file / web_fetch digests (gem-agent ADR-0014)
+# name = "<light model>"
+# [model.librarian]         # the find_tools librarian under [mcp].advertise = "on-request"
+# name = "<judge model>"    # (gem-agent ADR-0083)
 
 [sandbox]
 enabled = true             # default; off = no read lane, every shell_exec asks (gem-agent ADR-0073)
@@ -131,9 +136,9 @@ Three keys, and only these three, can come from the environment:
 
 | Key | Environment |
 |---|---|
-| `[gcp].project` | `NAGENT_PROJECT`, then `GOOGLE_CLOUD_PROJECT` |
-| `[gcp].location` | `NAGENT_LOCATION`, then `GOOGLE_CLOUD_LOCATION` |
-| `[model].name` | `NAGENT_MODEL` |
+| `[backend.<name>].project` | `NAGENT_PROJECT`, then `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` | `NAGENT_LOCATION`, then `GOOGLE_CLOUD_LOCATION` |
+| `[model.main].name` | `NAGENT_MODEL` |
 
 They are enough to run with no config file at all, which is what a CI
 or container start needs. Everything else is the file's.
@@ -409,7 +414,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `-c` / `--continue` | resume this project's most recent session |
 | `--resume <id>` | resume a specific session |
 | `--model <id>` | override the configured model |
-| `--thinking <level>` | override `[model].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`, or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
+| `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`, or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
 | `--config <path>` | use another config file |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
@@ -422,8 +427,8 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 ## Telemetry (gem-agent ADR-0035)
 
 With `[telemetry].enabled = true`, audit events are exported. The
-default backend `gcp` writes them into **Cloud Logging of your
-[gcp].project** via the same ADC Vertex uses — zero collector
+default backend `gcp` writes them into **Cloud Logging of main's
+Vertex AI project** via the same ADC Vertex uses — zero collector
 infrastructure, log name `nagent` in the Logs Explorer (needs
 `logging.googleapis.com` enabled and `roles/logging.logWriter`). The
 `otlp-grpc` / `otlp-http` backends send OpenTelemetry log records to
@@ -465,12 +470,12 @@ the text that attempt happened to generate, so the same request
 usually goes through on the next try. Measured on ordinary security
 material (an incident-response runbook in context): identical requests
 were blocked on some attempts and passed on others, at every
-`[model].safety` setting.
+`[backend.<name>].safety` setting.
 
 If the retry is blocked too, the error says so; narrowing the request,
 or `/clear` to drop large documents from the context, is what helps.
 
-`[model].safety` adjusts the four configurable harm categories —
+`[backend.<name>].safety` adjusts the four configurable harm categories —
 useful for `SAFETY`-category blocks, but note that `PROHIBITED_CONTENT`
 comes from a filter these settings do not cover:
 

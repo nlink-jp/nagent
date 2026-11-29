@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/nlink-jp/nagent/internal/backend"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,8 +203,8 @@ func resolveAndLoad(t *testing.T, dir, projectDir, model, id string) (session.Me
 	sess.version = "v0.0.0-test"
 	sess.projectDir = projectDir
 	sess.cfg = &config.Config{}
-	sess.cfg.Model.Name = model
-	sess.cfg.GCP.Location = "global"
+	sess.cfg.Uses.Main = backend.Use{Purpose: backend.Main, Model: model, Own: true,
+		Profile: backend.Profile{Name: "gemini", Kind: backend.Vertex, Location: "global"}}
 	cl := &cleanups{}
 	defer cl.run()
 	op, err := openTranscript(sess, cl, runFlags{continueLast: id == "", resume: id})

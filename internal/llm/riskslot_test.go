@@ -36,7 +36,7 @@ func TestWithThinkingComposesWithWithModel(t *testing.T) {
 // setting).
 func TestWithThinkingNamesItsOwnKeyInTheHint(t *testing.T) {
 	main := &Vertex{model: "main"}
-	if got := main.thinkingKeyName(); got != "[model].thinking" {
+	if got := main.thinkingKeyName(); got != "[model.main].thinking" {
 		t.Errorf("main key = %q", got)
 	}
 	if got := main.WithModel("judge").WithThinking("minimal", "[model].risk_thinking").thinkingKeyName(); got != "[model].risk_thinking" {

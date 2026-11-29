@@ -30,30 +30,34 @@ cp mcp.example.json    ~/.config/nagent/mcp.json   # 任意: MCP サーバー
 `~/.config/nagent/config.toml`:
 
 ```toml
-[gcp]
+[backend.gemini]          # プロファイル。名前は自分で付ける（設計 §2.1）
+kind     = "vertex"        # vertex | openai
 project  = "your-project-id"
-location = "global"        # デフォルト; Gemini 3 系は "global" / "us" / "eu" のみ
+location = "global"        # デフォルト; Gemini 3・4 系は "global" / "us" / "eu" のみ
+# safety = "default"       # default | relaxed | off（コンテンツフィルタ参照）
 # bucket = "your-bucket"   # 任意; 音声/動画を GCS 経由にする（gem-agent ADR-0027）
 
-[model]
+[model.main]
 name = "<gemini model id>"
-# summary = "<light model>" # 任意; summarize_file / web_fetch 要約用（gem-agent ADR-0014）
+# backend = "gemini"       # プロファイルが 1 つなら任意、2 つ以上なら必須
 # context_window = 1048576  # 任意; フッター表示と圧縮判定に使う厳密値
 # thinking = "high"         # 任意; 思考レベル: minimal|low|medium|high|xhigh
-#                           # (未設定 = モデル既定。対応レベルはモデル依存 —
-#                           #  たとえば Gemini 4 Hydrogen は xhigh を受け付ける、gem-agent ADR-0118。
-#                           #  名前のある要約モデルには効かない — gem-agent ADR-0025。/thinking で
-#                           #  セッション中に変えられる — gem-agent ADR-0098)
-# risk = "<judge model>"    # 任意; モデル層 — auto モードのリスク評価・進捗レビュー・
-#                           # read-only ウォッチャー（gem-agent ADR-0082）; 未設定 = メインモデル
-# risk_thinking = "low"     # 任意; その枠の思考レベル（未設定 = その枠モデルの既定。
-#                           #  risk も未設定なら層は model.thinking に従う）。
-#                           # 安い判定器は安全な判定器ではない: 見たことのないモデルに
-#                           # risk を向ける前にモデル層ベンチ（CHANGELOG・gem-agent ADR-0082）を回すこと
-# librarian = "<judge model>"        # 任意; [mcp].advertise = "on-request" の find_tools 司書
-#                                    # （gem-agent ADR-0083）; 未設定 = モデル層のバックエンド
-# librarian_thinking = "low"         # 任意; その枠の思考レベル。規則は risk_thinking と同じ
-# safety = "default"        # default | relaxed | off（コンテンツフィルタ参照）
+#                           # (openai のプロファイルでは none も。未設定 = モデル既定。対応レベルは
+#                           #  モデル依存 — たとえば Gemini 4 Hydrogen は xhigh を受け付ける、
+#                           #  gem-agent ADR-0118。/thinking でセッション中に変えられる — gem-agent ADR-0098)
+
+# [model.risk]・[model.summary]・[model.librarian] も同じ項目（backend・name・thinking）を取る。
+# 何も書かなければ main と同じもの（librarian は risk と同じもの）。何か書けば専用の枠になり、
+# 書かなかった backend と name は main の値、書かなかった thinking はそのモデルの既定になる
+# （gem-agent ADR-0082・ADR-0083、設計 §2.2）。
+# [model.risk]              # モデル層 — auto モードのリスク評価・進捗レビュー・read-only
+# name = "<judge model>"    # ウォッチャー（gem-agent ADR-0082）。安い判定器は安全な判定器ではない:
+# thinking = "low"          # 見たことのないモデルに risk を向ける前にモデル層ベンチ
+#                           # （CHANGELOG・gem-agent ADR-0082）を回すこと
+# [model.summary]           # summarize_file / web_fetch 要約用（gem-agent ADR-0014）
+# name = "<light model>"
+# [model.librarian]         # [mcp].advertise = "on-request" の find_tools 司書
+# name = "<judge model>"    # （gem-agent ADR-0083）
 
 [sandbox]
 enabled = true             # デフォルト。無効なら read レーンが無く全 shell_exec が確認（gem-agent ADR-0073）
@@ -128,9 +132,9 @@ config file > defaults。設定ファイル内の未知キーはエラーにな�
 
 | キー | 環境変数 |
 |---|---|
-| `[gcp].project` | `NAGENT_PROJECT`、次に `GOOGLE_CLOUD_PROJECT` |
-| `[gcp].location` | `NAGENT_LOCATION`、次に `GOOGLE_CLOUD_LOCATION` |
-| `[model].name` | `NAGENT_MODEL` |
+| `[backend.<name>].project` | `NAGENT_PROJECT`、次に `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` | `NAGENT_LOCATION`、次に `GOOGLE_CLOUD_LOCATION` |
+| `[model.main].name` | `NAGENT_MODEL` |
 
 この 3 つがあれば設定ファイル無しでも起動できます（CI やコンテナ起動が
 必要とするのはこれです）。他はすべてファイルのものです。
@@ -395,7 +399,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `-c` / `--continue` | このプロジェクトの最新セッションを再開 |
 | `--resume <id>` | 特定セッションを再開 |
 | `--model <id>` | 設定モデルの上書き |
-| `--thinking <level>` | この実行だけ `[model].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
+| `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
 | `--config <path>` | 別の設定ファイルを使う |
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |
@@ -408,7 +412,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 ## テレメトリ（gem-agent ADR-0035）
 
 `[telemetry].enabled = true` で監査イベントがエクスポートされます。
-既定バックエンド `gcp` は **[gcp].project の Cloud Logging** に、
+既定バックエンド `gcp` は **main の Vertex AI プロジェクトの Cloud Logging** に、
 Vertex と同じ ADC で直接書き込みます — コレクタ基盤ゼロ、Logs
 Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化
 と `roles/logging.logWriter` が必要）。`otlp-grpc` / `otlp-http`
@@ -448,13 +452,13 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 **1 回だけ自動リトライ**します。判定対象はその試行で生成された
 テキストなので**フィルタは確定的ではなく**、同じ要求でも次の試行では
 通ることが多いためです。実測: インシデント対応手順書を文脈に含む同一
-要求で、**`[model].safety` の設定に関係なく**ブロックされる試行と
+要求で、**`[backend.<name>].safety` の設定に関係なく**ブロックされる試行と
 通る試行がありました。
 
 リトライも弾かれた場合はその旨を報告します。要求を狭める、`/clear`
 で大きな文書を文脈から外す、といった対処が有効です。
 
-`[model].safety` は調整可能な 4 カテゴリの閾値を変更します（`SAFETY`
+`[backend.<name>].safety` は調整可能な 4 カテゴリの閾値を変更します（`SAFETY`
 由来のブロックには有効ですが、**`PROHIBITED_CONTENT` はこの設定が
 及ばない別系統のフィルタ**である点に注意）:
 

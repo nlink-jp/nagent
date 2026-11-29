@@ -213,19 +213,22 @@ just these two sections.
 ```sh
 mkdir -p ~/.config/nagent
 cat > ~/.config/nagent/config.toml <<'EOF'
-[gcp]
+[backend.gemini]
+kind     = "vertex"
 project  = "your-project-id"
 location = "global"
 
-[model]
+[model.main]
 name = "gemini-3.8-flash"
 EOF
 ```
 
-- `[gcp].project` is the ID of the Google Cloud project that calls Vertex AI.
-- `[gcp].location` is where the model is called. You can leave it as `global`
-  ([15.2](#152-gcp--where-to-connect)).
-- `[model].name` is the ID of the model to use. The one above is an example;
+- `[backend.gemini]` is a backend profile: the server a model is reached on.
+  `gemini` is a name you choose; `kind = "vertex"` says it is Vertex AI.
+- `project` is the ID of the Google Cloud project that calls Vertex AI.
+- `location` is where the model is called. You can leave it as `global`
+  ([15.2](#152-backendname--where-to-connect)).
+- `[model.main].name` is the ID of the model to use. The one above is an example;
   write the ID of a Gemini model from Vertex AI's model list.
 
 A template with a comment on every key is in the repository as
@@ -250,7 +253,7 @@ following.
 |---|---|
 | `could not find default credentials` | There are no credentials. Do step 3 of [2.3](#23-prepare-google-cloud) |
 | An error saying permission is missing (`PERMISSION_DENIED`) | The account lacks `roles/aiplatform.user`, or the Vertex AI API is disabled |
-| An error saying the model was not found (404) | `[model].name` is wrong, or `[gcp].location` does not serve that model ([15.2](#152-gcp--where-to-connect)) |
+| An error saying the model was not found (404) | `[model.main].name` is wrong, or `[backend.<name>].location` does not serve that model ([15.2](#152-backendname--where-to-connect)) |
 | An error naming a key in the configuration file | The key name is mistyped. Correct the name it shows |
 
 Other symptoms are in [Appendix F](#appendix-f-troubleshooting).
@@ -803,9 +806,9 @@ absolute path or a path that starts with `~`. The old formats (`.doc`, `.xls`,
 > @clip.mp4 explain what is happening in this video
 ```
 
-- When the configuration has no `[gcp].bucket`, files up to 15 MB are sent as
+- When the configuration has no `[backend.<name>].bucket`, files up to 15 MB are sent as
   they are.
-- When `[gcp].bucket` is set to the name of a Cloud Storage bucket, the file is
+- When `[backend.<name>].bucket` is set to the name of a Cloud Storage bucket, the file is
   placed in the bucket and only its location is given to the model. This suits
   large files, and going back and forth about the same file many times.
   nagent does not delete the files it places in the bucket. Set the bucket
@@ -1253,8 +1256,8 @@ shows only the rule's reason (for example `⚠ recursive force delete`).
   send, set `"always"`.
 - **The review costs money too.** It calls a model for every review, and uses
   tokens for that. `/usage` shows the breakdown. The model used for review can
-  be specified separately with `[model].risk`
-  ([15.3](#153-model--the-model)).
+  be specified separately with `[model.risk]`
+  ([15.3](#153-modeluse--the-models)).
 - **The sandbox stays in effect, unchanged, in auto-approve mode.**
 
 ### 7.4 Risk rules
@@ -2516,27 +2519,41 @@ order is used.
 
 In the tables below, "Default" is the value when nothing is written.
 
-### 15.2 [gcp] — where to connect
+### 15.2 [backend.<name>] — where to connect
+
+A backend profile names a server. `<name>` is yours; with one profile every
+use runs on it, and with more, `[model.main].backend` picks main's.
 
 | Key | Default | What it is |
 |---|---|---|
-| `project` | (required) | The ID of the Google Cloud project that calls Vertex AI |
-| `location` | `global` | Where the model is called. For the Gemini 3 family it is one of `global`, `us` and `eu`. Specifying a single region such as `us-central1` gives a model-not-found error. When there are rules about where data may be kept, use `us` or `eu` |
-| `bucket` | (none) | The name of the Cloud Storage bucket where audio and video are placed ([5.4](#54-audio-and-video)) |
+| `kind` | (required) | `vertex` for Vertex AI (Gemini); `openai` for an OpenAI-compatible server |
+| `project` | (required for `vertex`) | The ID of the Google Cloud project that calls Vertex AI |
+| `location` | `global` | Where the model is called (`vertex`). For the Gemini 3 and 4 families it is one of `global`, `us` and `eu`. Specifying a single region such as `us-central1` gives a model-not-found error. When there are rules about where data may be kept, use `us` or `eu` |
+| `safety` | `default` | The strength of Vertex AI's content filter (`vertex`). `default`, `relaxed`, `off` ([Appendix F](#appendix-f-troubleshooting)) |
+| `bucket` | (none) | The name of the Cloud Storage bucket where audio and video are placed (`vertex`; main's profile's is used — [5.4](#54-audio-and-video)) |
 
-### 15.3 [model] — the model
+A key that belongs to the other kind is an error at startup.
+
+### 15.3 [model.<use>] — the models
+
+Four uses each name their model: `[model.main]` (the model you talk to),
+`[model.risk]` (the auto-approve review, the assessment when a turn runs long,
+and the read-only watcher), `[model.summary]` (summarising files and fetching
+web pages) and `[model.librarian]` (picking tools for `find_tools` —
+[12.5](#125-when-there-are-many-tools)). Each table takes the same keys:
 
 | Key | Default | What it is |
 |---|---|---|
-| `name` | (required) | The ID of the model to use |
-| `thinking` | (the model's default) | How deeply the model thinks. `minimal`, `low`, `medium`, `high`, `xhigh`. The values available differ by model |
-| `summary` | (same as `name`) | A light model used for summarising files and fetching web pages |
-| `risk` | (same as `name`) | The model used for the auto-approve review, the assessment when a turn runs long, and the read-only watcher |
-| `risk_thinking` | (the same as `thinking` while neither `risk` nor `risk_thinking` is set; once either is, that model's default) | How deeply the model above thinks |
-| `librarian` | (same as `risk`) | The model that picks tools for `find_tools` ([12.5](#125-when-there-are-many-tools)) |
-| `librarian_thinking` | (the same depth as the `risk` model while neither `librarian` nor `librarian_thinking` is set; once either is, that model's default. With only `librarian_thinking` set, the `name` model is used) | How deeply the model above thinks |
-| `context_window` | (automatic) | The size the model can handle at once (tokens). Normally not written |
-| `safety` | `default` | The strength of Vertex AI's content filter. `default`, `relaxed`, `off` ([Appendix F](#appendix-f-troubleshooting)) |
+| `name` | (required for `main`) | The ID of the model to use |
+| `backend` | (main's profile) | The profile the use runs on. A profile of another kind than main's needs `name` too |
+| `thinking` | (the model's default) | How deeply the model thinks. `minimal`, `low`, `medium`, `high`, `xhigh`; on an `openai` profile also `none`. The values available differ by model |
+| `context_window` | (automatic) | The size the model can handle at once (tokens), for `main`. Normally not written |
+
+A use other than main with nothing written is the same as main — the same
+profile, model and thinking depth; the librarian is the same as risk. Writing
+any key gives the use a slot of its own: the keys left out are main's, except
+`thinking`, which becomes that model's default. `/settings` shows what each
+use resolved to, and the banner at startup lists them.
 
 **Changing the thinking depth on the spot.** `--thinking <value>` changes it
 for that start only. Partway through a session, `/thinking <value>` changes it
@@ -2651,9 +2668,9 @@ location, if not given, is `global`).
 
 | Setting | Environment variable |
 |---|---|
-| `[gcp].project` | `NAGENT_PROJECT`. Failing that, `GOOGLE_CLOUD_PROJECT` |
-| `[gcp].location` | `NAGENT_LOCATION`. Failing that, `GOOGLE_CLOUD_LOCATION` |
-| `[model].name` | `NAGENT_MODEL` |
+| `[backend.<name>].project` | `NAGENT_PROJECT`. Failing that, `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` | `NAGENT_LOCATION`. Failing that, `GOOGLE_CLOUD_LOCATION` |
+| `[model.main].name` | `NAGENT_MODEL` |
 
 The other environment variables are in [Appendix E](#appendix-e-environment-variables).
 
@@ -2734,7 +2751,7 @@ for the verdict (up to 200 characters).
 enabled = true
 ```
 
-This alone sends to Cloud Logging in the project given by `[gcp].project`. It
+This alone sends to Cloud Logging in the project given by `[backend.<name>].project`. It
 uses the same authentication as Vertex AI, so nothing extra is needed.
 
 - Enable the Cloud Logging API (`logging.googleapis.com`) and give the account
@@ -3078,9 +3095,9 @@ sandbox ([17.3](#173-checking-the-state-of-the-sandbox)).
 
 | Variable | What it is |
 |---|---|
-| `NAGENT_PROJECT`, `GOOGLE_CLOUD_PROJECT` | `[gcp].project` |
-| `NAGENT_LOCATION`, `GOOGLE_CLOUD_LOCATION` | `[gcp].location` |
-| `NAGENT_MODEL` | `[model].name` |
+| `NAGENT_PROJECT`, `GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION`, `GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_MODEL` | `[model.main].name` |
 | `NAGENT_STATE_DIR` | Changes where records and state are kept (for testing) |
 | `NAGENT_MCP_STDERR` | With `1`, the error output of MCP servers is sent to the terminal |
 | `GOOGLE_APPLICATION_CREDENTIALS` | The credential file (the standard variable of Google authentication) |
@@ -3124,9 +3141,9 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | Nothing comes back for a long time | When the conversation is long, it can take several minutes. If the elapsed time is advancing, it is working. If you cannot wait, stop it with Ctrl+C |
 | `retry … (429)` keeps appearing | You have hit a Vertex AI usage limit. Wait a while, or check your Google Cloud quota |
 | It said "the connection to Vertex AI was lost" | Send anything and it resumes from there |
-| It said "the provider's content filter blocked the response" | Vertex AI's content filter acted. It retries by itself, once only. The filter's verdict is not the same every time, so a retry often gets through. If it keeps happening, narrow the request, or drop a large document from the conversation with `/clear`. Some kinds of filter can be relaxed with `[model].safety`, but some cannot |
+| It said "the provider's content filter blocked the response" | Vertex AI's content filter acted. It retries by itself, once only. The filter's verdict is not the same every time, so a retry often gets through. If it keeps happening, narrow the request, or drop a large document from the conversation with `/clear`. Some kinds of filter can be relaxed with `[backend.<name>].safety`, but some cannot |
 | It said "the response was cut off mid-generation" | The answer was too long. Ask for "the rest", or split the request |
-| The model is not found (404) | Check the combination of `[model].name` and `[gcp].location` ([15.2](#152-gcp--where-to-connect)) |
+| The model is not found (404) | Check the combination of `[model.main].name` and `[backend.<name>].location` ([15.2](#152-backendname--where-to-connect)) |
 | The model gets the content of a file it read earlier wrong | The conversation may have been compacted ([8.4](#84-long-conversations-and-compaction)). Have it read the file again, or start over with `/clear` |
 
 ### Input and the screen

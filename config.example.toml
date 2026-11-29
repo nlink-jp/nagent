@@ -5,74 +5,31 @@
 # file > built-in defaults. Unknown keys are rejected, so a typo fails
 # loudly at startup instead of being silently ignored.
 
-[gcp]
-# Google Cloud project with Vertex AI enabled. Required.
-# Also settable via NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT.
+# ---------------------------------------------------------------------
+# Backend profiles (design §2.1). A [backend.<name>] table names a server:
+# kind = "vertex" for Vertex AI (Gemini), or kind = "openai" for an
+# OpenAI-compatible server. The name is yours. With exactly one profile,
+# every use runs on it; with more, [model.main].backend picks main's.
+# ---------------------------------------------------------------------
+
+[backend.gemini]
+kind = "vertex"
+
+# Google Cloud project with Vertex AI enabled. Required for kind = "vertex".
+# Also settable via NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT (they set main's
+# profile when it is kind = "vertex"; with no profile at all, NAGENT_PROJECT
+# alone makes an implicit "default" Vertex AI profile).
 project = "your-project-id"
 
 # Vertex AI endpoint location. "global" is the default. The Gemini 3
-# family is served from "global" and the "us" / "eu" multi-regions
-# only ("eu" per the Vertex model page) — single regions return 404
-# for those models (measured:
+# and 4 families are served from "global" and the "us" / "eu"
+# multi-regions only ("eu" per the Vertex model page) — single regions
+# return 404 for those models (measured:
 # gemini-3.8-flash and gemini-3.7-flash answer from "global" and "us",
 # "us-central1" 404s). Use a single region (e.g. "us-central1") only
 # for Gemini 2.5 models.
 # Also settable via NAGENT_LOCATION or GOOGLE_CLOUD_LOCATION.
 location = "global"
-
-# GCS bucket for audio/video attachments (gem-agent ADR-0027). When set, attached
-# media ALWAYS routes through this bucket as gs:// URIs (Vertex reads
-# them natively) — inline media bytes would be re-sent with every round's
-# history replay, so one upload beats many resends. Uploads are
-# content-addressed under nagent/media/ and never deleted by
-# nagent; set a bucket lifecycle rule (e.g. delete after 7 days) for
-# retention. When unset, media attaches inline up to 15MB.
-#bucket = "your-bucket-name"
-
-[model]
-# Gemini model ID. Required, and deliberately without a built-in
-# default: model IDs churn, and a stale hardcoded one fails at runtime.
-# Also settable via NAGENT_MODEL.
-name = "gemini-3.8-flash"
-
-# Context window shown in the status line. Optional — Vertex does not
-# report inputTokenLimit, so nagent falls back to the Gemini-family
-# 1M estimate (displayed as "~1.0M"). Set this for an exact figure.
-#context_window = 1048576
-
-# Lightweight model for the summarize_file tool (gem-agent ADR-0014). Unset means
-# the main model — the context saving does not depend on the model being
-# cheaper. Shares the main model's client, project, and credentials.
-# Prefer a GA model over a preview here: a fallback tool's parts should
-# not disappear on a preview's schedule.
-#summary = "gemini-3.5-flash-lite"
-
-# Model for the model tier — the risk evaluation behind auto mode, the
-# progress review, and the read-only watcher (gem-agent ADR-0082). Unset means the
-# main model at [model].thinking. Measured 2026-09-10 on the production
-# evaluation prompt: gemini-3.8-flash took ~11 s per decision at every
-# thinking level (the endpoint's time, not the reasoning's);
-# gemini-3.7-flash at "low" took ~3.7 s with the same verdicts; the
-# no-thinking lite model was faster still but approved writes it should
-# not have, so it is not the answer here. Shares the main model's client.
-# A model the endpoint rejects makes every evaluation fail closed, with
-# the error in the escalation's reason — there is no silent fallback.
-#risk = "gemini-3.7-flash"
-
-# Thinking level for that slot (minimal|low|medium|high|xhigh). Unset means the
-# slot model's own default; a slot never inherits [model].thinking. Set
-# on its own, it puts the main model's name on a slot at that level.
-#risk_thinking = "low"
-
-# Model for the find_tools librarian under [mcp].advertise =
-# "on-request" (gem-agent ADR-0083): a judgment over server-authored text, like
-# the model tier's. Unset means the backend the model tier resolves to
-# — the risk slot when one is named, otherwise the main model. Same
-# slot rules as risk / risk_thinking; the lite models fail this job
-# the way they fail the risk evaluation (measured), so leave this on a
-# flash-class model.
-#librarian = "gemini-3.7-flash"
-#librarian_thinking = "low"
 
 # Content-filter policy for the four configurable harm categories:
 #   default — the provider's own thresholds
@@ -85,8 +42,44 @@ name = "gemini-3.8-flash"
 # filters cannot be turned off at any setting.
 #safety = "default"
 
+# GCS bucket for audio/video attachments (gem-agent ADR-0027). When set,
+# attached media ALWAYS routes through this bucket as gs:// URIs (Vertex
+# reads them natively) — inline media bytes would be re-sent with every
+# round's history replay, so one upload beats many resends. Uploads are
+# content-addressed under nagent/media/ and never deleted by nagent; set a
+# bucket lifecycle rule (e.g. delete after 7 days) for retention. When
+# unset, media attaches inline up to 15MB. Main's profile's bucket is used.
+#bucket = "your-bucket-name"
+
+# ---------------------------------------------------------------------
+# Uses (design §2.2). [model.main] is the model you talk to. [model.risk]
+# (the model tier: risk evaluation behind auto mode, the progress review
+# and the read-only watcher — gem-agent ADR-0082), [model.summary]
+# (summarize_file and web_fetch's digest — gem-agent ADR-0014) and
+# [model.librarian] (find_tools under [mcp].advertise = "on-request" —
+# gem-agent ADR-0083) are optional:
+#
+#   nothing written  — the same as main (backend, model and thinking);
+#                      the librarian is the same as risk
+#   anything written — a slot of its own: unwritten backend and name are
+#                      main's, and unwritten thinking is the model's own
+#                      default (a slot never inherits main's level)
+#
+# A use whose backend is a profile of another kind than main's must name
+# its model. /settings shows what each use resolved to.
+# ---------------------------------------------------------------------
+
+[model.main]
+# Model ID. Required, and deliberately without a built-in default: model
+# IDs churn, and a stale hardcoded one fails at runtime.
+# Also settable via NAGENT_MODEL, or --model per run.
+name = "gemini-3.8-flash"
+
+# Profile main runs on. Optional with one profile; required with more.
+#backend = "gemini"
+
 # Thinking level for main-model calls (gem-agent ADR-0025, gem-agent ADR-0118):
-#   minimal | low | medium | high | xhigh
+#   minimal | low | medium | high | xhigh   (kind = "openai" also: none)
 # Unset means the model's own default. Thought tokens are billed and
 # shown in the footer and /usage; lower levels answer faster and
 # cheaper, higher levels reason more (measured on one arithmetic prompt:
@@ -98,9 +91,39 @@ name = "gemini-3.8-flash"
 # medium) and Gemini 4 Hydrogen takes low/medium/high/xhigh (default
 # high); all three reject "minimal", and Carbon and Argon reject
 # "xhigh", with the same 400 (measured 2026-11-16).
-# The summarize_file model is not affected. The --thinking flag
-# overrides this per run.
+# The --thinking flag and /thinking move this level per run ('default'
+# puts it back to the model's own).
 #thinking = "high"
+
+# Context window shown in the status line. Optional — Vertex does not
+# report inputTokenLimit, so nagent falls back to the Gemini-family
+# 1M estimate (displayed as "~1.0M"). Set this for an exact figure.
+#context_window = 1048576
+
+[model.risk]
+# Measured 2026-09-10 on the production evaluation prompt:
+# gemini-3.8-flash took ~11 s per decision at every thinking level (the
+# endpoint's time, not the reasoning's); gemini-3.7-flash at "low" took
+# ~3.7 s with the same verdicts; the no-thinking lite model was faster
+# still but approved writes it should not have, so it is not the answer
+# here. A model the endpoint rejects makes every evaluation fail closed,
+# with the error in the escalation's reason — there is no silent
+# fallback. Local models have been measured approving MCP writes they
+# should not have; startup says so when this use is on kind = "openai".
+#name = "gemini-3.7-flash"
+#thinking = "low"
+
+[model.summary]
+# Prefer a GA model over a preview here: a fallback tool's parts should
+# not disappear on a preview's schedule.
+#name = "gemini-3.5-flash-lite"
+
+[model.librarian]
+# A judgment over server-authored text, like the model tier's; the lite
+# models fail this job the way they fail the risk evaluation (measured),
+# so leave this on a flash-class model.
+#name = "gemini-3.7-flash"
+#thinking = "low"
 
 [sandbox]
 # Wrap shell_exec in macOS sandbox-exec (gem-agent ADR-0001, gem-agent ADR-0073): the lane

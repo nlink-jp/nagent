@@ -455,7 +455,7 @@ func attachMedia(ctx context.Context, ref, projectDir string, lim Limits) (Attac
 	if info.Size() > int64(cap) {
 		// A media file cannot be truncated — a clipped mp4 is a broken
 		// file. Name both remedies.
-		return Attachment{}, fmt.Errorf("media is %d bytes; the inline limit is %d — split the file, or set [gcp].bucket to route media through your GCS bucket", info.Size(), cap)
+		return Attachment{}, fmt.Errorf("media is %d bytes; the inline limit is %d — split the file, or set bucket in main's [backend.<name>] table (kind = \"vertex\") to route media through your GCS bucket", info.Size(), cap)
 	}
 	data, err := readBounded(abs, projectDir, cap)
 	if err != nil {

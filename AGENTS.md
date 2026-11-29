@@ -67,6 +67,9 @@ cmd/frontends.go   runOneShot, buildBanner, runTUI, runPlain
 cmd/cleanups.go    the teardown stack: pushed as startup sets things up, run last-first once
 cmd/modelclient.go modelClient + newModelClient, the seam the characterization tests replace
 internal/config/   strict-decode TOML + env/flag precedence
+internal/backend/  backend profiles and their assignment to the four uses (main, risk,
+                   summary, librarian) — pure; gem-agent's slot rule plus the backend
+                   axis (design §2.2)
 internal/llm/      Backend interface + Vertex AI impl (thought signatures, backoff)
 internal/agent/    tool-calling loop, approval dispatch, nonce wrapping, history,
                    compaction (compact.go, gem-agent ADR-0006)

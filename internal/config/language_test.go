@@ -14,7 +14,7 @@ func TestLanguageValidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
 
-	base := "[gcp]\nproject = \"p\"\n[model]\nname = \"m\"\n"
+	base := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
 	_ = os.WriteFile(path, []byte(base+"[tui]\nlanguage = \"fr\"\n"), 0o644)
 	if _, err := LoadWithOverrides(path, Overrides{}); err == nil || !strings.Contains(err.Error(), "language") {
 		t.Errorf("invalid language loaded without error: %v", err)
@@ -41,7 +41,7 @@ func TestLanguageValidation(t *testing.T) {
 func TestTelemetryValidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	base := "[gcp]\nproject = \"p\"\n[model]\nname = \"m\"\n"
+	base := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
 
 	_ = os.WriteFile(path, []byte(base+"[telemetry]\nenabled = true\n"), 0o644)
 	if cfg, err := LoadWithOverrides(path, Overrides{}); err != nil || cfg.Telemetry.Backend != "gcp" {

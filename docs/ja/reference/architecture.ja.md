@@ -12,6 +12,7 @@ nagent の現在の挙動。前提知識を期待せず読めることを目標�
 ```
 cmd/            フラグ・設定読込・プロジェクト解決・配線・REPL/TUI
   |-- internal/config      strict decode TOML + env/flag 優先順位
+  |-- internal/backend     バックエンドのプロファイルと 4 つの用途への割り当て（純粋）
   |-- internal/llm         Backend interface + Vertex AI Gemini（stream observer）
   |-- internal/tools       ファイル/シェル/暦の組み込み 11 ツール + Register
   |-- internal/agent       ターンループ・承認ディスパッチ・圧縮
@@ -245,7 +246,7 @@ self-description をラップ済み証拠として運ぶ（gem-agent ADR-0046）
 ## コンテキスト
 
 ステータス行はモデルの入力ウィンドウに対する占有率を出す。値は
-`[model].context_window`、無ければモデルメタデータ、それも無ければ `~` 付きの
+`[model.main].context_window`、無ければモデルメタデータ、それも無ければ `~` 付きの
 1M ファミリー推定（Vertex は `inputTokenLimit` を返さない）。**同じ値が自動圧縮の
 判定に使われる**ので、`-p` を含む全モードで解決している。
 
@@ -290,7 +291,7 @@ state ディレクトリの `persistent.json` は、前回セッションが残�
 
 テレメトリ（gem-agent ADR-0035）は唯一の外向きチャネルである: `[telemetry].enabled`
 のとき、監査イベント — セッション・結果付きツールコール・承認判定・
-トークン使用 — が `[gcp]` プロジェクトの Cloud Logging（既定）か OTLP
+トークン使用 — が main の Vertex AI プロジェクトの Cloud Logging（既定）か OTLP
 コレクタへエクスポートされる。メタデータのみで、有効化と宛先の指定は
 オペレータのグローバル設定だけができる — プロジェクトファイルには構造的に
 できない。ファイル検索子エージェントのイベントは `agent` ラベルを運ぶ。

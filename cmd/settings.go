@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/banner"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
@@ -65,7 +66,7 @@ type settingsStore struct {
 	// config.toml that says false (independent review, 2026-09-09).
 	startValues map[string]string
 	// thinking is the main backend's live level (gem-agent ADR-0098): the
-	// model.thinking row reads and turns it. nil in tests that build no
+	// model.main.thinking row reads and turns it. nil in tests that build no
 	// backend, which shows the row read-only as before.
 	thinking thinkingDial
 }
@@ -149,32 +150,48 @@ func (s *settingsStore) data() tui.SettingsData {
 	}
 
 	const needsRestart = "changing this needs a new backend client — edit the config file and restart"
-	ro("backend", "gcp.project", s.cfg.GCP.Project, "gcp.project", needsRestart)
-	ro("backend", "gcp.location", s.cfg.GCP.Location, "gcp.location", needsRestart)
-	ro("backend", "gcp.bucket", bucketLabel(s.cfg.GCP.Bucket), "gcp.bucket", needsRestart)
-	ro("backend", "model.name", s.cfg.Model.Name, "model.name", needsRestart)
-	ro("backend", "model.safety", s.cfg.Model.Safety, "model.safety", needsRestart)
-	ro("backend", "model.summary", summaryLabel(s.cfg.Model.Summary), "model.summary", needsRestart)
+	// The profiles (design §2.5), then each use with where its values came
+	// from. An API key is shown as set or unset, never as its value.
+	for _, name := range profileNames(s.cfg) {
+		b := s.cfg.Backend[name]
+		k := "backend." + name + "."
+		ro("backend", k+"kind", b.Kind, k+"kind", needsRestart)
+		if b.Kind == string(backend.Vertex) {
+			ro("backend", k+"project", b.Project, k+"project", needsRestart)
+			ro("backend", k+"location", b.Location, k+"location", needsRestart)
+			ro("backend", k+"safety", b.Safety, k+"safety", needsRestart)
+			ro("backend", k+"bucket", bucketLabel(b.Bucket), k+"bucket", needsRestart)
+		} else {
+			ro("backend", k+"provider", b.Provider, k+"provider", needsRestart)
+			ro("backend", k+"base_url", b.BaseURL, k+"base_url", needsRestart)
+			ro("backend", k+"api_key", secretLabel(b.APIKey), k+"api_key", needsRestart)
+		}
+	}
+	main := s.cfg.Uses.Main
+	ro("backend", "model.main.backend", fmt.Sprintf("%s (%s)", main.Profile.Name, main.Profile.Kind), "model.main.backend", needsRestart)
+	ro("backend", "model.main.name", main.Model, "model.main.name", needsRestart)
 	if s.thinking != nil {
 		// Editable (gem-agent ADR-0098 §2): the level is a per-request field, so
 		// nothing is rebuilt. The source compares against the startup
 		// value, like /thinking's own.
 		live := s.thinking.Thinking()
 		d.Rows = append(d.Rows, tui.SettingRow{
-			Section: "backend", Label: "model.thinking",
+			Section: "backend", Label: "model.main.thinking",
 			Value: thinkingWord(live), Source: thinkingSource(s.cfg, live),
 			Values: thinkingValues,
 			Detail: "from the next request, this session only — default is the model's own; /thinking does the same",
 		})
 	} else {
-		ro("backend", "model.thinking", thinkingLabel(s.cfg.Model.Thinking), "model.thinking", needsRestart)
+		ro("backend", "model.main.thinking", thinkingLabel(main.Thinking), "model.main.thinking", needsRestart)
 	}
-	ro("backend", "model.risk", riskModelLabel(s.cfg.Model), "model.risk", needsRestart)
-	ro("backend", "model.risk_thinking", riskThinkingLabel(s.cfg.Model), "model.risk_thinking", needsRestart)
-	ro("backend", "model.librarian", librarianModelLabel(s.cfg.Model), "model.librarian", needsRestart)
-	ro("backend", "model.librarian_thinking", librarianThinkingLabel(s.cfg.Model), "model.librarian_thinking", needsRestart)
-	ro("backend", "model.context_window", contextWindowLabel(s.cfg.Model.ContextWindow),
-		"model.context_window", "auto-detected when unset")
+	ro("backend", "model.main.context_window", contextWindowLabel(main.ContextWindow),
+		"model.main.context_window", "auto-detected when unset")
+	for _, u := range []backend.Use{s.cfg.Uses.Risk, s.cfg.Uses.Summary, s.cfg.Uses.Librarian} {
+		k := "model." + string(u.Purpose) + "."
+		ro("backend", k+"backend", useBackendLabel(u), k+"backend", needsRestart)
+		ro("backend", k+"name", useModelLabel(u), k+"name", needsRestart)
+		ro("backend", k+"thinking", useThinkingLabel(u), k+"thinking", needsRestart)
+	}
 	// The measured state, not the configured one: --no-sandbox is never
 	// folded back into cfg, and a failed write-lane probe leaves the
 	// setting true while the runtime is unconfined. Two documents send
@@ -473,8 +490,8 @@ func (s *settingsStore) Apply(ch tui.SettingChange) (tui.SettingsData, string) {
 		s.ag.SetReadOnly(ch.Value == "true", "operator")
 		s.markSessionEdit("agent.read_only")
 		return s.data(), "read-only: " + ch.Value + " (this session)"
-	case "model.thinking":
-		level, ok := parseThinking(ch.Value)
+	case "model.main.thinking":
+		level, ok := parseThinking(s.cfg.Uses.Main.Profile.Kind, ch.Value)
 		if !ok || s.thinking == nil {
 			return s.data(), ""
 		}
@@ -683,47 +700,50 @@ func writeSettingsTable(out io.Writer, d tui.SettingsData) {
 	fmt.Fprintln(out, "\nrun nagent in a terminal for the interactive panel")
 }
 
-// riskModelLabel renders the model tier's model as what it means
-// (gem-agent ADR-0082 §2): unset is the main model.
-func riskModelLabel(m config.ModelConfig) string {
-	if m.Risk == "" {
-		return "(main model)"
+// useBackendLabel, useModelLabel and useThinkingLabel render a use other
+// than main as what it means (gem-agent ADR-0082 §2, ADR-0083 §2; design
+// §2.2): a use with nothing written is the same as the use it rides, and a
+// slot's unset level is the slot model's own default.
+func useBackendLabel(u backend.Use) string {
+	if !u.Own {
+		return fmt.Sprintf("(same as %s)", u.Follows)
 	}
-	return m.Risk
+	return fmt.Sprintf("%s (%s)", u.Profile.Name, u.Profile.Kind)
 }
 
-// riskThinkingLabel renders the slot's level as what it means: unset
-// is the slot model's own default once a slot is named, and the main
-// level while the tier still rides the main backend.
-func riskThinkingLabel(m config.ModelConfig) string {
-	if m.RiskThinking != "" {
-		return m.RiskThinking
+func useModelLabel(u backend.Use) string {
+	if !u.Own {
+		return fmt.Sprintf("(same as %s)", u.Follows)
 	}
-	if m.RiskSlot() {
+	return u.Model
+}
+
+func useThinkingLabel(u backend.Use) string {
+	if !u.Own {
+		return fmt.Sprintf("(follows %s)", u.Follows)
+	}
+	if u.Thinking == "" {
 		return "(model default)"
 	}
-	return "(follows model.thinking)"
+	return u.Thinking
 }
 
-// librarianModelLabel renders the librarian's model as what it means
-// (gem-agent ADR-0083 §2): unset is the model tier's backend.
-func librarianModelLabel(m config.ModelConfig) string {
-	if m.Librarian == "" {
-		return "(model tier)"
+// secretLabel says whether a secret is set, never what it is.
+func secretLabel(v string) string {
+	if v == "" {
+		return "(unset)"
 	}
-	return m.Librarian
+	return "(set)"
 }
 
-// librarianThinkingLabel: unset is the slot model's default once a slot
-// is named, and the model tier's level while it rides the tier.
-func librarianThinkingLabel(m config.ModelConfig) string {
-	if m.LibrarianThinking != "" {
-		return m.LibrarianThinking
+// profileNames lists the profiles in a stable order.
+func profileNames(cfg *config.Config) []string {
+	out := make([]string, 0, len(cfg.Backend))
+	for name := range cfg.Backend {
+		out = append(out, name)
 	}
-	if m.LibrarianSlot() {
-		return "(model default)"
-	}
-	return "(follows the model tier)"
+	sort.Strings(out)
+	return out
 }
 
 // preloadLabel renders the preload list, or what an empty one means.
@@ -732,14 +752,6 @@ func preloadLabel(servers []string) string {
 		return "(none)"
 	}
 	return strings.Join(servers, ", ")
-}
-
-// summaryLabel renders "" as what it means.
-func summaryLabel(s string) string {
-	if s == "" {
-		return "(main model)"
-	}
-	return s
 }
 
 func thinkingLabel(s string) string {

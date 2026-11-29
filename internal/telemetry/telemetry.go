@@ -33,7 +33,7 @@ import (
 // channel.
 type Config struct {
 	Enabled bool `toml:"enabled"`
-	// Backend: "gcp" (default — Cloud Logging in the [gcp] project,
+	// Backend: "gcp" (default — Cloud Logging in main's Vertex AI project,
 	// riding the same ADC as Vertex), "otlp-grpc", or "otlp-http".
 	Backend  string `toml:"backend"`
 	Endpoint string `toml:"endpoint"` // otlp-* only

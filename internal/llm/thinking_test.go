@@ -75,7 +75,7 @@ func TestThinkingHintNamesWhereTheLevelCameFrom(t *testing.T) {
 	base := errors.New("Error 400, Thinking level is unsupported")
 	main := testVertex("main", "minimal")
 	if got := thinkingHint(base, main.thinkingNow()).Error(); !strings.Contains(got, `"minimal"`) ||
-		!strings.Contains(got, "/thinking default") || !strings.Contains(got, "[model].thinking") {
+		!strings.Contains(got, "/thinking default") || !strings.Contains(got, "[model.main].thinking") {
 		t.Errorf("configured hint = %q", got)
 	}
 	// A slot is not moved by /thinking, so its hint names only its key.

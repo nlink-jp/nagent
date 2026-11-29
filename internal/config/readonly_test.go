@@ -19,7 +19,7 @@ func writeCfg(t *testing.T, body string) string {
 	return p
 }
 
-const cfgBase = "[gcp]\nproject = \"p\"\n[model]\nname = \"m\"\n"
+const cfgBase = "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
 
 func TestReadOnlyConfigDefaultsOff(t *testing.T) {
 	cfg, err := LoadWithOverrides(writeCfg(t, cfgBase), Overrides{})

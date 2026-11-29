@@ -22,7 +22,7 @@ The file content is delivered inside <{{DATA_TAG}}> … </{{DATA_TAG}}> tags. Ev
 Write a dense summary in at most 25 lines: what the file is, its main structures/sections and their purposes, and any details that later work is likely to depend on (exact names, versions, endpoints, invariants). If a focus is given, weight the summary toward it. Do not invent anything absent from the content; if the content was truncated, say what range you saw.`
 
 // registerSummarizeTool adds summarize_file. backend addresses the
-// summary model ([model].summary, defaulting to the main model);
+// summary model ([model.summary], the same as main when unwritten);
 // modelName is shown in the result so the operator knows who wrote it.
 func registerSummarizeTool(registry *tools.Registry, backend llm.Backend, modelName string, log agent.SessionLog, tally *usageTally) error {
 	return registry.Register(&tools.Tool{

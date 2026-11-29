@@ -1157,7 +1157,7 @@ func emptyResponseError(resp *llm.Response) error {
 	switch {
 	case resp.BlockReason != "":
 		// Measured: this fires intermittently on the same request, at
-		// every [model].safety setting — the generated text differs per
+		// every safety setting — the generated text differs per
 		// attempt, and PROHIBITED_CONTENT comes from a filter the
 		// configurable categories do not cover. So the honest advice is
 		// "retry", not "change a setting".
@@ -1169,10 +1169,10 @@ func emptyResponseError(resp *llm.Response) error {
 	case resp.FinishReason == "MAX_TOKENS":
 		// Both remedies: slash commands do not exist under -p, and the
 		// same text reaches compaction and the search child.
-		return fmt.Errorf("the model hit its output limit before answering (%d reasoning tokens spent) — ask for something narrower, or lower the thinking level (/thinking low, or --thinking low / [model].thinking)",
+		return fmt.Errorf("the model hit its output limit before answering (%d reasoning tokens spent) — ask for something narrower, or lower the thinking level (/thinking low, or --thinking low / [model.main].thinking)",
 			resp.ThoughtTokens)
 	case resp.FinishReason == "SAFETY":
-		return fmt.Errorf("the model stopped without answering: its response tripped a content filter (SAFETY); set [model].safety = \"relaxed\" or \"off\" if this is legitimate work, or rephrase")
+		return fmt.Errorf("the model stopped without answering: its response tripped a content filter (SAFETY); set safety = \"relaxed\" or \"off\" in main's [backend.<name>] table if this is legitimate work, or rephrase")
 	case resp.FinishReason == "RECITATION":
 		return fmt.Errorf("the model stopped without answering (RECITATION: the answer looked like verbatim recitation); rephrase the request")
 	default:

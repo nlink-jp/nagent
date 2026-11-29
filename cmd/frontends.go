@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"io"
 	"os"
 	"strings"
@@ -112,7 +113,8 @@ func buildBanner(sess *liveSession, cmd *cobra.Command, adm admission, op opened
 	picture, fontNotes := diagramPicture(fe.images, sess.cfg.TUI.Diagram, systemFonts)
 	warnLines = append(warnLines, fontNotes...)
 	bannerLines := banner.Lines(banner.Facts{
-		Version: cmd.Root().Version, Model: sess.cfg.Model.Name,
+		Version: cmd.Root().Version, Model: sess.cfg.Uses.Main.Model,
+		Uses:         backend.GroupLines(sess.cfg.Uses),
 		Instructions: sess.contextLabels,
 		Servers:      len(sess.mcpClients), Tools: mcpToolCount(sess.registry),
 		Skills: len(sess.skillsList), Memories: len(ld.memories),
@@ -165,7 +167,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		// Bubble Tea draws on stdout; its cell size comes from an
 		// ioctl there, never from a query (gem-agent ADR-0092 §4).
 		CellSize:      func() (termimg.Cell, bool) { return termimg.CellSize(int(os.Stdout.Fd())) },
-		ModelName:     sess.cfg.Model.Name,
+		ModelName:     sess.cfg.Uses.Main.Model,
 		ProjectDir:    abbreviateHome(sess.projectDir),
 		Banner:        bannerLines,
 		InitialInput:  rs.initialInput,

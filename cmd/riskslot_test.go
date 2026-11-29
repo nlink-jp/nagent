@@ -1,10 +1,9 @@
 package cmd
 
 import (
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 	"testing"
-
-	"github.com/nlink-jp/nagent/internal/config"
 )
 
 // gem-agent ADR-0082 §4: /info names the slot only when there is one — without
@@ -28,21 +27,22 @@ func TestRenderInfoNamesTheRiskSlot(t *testing.T) {
 // meaning of an unset level depends on whether a slot exists (gem-agent ADR-0082
 // §2).
 func TestRiskSlotSettingsLabels(t *testing.T) {
+	main := backend.Use{Purpose: backend.Main, Profile: backend.Profile{Name: "g", Kind: backend.Vertex}, Model: "main", Own: true}
 	cases := []struct {
-		m          config.ModelConfig
+		u          backend.Use
 		model, lvl string
 	}{
-		{config.ModelConfig{Name: "main"}, "(main model)", "(follows model.thinking)"},
-		{config.ModelConfig{Name: "main", Risk: "judge"}, "judge", "(model default)"},
-		{config.ModelConfig{Name: "main", Risk: "judge", RiskThinking: "low"}, "judge", "low"},
-		{config.ModelConfig{Name: "main", RiskThinking: "low"}, "(main model)", "low"},
+		{backend.Use{Purpose: backend.Risk, Follows: backend.Main, Model: "main"}, "(same as main)", "(follows main)"},
+		{backend.Use{Purpose: backend.Risk, Profile: main.Profile, Model: "judge", Own: true}, "judge", "(model default)"},
+		{backend.Use{Purpose: backend.Risk, Profile: main.Profile, Model: "judge", Thinking: "low", Own: true}, "judge", "low"},
+		{backend.Use{Purpose: backend.Risk, Profile: main.Profile, Model: "main", Thinking: "low", Own: true}, "main", "low"},
 	}
 	for _, c := range cases {
-		if got := riskModelLabel(c.m); got != c.model {
-			t.Errorf("%+v: model label %q, want %q", c.m, got, c.model)
+		if got := useModelLabel(c.u); got != c.model {
+			t.Errorf("%+v: model label %q, want %q", c.u, got, c.model)
 		}
-		if got := riskThinkingLabel(c.m); got != c.lvl {
-			t.Errorf("%+v: level label %q, want %q", c.m, got, c.lvl)
+		if got := useThinkingLabel(c.u); got != c.lvl {
+			t.Errorf("%+v: level label %q, want %q", c.u, got, c.lvl)
 		}
 	}
 }

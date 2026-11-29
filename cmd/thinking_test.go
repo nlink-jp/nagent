@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/nlink-jp/nagent/internal/backend"
 	"slices"
 	"strings"
 	"testing"
@@ -22,9 +23,9 @@ func (f *fakeDial) SetThinking(level string) { f.level = level }
 
 func thinkingCfg(level, source string) *config.Config {
 	cfg := &config.Config{}
-	cfg.Model.Thinking = level
+	cfg.Uses.Main = backend.Use{Purpose: backend.Main, Thinking: level, Own: true, Profile: backend.Profile{Kind: backend.Vertex}}
 	if source != "" {
-		cfg.Sources = map[string]string{"model.thinking": source}
+		cfg.Sources = map[string]string{"model.main.thinking": source}
 	}
 	return cfg
 }
@@ -77,8 +78,8 @@ func TestThinkingCmdRejectsWithoutChanging(t *testing.T) {
 // each maps to a level config accepts.
 func TestThinkingValuesAllParse(t *testing.T) {
 	for _, w := range thinkingValues {
-		level, ok := parseThinking(w)
-		if !ok || !config.ValidThinking(level) || thinkingWord(level) != w {
+		level, ok := parseThinking(backend.Vertex, w)
+		if !ok || !config.ValidThinking(backend.Vertex, level) || thinkingWord(level) != w {
 			t.Errorf("%q: level %q ok %v", w, level, ok)
 		}
 	}
@@ -104,24 +105,24 @@ func TestSlashThinkingRoutes(t *testing.T) {
 // source follows the live value.
 func TestSettingsThinkingRowTurnsTheDial(t *testing.T) {
 	s := newStore(t)
-	s.cfg.Model.Thinking = "high"
-	s.cfg.Sources = map[string]string{"model.thinking": config.FromFile}
+	s.cfg.Uses.Main.Thinking = "high"
+	s.cfg.Sources = map[string]string{"model.main.thinking": config.FromFile}
 	dial := &fakeDial{level: "high"}
 	s.thinking = dial
 
-	row, ok := rowFor(s.data(), "model.thinking")
+	row, ok := rowFor(s.data(), "model.main.thinking")
 	if !ok || len(row.Values) == 0 || row.Value != "high" || row.Source != config.FromFile {
 		t.Fatalf("row at startup = %+v", row)
 	}
-	d, note := s.Apply(tui.SettingChange{Label: "model.thinking", Value: "default"})
+	d, note := s.Apply(tui.SettingChange{Label: "model.main.thinking", Value: "default"})
 	if dial.level != "" || !strings.Contains(note, "default") {
 		t.Errorf("apply default: level %q note %q", dial.level, note)
 	}
-	if row, _ = rowFor(d, "model.thinking"); row.Value != "default" || row.Source != "session" {
+	if row, _ = rowFor(d, "model.main.thinking"); row.Value != "default" || row.Source != "session" {
 		t.Errorf("row after the edit = %+v", row)
 	}
 	// A value outside the cycle is ignored, not stored.
-	s.Apply(tui.SettingChange{Label: "model.thinking", Value: "bogus"})
+	s.Apply(tui.SettingChange{Label: "model.main.thinking", Value: "bogus"})
 	if dial.level != "" {
 		t.Errorf("bogus value stored: %q", dial.level)
 	}
@@ -129,7 +130,7 @@ func TestSettingsThinkingRowTurnsTheDial(t *testing.T) {
 
 // Without a backend (tests that build none) the row stays read-only.
 func TestSettingsThinkingRowReadOnlyWithoutADial(t *testing.T) {
-	row, ok := rowFor(newStore(t).data(), "model.thinking")
+	row, ok := rowFor(newStore(t).data(), "model.main.thinking")
 	if !ok || len(row.Values) != 0 {
 		t.Errorf("row = %+v", row)
 	}
@@ -151,11 +152,11 @@ func TestXHighTurnsTheDial(t *testing.T) {
 	s := newStore(t)
 	paneled := &fakeDial{}
 	s.thinking = paneled
-	row, ok := rowFor(s.data(), "model.thinking")
+	row, ok := rowFor(s.data(), "model.main.thinking")
 	if !ok || len(row.Values) == 0 || row.Values[len(row.Values)-1] != "xhigh" {
 		t.Fatalf("row cycle = %v", row.Values)
 	}
-	s.Apply(tui.SettingChange{Label: "model.thinking", Value: "xhigh"})
+	s.Apply(tui.SettingChange{Label: "model.main.thinking", Value: "xhigh"})
 	if paneled.level != "xhigh" {
 		t.Errorf("the panel left the level at %q", paneled.level)
 	}

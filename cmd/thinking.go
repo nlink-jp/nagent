@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -28,12 +29,13 @@ func thinkingWord(level string) string {
 	return level
 }
 
-// parseThinking turns an operator's word into a level ("" = default).
-func parseThinking(word string) (string, bool) {
+// parseThinking turns an operator's word into a level ("" = default) for
+// main's profile kind ("none" is a kind=openai word — design §2.3).
+func parseThinking(kind backend.Kind, word string) (string, bool) {
 	if word == "default" {
 		return "", true
 	}
-	if word == "" || !config.ValidThinking(word) {
+	if word == "" || !config.ValidThinking(kind, word) {
 		return "", false
 	}
 	return word, true
@@ -43,10 +45,10 @@ func parseThinking(word string) (string, bool) {
 // once it differs from the level the session started with, otherwise
 // whatever set the startup value (config, flag, or the default).
 func thinkingSource(cfg *config.Config, live string) string {
-	if live != cfg.Model.Thinking {
+	if live != cfg.Uses.Main.Thinking {
 		return "session"
 	}
-	return cfg.Source("model.thinking")
+	return cfg.Source("model.main.thinking")
 }
 
 // thinkingCmd is /thinking [level] (gem-agent ADR-0098 §1): bare shows the level
@@ -57,7 +59,7 @@ func thinkingCmd(args []string, dial thinkingDial, cfg *config.Config, msgs *uit
 		return msgs.ThinkingUsage, true
 	}
 	if len(args) == 1 {
-		level, ok := parseThinking(args[0])
+		level, ok := parseThinking(cfg.Uses.Main.Profile.Kind, args[0])
 		if !ok {
 			return msgs.ThinkingUsage, true
 		}

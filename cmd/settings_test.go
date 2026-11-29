@@ -53,10 +53,10 @@ func rowFor(d tui.SettingsData, label string) (tui.SettingRow, bool) {
 // The panel exists because four precedence layers were invisible.
 func TestSettingsRowsCarryProvenance(t *testing.T) {
 	s := newStore(t)
-	s.cfg.Sources = map[string]string{"model.name": config.FromFlag}
+	s.cfg.Sources = map[string]string{"model.main.name": config.FromFlag}
 	d := s.data()
 
-	row, ok := rowFor(d, "model.name")
+	row, ok := rowFor(d, "model.main.name")
 	if !ok || row.Source != config.FromFlag {
 		t.Errorf("model.name row = %+v", row)
 	}
@@ -186,7 +186,7 @@ func TestWriteSettingsTableGroupsBySection(t *testing.T) {
 	var b strings.Builder
 	writeSettingsTable(&b, s.data())
 	out := b.String()
-	for _, want := range []string{"[backend]", "[approval policy]", "model.name", "write_file", "editable in the TUI"} {
+	for _, want := range []string{"[backend]", "[approval policy]", "model.main.name", "write_file", "editable in the TUI"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("table is missing %q:\n%s", want, out)
 		}

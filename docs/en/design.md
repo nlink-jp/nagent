@@ -74,6 +74,7 @@ The rule is shown in two places:
 Other rules:
 
 - If main has no `backend`, the only profile is used when there is exactly one. With two or more, it is a startup error that asks for `[model.main].backend`.
+- With no profile at all and a project in the environment (`NAGENT_PROJECT` or `GOOGLE_CLOUD_PROJECT`), an implicit kind=vertex profile named `default` is made (location `global`, safety `default`). gem-agent started from environment variables alone, without a configuration file, and nagent keeps that working as a superset (added 2026-11-30, when step 3 was done).
 - A use whose backend names a profile that does not exist is a startup error. When it cannot be reached, evaluation fails closed: risk evaluation approves nothing and asks the human (denies under `-p`). It never falls back to another profile.
 - **When risk evaluation is assigned to a kind=openai profile**, the startup display adds one line. It stops nothing (architecture §4 item 1). It says three things:
   - The fact.

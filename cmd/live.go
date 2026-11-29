@@ -344,7 +344,7 @@ func (sess *liveSession) reloadSkills() string {
 // window exactly like an interactive one, and with no window known
 // compaction silently never fires (measured).
 func (sess *liveSession) resolveWindow() {
-	tokens, assumed := sess.cfg.Model.ContextWindow, false
+	tokens, assumed := sess.cfg.Uses.Main.ContextWindow, false
 	if tokens <= 0 {
 		mctx, cancel := context.WithTimeout(sess.ctx, 15*time.Second)
 		defer cancel()
@@ -355,7 +355,7 @@ func (sess *liveSession) resolveWindow() {
 			// (measured 2026-08: Models.Get succeeds with 0). The
 			// Gemini 2.5/3 family is uniformly 1M input tokens, so
 			// use that as an explicit estimate (~) rather than a
-			// permanent unknown; [model].context_window overrides.
+			// permanent unknown; [model.main].context_window overrides.
 			tokens, assumed = 1_048_576, true
 		}
 	}
@@ -427,7 +427,7 @@ func (sess *liveSession) clear() string {
 		sess.sessionStartHooks("clear")
 		return render()
 	}
-	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Model.Name, sess.cfg.GCP.Location, sess.version)
+	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version)
 	if err != nil {
 		sess.ag.Reset()
 		sess.dates = sessionDates{Start: time.Now()}
@@ -528,7 +528,7 @@ func (sess *liveSession) clear() string {
 	if sess.cfg.MCP.Enabled {
 		extra.WriteString(sess.reconnectMCP(false))
 	}
-	sess.sink.SessionStart(sess.cfg.Model.Name, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients))
 	sess.sessionStartHooks("clear")
 	return render()
 }
@@ -552,7 +552,7 @@ func (sess *liveSession) turn(ctx context.Context, input string, out func(string
 func (sess *liveSession) slash(input string, ld loaded, md models, as assembled) (output string, isErr bool, quit bool) {
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,
 		as.reloads,
-		func() string { return usageReport(sess.ag, md.tally, sess.cfg.Model.Name, md.riskModel) },
+		func() string { return usageReport(sess.ag, md.tally, sess.cfg.Uses.Main.Model, md.riskModel) },
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)
 }

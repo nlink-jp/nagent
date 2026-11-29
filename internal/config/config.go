@@ -4,6 +4,8 @@
 package config
 
 import (
+	"github.com/nlink-jp/nagent/internal/backend"
+
 	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/pathid"
 	"regexp"
@@ -20,23 +22,33 @@ import (
 
 // Config is the nagent configuration.
 type Config struct {
-	GCP       GCPConfig       `toml:"gcp"`
-	Model     ModelConfig     `toml:"model"`
-	Sandbox   SandboxConfig   `toml:"sandbox"`
-	Agent     AgentConfig     `toml:"agent"`
-	MCP       MCPConfig       `toml:"mcp"`
-	TUI       TUIConfig       `toml:"tui"`
-	Telemetry TelemetryConfig `toml:"telemetry"`
-	Approval  ApprovalConfig  `toml:"approval"`
-	Hooks     HooksConfig     `toml:"hooks"`
+	// Backend holds the [backend.<name>] profiles and Model the
+	// [model.<use>] tables (design §2.1). Uses is their resolved
+	// assignment, filled by LoadWithOverrides (internal/backend).
+	Backend   map[string]BackendConfig `toml:"backend"`
+	Model     ModelConfig              `toml:"model"`
+	Sandbox   SandboxConfig            `toml:"sandbox"`
+	Agent     AgentConfig              `toml:"agent"`
+	MCP       MCPConfig                `toml:"mcp"`
+	TUI       TUIConfig                `toml:"tui"`
+	Telemetry TelemetryConfig          `toml:"telemetry"`
+	Approval  ApprovalConfig           `toml:"approval"`
+	Hooks     HooksConfig              `toml:"hooks"`
 	// Directories are the operator's added roots (gem-agent ADR-0099 §3).
 	Directories DirectoriesConfig `toml:"directories"`
 
 	// Sources records where each setting's effective value came from,
-	// keyed by its TOML path ("model.name"). Four precedence layers with
+	// keyed by its TOML path ("model.main.name"). Four precedence layers with
 	// nothing on screen is a design that assumes the operator remembers
 	// them; /settings shows this instead (gem-agent ADR-0009).
 	Sources map[string]string `toml:"-"`
+
+	// Uses is the resolved assignment of profiles to the four uses.
+	Uses backend.Assignment `toml:"-"`
+
+	// Notes are facts startup reports and nothing else does: an
+	// environment variable that was set but did not apply (design §2.4).
+	Notes []string `toml:"-"`
 }
 
 // Provenance values used in Sources.
@@ -268,7 +280,7 @@ func (d DiagramConfig) Files() (font, bold string) {
 // cloned repository must not be able to enable it or redirect it.
 type TelemetryConfig struct {
 	Enabled bool `toml:"enabled"`
-	// Backend: "gcp" (default — Cloud Logging in the [gcp] project via
+	// Backend: "gcp" (default — Cloud Logging in main's Vertex AI project via
 	// the same ADC as Vertex), "otlp-grpc", or "otlp-http".
 	Backend  string `toml:"backend"`
 	Endpoint string `toml:"endpoint"` // otlp-* only
@@ -317,28 +329,13 @@ type MCPConfig struct {
 // (gem-agent ADR-0083) rather than all at once.
 func (m MCPConfig) OnRequest() bool { return m.Advertise == "on-request" }
 
-// GCPConfig identifies the Vertex AI project.
-type GCPConfig struct {
+// BackendConfig is one [backend.<name>] table (design §2.1). Which items
+// apply depends on Kind; an item of the other kind is a startup error.
+type BackendConfig struct {
+	Kind string `toml:"kind"`
+	// kind = "vertex".
 	Project  string `toml:"project"`
 	Location string `toml:"location"`
-	// Bucket, when set, routes audio/video attachments through this
-	// GCS bucket as gs:// URIs (gem-agent ADR-0027). Empty = inline media only,
-	// under the inline size cap.
-	Bucket string `toml:"bucket"`
-}
-
-// ModelConfig selects the Gemini model. The name is always config-driven —
-// Gemini model IDs churn (2.5 retires 2026-10), so there is no built-in
-// default and hardcoding one anywhere else is a bug.
-type ModelConfig struct {
-	Name string `toml:"name"`
-	// ContextWindow overrides the context window size shown in the TUI
-	// footer. 0 (default) auto-detects from the model metadata.
-	ContextWindow int `toml:"context_window"`
-	// Summary names the lightweight model used by the summarize_file
-	// tool (gem-agent ADR-0014). Empty means the main model: the context saving
-	// does not depend on the model being cheaper.
-	Summary string `toml:"summary"`
 	// Safety selects the configurable content-filter thresholds:
 	// "default" (the provider's own), "relaxed" (block only high-
 	// confidence hits), or "off". Security work trips the dangerous-
@@ -346,83 +343,69 @@ type ModelConfig struct {
 	// explicit rather than silent — and some filters cannot be turned
 	// off at any setting.
 	Safety string `toml:"safety"`
-	// Thinking sets the thinking level for main-model calls (gem-agent ADR-0025,
-	// gem-agent ADR-0118): "minimal", "low", "medium", "high", or "xhigh". Empty
-	// means the model's own default; which levels a model takes is the
-	// API's call. The summary model is unaffected.
+	// Bucket, when set, routes audio/video attachments through this
+	// GCS bucket as gs:// URIs (gem-agent ADR-0027). Empty = inline media
+	// only, under the inline size cap.
+	Bucket string `toml:"bucket"`
+	// kind = "openai".
+	Provider string `toml:"provider"`
+	BaseURL  string `toml:"base_url"`
+	APIKey   string `toml:"api_key"`
+	Trace    string `toml:"trace"`
+}
+
+// UseTable is one [model.<use>] table. The model name is always
+// config-driven — model IDs churn, so there is no built-in default and
+// hardcoding one anywhere else is a bug.
+type UseTable struct {
+	Backend  string `toml:"backend"`
+	Name     string `toml:"name"`
 	Thinking string `toml:"thinking"`
-	// Risk names the model the model tier runs on — the risk
-	// evaluation and the progress review (gem-agent ADR-0082). Empty means the
-	// main model.
-	Risk string `toml:"risk"`
-	// RiskThinking sets the model tier's thinking level, in Thinking's
-	// vocabulary. Empty means the model's own default once the slot is
-	// named, and the main level while it is not (gem-agent ADR-0082 §2): a slot
-	// never inherits the main dial, and the slot exists as soon as
-	// either key is set.
-	RiskThinking string `toml:"risk_thinking"`
-	// Librarian names the model that answers find_tools (gem-agent ADR-0083 §2):
-	// a judgment over server-authored text, like the model tier's.
-	// Empty means the backend the model tier resolves to.
-	Librarian string `toml:"librarian"`
-	// LibrarianThinking is that slot's level, in Thinking's vocabulary
-	// and with RiskThinking's semantics.
-	LibrarianThinking string `toml:"librarian_thinking"`
+	// ContextWindow overrides the context window size shown in the TUI
+	// footer. 0 (default) auto-detects from the model metadata.
+	ContextWindow int `toml:"context_window"`
 }
 
-// LibrarianSlot reports whether the librarian runs on a slot of its
-// own (gem-agent ADR-0083 §2): either key set. When false it rides the model
-// tier's backend, whatever that resolves to.
-func (m ModelConfig) LibrarianSlot() bool {
-	return m.Librarian != "" || m.LibrarianThinking != ""
+// ModelConfig holds the four [model.<use>] tables: the main model, the
+// model tier (risk evaluation and progress review, gem-agent ADR-0082),
+// the summary model of summarize_file and web_fetch (gem-agent ADR-0014),
+// and the find_tools librarian (gem-agent ADR-0083). How an unwritten use
+// resolves is internal/backend's.
+type ModelConfig struct {
+	Main      UseTable `toml:"main"`
+	Risk      UseTable `toml:"risk"`
+	Summary   UseTable `toml:"summary"`
+	Librarian UseTable `toml:"librarian"`
 }
 
-// LibrarianModel is the model the librarian bills against when it has
-// a slot: the named one, or the main model for a level-only slot.
-func (m ModelConfig) LibrarianModel() string {
-	if m.Librarian != "" {
-		return m.Librarian
+func (m ModelConfig) table(p backend.Purpose) *UseTable {
+	switch p {
+	case backend.Risk:
+		return &m.Risk
+	case backend.Summary:
+		return &m.Summary
+	case backend.Librarian:
+		return &m.Librarian
 	}
-	return m.Name
-}
-
-// RiskSlot reports whether the model tier runs on a slot of its own:
-// either [model].risk or [model].risk_thinking is set (gem-agent ADR-0082 §2).
-// When false, the tier rides the main backend as it always did.
-func (m ModelConfig) RiskSlot() bool {
-	return m.Risk != "" || m.RiskThinking != ""
-}
-
-// RiskModel is the model the model tier bills against: the slot's
-// model, or the main model while the slot is unset or names no model.
-func (m ModelConfig) RiskModel() string {
-	if m.Risk != "" {
-		return m.Risk
-	}
-	return m.Name
+	return &m.Main
 }
 
 // thinkingLevels are the words a thinking-level key accepts, lowest
 // first (gem-agent ADR-0025, gem-agent ADR-0118). Which of them a model takes is the API's
 // call, so there is no table of models here.
-var thinkingLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
+//
+// The list lives in internal/backend, which also knows the one kind-
+// specific word ("none", kind=openai only — design §2.3).
 
 // ThinkingLevels returns the accepted level words, lowest first. The
 // predicate, the validation errors, and the words /thinking and the
 // /settings row take all come from this one list.
-func ThinkingLevels() []string { return slices.Clone(thinkingLevels) }
+func ThinkingLevels() []string { return backend.ThinkingLevels() }
 
-// ValidThinking reports whether s is an accepted thinking-level value:
-// one of ThinkingLevels, or empty for the model's own default.
-func ValidThinking(s string) bool {
-	return s == "" || slices.Contains(thinkingLevels, s)
-}
-
-// thinkingError is the startup error for a level key holding a word
-// outside the list; it names the key and every word it would take.
-func thinkingError(key, got string) error {
-	return fmt.Errorf("%s must be one of %s (got %q; empty means the model default)", key, strings.Join(thinkingLevels, ", "), got)
-}
+// ValidThinking reports whether s is an accepted thinking-level value on a
+// profile of kind k: one of ThinkingLevels (or "none" on kind=openai), or
+// empty for the model's own default.
+func ValidThinking(k backend.Kind, s string) bool { return backend.ValidThinking(k, s) }
 
 // SandboxConfig controls the sandbox-exec wrapper for shell_exec.
 type SandboxConfig struct {
@@ -541,16 +524,6 @@ func DefaultPath() (string, error) {
 
 func defaults() Config {
 	return Config{
-		// "global": Vertex AI serves the Gemini 3 family (nagent's
-		// target, RFP §3) from the global endpoint and the "us" / "eu"
-		// multi-regions ("eu" per the Vertex model page); single
-		// regions such as us-central1 404 them
-		// (measured 2026-08 with gemini-3-flash-preview and
-		// gemini-3.7-flash, re-measured 2026-09-04 with gemini-3.8-flash:
-		// global and "us" answer, us-central1 404s). Gemini 2.5 users
-		// set a regional location.
-		GCP:       GCPConfig{Location: "global"},
-		Model:     ModelConfig{Safety: "default"},
 		Sandbox:   SandboxConfig{Enabled: true, ScratchCaches: map[string]string{"GOCACHE": "go-build"}},
 		Approval:  ApprovalConfig{PinTrustedFiles: true},
 		Agent:     AgentConfig{MaxTurns: 50, ShellTimeoutSec: 120, AutoCompact: true, CompactAtPct: 80},
@@ -564,7 +537,7 @@ func defaults() Config {
 // precedence order: flags > NAGENT_* > GOOGLE_CLOUD_* > file > defaults.
 type Overrides struct {
 	Model string
-	// Thinking overrides [model].thinking for this run. The literal
+	// Thinking overrides [model.main].thinking for this run. The literal
 	// "default" clears a configured level back to the model default —
 	// the empty string already means "flag not given", so clearing
 	// needs its own word.
@@ -617,6 +590,13 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 				cfg.note(key, FromFile)
 			}
 		}
+		for name := range cfg.Backend {
+			for _, field := range backendFields {
+				if md.IsDefined("backend", name, field) {
+					cfg.note("backend."+name+"."+field, FromFile)
+				}
+			}
+		}
 		if unknown != nil {
 			undecoded := unknown.Keys
 			keys := make([]string, len(undecoded))
@@ -629,19 +609,20 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
+	cfg.applyProfileDefaults()
 	applyEnv(&cfg)
 
 	if ov.Model != "" {
-		cfg.Model.Name = ov.Model
-		cfg.note("model.name", FromFlag)
+		cfg.Model.Main.Name = ov.Model
+		cfg.note("model.main.name", FromFlag)
 	}
 	if ov.Thinking != "" {
 		if ov.Thinking == "default" {
-			cfg.Model.Thinking = ""
+			cfg.Model.Main.Thinking = ""
 		} else {
-			cfg.Model.Thinking = ov.Thinking
+			cfg.Model.Main.Thinking = ov.Thinking
 		}
-		cfg.note("model.thinking", FromFlag)
+		cfg.note("model.main.thinking", FromFlag)
 	}
 	switch ov.MCP {
 	case "":
@@ -675,35 +656,152 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
+	uses, err := backend.Resolve(cfg.profiles(), map[backend.Purpose]backend.UseConfig{
+		backend.Main:      cfg.Model.Main.useConfig(),
+		backend.Risk:      cfg.Model.Risk.useConfig(),
+		backend.Summary:   cfg.Model.Summary.useConfig(),
+		backend.Librarian: cfg.Model.Librarian.useConfig(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	cfg.Uses = uses
+	if err := cfg.validateUses(); err != nil {
+		return nil, err
+	}
 	return &cfg, nil
 }
 
-// applyEnv applies the org-standard precedence: NAGENT_<FIELD> beats
-// GOOGLE_CLOUD_<FIELD>, which beats the file value.
-func applyEnv(cfg *Config) {
-	for _, e := range []struct {
-		env, key string
-		set      func(string)
-	}{
-		{"GOOGLE_CLOUD_PROJECT", "gcp.project", func(v string) { cfg.GCP.Project = v }},
-		{"GOOGLE_CLOUD_LOCATION", "gcp.location", func(v string) { cfg.GCP.Location = v }},
-		{"NAGENT_PROJECT", "gcp.project", func(v string) { cfg.GCP.Project = v }},
-		{"NAGENT_LOCATION", "gcp.location", func(v string) { cfg.GCP.Location = v }},
-		{"NAGENT_MODEL", "model.name", func(v string) { cfg.Model.Name = v }},
-	} {
-		if v := os.Getenv(e.env); v != "" {
-			e.set(v)
-			cfg.note(e.key, FromEnv+":"+e.env)
+func (u UseTable) useConfig() backend.UseConfig {
+	return backend.UseConfig{Backend: u.Backend, Name: u.Name, Thinking: u.Thinking, ContextWindow: u.ContextWindow}
+}
+
+// backendFields are the keys a [backend.<name>] table may set, for
+// provenance and for the per-kind check.
+var backendFields = []string{"kind", "project", "location", "safety", "bucket", "provider", "base_url", "api_key", "trace"}
+
+// implicitProfile is the profile name an environment-only Vertex AI
+// configuration gets (design §2.2): gem-agent started with NAGENT_PROJECT
+// and NAGENT_MODEL alone, and nagent keeps that working.
+const implicitProfile = "default"
+
+// applyProfileDefaults fills each profile's defaults by kind. "global":
+// Vertex AI serves the Gemini 3 and 4 families from the global endpoint
+// and the "us" / "eu" multi-regions; single regions such as us-central1
+// 404 them (measured 2026-08 with gemini-3-flash-preview and
+// gemini-3.7-flash, re-measured 2026-09-04 with gemini-3.8-flash).
+// Gemini 2.5 users set a regional location. An explicit empty value is
+// left empty and refused by validate, so it does not read as the default.
+func (c *Config) applyProfileDefaults() {
+	for name, b := range c.Backend {
+		if b.Kind == string(backend.Vertex) {
+			if c.Source("backend."+name+".location") == FromDefault && b.Location == "" {
+				b.Location = "global"
+			}
+			if c.Source("backend."+name+".safety") == FromDefault && b.Safety == "" {
+				b.Safety = "default"
+			}
+		}
+		c.Backend[name] = b
+	}
+}
+
+// mainProfileName is the profile main resolves to before validation, for
+// the environment overrides: the named one, or the only one. Empty when
+// it cannot be told yet (validation reports why).
+func (c *Config) mainProfileName() string {
+	if c.Model.Main.Backend != "" {
+		return c.Model.Main.Backend
+	}
+	if len(c.Backend) == 1 {
+		for name := range c.Backend {
+			return name
 		}
 	}
+	return ""
+}
+
+// profiles converts the tables for internal/backend.
+func (c *Config) profiles() map[string]backend.Profile {
+	out := map[string]backend.Profile{}
+	for name, b := range c.Backend {
+		out[name] = backend.Profile{
+			Name: name, Kind: backend.Kind(b.Kind),
+			Project: b.Project, Location: b.Location, Safety: b.Safety, Bucket: b.Bucket,
+			Provider: b.Provider, BaseURL: b.BaseURL, APIKey: b.APIKey, Trace: b.Trace,
+		}
+	}
+	return out
+}
+
+// applyEnv applies the org-standard precedence: NAGENT_<FIELD> beats
+// GOOGLE_CLOUD_<FIELD>, which beats the file value (design §2.4). The
+// backend variables set main's profile, and only when its kind is the one
+// they belong to; a variable that does not apply is reported in Notes.
+// With no profile at all, a Vertex AI project in the environment makes an
+// implicit kind=vertex profile, so an environment-only configuration
+// works as it did in gem-agent.
+func applyEnv(cfg *Config) {
+	if v := os.Getenv("NAGENT_MODEL"); v != "" {
+		cfg.Model.Main.Name = v
+		cfg.note("model.main.name", FromEnv+":NAGENT_MODEL")
+	}
+	project := firstEnv("NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT")
+	if len(cfg.Backend) == 0 && project != "" {
+		cfg.Backend = map[string]BackendConfig{implicitProfile: {Kind: string(backend.Vertex), Location: "global", Safety: "default"}}
+	}
+	name := cfg.mainProfileName()
+	b, ok := cfg.Backend[name]
+	for _, e := range []struct {
+		env, field string
+		kind       backend.Kind
+		set        func(*BackendConfig, string)
+	}{
+		{"GOOGLE_CLOUD_PROJECT", "project", backend.Vertex, func(b *BackendConfig, v string) { b.Project = v }},
+		{"GOOGLE_CLOUD_LOCATION", "location", backend.Vertex, func(b *BackendConfig, v string) { b.Location = v }},
+		{"NAGENT_PROJECT", "project", backend.Vertex, func(b *BackendConfig, v string) { b.Project = v }},
+		{"NAGENT_LOCATION", "location", backend.Vertex, func(b *BackendConfig, v string) { b.Location = v }},
+		{"NAGENT_PROVIDER", "provider", backend.OpenAI, func(b *BackendConfig, v string) { b.Provider = v }},
+		{"NAGENT_BASE_URL", "base_url", backend.OpenAI, func(b *BackendConfig, v string) { b.BaseURL = v }},
+		{"NAGENT_API_KEY", "api_key", backend.OpenAI, func(b *BackendConfig, v string) { b.APIKey = v }},
+		{"NAGENT_LLM_TRACE", "trace", backend.OpenAI, func(b *BackendConfig, v string) { b.Trace = v }},
+	} {
+		v := os.Getenv(e.env)
+		if v == "" {
+			continue
+		}
+		if !ok || b.Kind != string(e.kind) {
+			what := "no main profile could be told"
+			if ok {
+				what = fmt.Sprintf("main's profile %q is kind=%s", name, b.Kind)
+			}
+			cfg.Notes = append(cfg.Notes, fmt.Sprintf("%s is set but not used: it sets a kind=%s profile, and %s", e.env, e.kind, what))
+			continue
+		}
+		e.set(&b, v)
+		cfg.note("backend."+name+"."+e.field, FromEnv+":"+e.env)
+	}
+	if ok {
+		cfg.Backend[name] = b
+	}
+}
+
+func firstEnv(names ...string) string {
+	out := ""
+	for _, n := range names {
+		if v := os.Getenv(n); v != "" {
+			out = v
+		}
+	}
+	return out
 }
 
 // trackedKeys are the settings /settings displays with provenance.
 var trackedKeys = []string{
-	"gcp.project", "gcp.location",
-	"model.name", "model.context_window", "model.safety", "model.summary",
-	"model.thinking", "model.risk", "model.risk_thinking",
-	"model.librarian", "model.librarian_thinking", "gcp.bucket",
+	"model.main.backend", "model.main.name", "model.main.thinking", "model.main.context_window",
+	"model.risk.backend", "model.risk.name", "model.risk.thinking",
+	"model.summary.backend", "model.summary.name", "model.summary.thinking",
+	"model.librarian.backend", "model.librarian.name", "model.librarian.thinking",
 	"sandbox.enabled", "sandbox.read_lane_deny_exec", "sandbox.read_lane_prompts",
 	"sandbox.scratch_caches",
 	"approval.pin_trusted_files",
@@ -762,15 +860,8 @@ func (c *Config) validate() error {
 			return fmt.Errorf("hooks.user_prompt_submit[%d]: timeout_sec must be >= 0", i)
 		}
 	}
-	var missing []string
-	if c.GCP.Project == "" {
-		missing = append(missing, "[gcp].project (or NAGENT_PROJECT / GOOGLE_CLOUD_PROJECT)")
-	}
-	if c.Model.Name == "" {
-		missing = append(missing, "[model].name (or NAGENT_MODEL)")
-	}
-	if len(missing) > 0 {
-		return fmt.Errorf("missing required config: %s", strings.Join(missing, "; "))
+	if err := c.validateProfiles(); err != nil {
+		return err
 	}
 	if c.Agent.MaxTurns <= 0 {
 		return fmt.Errorf("[agent].max_turns must be positive")
@@ -789,25 +880,11 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("[mcp].advertise must be all or on-request (got %q)", c.MCP.Advertise)
 	}
-	if !ValidThinking(c.Model.LibrarianThinking) {
-		return thinkingError("[model].librarian_thinking", c.Model.LibrarianThinking)
-	}
 	// Below ~10% compaction would fire constantly and summarise nothing
 	// useful; at 100% it would fire after the request that already
 	// failed, which is too late to help.
 	if c.Agent.CompactAtPct < 10 || c.Agent.CompactAtPct > 99 {
 		return fmt.Errorf("[agent].compact_at_pct must be between 10 and 99 (got %d)", c.Agent.CompactAtPct)
-	}
-	if !ValidThinking(c.Model.Thinking) {
-		return thinkingError("[model].thinking", c.Model.Thinking)
-	}
-	if !ValidThinking(c.Model.RiskThinking) {
-		return thinkingError("[model].risk_thinking", c.Model.RiskThinking)
-	}
-	switch c.Model.Safety {
-	case "default", "relaxed", "off":
-	default:
-		return fmt.Errorf("[model].safety must be default, relaxed, or off (got %q)", c.Model.Safety)
 	}
 	switch c.TUI.Theme {
 	case "auto", "dark", "light", "plain":
@@ -829,17 +906,10 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("[tui].notify must be bell, osc9, or off (got %q)", c.TUI.Notify)
 	}
-	// An explicit `location = ""` in the file overwrites the default
-	// and used to surface as a backend-shaped error far from its cause
-	// (review round 2) — the exact failure the strict decode exists to
-	// prevent.
-	if c.GCP.Location == "" {
-		return fmt.Errorf("[gcp].location must not be empty — \"global\" is the default; delete the key to use it")
-	}
 	if c.Telemetry.Enabled {
 		switch c.Telemetry.Backend {
 		case "", "gcp":
-			// Cloud Logging rides [gcp].project, already required.
+			// Cloud Logging rides main's Vertex AI project (validateUses).
 			if c.Telemetry.HeadersFile != "" {
 				return fmt.Errorf("[telemetry].headers_file applies to the otlp backends; the gcp backend authenticates via ADC")
 			}
@@ -851,8 +921,69 @@ func (c *Config) validate() error {
 			return fmt.Errorf("[telemetry].backend must be gcp, otlp-grpc, or otlp-http (got %q)", c.Telemetry.Backend)
 		}
 	}
-	if c.Model.ContextWindow < 0 {
-		return fmt.Errorf("[model].context_window must not be negative")
+	for _, p := range backend.Purposes() {
+		if c.Model.table(p).ContextWindow < 0 {
+			return fmt.Errorf("[model.%s].context_window must not be negative", p)
+		}
+	}
+	return nil
+}
+
+// validateProfiles checks each [backend.<name>] table against its kind.
+func (c *Config) validateProfiles() error {
+	names := make([]string, 0, len(c.Backend))
+	for name := range c.Backend {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		b := c.Backend[name]
+		key := "[backend." + name + "]"
+		set := map[string]string{
+			"project": b.Project, "location": b.Location, "safety": b.Safety, "bucket": b.Bucket,
+			"provider": b.Provider, "base_url": b.BaseURL, "api_key": b.APIKey, "trace": b.Trace,
+		}
+		var other []string
+		switch backend.Kind(b.Kind) {
+		case backend.Vertex:
+			other = []string{"provider", "base_url", "api_key", "trace"}
+			if b.Project == "" {
+				return fmt.Errorf("missing required config: %s.project (or NAGENT_PROJECT / GOOGLE_CLOUD_PROJECT)", key)
+			}
+			// An explicit `location = ""` in the file used to surface as
+			// a backend-shaped error far from its cause (gem-agent review
+			// round 2) — the exact failure the strict decode exists to
+			// prevent.
+			if b.Location == "" {
+				return fmt.Errorf("%s.location must not be empty — \"global\" is the default; delete the key to use it", key)
+			}
+			switch b.Safety {
+			case "default", "relaxed", "off":
+			default:
+				return fmt.Errorf("%s.safety must be default, relaxed, or off (got %q)", key, b.Safety)
+			}
+		case backend.OpenAI:
+			other = []string{"project", "location", "safety", "bucket"}
+		case "":
+			return fmt.Errorf("%s.kind is required: \"vertex\" or \"openai\"", key)
+		default:
+			return fmt.Errorf("%s.kind must be vertex or openai (got %q)", key, b.Kind)
+		}
+		for _, f := range other {
+			if set[f] != "" && c.Source("backend."+name+"."+f) != FromDefault {
+				return fmt.Errorf("%s.%s does not apply to a kind=%s profile", key, f, b.Kind)
+			}
+		}
+	}
+	return nil
+}
+
+// validateUses checks what depends on the resolved assignment.
+func (c *Config) validateUses() error {
+	if c.Telemetry.Enabled && (c.Telemetry.Backend == "" || c.Telemetry.Backend == "gcp") {
+		if c.Uses.Main.Profile.Kind != backend.Vertex {
+			return fmt.Errorf("[telemetry].backend = \"gcp\" sends to Cloud Logging in main's Vertex AI project, and main's profile %q is kind=%s", c.Uses.Main.Profile.Name, c.Uses.Main.Profile.Kind)
+		}
 	}
 	return nil
 }

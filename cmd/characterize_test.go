@@ -20,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"io"
 	"os"
 	"os/exec"
@@ -31,7 +32,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/statedir"
 )
@@ -69,11 +69,11 @@ func runCharacterizeChild() int {
 		return 2
 	}
 	rec := &scriptRecorder{path: os.Getenv(charRecordEnv)}
-	newModelClient = func(_ context.Context, cfg *config.Config) (modelClient, error) {
+	newModelClient = func(_ context.Context, use backend.Use, _ bool) (modelClient, error) {
 		if os.Getenv(charFailEnv) != "" {
 			return nil, errors.New("the scripted model refuses to start")
 		}
-		return &scriptedModel{script: script, rec: rec, model: cfg.Model.Name}, nil
+		return &scriptedModel{script: script, rec: rec, model: use.Model}, nil
 	}
 	if path := os.Getenv(charExitEnv); path != "" {
 		cleanupTrace = func(name string) {
@@ -252,11 +252,12 @@ func newCharEnvWith(t *testing.T, extra string) charEnv {
 		filepath.Join(e.project, "notes.txt"):                             "first line\nsecond line\n",
 		filepath.Join(e.project, ".mcp.json"):                             "{\"mcpServers\": {}}\n",
 		filepath.Join(e.project, ".claude", "skills", "demo", "SKILL.md"): "---\nname: demo\ndescription: A demonstration skill.\n---\n\nSay hello.\n",
-		e.config: fmt.Sprintf(`[gcp]
+		e.config: fmt.Sprintf(`[backend.gemini]
+kind = "vertex"
 project = "characterize-project"
 location = "global"
 
-[model]
+[model.main]
 name = "scripted-main"
 
 [sandbox]

@@ -24,11 +24,11 @@ func TestExampleConfigLoads(t *testing.T) {
 	// The template must be complete enough to start from: every field a
 	// user is expected to fill has a value, and the documented defaults
 	// match the built-in ones.
-	if cfg.GCP.Project == "" || cfg.Model.Name == "" {
+	if cfg.Uses.Main.Profile.Project == "" || cfg.Uses.Main.Model == "" {
 		t.Errorf("template should carry placeholder project/model: %+v", cfg)
 	}
-	if cfg.GCP.Location != "global" {
-		t.Errorf("template location = %q, want global (the Gemini 3 default; single regions 404 it)", cfg.GCP.Location)
+	if cfg.Uses.Main.Profile.Location != "global" {
+		t.Errorf("template location = %q, want global (the Gemini 3 default; single regions 404 it)", cfg.Uses.Main.Profile.Location)
 	}
 	def := defaults()
 	if cfg.Sandbox.Enabled != def.Sandbox.Enabled ||

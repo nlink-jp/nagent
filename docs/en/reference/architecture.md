@@ -12,6 +12,7 @@ One binary, one process, one conversation. `main.go` hands off to
 ```
 cmd/            flags, config load, project resolution, wiring, REPL/TUI
   |-- internal/config      strict-decode TOML + env/flag precedence
+  |-- internal/backend     backend profiles and the four uses they are assigned to (pure)
   |-- internal/llm         Backend interface + Vertex AI Gemini (stream observer)
   |-- internal/tools       the eleven file/shell/calendar built-ins + Register
   |-- internal/agent       the turn loop, approval dispatch, compaction
@@ -279,7 +280,7 @@ machine-owned file that wins collisions with hand-written `config.toml`
 ## Context
 
 The status line shows occupancy against the model's input window — from
-`[model].context_window` if set, else model metadata, else the 1M family
+`[model.main].context_window` if set, else model metadata, else the 1M family
 estimate marked `~` (Vertex does not report `inputTokenLimit`). The same
 value drives auto-compaction, which is why it is resolved in every mode
 including `-p`.
@@ -331,7 +332,7 @@ added or changed at `/clear` and exit (`persistent_changes`).
 Telemetry (gem-agent ADR-0035) is the one outbound channel: with
 `[telemetry].enabled`, audit events — sessions, tool calls with
 outcomes, approval decisions, token usage — export to Cloud Logging of
-the `[gcp]` project (default) or to an OTLP collector. Metadata only,
+main's Vertex AI project (default) or to an OTLP collector. Metadata only,
 and only the operator's global config can enable it or aim it; a
 project file structurally cannot. Events from the file-search child
 agent carry an `agent` label. Export failures warn once and never

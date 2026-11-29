@@ -24,6 +24,10 @@ import (
 type Facts struct {
 	Version string
 	Model   string
+	// Uses are the per-use assignment lines (design §2.5): which profile,
+	// kind, model and thinking level each use resolved to. Nothing else
+	// says this before the first turn; /settings says it on request.
+	Uses []string
 	// Instructions are the agent-facing files discovered on disk, as
 	// the operator would name them. Nothing else lists these.
 	Instructions []string
@@ -56,6 +60,9 @@ type Facts struct {
 // closest to the prompt.
 func Lines(f Facts) []string {
 	out := []string{fmt.Sprintf("nagent %s — %s", f.Version, f.Model)}
+	for _, u := range f.Uses {
+		out = append(out, "uses "+u)
+	}
 	if len(f.Instructions) > 0 {
 		out = append(out, "instructions: "+strings.Join(f.Instructions, ", "))
 	}

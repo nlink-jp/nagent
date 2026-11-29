@@ -136,7 +136,7 @@ type thinkingSetting struct {
 
 // The keys the 400 hint can name.
 const (
-	mainThinkingKey = "[model].thinking"
+	mainThinkingKey = "[model.main].thinking"
 	liveThinkingKey = "/thinking"
 )
 
@@ -226,7 +226,7 @@ func (v *Vertex) Model() string { return v.model }
 
 // WithModel returns a backend on the same client (same project,
 // location, credentials, safety policy) addressing a different model —
-// the [model].summary slot (gem-agent ADR-0014). Model choice is per-call in the
+// the [model.summary] slot (gem-agent ADR-0014). Model choice is per-call in the
 // API, so this is a name, not a second connection.
 func (v *Vertex) WithModel(name string) *Vertex {
 	// The thinking level is deliberately NOT inherited (gem-agent ADR-0025 §2):
@@ -245,7 +245,7 @@ func (v *Vertex) WithModel(name string) *Vertex {
 
 // WithThinking returns a copy of this backend at the given thinking
 // level ("" = the model's own default) — a slot's level, such as
-// [model].risk_thinking (gem-agent ADR-0082 §2-3). key is the config key that set
+// [model.risk].thinking (gem-agent ADR-0082 §2-3). key is the config key that set
 // it: the 400 hint names it, and the librarian's slot has a key of its
 // own (it named the risk slot's). Composes with WithModel: the receiver
 // is not changed, so the main backend keeps the operator's dial.
@@ -264,7 +264,7 @@ func thinkingHint(err error, t thinkingSetting) error {
 	case liveThinkingKey:
 		return fmt.Errorf("%w (note: /thinking set the level to %q, which this model may not support — try /thinking default)", err, t.level)
 	case mainThinkingKey:
-		return fmt.Errorf("%w (note: thinking level %q may not be supported by this model — /thinking default, or change [model].thinking / --thinking)", err, t.level)
+		return fmt.Errorf("%w (note: thinking level %q may not be supported by this model — /thinking default, or change [model.main].thinking / --thinking)", err, t.level)
 	}
 	return fmt.Errorf("%w (note: %s = %q — this model may not support that level; unset it or pick another)", err, t.key, t.level)
 }

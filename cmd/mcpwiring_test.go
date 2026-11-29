@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 	"testing"
 
@@ -52,13 +53,14 @@ func TestLibrarianLanguage(t *testing.T) {
 
 // /settings rows say what an unset value means (gem-agent ADR-0009).
 func TestLibrarianAndPreloadLabels(t *testing.T) {
-	if got := librarianModelLabel(config.ModelConfig{}); got != "(model tier)" {
+	unset := backend.Use{Purpose: backend.Librarian, Follows: backend.Risk}
+	if got := useModelLabel(unset); got != "(same as risk)" {
 		t.Errorf("unset librarian = %q", got)
 	}
-	if got := librarianThinkingLabel(config.ModelConfig{}); got != "(follows the model tier)" {
+	if got := useThinkingLabel(unset); got != "(follows risk)" {
 		t.Errorf("unset level, no slot = %q", got)
 	}
-	if got := librarianThinkingLabel(config.ModelConfig{Librarian: "judge"}); got != "(model default)" {
+	if got := useThinkingLabel(backend.Use{Purpose: backend.Librarian, Model: "judge", Own: true}); got != "(model default)" {
 		t.Errorf("unset level with a slot = %q", got)
 	}
 	if got := preloadLabel(nil); got != "(none)" {

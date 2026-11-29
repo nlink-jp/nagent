@@ -10,7 +10,7 @@ import (
 func writeLibCfg(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("[gcp]\nproject = \"p\"\n[model]\nname = \"m\"\n"+body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte("[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"+body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -58,43 +58,48 @@ func TestAdvertiseRejectsUnknownValue(t *testing.T) {
 	}
 }
 
-// gem-agent ADR-0083 §2: the librarian slot follows gem-agent ADR-0082's table.
+// gem-agent ADR-0083 §2: the librarian slot follows gem-agent ADR-0082's
+// table, and an unwritten librarian rides the model tier.
 func TestLibrarianSlotSemantics(t *testing.T) {
 	cases := []struct {
-		name, lib, thinking string
-		slot                bool
-		model               string
+		name, body string
+		slot       bool
+		model      string
 	}{
-		{"unset/unset rides the tier", "", "", false, "main"},
-		{"model only", "judge", "", true, "judge"},
-		{"model and level", "judge", "low", true, "judge"},
-		{"level only puts the main name on a slot", "", "low", true, "main"},
+		{"unset rides the tier", "", false, "m"},
+		{"unset rides a tier slot", "[model.risk]\nname = \"tier\"\n", false, "tier"},
+		{"model only", "[model.librarian]\nname = \"judge\"\n", true, "judge"},
+		{"model and level", "[model.librarian]\nname = \"judge\"\nthinking = \"low\"\n", true, "judge"},
+		{"level only puts the main name on a slot", "[model.risk]\nname = \"tier\"\n[model.librarian]\nthinking = \"low\"\n", true, "m"},
 	}
 	for _, c := range cases {
-		m := ModelConfig{Name: "main", Librarian: c.lib, LibrarianThinking: c.thinking}
-		if got := m.LibrarianSlot(); got != c.slot {
-			t.Errorf("%s: LibrarianSlot() = %v, want %v", c.name, got, c.slot)
+		cfg, err := LoadWithOverrides(writeLibCfg(t, c.body), Overrides{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
 		}
-		if got := m.LibrarianModel(); got != c.model {
-			t.Errorf("%s: LibrarianModel() = %q, want %q", c.name, got, c.model)
+		if got := cfg.Uses.Librarian.Own; got != c.slot {
+			t.Errorf("%s: librarian Own = %v, want %v", c.name, got, c.slot)
+		}
+		if got := cfg.Uses.Librarian.Model; got != c.model {
+			t.Errorf("%s: librarian model = %q, want %q", c.name, got, c.model)
 		}
 	}
 }
 
 func TestLibrarianKeysLoadAndValidate(t *testing.T) {
-	cfg, err := LoadWithOverrides(writeLibCfg(t, "librarian = \"judge\"\nlibrarian_thinking = \"low\"\n"), Overrides{})
+	cfg, err := LoadWithOverrides(writeLibCfg(t, "[model.librarian]\nname = \"judge\"\nthinking = \"low\"\n"), Overrides{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model.Librarian != "judge" || cfg.Model.LibrarianThinking != "low" {
-		t.Errorf("loaded librarian=%q librarian_thinking=%q", cfg.Model.Librarian, cfg.Model.LibrarianThinking)
+	if cfg.Model.Librarian.Name != "judge" || cfg.Model.Librarian.Thinking != "low" {
+		t.Errorf("loaded librarian=%+v", cfg.Model.Librarian)
 	}
-	for _, key := range []string{"model.librarian", "model.librarian_thinking"} {
+	for _, key := range []string{"model.librarian.name", "model.librarian.thinking"} {
 		if cfg.Source(key) != FromFile {
 			t.Errorf("provenance of %s = %v, want file", key, cfg.Source(key))
 		}
 	}
-	if _, err := LoadWithOverrides(writeLibCfg(t, "librarian_thinking = \"turbo\"\n"), Overrides{}); err == nil || !strings.Contains(err.Error(), "librarian_thinking") {
-		t.Errorf("invalid librarian_thinking loaded without a naming error: %v", err)
+	if _, err := LoadWithOverrides(writeLibCfg(t, "[model.librarian]\nthinking = \"turbo\"\n"), Overrides{}); err == nil || !strings.Contains(err.Error(), "[model.librarian].thinking") {
+		t.Errorf("invalid [model.librarian].thinking loaded without a naming error: %v", err)
 	}
 }

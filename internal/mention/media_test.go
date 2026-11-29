@@ -58,7 +58,7 @@ func TestMediaInlineCapWithoutBucket(t *testing.T) {
 	big := filepath.Join(dir, "b.mp4")
 	_ = os.WriteFile(big, fakeWAV(8192), 0o644)
 	_, problems = Expand(context.Background(), "@b.mp4", dir, "", lim)
-	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "[gcp].bucket") {
+	if len(problems) != 1 || !strings.Contains(problems[0].Reason, "bucket in main's [backend.<name>] table") {
 		t.Errorf("oversize refusal must name the bucket remedy: %v", problems)
 	}
 }

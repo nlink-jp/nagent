@@ -39,10 +39,11 @@ func ansiWidth(s string) int { return ansi.StringWidth(s) }
 func appConfig(flavor string) (string, error) {
 	switch flavor {
 	case "nagent":
-		return `[gcp]
+		return `[backend.gemini]
+kind = "vertex"
 project = "resizeprobe-placeholder"
 location = "global"
-[model]
+[model.main]
 name = "` + sentinelModel + `"
 [mcp]
 enabled = false

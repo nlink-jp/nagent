@@ -187,7 +187,7 @@ func TestGrantKeysSkillsByDirectoryEntry(t *testing.T) {
 func TestTrustReport(t *testing.T) {
 	_, pf, policyPath, proj := pinFixture(t)
 	cfgPath := filepath.Join(filepath.Dir(policyPath), "config.toml")
-	if err := os.WriteFile(cfgPath, []byte("[gcp]\nproject = \"p\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	untrusted := t.TempDir()

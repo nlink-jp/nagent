@@ -211,19 +211,22 @@ nagent は、あなたの Google アカウントの権限で Vertex AI を呼び
 ```sh
 mkdir -p ~/.config/nagent
 cat > ~/.config/nagent/config.toml <<'EOF'
-[gcp]
+[backend.gemini]
+kind     = "vertex"
 project  = "your-project-id"
 location = "global"
 
-[model]
+[model.main]
 name = "gemini-3.8-flash"
 EOF
 ```
 
-- `[gcp].project` は、Vertex AI を呼ぶ Google Cloud プロジェクトの ID です。
-- `[gcp].location` は、モデルを呼ぶ場所です。`global` のままで構いません
-  （[15.2](#152-gcp--接続先)）。
-- `[model].name` は、使うモデルの ID です。上は例で、Vertex AI のモデル一覧に
+- `[backend.gemini]` は、バックエンドのプロファイル（モデルにつなぐ先）です。
+  `gemini` は自分で付ける名前で、`kind = "vertex"` は Vertex AI であることを表します。
+- `project` は、Vertex AI を呼ぶ Google Cloud プロジェクトの ID です。
+- `location` は、モデルを呼ぶ場所です。`global` のままで構いません
+  （[15.2](#152-backendname--接続先)）。
+- `[model.main].name` は、使うモデルの ID です。上は例で、Vertex AI のモデル一覧に
   ある Gemini のモデル ID を書きます。
 
 すべての項目に説明を付けたひな形が、リポジトリの
@@ -247,7 +250,7 @@ nagent -p "1 から 10 までの合計は？"
 |---|---|
 | `could not find default credentials` | 認証情報がありません。[2.3](#23-google-cloud-の準備をする) の 3 を実行します |
 | 権限が無いというエラー（`PERMISSION_DENIED`） | アカウントに `roles/aiplatform.user` が無いか、Vertex AI API が無効です |
-| モデルが見つからないというエラー（404） | `[model].name` が違うか、`[gcp].location` がそのモデルを提供していません（[15.2](#152-gcp--接続先)） |
+| モデルが見つからないというエラー（404） | `[model.main].name` が違うか、`[backend.<name>].location` がそのモデルを提供していません（[15.2](#152-backendname--接続先)） |
 | 設定ファイルの項目名を示すエラー | 項目名の打ち間違いです。示された名前を直します |
 
 ほかの症状は[付録 F](#付録-f-困ったとき)にあります。
@@ -778,8 +781,8 @@ mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 > @clip.mp4 この動画で何が起きているか説明して
 ```
 
-- 設定に `[gcp].bucket` が無いときは、15 MB までのファイルをそのまま送ります。
-- `[gcp].bucket` に Cloud Storage のバケット名を設定すると、ファイルを
+- 設定に `[backend.<name>].bucket` が無いときは、15 MB までのファイルをそのまま送ります。
+- `[backend.<name>].bucket` に Cloud Storage のバケット名を設定すると、ファイルを
   バケットに置いて、その場所だけをモデルに伝えます。大きなファイルを
   扱うとき、また同じファイルについて何度もやり取りするときは、こちらが
   向いています。nagent はバケットに置いたファイルを消しません。
@@ -1213,7 +1216,7 @@ ON の間は、ステータスバーに `⚡auto` と出ます。
   `"always"` にしてください。
 - **審査にも費用が掛かります。** 審査のたびにモデルを呼ぶので、その分の
   トークンを使います。`/usage` に内訳が出ます。審査に使うモデルは
-  `[model].risk` で別に指定できます（[15.3](#153-model--モデル)）。
+  `[model.risk]` で別に指定できます（[15.3](#153-modeluse--モデル)）。
 - **サンドボックスは、自動承認モードでも変わらず効いています。**
 
 ### 7.4 リスクルールで判断を寄せる
@@ -2426,27 +2429,42 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 
 以下の表で「既定」とあるのは、何も書かなかったときの値です。
 
-### 15.2 [gcp] — 接続先
+### 15.2 [backend.<name>] — 接続先
+
+バックエンドのプロファイルは、つなぐ先のサーバを名指します。`<name>` は自分で
+付けます。プロファイルが 1 つならどの用途もそれを使い、2 つ以上あるときは
+`[model.main].backend` で main のものを選びます。
 
 | 項目 | 既定 | 内容 |
 |---|---|---|
-| `project` | （必須） | Vertex AI を呼ぶ Google Cloud プロジェクトの ID |
-| `location` | `global` | モデルを呼ぶ場所。Gemini 3 系は `global`、`us`、`eu` のどれかです。`us-central1` のような 1 つの地域を指定すると、モデルが見つからないエラーになります。データの置き場所に決まりがあるときは `us` か `eu` にします |
-| `bucket` | （なし） | 音声と動画を置く Cloud Storage のバケット名（[5.4](#54-音声と動画を渡す)） |
+| `kind` | （必須） | Vertex AI（Gemini）なら `vertex`、OpenAI 互換のサーバなら `openai` |
+| `project` | （`vertex` では必須） | Vertex AI を呼ぶ Google Cloud プロジェクトの ID |
+| `location` | `global` | モデルを呼ぶ場所（`vertex`）。Gemini 3 系と 4 系は `global`、`us`、`eu` のどれかです。`us-central1` のような 1 つの地域を指定すると、モデルが見つからないエラーになります。データの置き場所に決まりがあるときは `us` か `eu` にします |
+| `safety` | `default` | Vertex AI の内容フィルタの強さ（`vertex`）。`default`、`relaxed`、`off`（[付録 F](#付録-f-困ったとき)） |
+| `bucket` | （なし） | 音声と動画を置く Cloud Storage のバケット名（`vertex`。main のプロファイルのものを使います — [5.4](#54-音声と動画を渡す)） |
 
-### 15.3 [model] — モデル
+もう一方の kind の項目を書くと、起動時のエラーになります。
+
+### 15.3 [model.<use>] — モデル
+
+4 つの用途が、それぞれモデルを名指します。`[model.main]`（話しかけるモデル）、
+`[model.risk]`（自動承認の審査、作業が長引いたときの評価、読み取り専用の監視）、
+`[model.summary]`（ファイルの要約と Web ページの取得）、`[model.librarian]`
+（`find_tools` でツールを選ぶ — [12.5](#125-ツールが多いとき)）です。どの表も
+同じ項目を取ります。
 
 | 項目 | 既定 | 内容 |
 |---|---|---|
-| `name` | （必須） | 使うモデルの ID |
-| `thinking` | （モデルの既定） | モデルが考える深さ。`minimal`、`low`、`medium`、`high`、`xhigh`。使える値はモデルによって違います |
-| `summary` | （`name` と同じ） | ファイルの要約と Web ページの取得に使う、軽いモデル |
-| `risk` | （`name` と同じ） | 自動承認の審査、作業が長引いたときの評価、読み取り専用の監視に使うモデル |
-| `risk_thinking` | （`risk` も `risk_thinking` も書いていないときは `thinking` と同じ。どちらかを書いたら、そのモデルの既定） | 上のモデルの、考える深さ |
-| `librarian` | （`risk` と同じ） | `find_tools` でツールを選ぶモデル（[12.5](#125-ツールが多いとき)） |
-| `librarian_thinking` | （`librarian` も `librarian_thinking` も書いていないときは `risk` のモデルと同じ深さ。どちらかを書いたら、そのモデルの既定。`librarian_thinking` だけを書くと、`name` のモデルを使います） | 上のモデルの、考える深さ |
-| `context_window` | （自動） | モデルが一度に扱える大きさ（トークン）。普通は書きません |
-| `safety` | `default` | Vertex AI の内容フィルタの強さ。`default`、`relaxed`、`off`（[付録 F](#付録-f-困ったとき)） |
+| `name` | （`main` では必須） | 使うモデルの ID |
+| `backend` | （main のプロファイル） | その用途が使うプロファイル。main と kind の違うプロファイルにするときは、`name` も書きます |
+| `thinking` | （モデルの既定） | モデルが考える深さ。`minimal`、`low`、`medium`、`high`、`xhigh`。`openai` のプロファイルでは `none` も使えます。使える値はモデルによって違います |
+| `context_window` | （自動） | モデルが一度に扱える大きさ（トークン。`main` のもの）。普通は書きません |
+
+main 以外の用途で何も書かなかったものは、main と同じもの（同じプロファイル、
+モデル、考える深さ）を使います。librarian は risk と同じものを使います。どれか
+1 つでも項目を書くと、その用途は専用の枠になります。書かなかった項目は main の
+値を使いますが、`thinking` だけはそのモデルの既定になります。各用途が何に
+割り当たったかは `/settings` で見られ、起動時の表示にも出ます。
 
 **考える深さをその場で変える。** `--thinking <値>` で、その起動だけ
 変えられます。セッションの途中では、`/thinking <値>` で変えられます
@@ -2558,9 +2576,9 @@ UV_CACHE_DIR  = "uv"
 
 | 設定 | 環境変数 |
 |---|---|
-| `[gcp].project` | `NAGENT_PROJECT`。無ければ `GOOGLE_CLOUD_PROJECT` |
-| `[gcp].location` | `NAGENT_LOCATION`。無ければ `GOOGLE_CLOUD_LOCATION` |
-| `[model].name` | `NAGENT_MODEL` |
+| `[backend.<name>].project` | `NAGENT_PROJECT`。無ければ `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` | `NAGENT_LOCATION`。無ければ `GOOGLE_CLOUD_LOCATION` |
+| `[model.main].name` | `NAGENT_MODEL` |
 
 ほかの環境変数は[付録 E](#付録-e-環境変数)にあります。
 
@@ -2638,7 +2656,7 @@ nagent は、何が実行されたかの記録を、外部のログの仕組み�
 enabled = true
 ```
 
-これだけで、`[gcp].project` のプロジェクトの Cloud Logging に送ります。
+これだけで、`[backend.<name>].project` のプロジェクトの Cloud Logging に送ります。
 Vertex AI と同じ認証を使うので、追加の仕組みは要りません。
 
 - Cloud Logging API（`logging.googleapis.com`）を有効にし、アカウントに
@@ -2972,9 +2990,9 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 
 | 変数 | 内容 |
 |---|---|
-| `NAGENT_PROJECT`、`GOOGLE_CLOUD_PROJECT` | `[gcp].project` |
-| `NAGENT_LOCATION`、`GOOGLE_CLOUD_LOCATION` | `[gcp].location` |
-| `NAGENT_MODEL` | `[model].name` |
+| `NAGENT_PROJECT`、`GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION`、`GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_MODEL` | `[model.main].name` |
 | `NAGENT_STATE_DIR` | 記録と状態の置き場所を変える（試験用） |
 | `NAGENT_MCP_STDERR` | `1` にすると、MCP サーバーのエラー出力をターミナルに出す |
 | `GOOGLE_APPLICATION_CREDENTIALS` | 認証情報のファイル（Google の認証の標準の変数） |
@@ -3017,9 +3035,9 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | 長い間、何も返ってこない | 会話が長いときは、数分掛かることがあります。経過時間が進んでいれば動いています。待てないときは Ctrl+C で止めます |
 | `リトライ … (429)` が続く | Vertex AI の利用量の上限に当たっています。しばらく待つか、Google Cloud の割り当てを確かめます |
 | 「接続が切れました」と出た | 何か送れば、続きから再開します |
-| 「コンテンツフィルタが応答を遮断しました」と出た | Vertex AI の内容フィルタが働きました。1 回だけ自動でやり直します。フィルタの判定は毎回同じではないので、やり直しで通ることがよくあります。続くときは、依頼を絞るか、`/clear` で大きな文書を会話から外します。`[model].safety` で緩められる種類のフィルタもありますが、緩められないものもあります |
+| 「コンテンツフィルタが応答を遮断しました」と出た | Vertex AI の内容フィルタが働きました。1 回だけ自動でやり直します。フィルタの判定は毎回同じではないので、やり直しで通ることがよくあります。続くときは、依頼を絞るか、`/clear` で大きな文書を会話から外します。`[backend.<name>].safety` で緩められる種類のフィルタもありますが、緩められないものもあります |
 | 「応答が生成途中で打ち切られました」と出た | 答えが長すぎました。「続きを」と頼むか、依頼を分けます |
-| モデルが見つからない（404） | `[model].name` と `[gcp].location` の組み合わせを確かめます（[15.2](#152-gcp--接続先)） |
+| モデルが見つからない（404） | `[model.main].name` と `[backend.<name>].location` の組み合わせを確かめます（[15.2](#152-backendname--接続先)） |
 | 前に読んだファイルの内容を、モデルが間違える | 会話が圧縮されたかもしれません（[8.4](#84-長い会話と圧縮)）。読み直させるか、`/clear` で始め直します |
 
 ### 入力と画面

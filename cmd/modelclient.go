@@ -2,8 +2,9 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 )
 
@@ -40,13 +41,37 @@ func (v vertexClient) WithThinking(level, key string) modelClient {
 	return vertexClient{v.Vertex.WithThinking(level, key)}
 }
 
-// newModelClient builds the session's model client. It is the one seam
-// the startup has for a test (gem-agent ADR-0124 §2.2): the characterization tests
-// replace it with a scripted model and nothing else.
-var newModelClient = func(ctx context.Context, cfg *config.Config) (modelClient, error) {
-	v, err := llm.NewVertex(ctx, cfg.GCP.Project, cfg.GCP.Location, cfg.Model.Name, cfg.Model.Safety, cfg.Model.Thinking, cfg.TUI.ShowThoughts)
-	if err != nil {
-		return nil, err
+// newModelClient builds the client one use runs on, from its resolved
+// profile (internal/backend). It is the one seam the startup has for a
+// test (gem-agent ADR-0124 §2.2): the characterization tests replace it
+// with a scripted model and nothing else.
+var newModelClient = func(ctx context.Context, use backend.Use, showThoughts bool) (modelClient, error) {
+	switch use.Profile.Kind {
+	case backend.Vertex:
+		p := use.Profile
+		v, err := llm.NewVertex(ctx, p.Project, p.Location, use.Model, p.Safety, use.Thinking, showThoughts)
+		if err != nil {
+			return nil, err
+		}
+		return vertexClient{v}, nil
+	default:
+		return nil, fmt.Errorf("profile %q is kind=%s, which this build cannot reach yet (development plan, Phase 2 step 4)", use.Profile.Name, use.Profile.Kind)
 	}
-	return vertexClient{v}, nil
+}
+
+// slotClient is the client of a use with a slot of its own (design §2.2).
+// On main's profile it is derived from main's client, as gem-agent derives
+// its slots (WithModel resets the thinking dial, the thoughts and the
+// observer; WithThinking then gives the slot its own level — gem-agent
+// ADR-0082 §3). On another profile it is a client of its own, put through
+// the same two calls so it carries the same resets and the slot's key.
+func slotClient(ctx context.Context, main modelClient, mainUse, use backend.Use, key string) (modelClient, error) {
+	if use.Profile.Name == mainUse.Profile.Name {
+		return main.WithModel(use.Model).WithThinking(use.Thinking, key), nil
+	}
+	c, err := newModelClient(ctx, use, false)
+	if err != nil {
+		return nil, fmt.Errorf("[model.%s] on profile %q: %w", use.Purpose, use.Profile.Name, err)
+	}
+	return c.WithModel(use.Model).WithThinking(use.Thinking, key), nil
 }

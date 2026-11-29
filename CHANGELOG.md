@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
   `nagent`, `NAGENT_` and `.nagent.toml`. The write lane and the file tools
   keep protecting `.gem-agent.toml` and `.lagent.toml` too, since the older
   runtimes may open the same projects.
+- Backend profiles: `[backend.<name>]` (kind `vertex` or `openai`) and the
+  four uses `[model.main]`, `[model.risk]`, `[model.summary]` and
+  `[model.librarian]`, replacing `[gcp]` and `[model]`. A use with nothing
+  written is the same as main (the librarian: the same as risk); anything
+  written gives it a slot of its own (gem-agent's rule). The banner lists
+  what each use resolved to, `/settings` shows every profile and use with
+  where its values came from, and startup notes an environment variable that
+  did not apply and risk evaluation assigned to a kind=openai profile.
+  kind=openai is accepted in the configuration and reached from step 4.
 - The RFP, architecture, detailed design and development plan (English and
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).

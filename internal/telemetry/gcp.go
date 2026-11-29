@@ -12,7 +12,7 @@ import (
 )
 
 // gcpExporter writes audit events straight into Cloud Logging of the
-// operator's [gcp] project — the natural default backend (gem-agent ADR-0035
+// operator's main Vertex AI project — the natural default backend (gem-agent ADR-0035
 // §2a): the tool already authenticates there via ADC for Vertex, so
 // the audit trail lands next to the model that produced it with zero
 // collector infrastructure.
@@ -26,7 +26,7 @@ const logName = "nagent"
 
 func newGCPExporter(ctx context.Context, project, version, sessionID, projectDir string) (sdklog.Exporter, error) {
 	if project == "" {
-		return nil, fmt.Errorf("telemetry backend gcp needs [gcp].project")
+		return nil, fmt.Errorf("telemetry backend gcp needs main's Vertex AI project")
 	}
 	client, err := logging.NewClient(ctx, project)
 	if err != nil {
