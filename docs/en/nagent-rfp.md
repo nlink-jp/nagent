@@ -1,0 +1,260 @@
+# RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
+
+> Generated: 2026-11-30
+> Status: Approved (2026-11-30)
+> Name: nagent (the operator's decision, 2026-11-29)
+> Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
+
+## 1. Problem Statement
+
+nlink-jp has two agent runtimes with the same design: gem-agent, which runs on Vertex AI Gemini, and lagent, which runs on local LLMs. Each repository holds its own copy of the safety layers, the tools and the loop. A fix in one has been ported to the other by hand, and a single missed port is a vulnerability as it stands. Adding autonomous execution, which finds tasks continuously and solves them, would need a third copy.
+
+nagent merges the two into one agent runtime that is a superset of both. It handles cloud and local LLMs from one command. Once it matches both in function, the two older runtimes can be archived. On top of that comes a fully autonomous mode. The fully autonomous mode is not an agent used as a tool. It is a digital worker that stays resident, finds its own work and carries it through by runbooks.
+
+Its users are the operators of gem-agent and lagent: the maintainer, and a third party who uses gem-agent heavily.
+
+### Measurements (2026-11-29, gem-agent 97eb24f, lagent 8c9ad65)
+
+**Code overlap**: the non-test code under `internal/` was compared with comments and blank lines removed and the product names normalised.
+
+| Group | Packages | What was measured |
+|---|---|---|
+| Identical | approve, bounded, ignore, inert, instructions, mcpfilter, pathid, policy, repl, statedir, termimg, trustpin, workdir | 13 packages, about 2,500 lines, not one line different |
+| Nearly identical | sandbox, mcp, skills, session, risk, hooks, memory, diagram, banner | sandbox differs in 67 of 1,164 lines, mcp in 15 of 460 |
+| Diverged | agent, llm, tools, config, tui, uitext, mention | agent differs in 1,311 of 2,256 lines, and llm is a different backend |
+| gem-agent only | telemetry, docext, mediastore, riskbook | — |
+
+**The cost of porting by hand**: 48 of lagent's 56 ADRs refer to a gem-agent ADR. At least 9 were opened as ports of a gem-agent ADR (lagent ADR-0024, 0025, 0026, 0029, 0030, 0038, 0048, 0054, 0055).
+
+**The operator-facing surface**: the two are almost the same shape, and most of the difference sits in the backend configuration.
+
+| Surface | Contents |
+|---|---|
+| Flags | 19 shared (including `--version`). gem-agent only: `--auto-read-only`, `--thinking`. Corrected from the coverage table on 2026-11-30 (first written as "16 shared, lagent only `--version`"; cobra gives both runtimes `--version`) |
+| Subcommands | Shared: clean, sessions, trust, workdirs. lagent only: version |
+| Configuration sections | 9 shared. gem-agent only: `[gcp]`, `[telemetry]`. lagent only: `[llm]` |
+| Built-in tools | Mostly shared. gem-agent only: `datetime`, `read_document`, `summarize_file` and others |
+
+**Differences in behaviour**: agentkit's design listed every difference in scope A (the safety layers and the rest), and an independent pass checked it. Behaviour differs in judging credential reads, judging the credential status of a write path, handling JSON from a hook that is not a verdict, handling hooks that inject context, and more. lagent is the stricter side in some of these. There are also tests with the same name and different bodies: 23 in scope A alone (the design builds the full list by script). These are the material for the Phase 1 settlement table (§3).
+
+## 2. Functional Specification
+
+### Commands / API Surface
+
+**Interactive and one-shot use** (Phase 2):
+
+- The union of gem-agent's and lagent's operator-facing surfaces, under the same names:
+  - Flags (`-p`, `--auto`, `--allow`, `--read-only`, `--continue`, `--resume` and the rest)
+  - Subcommands (clean, sessions, trust, workdirs; version exists only in lagent, and in gem-agent `gem-agent version` is sent to the model as the first message; corrected from the coverage table on 2026-11-30)
+  - Slash commands (22 in the union, counting `/quit` and `/exit` as one; the "20" first written was one side's count; corrected from the coverage table on 2026-11-30)
+  - The TUI, `!` for running a shell command directly, `@` for attachments
+- The only addition is `nagent import`. It copies gem-agent's or lagent's configuration, memory, trust pins, approval policies and risk rules to nagent's locations, once. It never writes to the old directories. Old transcripts stay where they are and are not resumed by nagent.
+
+**Fully autonomous mode (the digital worker)** (Phase 3):
+
+- **Resident**: nagent runs as a resident process. Restarting it after a crash is left to launchd (a LaunchAgent). The operator reads its state and stops it with `nagent worker status|pause|resume|stop`. Stopping works from any state.
+- **Scheduler and triggers**:
+  - Time triggers: wake at set times or intervals.
+  - State triggers: for example, run the "idle runbook" when the LLM goes idle, or start a task session when the ledger reaches a given state.
+  - Discovery triggers: run the discovery runbook periodically.
+  - Which trigger starts what is declared inside the runbook set.
+- **The runbook set**: dedicated Markdown files in one directory, holding the discovery runbook, the idle runbook and one runbook per kind of task. Each runbook declares, at its head, its trigger, the tools it allows, its budget, its completion criteria and its stop conditions. The runtime enforces those declarations. The discovery sources are whatever the discovery runbook defines.
+- **Sessions**: each task runs in a new session of its own, with no context carried over from the previous task. Discovery runs read-only.
+- **Multi-view risk evaluation at intake**:
+  - What a discovered task says is screened by several evaluators with different viewpoints before it enters the ledger.
+  - The five default viewpoints are: detecting injection; whether the task fits the runbooks' scope; whether it takes information out or sends it outside; whether it has irreversible results; and whether the source and the requester can be trusted.
+  - They combine as "one rejection rejects".
+  - The main axis is the same model given different prompts and personas. Each evaluator may name its own backend profile, but by default they all use the same model. A different model is added only when measurement on attack examples shows several viewpoints failing together on the same example.
+  - The evaluation prompt puts its defensive frame first and passes the text under review nonce-wrapped.
+  - The operator may add viewpoints in the runbook set. Whether a default viewpoint can be removed is decided in the design.
+- **Evaluation during execution**: each call during execution is evaluated by the approval ladder carried over from the existing runtimes (the rule tier and the model tier). A high-risk call is refused, in the shape of gem-agent ADR-0053, where no human present means deny.
+- **Data and instructions kept apart**: even a task that passed screening reaches its task session only as data. Only runbooks are treated as instructions.
+- **Cost and stopping**:
+  - A daily budget is required. The worker does not start with a runbook set that has none.
+  - When refusals or failures keep coming, the worker stops itself (a circuit breaker).
+  - Stops and refusals are notified. A notification only informs; it controls nothing.
+
+### Input / Output
+
+- Interactive input and output stay as both runtimes have them today: the TUI, `-p` to standard output, piped input treated as data, JSONL transcripts and usage records.
+- The transcript and usage-record formats build on gem-agent's current ones, so that tools that read them, such as gem-usage-lens and agent-report, can read nagent's with a small adjustment.
+- The fully autonomous mode keeps a ledger (tasks, their states, attempts and reasons) and an intake-evaluation record (each evaluator's verdict and reason).
+
+### Telemetry
+
+- **Three destinations**: OTLP and Cloud Logging, both carried over from gem-agent, and a **local log**, newly added at the operator's request (2026-11-30).
+- **The local log is not the transcript**: a transcript is the full record of a conversation, one per session. The local log is a machine-wide, time-ordered record of events, used to follow what happened when across sessions.
+- **Metadata only**: all three destinations get events of the same shape. Prompts, model responses, file contents and thoughts are never written (the rule of gem-agent ADR-0035, carried over). The local log follows the same rule.
+- **Where and how the local log is kept**:
+  - JSONL under `~/.local/state/nagent/telemetry/`, mode 0600.
+  - One file per day, with a size cap and a retention period.
+  - On by default.
+  - A failed write never stops the runtime. Dropped records are counted and shown, carrying over the rule that telemetry must never hurt the runtime.
+- **More events**:
+  - Phase 2: the events both runtimes have today, plus which backend and which model each use went to, which tier of the approval ladder decided, and what `nagent import` copied.
+  - Phase 3:
+    - A trigger fired (its kind and its runbook)
+    - The result of a discovery (a count)
+    - Intake evaluation (each evaluator's verdict code and name; the reason text stays in the evaluation record)
+    - A change of state in the ledger
+    - A task session's start, its end and the reason it ended
+    - Budget spent and remaining
+    - Circuit breaks and stops
+    - Notifications sent
+- The full list of events and their fields is decided in the Phase 1 detailed design.
+
+### Configuration
+
+- The machine configuration is `~/.config/nagent/config.toml`, the project configuration is `.nagent.toml`, the environment-variable prefix is `NAGENT_`, and state lives in `~/.local/state/nagent`.
+- **Backend profiles**: defined as `[backend.<name>]`, of kind `vertex` or `openai` (OpenAI-compatible). The main model, risk evaluation, summarisation and the tool librarian each name the profile they use. One left unset follows gem-agent's assignment rule (risk evaluation and summarisation use the same as the main model, the tool librarian the same as risk evaluation; corrected in the 2026-11-30 design to match gem-agent's actual rule). nagent never switches silently to another backend. Which use runs on which backend is shown at startup and in `/settings`.
+- The built-in web tools (`web_search`, `web_fetch`) are available only on a Vertex profile. On an OpenAI-compatible profile they are supplied through MCP (brave-search, web-fetch), as with lagent today.
+- A project's AGENTS.md, CLAUDE.md, `.mcp.json` and skills are read in Claude Code's formats as they are.
+- The location of the runbook set is given in the fully autonomous mode's startup configuration.
+- `[telemetry]` decides which destinations are enabled, along with the local log's size cap and retention period.
+
+### External Dependencies
+
+- Vertex AI (the genai SDK)
+- GCS (relaying attachments; optional)
+- Cloud Logging or OTLP (audit; optional)
+- OpenAI-compatible servers (LM Studio, Ollama, mlx-serve)
+- MCP servers (those the operator registers)
+- Go dependencies carried over: nlink-jp/mcp, toml, nlk and mermaid-render, charmbracelet (the TUI), and OpenTelemetry. charmbracelet is community-made, but both runtimes already use it, so it is not a new dependency. It is pinned by the hashes in go.sum.
+
+## 3. Design Decisions
+
+- **Go**: so that both runtimes' code can be moved over and used.
+- **One module in a new repository**: `nlink-jp/nagent`. Shared code lives under `internal/` and is not published as a library. A safety fix then reaches every use in one commit and one release. With a library whose users raise its version, a missed version bump remains a path for a fix not to arrive.
+- **The contents are moved, not rewritten**: in Phase 2, gem-agent's and lagent's code is moved over and used, and no new features go in. Only the structure is rebuilt: product-specific values are renamed to `nagent`, and the backend is chosen by profile.
+- **Differences settle on gem-agent** (the operator's decision, 2026-11-29):
+  - Phase 1 lists every difference in a settlement table.
+  - Where lagent is the stricter side, the table states that it loosens.
+  - A feature that only one side has, and that does not change the other's results, goes in (the product is a superset).
+- **Past decisions that change** (nagent's ADRs give the reasons; amending the older runtimes' records is each repository's own work):
+  - gem-agent's "one binary, one backend". lagent ADR-0001 rejected adding an OpenAI-compatible backend to gem-agent for this reason.
+  - lagent ADR-0001's "no shared library". Its revisit condition (lagent promoted, and the duplication's cost measurable) has been met.
+  - "No built-in scheduler", decided in the gem-agent autonomy proposals (2026-10-30). A scheduler and triggers are essential to a digital worker (the operator's decision).
+- **No "local-only guarantee" requirement**: what makes lagent "local" is only its LLM backend; it does not restrict network access (the operator's correction). What remains is never switching a use's backend silently, and showing which one each use runs on.
+- **Where control lives**: in the fully autonomous mode, the control that matters most is the permission of the credentials handed to MCP. No "has the permission but may not use it" mechanism is built on the tool side. The runtime decides whether a call may run and whether it needs approval.
+- **What it complements and replaces**: it replaces gem-agent and lagent. It uses nlink-jp's MCP servers as they are.
+- **Out of scope**:
+  - Linux and WSL (gem-agent ADR-0115: creating a file that does not exist yet cannot be refused by name)
+  - GUI
+  - RAG and vector memory, data analysis (carried over from gem-agent's out-of-scope list)
+  - New features in Phase 2 (the exception is the telemetry local log and the added events; §4)
+  - Resuming old transcripts
+
+## 4. Development Plan
+
+### Phase 1: Design
+
+- Write the architecture, the detailed design and the development plan (English and Japanese).
+- **The coverage table**: list both runtimes' operator-facing surfaces mechanically from the code. That covers flags, subcommands, slash commands, configuration keys, environment variables, tools, the hook contracts, and the fields of transcripts and usage records. Each row gets nagent's counterpart, or "dropped on purpose" with a reason and the operator's approval.
+- **The settlement table**: every difference in behaviour, including what agentkit's verification found:
+  - Handling JSON from a hook that is not a verdict (for some inputs gem-agent blocks and lagent lets the call through; gem-agent's behaviour is specified in gem-agent ADR-0044)
+  - Handling hooks that inject context
+  - The tests with the same name and different bodies (23 in scope A alone; the full list is built by script)
+  - That a tool's "does it mutate" judgment is made per call
+- For Phase 3, this design goes only as far as the boundaries and the types. Each step's detailed design is added at the start of that step and approved.
+- An independent pass checks the design against this RFP, and the design is approved before scaffolding or any code.
+
+### Phase 2: Core (reaching functional parity)
+
+- Move both runtimes' code over. Build backend profiles, `nagent import` and the display of each use's backend.
+- Add the telemetry local log and Phase 2's events. This is an exception to "no new features in Phase 2" (the operator's request): confirming parity by real use needs a record that spans sessions.
+- Completion criteria:
+  - Every row of the coverage table is filled.
+  - Both runtimes' existing tests pass in nagent. The characterization tests (gem-agent's `cmd/characterize_test.go` and lagent's counterpart) pass on both a Vertex and an OpenAI-compatible profile.
+  - The operator has used it in earnest and judges that it can take the old runtimes' place.
+- At the end of this phase come the decisions on promotion to cli-series and on archiving the two older runtimes. Carrying out the archiving is their own work ("Dependencies" below).
+
+### Phase 3: Features (the digital worker)
+
+Four steps. Each step begins by adding its detailed design and getting it approved, and each step's release is preceded by an independent pass.
+
+1. **Resident process, scheduler and triggers**: the step begins by measuring on real hardware how launchd, sleep, TCC and the keychain behave (§7).
+2. **The runbook set and the ledger**: fix the format of a runbook's head declarations, and have the runtime enforce them. Build the ledger and the mechanism that starts a new session for each task.
+3. **Multi-view intake evaluation**: build the per-viewpoint evaluators and how they combine. Build a test corpus of attack examples, and choose the evaluators' model by measurement. Small no-thinking models are not candidates (measured in gem-agent: one approved a write outside the project made through MCP).
+4. **Budget, circuit breaker and notifications**
+
+Each step adds its own telemetry events (§2 Telemetry) in the same step.
+
+### Phase 4: Release
+
+- Write the README (English and Japanese), AGENTS.md and CHANGELOG.
+- Write the migration guide (`nagent import`, the configuration mapping, what happens to old transcripts).
+- Plan the notice to the third-party user (the organization's breaking-change process: operator confirmation → compatibility plan → implementation).
+- Sign and notarize; publish to the Homebrew tap, the umbrella, the org profile and the site catalogue; feed back to knowledge (part of the release checklist).
+
+### Points of independent verification
+
+- When the Phase 1 design is settled
+- Before each release (once over the whole diff, once more over the diff of the fixes; ADR-029)
+- When each Phase 3 step's added detailed design is settled
+
+### Dependencies (other repositories' decisions, not phases of this plan)
+
+Under ADR-025, nagent's work changes no other repository. The following go ahead as their owners' work, through an issue or the operator's decision.
+
+- **gem-agent and lagent**: archiving, the migration notice, and amending their records (gem-agent's charter, lagent ADR-0001). Safety fixes during development continue as their own work; nagent keeps a list of which of their fixes it has taken in.
+- **gem-usage-lens and agent-report**: reading nagent's transcripts and usage records.
+- **`.github`**: whether the organization keeps its own record (an ADR).
+
+## 5. Required API Scopes / Permissions
+
+| Use | Permission | Required when |
+|---|---|---|
+| Gemini on Vertex AI | `roles/aiplatform.user` | a Vertex profile is used |
+| Audit logs to Cloud Logging | `roles/logging.logWriter` | only when enabled |
+| Relaying attachments through GCS | writing and reading objects in the bucket (the role is fixed in the design) | only when `[gcp] bucket` is set |
+| OpenAI-compatible servers | none (the server's API key if it needs one) | a local profile is used |
+| MCP servers | each server's own credentials, which nagent does not hold | — |
+
+In the fully autonomous mode, the credentials handed to MCP carry no permission the runbooks do not need. The README shows how to set out the permissions each runbook needs.
+
+## 6. Series Placement
+
+Series: lab-series (promoted to cli-series after Phase 2 is complete and the runtime has been used in earnest)
+Reason: until it reaches parity, it grows without the stability contract the runtimes it replaces carry. gem-agent and lagent both began in lab-series and were promoted to cli-series. Promotion brings the stability contract on the operator-facing surface.
+
+## 7. External Platform Constraints
+
+- **macOS (arm64) only**: the sandbox depends on `sandbox-exec` (Seatbelt). Apple marks it deprecated, and both runtimes have measured that it works on the current OS.
+- **Vertex AI**:
+  - The Gemini 3 and 4 families are served only from `global` and the `us` and `eu` multi-regions; a single region returns 404.
+  - 429 (rate limiting) can be returned.
+  - The safety filter can block legitimate security material.
+  - Gemini 4 bills output over 32K even when it times out.
+  - Some models rise in price from 2026-12. The fully autonomous mode keeps calling the LLM, which is why a budget is required.
+  - Claude on Vertex had a quota of 0 as of 2026-10-03 and could not be used (the reason clagent was stopped). This is also why evaluators of different model families are not the main axis.
+- **Local LLMs**: prompt processing is slow, and the effective context is shorter than advertised. A cache miss makes for a long silence.
+- **Resident process (launchd)**:
+  - A LaunchAgent runs only while the user is logged in, and stops when the Mac sleeps.
+  - If a permission prompt for a protected folder (TCC) appears while nobody is there, no one can answer it and the worker stalls.
+  - The keychain is usable only while the user is logged in.
+  - These are measured on real hardware at the start of Phase 3 step 1, before the design (ADR-023).
+
+---
+
+## Discussion Log
+
+1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
+2. **The shared-library proposal (agentkit)**: the operator proposed extracting the shared part as a shared module, including lagent. Measuring the code overlap supported the proposal. The agentkit RFP was written and approved. On rereading the rules before the design, I noticed that its plan listed other repositories' changes (drafting an organization ADR, the migrations, a check-org check) as its own phases. That violates ADR-025, so it was corrected.
+3. **The v1.0.0 joint-development proposal**: the operator proposed developing gem-agent v1.0.0 and lagent v1.0.0 together and swapping them in after testing. I answered that building them in one repository was the strongest form of it.
+4. **Defining a new product**: the operator pointed out that, if the two are merged and rebuilt, calling the result v1 means little. The proposal was to redefine it as a new product that is a superset of both, and to archive the two older runtimes once it matches them. This was adopted and agentkit was withdrawn. agentkit's measurements (code overlap, the settlement table, the list of product-specific values, the classification of archtest rules) and the 16 findings of its independent pass are carried into this RFP.
+5. **Name and shape**: nagent, one command (the operator's decision).
+6. **Withdrawing the "local-only guarantee"**: I put forward, as the most important requirement, a runtime-enforced guarantee that a local-only project never reaches the cloud. The operator pointed out that lagent is "local" only in its LLM backend, does not restrict the network, and supplies the web through MCP. I had invented the requirement, so it was withdrawn.
+7. **Migration**: import only (the operator's decision). Resuming old transcripts is out of scope.
+8. **Differences**: settle on gem-agent (the operator's decision). The recommendation had been to align safety judgments on the stricter side.
+9. **Whether to include autonomous execution**: in Phase 3 of this RFP (the operator's decision). The recommendation had been a separate RFP.
+10. **The digital worker**: I recommended a one-shot patrol started periodically by launchd. The operator asked instead for a resident process with a scheduler and trigger hooks, able to work in compound ways: when idle, read the idle runbook and act; when a given state arises, start a task session. The aim is not an agent as a tool but a fully autonomous digital worker.
+11. **Discovery sources**: everything the discovery runbook defines (the operator's decision). Knowing the risk is high, the operator asked for several evaluators at intake, evaluating with multiple views.
+12. **Evaluator diversity**: I recommended evaluators on different models. The operator proposed varying the prompts and personas given as evaluation criteria instead of the model. That was adopted for three reasons: splitting viewpoints reduces misses; an attacker must satisfy every viewpoint at once; and the models available are limited. The weaknesses one model shares are measured on attack examples, and a different model is added only where they coincide.
+13. **Series**: begin in lab-series and be promoted to cli-series (the operator's decision).
+14. **Telemetry**: while the RFP was being written out, the operator asked for richer telemetry: a local log besides OTLP and Cloud Logging, separate from the transcript. It went into §2 Telemetry. The metadata-only rule (gem-agent ADR-0035) applies to the local log too. It is treated as an exception to Phase 2's "no new features".
+15. **Alternatives set aside**:
+    - agentkit (a shared library and two repositories): a missed version bump remains a path. Redefining as a new product was chosen instead.
+    - gem-agent v1.0.0 and lagent v1.0.0: the contents become something else, so carrying the old names means little.
+    - Driving gem-agent's `-p --auto` from outside: residence and triggers are essential to a digital worker.
+    - Enforcing local-only: as in §3.
+    - A Linux version: declined in gem-agent ADR-0115; not to be proposed again.
