@@ -212,8 +212,15 @@ a new hook) is an architecture change and takes the same rows as a
 - `docs/work/appendix/tools/` holds the comparison scripts used to build the
   tables. Each has its own `go.mod`, so `go test ./...` here does not build
   them.
-- The concept-coverage part of `scripts/docs-mirror-check.sh` is removed until
-  gem-agent's packages and reference documents arrive (Phase 2 step 2).
+- Fixes that landed in gem-agent or lagent after the pinned commits are taken
+  in deliberately and recorded, one row each, in
+  `docs/work/upstream-fixes.ja.md` (`git log 97eb24f..` in gem-agent,
+  `git log 8c9ad65..` in lagent). A row says the nagent commit or why not.
+- **A refusal the runtime makes itself before Run returns `floorRefused`**,
+  never `floorRan` (gem-agent 34c7b8f): `ran` feeds the remote-fault ledger
+  and the attach branches, and a refusal reported as a run cleared a remote
+  tool's failure streak. A gate or pre-tool hook denial keeps `floorRan` and
+  is kept out of `ran` by its own `denied`/`hookDenied` flag.
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/work/issues/` instead.
 

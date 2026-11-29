@@ -27,3 +27,11 @@ All notable changes to this project are documented here. The format follows
 - The RFP, architecture, detailed design and development plan (English and
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).
+
+### Fixed
+
+- A call the runtime refuses before the tool runs (an unknown or unloaded
+  name, a call that names no lane, the read-only ceiling) is no longer
+  counted as a run: such a refusal between two identical failures of a
+  remote tool reset the "same error N times" streak (gem-agent 34c7b8f and
+  544949f, after the pinned 97eb24f).
