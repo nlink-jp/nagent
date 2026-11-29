@@ -380,10 +380,50 @@ print("OK: no diagram closes a right edge it cannot hold.")
 PY
 
 # --- concept coverage: code → the whole-system documents ----------------
-# gem-agent's version of this script also checks that every internal/<pkg>
-# is named in docs/en/reference/architecture.md and AGENTS.md, that every
-# agent.Options callback is in the architecture reference, and that every
-# cobra subcommand has a row in docs/en/reference/configuration.md. nagent
-# has none of those packages or reference documents yet: the check comes
-# back with them, in Phase 2 step 2 (docs/en/development-plan.md), when
-# gem-agent's code and its reference documents move over.
+# Every check above is a symmetry check (en ↔ ja, ADR ↔ index). None can
+# see a concept that exists in the code and in no document. That is how
+# the architecture reference missed five internal packages across three
+# ADRs while every commit "updated the docs": the rule named no document,
+# so the ones nearest the feature were updated and the ones describing
+# the whole were not. These checks route by construction:
+#   internal/<pkg>        → architecture.md AND AGENTS.md name it
+#   agent.Options funcs   → architecture.md names the callback / capability
+#   cobra subcommands     → configuration.md's command table has a row
+#
+# Both package maps are checked, not just the architecture reference:
+# AGENTS.md §Structure is the map an agent reads before touching the
+# tree, its own routing table requires it, and checking one of the two
+# is how `internal/banner` reached three releases in the architecture
+# map and nowhere in AGENTS.md.
+cov_errors=0
+arch="docs/en/reference/architecture.md"
+for d in internal/*/; do
+    pkg="${d%/}"
+    # In the tree diagram (fenced) or in prose (backticked): whole word.
+    for doc in "$arch" AGENTS.md; do
+        if ! grep -qw "${pkg}" "$doc"; then
+            echo "ERROR: ${doc} does not name ${pkg} — add it to the package map" >&2
+            cov_errors=$((cov_errors + 1))
+        fi
+    done
+done
+for cb in $(awk '/^type Options struct/,/^}/' internal/agent/agent.go | grep -E '^	[A-Z][A-Za-z]* +func' | awk '{print $1}'); do
+    if ! grep -q "\`${cb}\`" "$arch"; then
+        echo "ERROR: ${arch} does not name agent.Options.${cb} — the UI/runtime contract is documented there" >&2
+        cov_errors=$((cov_errors + 1))
+    fi
+done
+conf="docs/en/reference/configuration.md"
+for use in $(grep -h '^	Use: *"' cmd/*.go | sed 's/.*Use: *"\([a-z-]*\).*/\1/' | grep -v '^nagent$' | sort -u); do
+    # Nested commands (`workdirs clean`) appear on their parent's row.
+    if ! grep -q "| \`${use}" "$conf" && ! grep -q "\`[a-z-]* ${use}" "$conf"; then
+        echo "ERROR: ${conf} has no row for subcommand \`${use}\`" >&2
+        cov_errors=$((cov_errors + 1))
+    fi
+done
+if [ "$cov_errors" -ne 0 ]; then
+    echo "" >&2
+    echo "A concept in the code is missing from the document that describes the whole (AGENTS.md §Docs routing)." >&2
+    exit 1
+fi
+echo "OK: every internal package, agent callback and subcommand is documented."

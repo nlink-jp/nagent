@@ -23,7 +23,7 @@
 
 1. **雛形**：CONVENTIONS の Phase 2 の雛形で `_wip/nagent` を作る（go.mod・Makefile・README・AGENTS.md・CHANGELOG・LICENSE・ADR-0001）。
    - 完了の条件：`make build` と `make check` が空のコードで通る。CONVENTIONS の雛形のチェックリスト（Go の構造と文書）を満たす。check-org.sh は umbrella に登録したリポジトリだけを調べ、`_wip/` を見ないので、通すのは Phase 2 の 12 で lab-series に登録したあとにする（2026-11-30、段 1 を行ったときに直した）。
-2. **gem-agent を移す**：gem-agent 97eb24f の `cmd/` と `internal/` を移し、製品ごとの値を `nagent` に揃える。
+2. **gem-agent を移す**：gem-agent 97eb24f の `cmd/` と `internal/` を移し、製品ごとの値を `nagent` に揃える。運用者向けの文書（manual と reference の 8 本、日英）、設定の見本（`config.example.toml`・`nagent.example.project.toml`・`mcp.example.json`）、開発の道具（`tools/` の labels と端末の probe）も移す（2026-11-30、段 2 を始めたときの利用者の判断。gem-agent のテストの一部が参照文書を読むため）。drill と promotion は gem-agent の記録なので移さない。コメントと文書の中の ADR の参照には、`gem-agent` の名前を付ける。
    - 完了の条件：
      - gem-agent のテストがすべて通る（製品名を書き換えたもの）。
      - 特性テストが kind=vertex で通る。

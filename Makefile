@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check vuln clean
+.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -109,9 +109,66 @@ gate-check:
 
 check: vet lint test docs-check gate-check build
 
-## labels and the terminal probes (rowprobe, pinprobe, resizeprobe,
-## escprobe) arrive with gem-agent's tools/ in Phase 2 step 2
-## (docs/en/development-plan.md).
+## labels: every operator-facing string in one document (dist/labels.md)
+## for the read-through before a release: the ja/en UI catalog with verbs
+## filled in, the cmd notes/errors/help, and the built binary's --help
+## pages. Text scattered over forty files cannot be read as the operator
+## reads it; collected, it can (AGENTS.md §Build / test).
+labels: build
+	@mkdir -p $(DIST_DIR)
+	@go run ./tools/labels > $(DIST_DIR)/labels.md
+	@echo "" >> $(DIST_DIR)/labels.md; echo "## --help pages" >> $(DIST_DIR)/labels.md
+	@for c in "" sessions trust workdirs "workdirs clean"; do \
+		echo "" >> $(DIST_DIR)/labels.md; echo '```' >> $(DIST_DIR)/labels.md; \
+		echo "$$ nagent $$c --help" >> $(DIST_DIR)/labels.md; \
+		$(DIST_DIR)/$(BINARY) $$c --help >> $(DIST_DIR)/labels.md 2>&1; \
+		echo '```' >> $(DIST_DIR)/labels.md; done
+	@echo "labels: $(DIST_DIR)/labels.md ($$(grep -c '^- ' $(DIST_DIR)/labels.md) strings) — read it through before a release"
+
+## rowprobe: does this terminal honour an inline image's DECLARED height
+## (ADR-0089)? Draws sized payloads into /dev/tty and reports the rows
+## each one really costs. Needs a terminal that draws — one that does not
+## reports INCONCLUSIVE rather than a verdict.
+## The table goes to stdout and the pictures to the terminal, so
+## `make rowprobe > dist/rowprobe.txt` keeps one while showing the other.
+rowprobe:
+	@go run ./tools/rowprobe
+
+## pinprobe: does the bottom pin survive an image line, on the path that
+## actually prints one (ADR-0089)? Runs the experiment under tmux and
+## prints the table it measured: the real model on the real emit path,
+## every case against its control, and the regime arranged from the
+## terminal's own height rather than a constant — a filler count chosen
+## for a 30-row pane put an 80-row window on the other side of the branch
+## and the wrong label reached the ADR. rowprobe answers what ONE image
+## costs with scrolling prevented; this answers what the accounting costs
+## with scrolling happening. `go run ./tools/pinprobe -only X` runs one
+## case in the foreground for a human to watch.
+pinprobe:
+	@go run ./tools/pinprobe -drive
+
+## resizeprobe: what does narrowing and widening the window do to the
+## screen and the scrollback (ADR-0094)? Runs the product's shrink —
+## ARM=erase, the default — or ARM=none, a model with no sweep writer, in
+## this terminal: the real model on the real
+## emit path, pictures where the terminal draws, and the operator asked to
+## resize. It clears the tab's scrollback first, so use a spare tab.
+## `pbpaste | go run ./tools/resizeprobe -analyze` counts a copy of the
+## tab's text; `go run ./tools/resizeprobe -drive` runs every arm under tmux.
+## `-steps fit,150` makes the probe resize the window itself (CSI 8 t),
+## to reach a width a drag cannot aim at; tmux ignores it.
+resizeprobe:
+	@go run ./tools/resizeprobe -arm $(or $(ARM),erase)
+
+## escprobe: what does an escape sequence in text from outside the runtime
+## do to a real terminal once the TUI shows it (ADR-0093)? Runs every case
+## on five channels — a streamed reply live and flushed, a thought, a tool
+## event, an approval dialog — in a private tmux server with set-clipboard
+## on, and reads back the pane title, the paste buffers and the screen.
+## Nothing reaches the operator's own tmux or clipboard. `go run
+## ./tools/escprobe -ui -case OSC0 -channel reply` runs one to watch.
+escprobe:
+	@go run ./tools/escprobe -drive
 
 ## vuln: known vulnerabilities this build can reach, in the modules it
 ## requires and in the standard library of the toolchain that builds it.

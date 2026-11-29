@@ -1,0 +1,412 @@
+# nagent configuration
+# Copy to ~/.config/nagent/config.toml and adjust values.
+#
+# Precedence: command-line flags > NAGENT_* > GOOGLE_CLOUD_* > this
+# file > built-in defaults. Unknown keys are rejected, so a typo fails
+# loudly at startup instead of being silently ignored.
+
+[gcp]
+# Google Cloud project with Vertex AI enabled. Required.
+# Also settable via NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT.
+project = "your-project-id"
+
+# Vertex AI endpoint location. "global" is the default. The Gemini 3
+# family is served from "global" and the "us" / "eu" multi-regions
+# only ("eu" per the Vertex model page) — single regions return 404
+# for those models (measured:
+# gemini-3.8-flash and gemini-3.7-flash answer from "global" and "us",
+# "us-central1" 404s). Use a single region (e.g. "us-central1") only
+# for Gemini 2.5 models.
+# Also settable via NAGENT_LOCATION or GOOGLE_CLOUD_LOCATION.
+location = "global"
+
+# GCS bucket for audio/video attachments (gem-agent ADR-0027). When set, attached
+# media ALWAYS routes through this bucket as gs:// URIs (Vertex reads
+# them natively) — inline media bytes would be re-sent with every round's
+# history replay, so one upload beats many resends. Uploads are
+# content-addressed under nagent/media/ and never deleted by
+# nagent; set a bucket lifecycle rule (e.g. delete after 7 days) for
+# retention. When unset, media attaches inline up to 15MB.
+#bucket = "your-bucket-name"
+
+[model]
+# Gemini model ID. Required, and deliberately without a built-in
+# default: model IDs churn, and a stale hardcoded one fails at runtime.
+# Also settable via NAGENT_MODEL.
+name = "gemini-3.8-flash"
+
+# Context window shown in the status line. Optional — Vertex does not
+# report inputTokenLimit, so nagent falls back to the Gemini-family
+# 1M estimate (displayed as "~1.0M"). Set this for an exact figure.
+#context_window = 1048576
+
+# Lightweight model for the summarize_file tool (gem-agent ADR-0014). Unset means
+# the main model — the context saving does not depend on the model being
+# cheaper. Shares the main model's client, project, and credentials.
+# Prefer a GA model over a preview here: a fallback tool's parts should
+# not disappear on a preview's schedule.
+#summary = "gemini-3.5-flash-lite"
+
+# Model for the model tier — the risk evaluation behind auto mode, the
+# progress review, and the read-only watcher (gem-agent ADR-0082). Unset means the
+# main model at [model].thinking. Measured 2026-09-10 on the production
+# evaluation prompt: gemini-3.8-flash took ~11 s per decision at every
+# thinking level (the endpoint's time, not the reasoning's);
+# gemini-3.7-flash at "low" took ~3.7 s with the same verdicts; the
+# no-thinking lite model was faster still but approved writes it should
+# not have, so it is not the answer here. Shares the main model's client.
+# A model the endpoint rejects makes every evaluation fail closed, with
+# the error in the escalation's reason — there is no silent fallback.
+#risk = "gemini-3.7-flash"
+
+# Thinking level for that slot (minimal|low|medium|high|xhigh). Unset means the
+# slot model's own default; a slot never inherits [model].thinking. Set
+# on its own, it puts the main model's name on a slot at that level.
+#risk_thinking = "low"
+
+# Model for the find_tools librarian under [mcp].advertise =
+# "on-request" (gem-agent ADR-0083): a judgment over server-authored text, like
+# the model tier's. Unset means the backend the model tier resolves to
+# — the risk slot when one is named, otherwise the main model. Same
+# slot rules as risk / risk_thinking; the lite models fail this job
+# the way they fail the risk evaluation (measured), so leave this on a
+# flash-class model.
+#librarian = "gemini-3.7-flash"
+#librarian_thinking = "low"
+
+# Content-filter policy for the four configurable harm categories:
+#   default — the provider's own thresholds
+#   relaxed — block only high-confidence hits
+#   off     — do not block on those categories
+# Security work trips the dangerous-content filter on ordinary material
+# (an incident-response runbook, a phishing analysis); nagent reports
+# such a block explicitly, naming this setting. Loosening it is a
+# deliberate choice, so the default is left alone. Note that some Vertex
+# filters cannot be turned off at any setting.
+#safety = "default"
+
+# Thinking level for main-model calls (gem-agent ADR-0025, gem-agent ADR-0118):
+#   minimal | low | medium | high | xhigh
+# Unset means the model's own default. Thought tokens are billed and
+# shown in the footer and /usage; lower levels answer faster and
+# cheaper, higher levels reason more (measured on one arithmetic prompt:
+# low 93 / medium 170 / high 222 thought tokens). Which levels a model
+# accepts is model-dependent — gemini-3.7-flash and gemini-3.8-flash
+# reject "minimal" with a clear 400 on the first turn (measured; both
+# accept low/medium/high, medium being their default). By the provider's
+# table, Gemini 4 Carbon and Argon take low/medium/high (default
+# medium) and Gemini 4 Hydrogen takes low/medium/high/xhigh (default
+# high); all three reject "minimal", and Carbon and Argon reject
+# "xhigh", with the same 400 (measured 2026-11-16).
+# The summarize_file model is not affected. The --thinking flag
+# overrides this per run.
+#thinking = "high"
+
+[sandbox]
+# Wrap shell_exec in macOS sandbox-exec (gem-agent ADR-0001, gem-agent ADR-0073): the lane
+# the model declares — read, write or operator — is enforced by the
+# kernel. Leave enabled unless you are debugging the sandbox itself;
+# with it off every shell_exec is yours to approve — no policy or auto
+# mode lifts that.
+enabled = true
+# Programs the read lane may not launch, added to the built-in list
+# (osascript, open, launchctl, defaults, security, pbcopy, shortcuts,
+# automator, scutil, networksetup, systemsetup). Names or absolute paths.
+#read_lane_deny_exec = ["docker", "/usr/local/bin/terraform"]
+# Keep the approval prompt for read-lane commands too (the kernel cage
+# still applies; only "runs unasked" is given up).
+#read_lane_prompts = false
+# Toolchain caches every shell_exec points at session directories
+# (gem-agent ADR-0084): environment variable = directory name. The read lane's
+# caches are in the session scratch; the approved lanes' are the same
+# names in a separate directory beside the work directory, removed by
+# `nagent workdirs clean` (gem-agent ADR-0109). Go's build
+# cache is the shipped row, which is why go vet / go test run in the
+# read lane; add your toolchain's cache variable, or set a row to ""
+# to remove it. Regenerable caches only — never a module or registry
+# store, and the loader variables are refused.
+#[sandbox.scratch_caches]
+#GOCACHE = "go-build"
+#PIP_CACHE_DIR = "pip"
+#UV_CACHE_DIR = "uv"
+#npm_config_cache = "npm"
+
+[directories]
+# Directories outside the project to work in, under the same lanes
+# (gem-agent ADR-0099). "write": the file tools and the write and operator lanes
+# write it like the project, its AGENTS.md / CLAUDE.md / .mcp.json and
+# .git hooks protected the same way. "read": read like the project,
+# written by nothing — the read lane reads it even on an external
+# volume. Nothing in them is loaded: their instruction files, MCP
+# servers and skills are not read. Refused: /, your home, anything
+# holding the project or a credential location, anything in or around a
+# shared temporary directory or /dev, /Volumes or /Network themselves (a
+# directory inside them is fine), and for write ~/Library (except a
+# synced folder: a provider's account folder in ~/Library/CloudStorage
+# or below it, or iCloud Drive) or the config file in use. The same path given twice is one root.
+# A path here that does not fit this session (it holds the project, is
+# already covered, or is not mounted now) is skipped with a note (gem-agent ADR-0114).
+# --add-dir / --read-dir add more.
+#write = ["~/notes"]
+#read = ["/Volumes/Archive/reference"]
+
+[agent]
+# Round budget for one turn. Reaching it is an intervention, not a
+# guillotine (gem-agent ADR-0040): a progress review runs, the operator is asked
+# (auto-approve mode continues by itself on a confident "progressing"
+# verdict), and extensions are granted up to a hard cap of 3× this
+# value that no verdict can lift. A loop detector escalates three
+# identical consecutive calls immediately, without waiting for the
+# limit.
+max_turns = 50
+
+# Per-command timeout for shell_exec, in seconds.
+shell_timeout_sec = 120
+
+# Start sessions with auto-approve on (gem-agent ADR-0004). Off by default:
+# weakening the approval gate should be a deliberate choice. Toggle at
+# runtime with shift+tab or /auto regardless of this setting.
+auto_approve = false
+
+# The session's lane ceiling (gem-agent ADR-0080), an axis of its own: auto-approve
+# decides who answers the gate, this decides what the session may reach.
+# true caps the session at the read lane — nothing outside the session
+# scratch may change. Override per run with --read-only / --writable,
+# or change it mid-session with /readonly on|off.
+read_only = false
+
+# Let the runtime raise the ceiling by itself, from what you type: a
+# message that asks for a read-only session turns read_only on and says
+# so. It never turns it off — that direction is yours. Independent of
+# read_only above: arming this restricts nothing yet, and a ceiling you
+# lift leaves it armed. Interactive only; in one-shot -p there is no
+# session to watch, so a configured true is read as read_only = true
+# rather than dropped. Per run: --auto-read-only, or /readonly auto on|off.
+read_only_auto = false
+
+# Summarise the older part of the conversation when the context window
+# fills, instead of failing the turn (gem-agent ADR-0006). On by default: this
+# weakens no defense, and a session that dies at the window is not much
+# of a fallback. /compact does it by hand at any time.
+auto_compact = true
+
+# Share of the model's input window at which compaction fires. The
+# window comes from [model].context_window, or the family estimate.
+compact_at_pct = 80
+
+[approval]
+# Trust is given to content (gem-agent ADR-0074): a trusted project's agent-facing
+# files are pinned by digest, and a changed one asks again before it is
+# loaded. false restores directory-only trust.
+#pin_trusted_files = true
+# Per-tool approval policy (gem-agent ADR-0008). Two values:
+#   "always" — always ask, in every mode (an operator-set floor that
+#              auto-approve cannot lift)
+#   "never"  — never ask, in every mode. For a tool whose effect varies
+#              per call (shell_exec), the rule tier's blocked patterns
+#              (rm -rf, sudo, curl|sh, credential paths, out-of-project
+#              writes) still ask — "never" is not "run anything".
+# Unset means today's behaviour: mutating tools ask; auto-approve runs
+# them through its two-tier ladder.
+#
+# The main use: every MCP tool asks on every call, because nagent
+# cannot know what a server's tool does. You do. A trailing "*" matches a
+# whole server, which is usually what you want for a read-only lookup.
+#[approval.tools]
+#"mcp__tor-exit-lookup__*" = "never"
+#"shell_exec"              = "always"
+
+# Project directories you trust completely. This is NOT approval-only:
+# a listed project's .nagent.toml may REMOVE approvals, AND its
+# .mcp.json servers are spawned, its .claude/skills are discovered, and
+# its instruction files are read. It is the same decision as answering
+# yes to the startup trust prompt. Everywhere else a project file may
+# only ADD approvals: a checked-out repository is not necessarily
+# something you wrote, and it must not be able to switch the gate off.
+# Ignored entries are reported at startup.
+#trusted_projects = ["/Users/you/works/your-repo"]
+
+# Operator pre-tool hooks (gem-agent ADR-0044). Each entry runs `command` via
+# sh -c before every model tool call whose name `matcher` covers
+# (exact, "a|b", or "*"; Claude Code names like "Bash" also match
+# their nagent equivalents). The command receives Claude Code's
+# PreToolUse JSON on stdin and denies via the same contracts
+# (hookSpecificOutput.permissionDecision "deny", or exit code 2 with
+# the reason on stderr) — so a Claude Code guard script works
+# unchanged. A deny is final: neither auto-approve nor the session
+# allowlist can override it, and the reason is returned to the model.
+# Anything else (crash, timeout, unparseable output) proceeds with a
+# warning: hooks only ever tighten. Global config only — a project
+# hook would let a cloned repo run arbitrary commands.
+# `matcher` does the matching (a tool name, "a|b", or "*"); `command`
+# is what runs — a shell line via sh -c, so arguments and flags work.
+#[[hooks.pre_tool_use]]
+#matcher = "shell_exec"
+#command = "python3 /Users/you/.claude/hooks/guard-recursive-write.py"
+#timeout_sec = 10
+
+# Context hooks (gem-agent ADR-0069) — the same contract as Claude Code's
+# SessionStart and UserPromptSubmit hooks, measured. A session_start
+# hook runs when a session starts (source "startup" or "resume") and on
+# /clear (source "clear"); `matcher` is optional and selects the source.
+# A user_prompt_submit hook runs on every prompt and takes no matcher.
+# Both receive the event's JSON on stdin (session_id, transcript_path,
+# cwd, and source / prompt) and inject context by printing it: plain
+# text, or JSON with hookSpecificOutput.additionalContext. Injected
+# text rides the next turn as DATA — beside what you typed, nonce-
+# wrapped like piped stdin, never in the system prompt and never in
+# the instruction channel the risk reviewer trusts. A user_prompt_submit
+# hook may refuse the prompt (exit 2 with the reason on stderr, or the
+# JSON block forms); a session start cannot be blocked. Output is
+# capped at 8000 runes per hook; crashes and timeouts inject nothing
+# and warn. Global config only, like pre_tool_use.
+#[[hooks.session_start]]
+#command = "/Users/you/hooks/session-context.sh"
+#timeout_sec = 10
+#[[hooks.user_prompt_submit]]
+#command = "/Users/you/hooks/turn-context.sh"
+#timeout_sec = 10
+# A session_end hook runs when the session ends (reason "exit") and when
+# /clear closes the old session (reason "clear"); it cannot block and its
+# output is ignored (gem-agent ADR-0071).
+#[[hooks.session_end]]
+#command = "/Users/you/hooks/session-end.sh"
+#timeout_sec = 10
+
+[mcp]
+# Connect MCP servers declared in ~/.config/nagent/mcp.json (global)
+# and <project>/.mcp.json (project; wins name collisions). The project
+# file is read only in a trusted project — an untrusted one contributes
+# no servers at all (gem-agent ADR-0023). Both files
+# use the Claude Code format — see mcp.example.json. The --mcp flag
+# overrides this per run (on|off — "off" skips every server spawn,
+# what a -p pipeline usually wants); /mcp reload reconnects servers
+# mid-session (gem-agent ADR-0039).
+enabled = true
+
+# Per-call timeout for MCP tools, in seconds. On timeout the server
+# child is killed and respawned on the next call. MCP's
+# notifications/cancelled is not sent first: the receiver may ignore it,
+# and the kill is what reliably unblocks the call.
+call_timeout_sec = 60
+# How long a server may take to say hello: spawn, initialize, and the first
+# tools/list. Separate from call_timeout_sec on purpose — a call's budget is
+# how long the work may take, a handshake's is how long a greeting may take,
+# and the servers slow to greet are slow because of something off this machine
+# (a remote MCP over HTTPS). Do not shorten it to save startup time: a server
+# cut off here has to be reconnected later, which costs more than waiting.
+# Servers are started in parallel, so this bounds the slowest, not their sum.
+startup_timeout_sec = 30
+
+# What this session does not have (gem-agent ADR-0077). An entry is a server, or
+# one function of one server; everything not named here is declared, so
+# leaving this empty is today's behaviour and .mcp.json keeps the
+# meaning it has. An excluded server is never started — no process, no
+# credentials touched — and it still appears in /mcp, so you can put it
+# back. Names are exact: no patterns, because naming a server already
+# means all of it. A name that matches nothing is reported at startup.
+#
+# MCP has no capability declaration to filter on — a tool is a name, a
+# description and schemas — so the function name is the only place your
+# intent can be said. That is also the limit: this removes the name, not
+# the capability, and it does not follow a function that is renamed.
+#exclude = [
+#  "chrome-pilot",                 # a whole server: not started
+#  "obsidian/patch_vault_file",    # one function of a server
+#  "obsidian/search_and_replace",
+#]
+
+# What of the connected servers the model is shown (gem-agent ADR-0083). "all"
+# (the default) declares every registered tool on every request —
+# today's behaviour. "on-request" declares an MCP tool only once it is
+# loaded: by the model, through find_tools (a librarian side call reads
+# the whole catalogue as untrusted data and names the tools for the
+# task the model describes) or mcp_load (a server the model already
+# knows), or by you, through preload, --allow mcp__<server>__*, or
+# /mcp load. The librarian also withholds tools whose descriptions
+# address the assistant instead of describing a tool; /mcp shows them
+# and /mcp load overrides. Measured on 243 tools: the declarations are
+# 67k of a 73k first-round prompt, and the librarian recovers the
+# prescribed servers in about 3.5 s. Loading changes what the model
+# reads and nothing else — approval, risk evaluation and policy apply
+# to a loaded tool exactly as before.
+#advertise = "on-request"
+
+# Servers advertised from the start under "on-request": what you use
+# every session. Small servers cost little; the large ones are what
+# on-request saves, so preload the lookups and let the rest load.
+#preload = ["tor-exit-lookup", "icloud-relay-lookup", "asn-lookup"]
+
+[tui]
+# Interactive UI theme: "auto" detects the terminal background at
+# startup, "dark"/"light" force it when detection guesses wrong, and
+# "plain" disables all styling for terminal themes that fight colors.
+theme = "auto"
+
+# UI language for help, hints, prompts, and the approval dialog:
+# "auto" follows LC_ALL / LC_MESSAGES / LANG (a "ja" prefix selects
+# Japanese, anything else English); "ja" and "en" force it.
+# Applies at the next start.
+language = "auto"
+
+# Stream the model's thought summaries into the live area while it
+# thinks (gem-agent ADR-0033). Display-only: thoughts are never written to the
+# transcript. false restores the quiet spinner; the stream heartbeat
+# and retry visibility stay either way.
+show_thoughts = true
+
+# Inline images, when the terminal can draw them (gem-agent ADR-0089). "auto" asks
+# the terminal once, before the UI starts — it cannot be asked later,
+# because once the UI owns the keyboard a terminal's reply arrives as if
+# it had been typed. "off" never draws. "iterm" and "kitty" force a
+# protocol when the question is answered wrongly for your terminal.
+# Inside tmux or screen, "auto" resolves to off. What is drawn is a picture
+# the model shows you with show_image, or one you ask for with /show
+# (gem-agent ADR-0091): PNG or JPEG, up to 2 MiB. An image an MCP tool returns is for
+# the model, and is not drawn.
+images = "auto"
+
+# When a dialog — an approval, the read-only ceiling's questions, ask_user,
+# the round-limit intervention, the /riskbook learn confirmation — has gone
+# six seconds without a keystroke, tell the terminal once (gem-agent ADR-0104).
+# "bell" writes a BEL: a terminal in the background marks it, and tmux
+# passes it on. "osc9" also writes an OSC 9 desktop notification
+# ("nagent needs your answer"; iTerm2 and others show it, Terminal.app
+# and tmux drop it). "off" writes nothing. A keystroke puts the notice off
+# to the next six-second check; reading without a keystroke does not.
+# The TUI only: the plain REPL and -p never notify. Applies at the next start.
+notify = "bell"
+
+# [tui.diagram]
+# The font mermaid diagrams are drawn in where images draw (gem-agent ADR-0092): a
+# fence in a reply becomes a picture on iTerm2 and kitty. Read once at start,
+# and only when images draw. A setting that does not load is one banner
+# warning and the default font (Hiragino Sans W3 / W6), never a refusal to
+# start. bold_font is for entity names and frame titles; unset, the body face.
+# font = "/path/Font.ttc"
+# font_name = "Font-Regular"      # face in the file, by full or PostScript name
+# bold_font = "/path/Font.ttc"
+# bold_font_name = "Font-Bold"
+
+[telemetry]
+# Audit logging (gem-agent ADR-0035). Default OFF. When enabled, audit events
+# (sessions, tool calls with outcomes, approval decisions, token
+# usage) are exported — METADATA only: prompts, responses, file
+# contents and thoughts never leave the machine through this channel.
+# Only THIS file can enable telemetry or choose where it goes; a
+# project's .nagent.toml cannot.
+#
+# backend "gcp" (default) writes to Cloud Logging of [gcp].project —
+# same ADC as Vertex, zero collector infrastructure, log name
+# "nagent" in the Logs Explorer. Needs logging.googleapis.com
+# enabled and roles/logging.logWriter.
+# backends "otlp-grpc" / "otlp-http" send OpenTelemetry log records to
+# the endpoint below. Auth headers come from headers_file — a
+# mode-0600 JSON file of header name → value; a file survives
+# launchd/cron/fresh shells where an environment variable does not
+# (OTEL_EXPORTER_OTLP_HEADERS still works when unset).
+enabled = false
+backend = "gcp"            # gcp | otlp-grpc | otlp-http
+endpoint = "localhost:4317" # otlp-* only
+insecure = false            # otlp-* only: plaintext for a local collector
+#headers_file = "~/.config/nagent/auth.json"  # otlp-* auth headers, mode 0600

@@ -23,7 +23,7 @@ Every step of this plan completes inside the nagent repository (ADR-025). Other 
 
 1. **Scaffold**: create `_wip/nagent` from CONVENTIONS' Phase 2 templates (go.mod, Makefile, README, AGENTS.md, CHANGELOG, LICENSE, ADR-0001).
    - Completion: `make build` and `make check` pass on empty code, and CONVENTIONS' scaffold checklist (Go structure and documentation) holds. check-org.sh examines only repositories registered in an umbrella and never looks at `_wip/`, so it is run in Phase 2 step 12, after registration in lab-series (corrected 2026-11-30, when step 1 was done).
-2. **Move gem-agent over**: move gem-agent 97eb24f's `cmd/` and `internal/`, renaming product-specific values to `nagent`.
+2. **Move gem-agent over**: move gem-agent 97eb24f's `cmd/` and `internal/`, renaming product-specific values to `nagent`. Also move the operator documents (the manual and eight reference documents, English and Japanese), the configuration samples (`config.example.toml`, `nagent.example.project.toml`, `mcp.example.json`) and the development tools (`tools/`: labels and the terminal probes) (2026-11-30, the operator's decision when step 2 began, because some gem-agent tests read the reference documents). drill and promotion are gem-agent's records and are not moved. ADR references in comments and documents are qualified with `gem-agent`.
    - Completion:
      - Every gem-agent test passes (with product names rewritten).
      - The characterization test passes on kind=vertex.
