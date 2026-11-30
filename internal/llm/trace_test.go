@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,22 @@ func TestTwoClientsNeverShareATraceFile(t *testing.T) {
 				_ = f.Close()
 			}
 		}
+	}
+}
+
+// The trace name carries the process id: two sessions tracing into one
+// directory never collide (pre-release review, second pass).
+func TestTraceNamesCarryTheProcess(t *testing.T) {
+	o, err := NewOpenAI("http://127.0.0.1:1/v1", "m", "", ProviderLMStudio, t.TempDir(), "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, resp, err := o.traceFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = req.Close(); _ = resp.Close() }()
+	if !strings.Contains(filepath.Base(req.Name()), "-"+strconv.Itoa(os.Getpid())+"-") {
+		t.Errorf("trace name %s lacks the process id", req.Name())
 	}
 }

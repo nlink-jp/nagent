@@ -213,7 +213,10 @@ func (o *OpenAI) traceFiles() (reqW, respW *os.File, err error) {
 	if err := os.MkdirAll(o.traceDir, traceDirMode); err != nil {
 		return nil, nil, fmt.Errorf("llm trace: %w", err)
 	}
-	stamp := fmt.Sprintf("%s-%03d", time.Now().Format("20060102-150405.000"), o.traceSeq.Add(1))
+	// The process id makes the name unique across processes too: two
+	// sessions may trace into one directory, and O_EXCL would otherwise
+	// fail the second's call (pre-release review).
+	stamp := fmt.Sprintf("%s-%d-%03d", time.Now().Format("20060102-150405.000"), os.Getpid(), o.traceSeq.Add(1))
 	reqW, err = os.OpenFile(filepath.Join(o.traceDir, stamp+"-request.json"), traceFileFlags, traceFileMode)
 	if err != nil {
 		return nil, nil, fmt.Errorf("llm trace: %w", err)
