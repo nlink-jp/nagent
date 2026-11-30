@@ -26,14 +26,17 @@ var (
 )
 
 var importCmd = &cobra.Command{
-	Use:   "import gem-agent|lagent",
+	Use:   "import [gem-agent|lagent]",
 	Short: "Copy gem-agent's or lagent's configuration and state into nagent's",
 	Long: `Copy what gem-agent or lagent has — config.toml (converted), mcp.json,
 the instruction files, the skills, the risk rules, policy.toml, the
 memories and the persistent-file snapshots — into nagent's directories.
 The older runtime's directories are only read, and a file nagent already
-has is never replaced: that item is listed as not copied. Transcripts,
-work directories, usage records and caches are not imported.
+has is never replaced: that item is listed as not copied. When nagent's
+config.toml is already there, the runtime's server is added at its end
+as a profile of its own ([backend.gemini] or [backend.local]) and nothing
+else in it changes. Transcripts, work directories, usage records and
+caches are not imported.
 
 With --project, copy this project's .gem-agent.toml or .lagent.toml to
 .nagent.toml instead (name the runtime when both are there).
