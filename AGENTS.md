@@ -300,9 +300,13 @@ a new hook) is an architecture change and takes the same rows as a
   is kept out of `ran` by its own `denied`/`hookDenied` flag.
 - **nagent's own places are protected by one list, two enforcers** (design
   §12.7, G1): `cmd/protected.go` builds it (configuration home, state
-  directory, configuration file, the runbook sets of the default
-  configuration and of `--config`, read with `config.WorkerRunbooks`, which
-  reads that key alone) into `RootContext.Protected`; the lanes get it as
+  directory, configuration file and the `policy.toml`/`risk-rules.md` beside
+  it, the runbook sets of the default configuration and of `--config`, read
+  with `config.WorkerRunbooks`, which reads that key alone; each in every
+  spelling `sandbox.PlaceSpellings` gives — a link on the way is denied by
+  `literal`, measured: a `subpath` on a link entry does not stop replacing
+  it) into `RootContext.Protected`, which `runbookEnv` passes to the
+  runbook checks too; the lanes get it as
   `sandbox.Spec.Protected` and the file tools through
   `Registry.Protected` → `risk.Protect` in `decide`. `rotateWorkDir` and the
   granter read it from the registry, so a lane rebuild cannot drop it. The

@@ -5,14 +5,17 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/pathid"
+	"github.com/nlink-jp/nagent/internal/riskbook"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 )
 
 // protectedPlaces lists nagent's own places (design §12.7, G1), as the
 // sandbox matches them: the configuration home, the state directory,
-// the configuration file in effect, and the runbook set of the worker
-// (the default configuration's — the worker reads no other) and of
-// cfgPath. Later sessions, the worker and its children trust what is in
+// the configuration file in effect and the policy and risk rules beside
+// it, and the runbook set of the worker (the default configuration's —
+// the worker reads no other) and of cfgPath. Each in every spelling the
+// kernel may meet (sandbox.PlaceSpellings): a place reached through a
+// link has the link's entry protected too. Later sessions, the worker and its children trust what is in
 // them, so the model writes none of them from any project.
 func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 	var places []string
@@ -20,17 +23,26 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 		if p == "" {
 			return
 		}
-		r := sandbox.ResolvePlace(p)
-		for _, q := range places {
-			if pathid.Same(q, r) {
-				return
+		for _, r := range sandbox.PlaceSpellings(p) {
+			dup := false
+			for _, q := range places {
+				dup = dup || pathid.Same(q, r)
+			}
+			if !dup {
+				places = append(places, r)
 			}
 		}
-		places = append(places, r)
 	}
 	add(ctx.ConfigHome)
 	add(ctx.StateDir)
 	add(ctx.ConfigFile)
+	// What nagent loads beside the configuration file in effect, which
+	// --config may put outside the configuration home (pre-release
+	// review, #2): the approval policy and the risk rules.
+	if cfgPath != "" {
+		add(config.PolicyPath(cfgPath))
+		add(riskbook.BasePath(cfgPath))
+	}
 	for _, p := range runbookDirsOf(cfgPath) {
 		add(p)
 	}

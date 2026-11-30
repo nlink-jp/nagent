@@ -396,3 +396,40 @@ func TestLoadJudgesTheSetOnItsKernelName(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// With the real RefuseRoot, Env.Protected reaches it: a task's add_dirs
+// inside one of nagent's places is a fault of the set (design §12.7;
+// pre-release review of v0.3.2, #5).
+func TestRunbookRootsKeepOffTheProtectedPlaces(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	base, err := os.MkdirTemp(home, ".nagent-runbook-places-test-")
+	if err != nil {
+		t.Skip("cannot create a directory under home")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base, _ = filepath.EvalSymlinks(base)
+	f := &fixture{t: t, root: base, set: filepath.Join(base, "runbooks"), proj: filepath.Join(base, "proj")}
+	guarded := filepath.Join(base, "guarded")
+	for _, d := range []string{f.set, f.proj, filepath.Join(guarded, "sub")} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.write(SetFile, setTOML)
+	f.write("label.md", strings.Replace(task(), `[limits]`, `add_dirs = ["`+filepath.Join(guarded, "sub")+`"]`+"\n[limits]", 1))
+	env := f.env()
+	env.RefuseRoot = nil
+	env.Home = home
+	env.Protected = []string{guarded}
+	_, err = Load(f.set, env)
+	if err == nil || !strings.Contains(err.Error(), "nagent protects") {
+		t.Errorf("Load = %v, want the add_dirs inside a protected place refused", err)
+	}
+	env.Protected = nil
+	if _, err := Load(f.set, env); err != nil {
+		t.Errorf("without places the set must load: %v", err)
+	}
+}

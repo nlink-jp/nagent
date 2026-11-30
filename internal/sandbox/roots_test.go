@@ -561,8 +561,14 @@ func TestRefuseRootKeepsWriteRootsOffTheProtectedPlaces(t *testing.T) {
 	set := filepath.Join(base, "home/repo/runbooks")
 	c := RootContext{Home: filepath.Join(base, "home"), ProjectDir: filepath.Join(base, "home/proj"), Protected: []string{set}}
 	for _, p := range []string{filepath.Join(base, "home/repo"), set, filepath.Join(set, "sub")} {
-		if _, err := RefuseRoot(p, true, c); err == nil || !strings.Contains(err.Error(), "nagent protects") {
+		_, err := RefuseRoot(p, true, c)
+		if err == nil || !strings.Contains(err.Error(), "nagent protects") {
 			t.Errorf("write root %s: %v, want a refusal naming the protected place", p, err)
+		}
+		// A configured root that holds a place is passed over, not a
+		// reason to stop every session (pre-release review, #5).
+		if !Situational(err) {
+			t.Errorf("write root %s: the refusal is not situational", p)
 		}
 		if _, err := RefuseRoot(p, false, c); err != nil {
 			t.Errorf("read root %s refused: %v", p, err)

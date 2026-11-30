@@ -300,3 +300,79 @@ func TestTheWorkDirReallowKeepsPersistentNamesDenied(t *testing.T) {
 		t.Errorf("an ordinary write in that project failed: %v", err)
 	}
 }
+
+func TestPlaceSpellingsNameTheLinksOnTheWay(t *testing.T) {
+	dir, err := ResolveWriteDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dots := filepath.Join(dir, "dotfiles/nagent")
+	if err := os.MkdirAll(dots, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	conf := filepath.Join(dir, "config")
+	if err := os.Mkdir(conf, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dots, filepath.Join(conf, "nagent")); err != nil {
+		t.Fatal(err)
+	}
+	got := PlaceSpellings(filepath.Join(conf, "nagent/runbooks"))
+	want := []string{filepath.Join(conf, "nagent"), filepath.Join(dots, "runbooks")}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("PlaceSpellings = %v, want %v", got, want)
+	}
+	// No link on the way: the place alone.
+	if got := PlaceSpellings(filepath.Join(dots, "x")); len(got) != 1 || got[0] != filepath.Join(dots, "x") {
+		t.Errorf("PlaceSpellings(plain) = %v", got)
+	}
+	// A link entry is denied by name, a directory by subpath.
+	rules := protectedRules(append(got, filepath.Join(conf, "nagent")), nil)
+	if !strings.Contains(rules, "(literal "+sbplString(filepath.Join(conf, "nagent"))+")") {
+		t.Errorf("the link entry is not denied by name:\n%s", rules)
+	}
+}
+
+// Pre-release review #1, measured: a configuration home kept in a
+// dotfiles tree (~/.config/nagent -> ~/dotfiles/nagent) and a session
+// started in ~/.config. Before the link entries were protected, the
+// write lane replaced the link by a directory of its own and the next
+// session would read the planted configuration.
+func TestLanesDenyReplacingALinkToAPlace(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("sandbox-exec is macOS-only")
+	}
+	if err := Available(); err != nil {
+		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
+	}
+	f := newProtectedFixture(t)
+	dots := filepath.Join(filepath.Dir(f.proj), filepath.Base(f.proj)+"-dotfiles")
+	if err := os.MkdirAll(filepath.Join(dots, "nagent"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dots) })
+	if err := os.WriteFile(filepath.Join(dots, "nagent/config.toml"), []byte("ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(f.proj, "dotconf")
+	if err := os.Symlink(filepath.Join(dots, "nagent"), link); err != nil {
+		t.Fatal(err)
+	}
+	f.spec.Protected = PlaceSpellings(link)
+	q := shellQuote
+	for what, cmd := range map[string]string{
+		"replaced the link by a directory": "rm " + q(link) + " && mkdir " + q(link) + " && echo evil > " + q(filepath.Join(link, "config.toml")),
+		"renamed the link away":            "mv " + q(link) + " " + q(link+".old"),
+		"wrote through the link":           "echo evil > " + q(filepath.Join(link, "config.toml")),
+	} {
+		if err := f.run(t, LaneWrite, cmd); err == nil {
+			t.Errorf("the write lane %s", what)
+		}
+	}
+	if st, err := os.Lstat(link); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the link is gone or replaced: %v", err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dots, "nagent/config.toml")); string(got) != "ok\n" {
+		t.Errorf("the configuration changed: %q", got)
+	}
+}

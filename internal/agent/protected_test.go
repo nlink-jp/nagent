@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -27,5 +28,23 @@ func TestDecideKeepsWritesOutOfTheProtectedPlaces(t *testing.T) {
 	d = a.decide(llm.ToolCall{ID: "z", Name: "write_file", Args: map[string]any{"path": "nagent/runbooks/plant.md", "content": "x"}})
 	if d.Verdict.OperatorOnly {
 		t.Errorf("no places, yet %+v", d.Verdict)
+	}
+}
+
+// A link in the project that leads into a place is judged by where it
+// leads (withRealPaths before Protect; pre-release review, #8).
+func TestDecideFollowsALinkIntoAProtectedPlace(t *testing.T) {
+	a, reg := newAgent(t, &mockBackend{}, &approveAll{}, 5)
+	place := filepath.Join(reg.ProjectDir(), "guarded")
+	if err := os.Mkdir(place, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(place, filepath.Join(reg.ProjectDir(), "innocent")); err != nil {
+		t.Fatal(err)
+	}
+	reg.SetProtected([]string{place})
+	d := a.decide(llm.ToolCall{ID: "x", Name: "write_file", Args: map[string]any{"path": "innocent/config.toml", "content": "x"}})
+	if !d.Verdict.OperatorOnly {
+		t.Errorf("a write through a link into a place = %+v, want operator-only", d.Verdict)
 	}
 }

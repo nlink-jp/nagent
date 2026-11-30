@@ -117,17 +117,22 @@ func RefuseRoot(path string, write bool, c RootContext) (string, error) {
 	// nagent's own places, the worker's runbook set among them (design
 	// §12.7, G1): a write root may neither lie inside one nor contain
 	// one. Judged with the fold InProtected uses, since a place not yet
-	// created may be created in another case. A read root may: nothing
-	// in them is secret, and the lanes deny writes under them anyway.
+	// created may be created in another case. A read root may hold the
+	// runbook set or a configuration file outside the configuration home
+	// (nothing there is secret, and the lanes deny writes under them);
+	// the configuration home and the state directory were refused to
+	// read roots above. Situational: a configured root that holds a
+	// place is told and passed over rather than stopping every session
+	// (gem-agent ADR-0114 §1); one typed for this session still stops it.
 	for _, pl := range c.Protected {
 		if !write {
 			break
 		}
 		if InProtected(real, []string{pl}) {
-			return refuse("a write root may not lie inside " + pl + ", which nagent protects (its configuration, state or runbooks)")
+			return "", &situationalError{fmt.Sprintf("%s cannot be added: a write root may not lie inside %s, which nagent protects (its configuration, state or runbooks)", real, pl)}
 		}
 		if InProtected(pl, []string{real}) {
-			return refuse("a write root may not contain " + pl + ", which nagent protects (its configuration, state or runbooks)")
+			return "", &situationalError{fmt.Sprintf("%s cannot be added: a write root may not contain %s, which nagent protects (its configuration, state or runbooks)", real, pl)}
 		}
 	}
 	// A shared scratch root lets any write-lane command rename the root

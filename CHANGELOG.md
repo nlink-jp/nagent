@@ -22,8 +22,15 @@ All notable changes to this project are documented here. The format follows
   there is the operator's alone, as for `AGENTS.md` or `.nagent.toml`. The
   session's own work directory is written
   as before; a write root may no longer lie inside or contain the runbook
-  set. `[worker].runbooks` must now be absolute or start with `~/`. MCP
-  servers run outside the sandbox and are not covered.
+  set. The `policy.toml` and `risk-rules.md` beside a `--config` file are
+  protected too, and a place reached through a symbolic link has the link
+  itself protected (a configuration home kept in a dotfiles tree). A
+  `[directories].write` entry that holds a place is now passed over with a
+  note; an `--add-dir` that holds one stops the start; `nagent worker
+  runbooks` refuses a runbook whose `add_dirs` lies in one. While the
+  runbook set does not exist yet, the write lane cannot create the
+  directories on the way to it. `[worker].runbooks` must now be absolute or
+  start with `~/`. MCP servers run outside the sandbox and are not covered.
 
 ## [0.3.1] - 2026-11-30
 

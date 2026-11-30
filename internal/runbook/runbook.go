@@ -169,6 +169,9 @@ type Env struct {
 	StateDir   string
 	ConfigHome string
 	ConfigFile string
+	// Protected are nagent's own places (design §12.7): a runbook's
+	// write root may neither lie inside one nor contain one.
+	Protected []string
 	// Builtins are the built-in tool names a runbook may declare.
 	Builtins map[string]bool
 	// Waiting are the tools a worker's child cannot use at all — they wait
@@ -228,7 +231,7 @@ func Load(dir string, env Env) (*Set, error) {
 		env.SharedRoots = DefaultSharedRoots()
 	}
 	if env.RefuseRoot == nil {
-		ctx := sandbox.RootContext{Home: env.Home, StateDir: env.StateDir, ConfigHome: env.ConfigHome, ConfigFile: env.ConfigFile}
+		ctx := sandbox.RootContext{Home: env.Home, StateDir: env.StateDir, ConfigHome: env.ConfigHome, ConfigFile: env.ConfigFile, Protected: env.Protected}
 		env.RefuseRoot = func(p string, write bool) (string, error) { return sandbox.RefuseRoot(p, write, ctx) }
 	}
 	c := &checker{env: env}

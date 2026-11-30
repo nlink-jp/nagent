@@ -59,6 +59,65 @@ func ResolvePlace(place string) string {
 	}
 }
 
+// PlaceSpellings returns every path the kernel may meet for place: the
+// place resolved (ResolvePlace), and the entry of each symbolic link on
+// the way to it, spelled with its parent resolved — a configuration home
+// kept in a dotfiles tree (~/.config/nagent -> ~/dotfiles/nagent) is
+// reached through the link, and a session started in ~/.config could
+// replace the link by a directory of its own (pre-release review, #1,
+// measured). The link entries become literal denials (protectedRules).
+func PlaceSpellings(place string) []string {
+	if place == "" {
+		return nil
+	}
+	p := filepath.Clean(place)
+	if !filepath.IsAbs(p) {
+		return []string{p}
+	}
+	var out []string
+	cur := string(filepath.Separator)
+	comps := strings.Split(strings.TrimPrefix(p, string(filepath.Separator)), string(filepath.Separator))
+	for i, c := range comps {
+		if c == "" {
+			continue
+		}
+		next := filepath.Join(cur, c)
+		st, err := os.Lstat(next)
+		if err != nil {
+			cur = filepath.Join(append([]string{next}, comps[i+1:]...)...)
+			break
+		}
+		if st.Mode()&os.ModeSymlink == 0 {
+			cur = next
+			continue
+		}
+		parent := cur
+		if real, err := CanonicalDir(cur); err == nil {
+			parent = real
+		}
+		out = append(out, filepath.Join(parent, c))
+		target, err := filepath.EvalSymlinks(next)
+		if err != nil {
+			// A dangling link: its entry is the place's way in.
+			cur = filepath.Join(append([]string{next}, comps[i+1:]...)...)
+			break
+		}
+		cur = target
+	}
+	out = append(out, ResolvePlace(cur))
+	var uniq []string
+	for _, s := range out {
+		dup := false
+		for _, u := range uniq {
+			dup = dup || pathid.Same(u, s)
+		}
+		if !dup {
+			uniq = append(uniq, s)
+		}
+	}
+	return uniq
+}
+
 // InProtected reports whether path lies in one of places. Case is
 // folded, as PersistentFile folds it: the default volume does, so a
 // runbook set not yet created as `runbooks` is the same directory when
@@ -91,9 +150,16 @@ func protectedRules(places, writable []string) string {
 			continue
 		}
 		pl = filepath.Clean(pl)
-		if !seen["s"+pl] {
-			seen["s"+pl] = true
-			fmt.Fprintf(&b, "    (subpath %s)\n", sbplString(pl))
+		// A link entry on the way to a place (PlaceSpellings) is denied
+		// by name: it cannot be removed, renamed or replaced; what it
+		// points at is the place's own spelling.
+		kind := "subpath"
+		if st, err := os.Lstat(pl); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			kind = "literal"
+		}
+		if !seen[kind+pl] {
+			seen[kind+pl] = true
+			fmt.Fprintf(&b, "    (%s %s)\n", kind, sbplString(pl))
 		}
 		for a := filepath.Dir(pl); a != filepath.Dir(a); a = filepath.Dir(a) {
 			in := false

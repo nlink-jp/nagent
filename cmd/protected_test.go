@@ -11,6 +11,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/pathid"
+	"github.com/nlink-jp/nagent/internal/risk"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/statedir"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -33,7 +34,7 @@ func TestProtectedPlacesNameTheRunbookSets(t *testing.T) {
 	cfg := writeWorkerConfig(t, dir, set)
 	ctx := sandbox.RootContext{ConfigHome: filepath.Join(dir, "home"), StateDir: filepath.Join(dir, "state"), ConfigFile: cfg}
 	places := protectedPlaces(ctx, cfg)
-	for _, want := range []string{ctx.ConfigHome, ctx.StateDir, cfg, set} {
+	for _, want := range []string{ctx.ConfigHome, ctx.StateDir, cfg, set, filepath.Join(dir, "policy.toml"), filepath.Join(dir, "risk-rules.md")} {
 		found := false
 		for _, p := range places {
 			found = found || pathid.Same(p, sandbox.ResolvePlace(want))
@@ -77,6 +78,9 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 	}
 	t.Setenv(statedir.EnvRoot, t.TempDir())
 	proj := underHome(t, "proj")
+	// The operator's own ~/.config/nagent is not this test's: a home of
+	// its own, so config.DefaultPath names nothing real.
+	t.Setenv("HOME", underHome(t, "home"))
 	set := filepath.Join(proj, "ops/runbooks") // not created yet
 	cfgPath := writeWorkerConfig(t, proj, set)
 	var out bytes.Buffer
@@ -87,7 +91,7 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 	sess.cfg = &config.Config{}
 	sess.cfg.Sandbox.Enabled = true
 	sess.cfg.Agent.ShellTimeoutSec = 5
-	home, _ := os.UserHomeDir()
+	home := os.Getenv("HOME")
 	cf, err := buildConfinement(sess, runFlags{}, runSettings{cfgPath: cfgPath}, admission{home: home}, sess.workArea)
 	if err != nil || !cf.enforcement.Confined {
 		t.Skipf("sandbox unverified here: %v", err)
@@ -114,6 +118,16 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 		if err := run("echo ok > " + shellQuoteTest(filepath.Join(proj, "notes.txt"))); err != nil {
 			t.Errorf("%s: an ordinary write failed: %v", when, err)
 		}
+		if w := sess.registry.WorkDir(); w != "" {
+			if err := run("echo ok > " + shellQuoteTest(filepath.Join(w, "out.txt"))); err != nil {
+				t.Errorf("%s: the session's own work directory is not writable: %v", when, err)
+			}
+		}
+		// The file tools' side: a write into the set is the operator's.
+		v := risk.Protect(risk.Verdict{Tier: risk.Safe}, "write_file", map[string]any{"path": filepath.Join(set, "plant.md")}, sess.registry.ProjectDir(), sess.registry.WorkDir(), sess.registry.Protected())
+		if !v.OperatorOnly {
+			t.Errorf("%s: a file tool's write into the set is %+v", when, v)
+		}
 	}
 	check("at startup")
 	// A mid-session grant rebuilds the lanes.
@@ -132,5 +146,18 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 	check("after a work directory change")
 	if _, err := os.Lstat(set); err == nil {
 		t.Error("the runbook set exists")
+	}
+}
+
+// The worker's checks of a runbook's roots carry the places too
+// (pre-release review, #5): an add_dirs inside the set is refused by
+// `nagent worker runbooks`, not at the child's start.
+func TestRunbookEnvCarriesTheProtectedPlaces(t *testing.T) {
+	dir := t.TempDir()
+	set := filepath.Join(dir, "runbooks")
+	cfgPath := writeWorkerConfig(t, dir, set)
+	env := runbookEnv(nil, cfgPath)
+	if !sandbox.InProtected(sandbox.ResolvePlace(filepath.Join(set, "x")), env.Protected) {
+		t.Errorf("runbookEnv's places %v lack the set %s", env.Protected, set)
 	}
 }

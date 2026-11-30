@@ -64,7 +64,7 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 		env.ReadOnlyRefused[n] = true
 	}
 	ctx := rootBaseContext(cfgPath)
-	env.Home, env.StateDir, env.ConfigHome, env.ConfigFile = ctx.Home, ctx.StateDir, ctx.ConfigHome, ctx.ConfigFile
+	env.Home, env.StateDir, env.ConfigHome, env.ConfigFile, env.Protected = ctx.Home, ctx.StateDir, ctx.ConfigHome, ctx.ConfigFile, ctx.Protected
 	if cfg != nil {
 		env.DefaultMaxTurns = cfg.Agent.MaxTurns
 	}
