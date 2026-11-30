@@ -459,6 +459,32 @@ func (s *Sink) ImportDone(from string, counts map[string]int) {
 	s.emit("import.done", attrs...)
 }
 
+// WorkerState records a change of the Phase 3 worker's state: from and
+// to (running, paused, stopped, exited), why, and the version (design
+// §10.10).
+func (s *Sink) WorkerState(from, to, reason, version string) {
+	s.emit("worker.state", attribute.String("from", from), attribute.String("to", to),
+		attribute.String("reason", reason), attribute.String("version", version))
+}
+
+// TriggerFired records one fire of a trigger: its kind, the schedule,
+// the runbook (from step 2), when it was due and when it fired, and the
+// outcome (design §10.10). Never the runbook's content.
+func (s *Sink) TriggerFired(kind, schedule, runbook string, scheduled, at time.Time, lateSec int64, outcome string) {
+	s.emit("trigger.fired", attribute.String("kind", kind), attribute.String("schedule", schedule),
+		attribute.String("runbook", runbook), attribute.String("scheduled_at", scheduled.UTC().Format(time.RFC3339)),
+		attribute.String("fired_at", at.UTC().Format(time.RFC3339)), attribute.Int64("late_sec", lateSec),
+		attribute.String("outcome", outcome))
+}
+
+// TriggerMissed records scheduled times that did not fire: how many, the
+// span, and why (design §10.10).
+func (s *Sink) TriggerMissed(kind, schedule string, count int, from, to time.Time, reason string) {
+	s.emit("trigger.missed", attribute.String("kind", kind), attribute.String("schedule", schedule),
+		attribute.Int("count", count), attribute.String("from", from.UTC().Format(time.RFC3339)),
+		attribute.String("to", to.UTC().Format(time.RFC3339)), attribute.String("reason", reason))
+}
+
 func sortedCountKeys(m map[string]int) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {

@@ -30,10 +30,20 @@ type Launchd interface {
 	Kill(signal string) error
 }
 
-// Launchctl drives the real launchctl in the logged-in user's domain.
-type Launchctl struct{ UID int }
+// Launchctl drives the real launchctl in the logged-in user's domain,
+// for the worker's label unless another is given (preflight's job).
+type Launchctl struct {
+	UID   int
+	Label string
+}
 
-func (l Launchctl) target() string { return fmt.Sprintf("gui/%d/%s", l.UID, Label) }
+func (l Launchctl) target() string {
+	label := l.Label
+	if label == "" {
+		label = Label
+	}
+	return fmt.Sprintf("gui/%d/%s", l.UID, label)
+}
 func (l Launchctl) domain() string { return fmt.Sprintf("gui/%d", l.UID) }
 
 func (l Launchctl) run(args ...string) (string, error) {

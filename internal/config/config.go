@@ -37,6 +37,8 @@ type Config struct {
 	Hooks     HooksConfig              `toml:"hooks"`
 	// Directories are the operator's added roots (gem-agent ADR-0099 §3).
 	Directories DirectoriesConfig `toml:"directories"`
+	// Worker is the Phase 3 worker's own settings (design §10.6).
+	Worker WorkerConfig `toml:"worker"`
 
 	// Sources records where each setting's effective value came from,
 	// keyed by its TOML path ("model.main.name"). Four precedence layers with
@@ -201,6 +203,14 @@ func expandHome(p string) string {
 // skills. Global config only: the project file refuses the table (its
 // loader takes [approval.tools] and [mcp].exclude alone), so a
 // repository cannot grant itself writes outside itself.
+// WorkerConfig is [worker]: env replaces what `nagent worker install`
+// reads from the login shell, for the variables it reads — never a
+// secret, since the plist it goes into is readable by anyone (design
+// §10.6).
+type WorkerConfig struct {
+	Env map[string]string `toml:"env"`
+}
+
 type DirectoriesConfig struct {
 	Write []string `toml:"write"`
 	Read  []string `toml:"read"`

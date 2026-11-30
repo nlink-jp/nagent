@@ -435,6 +435,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトや資格情報の置き場所を含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないものは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
 | `sessions` | 再開可能なセッション一覧 |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
+| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker run` は launchd が起こすもの |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（gem-agent ADR-0074） |
 | `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
 

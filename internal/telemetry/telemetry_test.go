@@ -302,3 +302,35 @@ func TestSessionStartNamesEachUseAndImportDoneCounts(t *testing.T) {
 		t.Errorf("import.done = %v", done)
 	}
 }
+
+// The Phase 3 step 1 events carry what design §10.10 lists and nothing
+// else: no runbook content.
+func TestWorkerEvents(t *testing.T) {
+	s, rec := recordingSink(t)
+	at := time.Date(2026, 12, 1, 10, 0, 42, 0, time.UTC)
+	s.WorkerState("running", "paused", "pause", "v0.2.0")
+	s.TriggerFired("time", "hourly", "", at.Add(-42*time.Second), at, 42, "on_time")
+	s.TriggerMissed("time", "hourly", 3, at.Add(-3*time.Hour), at.Add(-time.Hour), "asleep")
+	if len(rec.recs) != 3 {
+		t.Fatalf("records = %d", len(rec.recs))
+	}
+	for i, want := range []struct {
+		name  string
+		attrs map[string]string
+	}{
+		{"worker.state", map[string]string{"from": "running", "to": "paused", "reason": "pause", "version": "v0.2.0"}},
+		{"trigger.fired", map[string]string{"kind": "time", "schedule": "hourly", "runbook": "", "scheduled_at": "2026-12-01T10:00:00Z", "fired_at": "2026-12-01T10:00:42Z", "late_sec": "42", "outcome": "on_time"}},
+		{"trigger.missed", map[string]string{"kind": "time", "schedule": "hourly", "count": "3", "from": "2026-12-01T07:00:42Z", "to": "2026-12-01T09:00:42Z", "reason": "asleep"}},
+	} {
+		got := attrsOf(rec.recs[i])
+		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {
+			t.Errorf("%d: %s %v", i, rec.recs[i].EventName(), got)
+			continue
+		}
+		for k, v := range want.attrs {
+			if got[k] != v {
+				t.Errorf("%s.%s = %q, want %q", want.name, k, got[k], v)
+			}
+		}
+	}
+}
