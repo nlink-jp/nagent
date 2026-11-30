@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A key of the other kind written empty (`bucket = ""` in a kind=openai
+  profile) stops the start like any other such key.
 - From an OpenAI-compatible server: a tool call whose arguments are
   `null` is refused like any other non-object instead of running on the
   tool's defaults; a response that passes 64 MiB without ending is

@@ -1069,10 +1069,6 @@ func (c *Config) validateProfiles() error {
 	for _, name := range names {
 		b := c.Backend[name]
 		key := "[backend." + name + "]"
-		set := map[string]string{
-			"project": b.Project, "location": b.Location, "safety": b.Safety, "bucket": b.Bucket,
-			"provider": b.Provider, "base_url": b.BaseURL, "api_key": b.APIKey, "trace": b.Trace,
-		}
 		var other []string
 		switch backend.Kind(b.Kind) {
 		case backend.Vertex:
@@ -1111,8 +1107,11 @@ func (c *Config) validateProfiles() error {
 		default:
 			return fmt.Errorf("%s.kind must be vertex or openai (got %q)", key, b.Kind)
 		}
+		// Written is the test, not a value: `bucket = ""` in a kind=openai
+		// profile is a key of the other kind all the same (pre-release
+		// review), and the manual says such a key stops the start.
 		for _, f := range other {
-			if set[f] != "" && c.Source("backend."+name+"."+f) != FromDefault {
+			if c.Source("backend."+name+"."+f) != FromDefault {
 				return fmt.Errorf("%s.%s does not apply to a kind=%s profile", key, f, b.Kind)
 			}
 		}

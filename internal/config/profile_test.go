@@ -25,6 +25,8 @@ func TestProfileItemsBelongToTheirKind(t *testing.T) {
 	for _, tc := range []struct{ body, want string }{
 		{"[backend.g]\nkind = \"vertex\"\nproject = \"p\"\nbase_url = \"http://x\"\n[model.main]\nname = \"m\"\n", "[backend.g].base_url does not apply to a kind=vertex profile"},
 		{"[backend.l]\nkind = \"openai\"\nbucket = \"b\"\n[model.main]\nname = \"m\"\n", "[backend.l].bucket does not apply to a kind=openai profile"},
+		// Written empty is written (pre-release review).
+		{"[backend.l]\nkind = \"openai\"\nbucket = \"\"\n[model.main]\nname = \"m\"\n", "[backend.l].bucket does not apply to a kind=openai profile"},
 		{"[backend.x]\nproject = \"p\"\n[model.main]\nname = \"m\"\n", "[backend.x].kind is required"},
 		{"[backend.x]\nkind = \"claude\"\n[model.main]\nname = \"m\"\n", "[backend.x].kind must be vertex or openai"},
 		{"[backend.g]\nkind = \"vertex\"\nproject = \"p\"\nlocation = \"\"\n[model.main]\nname = \"m\"\n", "[backend.g].location must not be empty"},
