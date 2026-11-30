@@ -180,7 +180,7 @@ func (s *settingsStore) data() tui.SettingsData {
 		d.Rows = append(d.Rows, tui.SettingRow{
 			Section: "backend", Label: "model.main.thinking",
 			Value: thinkingWord(live), Source: thinkingSource(s.cfg, live),
-			Values: thinkingValues,
+			Values: thinkingValuesFor(main.Profile.Kind),
 			Detail: "from the next request, this session only — default is the model's own; /thinking does the same",
 		})
 	} else {

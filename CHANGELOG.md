@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On a kind=openai main, the `/settings` thinking row cycles through
+  `none`, and `--thinking`'s help names it.
 - A key of the other kind written empty (`bucket = ""` in a kind=openai
   profile) stops the start like any other such key.
 - From an OpenAI-compatible server: a tool call whose arguments are

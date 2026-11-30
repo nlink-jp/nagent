@@ -21,6 +21,16 @@ type thinkingDial interface {
 // accepts, lowest first.
 var thinkingValues = append([]string{"default"}, config.ThinkingLevels()...)
 
+// thinkingValuesFor is the cycle for main's profile kind: kind=openai
+// takes "none" too (design §2.3), so a configured none can be chosen
+// back once the row has moved off it (pre-release review).
+func thinkingValuesFor(kind backend.Kind) []string {
+	if kind == backend.OpenAI {
+		return append([]string{"default", "none"}, config.ThinkingLevels()...)
+	}
+	return thinkingValues
+}
+
 // thinkingWord renders a level as the word the operator types.
 func thinkingWord(level string) string {
 	if level == "" {

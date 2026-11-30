@@ -206,3 +206,27 @@ func TestEveryLevelIsSpelledWhereverItIsRead(t *testing.T) {
 		t.Errorf("the cycle is not default plus every level: %v", thinkingValues)
 	}
 }
+
+// The /settings row cycles through "none" on a kind=openai main, the
+// word /thinking takes there; a vertex main has no none (design §2.3).
+func TestTheThinkingCycleFollowsTheKind(t *testing.T) {
+	has := func(vs []string, w string) bool {
+		for _, v := range vs {
+			if v == w {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(thinkingValuesFor(backend.OpenAI), "none") {
+		t.Error("kind=openai cannot cycle to none")
+	}
+	if has(thinkingValuesFor(backend.Vertex), "none") {
+		t.Error("kind=vertex cycles to none, which it refuses")
+	}
+	for _, w := range thinkingValuesFor(backend.OpenAI) {
+		if _, ok := parseThinking(backend.OpenAI, w); !ok {
+			t.Errorf("%q is in the cycle and /thinking refuses it", w)
+		}
+	}
+}
