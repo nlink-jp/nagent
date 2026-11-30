@@ -10,6 +10,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
 // webSearcher and urlFetcher are the slices of *llm.Vertex the web tools
@@ -156,7 +157,10 @@ func registerWebFetch(registry *tools.Registry, fetcher urlFetcher, fetchModel s
 // context are Gemini's (design §3.3). For a tool left out, a note names
 // the use, its profile and what can stand in. A kind=vertex client
 // without the call is a wiring error, not a tool to leave out quietly.
-func webClients(uses backend.Assignment, main, summary modelClient) (webSearcher, urlFetcher, []string, error) {
+// connected says whether an MCP server is connected this session: the
+// note for a left-out tool names its stand-in, and says nothing once the
+// stand-in is there (design §3.3).
+func webClients(uses backend.Assignment, main, summary modelClient, msgs *uitext.Messages, connected func(server string) bool) (webSearcher, urlFetcher, []string, error) {
 	var searcher webSearcher
 	var fetcher urlFetcher
 	var notes []string
@@ -167,7 +171,9 @@ func webClients(uses backend.Assignment, main, summary modelClient) (webSearcher
 		}
 		searcher = s
 	} else {
-		notes = append(notes, webLeftOutNote("web_search", "main", uses.Main.Profile, "brave-search"))
+		if !connected("brave-search") {
+			notes = append(notes, webLeftOutNote(msgs, "web_search", "main", uses.Main.Profile, "brave-search"))
+		}
 	}
 	if uses.Summary.Profile.Kind == backend.Vertex {
 		f, ok := summary.(urlFetcher)
@@ -176,11 +182,13 @@ func webClients(uses backend.Assignment, main, summary modelClient) (webSearcher
 		}
 		fetcher = f
 	} else {
-		notes = append(notes, webLeftOutNote("web_fetch", "summary", uses.Summary.Profile, "web-fetch"))
+		if !connected("web-fetch") {
+			notes = append(notes, webLeftOutNote(msgs, "web_fetch", "summary", uses.Summary.Profile, "web-fetch"))
+		}
 	}
 	return searcher, fetcher, notes, nil
 }
 
-func webLeftOutNote(tool, use string, p backend.Profile, mcp string) string {
-	return fmt.Sprintf("%s is not registered: it runs on %s's profile %q, which is kind=%s, and only a kind=vertex profile has it. An MCP server (%s) can stand in", tool, use, p.Name, p.Kind, mcp)
+func webLeftOutNote(msgs *uitext.Messages, tool, use string, p backend.Profile, mcp string) string {
+	return fmt.Sprintf(msgs.WebLeftOutFmt, tool, use, p.Name, p.Kind, mcp)
 }

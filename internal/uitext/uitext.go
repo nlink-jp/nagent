@@ -313,6 +313,12 @@ type Messages struct {
 	// local model (design B-cmd-22): the gauge and automatic compaction
 	// stay off until the key it names is set (from lagent 8c9ad65).
 	ContextWindowUnknownFmt string
+	// WebLeftOutFmt: a built-in web tool is not registered because its
+	// use runs on a profile other than kind=vertex, and the MCP server
+	// that stands in is not connected (design §3.3); %s tool, %s use,
+	// %q profile, %s kind, %s server. When the server is connected the
+	// note is not printed: nothing is left for the operator to do.
+	WebLeftOutFmt string
 	// RiskReviewFailedFmt: the model tier's judgment failed; said once a
 	// session, since a server that rejects the judge's model or level
 	// fails every judgment. %v = the error (design B-agent-08, from
@@ -623,6 +629,7 @@ keys:
 	CeilingRefusedAgainFmt:  "%s refused: read-only is still on. You declined to lift it this turn, so this one was not asked",
 	ArgsRefusedFmt:          "%s was not run: the model's arguments were not a JSON object. The model was told why",
 	ContextWindowUnknownFmt: "context window unknown (%v) — set context_window in [model.main] to show the gauge and compact automatically",
+	WebLeftOutFmt:           "%s is not registered: it runs on %s's profile %q, which is kind=%s, and only a kind=vertex profile has it. Connect the %s MCP server to stand in",
 	RiskReviewFailedFmt:     "risk evaluation failed, so the calls it would have judged are asked about (check [model.risk]: its backend, name and thinking): %v",
 	CompactingFmt:           "context is heading for %d%% of the window — summarising the older part of the conversation (the next request re-reads the rest and may take a while)",
 	CompactNoRoomFmt:        "context is heading for %d%% of the window, and summarising cannot bring it under the threshold: the system prompt and tool definitions alone take about %d%%, and the recent messages are kept verbatim — /clear starts a fresh conversation",
@@ -861,6 +868,7 @@ var ja = Messages{
 	CeilingRefusedAgainFmt:  "%s を拒否: 読み取り専用モードのままです。このターンで解除しないと答えたため、確認は出していません",
 	ArgsRefusedFmt:          "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
 	ContextWindowUnknownFmt: "コンテキスト窓が不明（%v）— [model.main] に context_window を設定すると、ゲージが出て自動の要約も働きます",
+	WebLeftOutFmt:           "%s は使えません: %s のプロファイル %q は kind=%s です。このツールは kind=vertex のプロファイルでしか動きません。代わりに MCP サーバー %s をつないでください",
 	RiskReviewFailedFmt:     "リスク判定に失敗したため、判定するはずだった呼び出しは確認します（[model.risk] の backend・name・thinking を確認してください）: %v",
 	CompactingFmt:           "コンテキストがウィンドウの %d%% に達する見込みです — 会話の古い部分を要約しています（次の要求は残りを読み直すので時間がかかることがあります）",
 	CompactNoRoomFmt:        "コンテキストがウィンドウの %d%% に達する見込みですが、要約しても閾値を下回れません: システムプロンプトとツール定義だけで約 %d%% を占め、直近のメッセージはそのまま残すためです — /clear で新しい会話を始められます",

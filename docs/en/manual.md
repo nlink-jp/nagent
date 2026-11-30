@@ -2615,7 +2615,8 @@ few places, each said at startup or where it happens:
 - `web_search` runs on main's profile and `web_fetch` on summary's, and each
   is registered only when that profile is `vertex`. When one is left out,
   startup says so and names the MCP server that can stand in (brave-search,
-  web-fetch).
+  web-fetch) — unless that server is already connected, when there is
+  nothing to do and nothing is said.
 - A PDF, audio or video cannot be given to the model: `@` refuses it and
   `read_document` refuses a PDF, each with the reason. Images and the text of
   Office files work as on Vertex AI.

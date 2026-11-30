@@ -6,8 +6,8 @@ Hello again.
 
 === stderr
 note: risk evaluation runs on "local" (kind=openai): local models have been measured approving MCP writes they should not have — [model.risk].backend and name can point it at a Vertex AI model
-note: web_search is not registered: it runs on main's profile "local", which is kind=openai, and only a kind=vertex profile has it. An MCP server (brave-search) can stand in
-note: web_fetch is not registered: it runs on summary's profile "local", which is kind=openai, and only a kind=vertex profile has it. An MCP server (web-fetch) can stand in
+note: web_search is not registered: it runs on main's profile "local", which is kind=openai, and only a kind=vertex profile has it. Connect the brave-search MCP server to stand in
+note: web_fetch is not registered: it runs on summary's profile "local", which is kind=openai, and only a kind=vertex profile has it. Connect the web-fetch MCP server to stand in
 nagent v0.0.0-characterize — scripted-main
 uses main, risk, summary, librarian: local (openai) scripted-main default
 instructions: AGENTS.md

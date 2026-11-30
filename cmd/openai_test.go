@@ -11,6 +11,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
 func resolved(t *testing.T, ps map[string]backend.Profile, uses map[backend.Purpose]backend.UseConfig) backend.Assignment {
@@ -45,6 +46,9 @@ func (w webOnly) FetchURL(ctx context.Context, p string) (string, string, llm.Us
 // noWeb is a client without them, as an OpenAI-compatible one is.
 type noWeb struct{ modelClient }
 
+// noServer is a session with no MCP server connected.
+func noServer(string) bool { return false }
+
 // Design §3.3: web_search follows main's profile and web_fetch summary's,
 // each registered only on kind=vertex, and a tool left out is named with
 // its stand-in.
@@ -66,7 +70,7 @@ func TestWebToolsFollowTheirUsesKind(t *testing.T) {
 			noWeb{}, noWeb{}, nil, []string{"web_search is not registered", "web_fetch is not registered", "web-fetch"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s, f, notes, err := webClients(resolved(t, ps, c.uses), c.main, c.summary)
+			s, f, notes, err := webClients(resolved(t, ps, c.uses), c.main, c.summary, uitext.For(uitext.EN), noServer)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -95,7 +99,7 @@ func TestWebToolsFollowTheirUsesKind(t *testing.T) {
 		})
 	}
 	// A kind=vertex client without the calls is a wiring error.
-	_, _, _, err := webClients(resolved(t, ps, map[backend.Purpose]backend.UseConfig{backend.Main: {Backend: "gemini", Name: "g"}}), noWeb{}, webOnly{})
+	_, _, _, err := webClients(resolved(t, ps, map[backend.Purpose]backend.UseConfig{backend.Main: {Backend: "gemini", Name: "g"}}), noWeb{}, webOnly{}, uitext.For(uitext.EN), noServer)
 	if err == nil {
 		t.Error("a kind=vertex main without web search passed")
 	}
@@ -230,5 +234,54 @@ func TestASlotOnAnotherProfileRecordsItsRetries(t *testing.T) {
 	src := cmdSource(t)["startup.go"]
 	if n := strings.Count(src, `"[model.summary].thinking", recordSlot)`) + strings.Count(src, `"[model.risk].thinking", recordSlot)`) + strings.Count(src, `"[model.librarian].thinking", recordSlot)`); n != 3 {
 		t.Errorf("startup passes the recorder to %d of the three slots", n)
+	}
+}
+
+// A left-out web tool's note names the MCP server that stands in, and
+// says nothing once that server is connected: the operator has nothing
+// left to do (design §3.3). The note is in the operator's language.
+func TestWebLeftOutNoteIsQuietWhenTheStandInIsConnected(t *testing.T) {
+	ps := map[string]backend.Profile{"gemini": geminiProfile, "local": localProfile}
+	allLocal := resolved(t, ps, map[backend.Purpose]backend.UseConfig{backend.Main: {Backend: "local", Name: "gemma"}})
+	only := func(names ...string) func(string) bool {
+		return func(s string) bool {
+			for _, n := range names {
+				if n == s {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	for _, c := range []struct {
+		name      string
+		connected func(string) bool
+		want      []string // tools still named
+	}{
+		{"neither stand-in", noServer, []string{"web_search", "web_fetch"}},
+		{"brave-search connected", only("brave-search"), []string{"web_fetch"}},
+		{"both connected", only("brave-search", "web-fetch"), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, notes, err := webClients(allLocal, noWeb{}, noWeb{}, uitext.For(uitext.EN), c.connected)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(notes) != len(c.want) {
+				t.Fatalf("notes %q, want one each for %v", notes, c.want)
+			}
+			for i, tool := range c.want {
+				if !strings.HasPrefix(notes[i], tool+" is not registered") {
+					t.Errorf("note %d = %q, want %s's", i, notes[i], tool)
+				}
+			}
+		})
+	}
+	_, _, notes, err := webClients(allLocal, noWeb{}, noWeb{}, uitext.For(uitext.JA), only("web-fetch"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 1 || !strings.HasPrefix(notes[0], "web_search は使えません") || !strings.Contains(notes[0], "brave-search") {
+		t.Errorf("Japanese notes = %q", notes)
 	}
 }

@@ -310,7 +310,8 @@ else the Markdown renderer does to a reply.
 Both are Gemini's (search grounding, URL context): `web_search` is
 registered only when main's profile is kind=vertex, `web_fetch` only
 when summary's is, and startup names each one left out with the MCP
-server that can stand in (design §3.3).
+server that can stand in — unless that server is connected this session,
+when nothing is printed (design §3.3).
 
 Two egress tools, both **approval-gated by default** — the query or URL
 itself is a channel where injected instructions could exfiltrate what

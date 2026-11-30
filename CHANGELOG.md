@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The startup note for a built-in web tool left out on a kind=openai profile
+  (`web_search` on main's, `web_fetch` on summary's) was English in a
+  Japanese session, and was printed at every start even when the MCP server
+  it names as the stand-in (brave-search, web-fetch) was connected, leaving
+  nothing to do. It is now in the operator's language, says to connect the
+  stand-in, and is not printed while the stand-in is connected.
+
 ## [0.1.3] - 2026-11-30
 
 ### Changed

@@ -2518,7 +2518,8 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 - `web_search` は main のプロファイルで、`web_fetch` は summary の
   プロファイルで動き、それぞれ、そのプロファイルが `vertex` のときだけ
   登録します。登録しなかったときは、起動時にそう言い、代わりになる MCP
-  サーバ（brave-search、web-fetch）を挙げます。
+  サーバ（brave-search、web-fetch）を挙げます。そのサーバがもう
+  つながっているときは、することが無いので、何も言いません。
 - PDF、音声、動画はモデルに渡せません。`@` でも `read_document` の PDF
   でも、理由を付けて断ります。画像と、Office のファイルの文字は、Vertex AI
   と同じく使えます。

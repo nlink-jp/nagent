@@ -773,7 +773,12 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// fetch on the lightweight one. Both egress-gated by default. Each is
 	// registered only when its use runs on a kind=vertex profile (design
 	// §3.3), and startup says which was left out and what stands in.
-	searcher, fetcher, webNotes, err := webClients(uses, sess.backend, summaryBackend)
+	// The MCP servers connected before this (loadProject), so whether a
+	// stand-in is there is known here.
+	searcher, fetcher, webNotes, err := webClients(uses, sess.backend, summaryBackend, sess.msgs, func(server string) bool {
+		_, ok := sess.mcpInv.Offered[server]
+		return ok
+	})
 	if err != nil {
 		return models{}, err
 	}
