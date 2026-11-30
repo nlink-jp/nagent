@@ -16,16 +16,26 @@ import (
 // identifiers with no behavioral value (GCP project id, bucket name,
 // hostname) are deliberately absent.
 type infoSnapshot struct {
-	Version      string
-	OSVersion    string // macOS product version; "" when undetectable
-	Model        string
-	SummaryModel string
-	Thinking     string // "" = model default
-	// The model tier's slot (gem-agent ADR-0082): shown only when RiskSlot, since
-	// otherwise the tier is the main model at the main level.
-	RiskModel    string
-	RiskThinking string // "" = model default
-	RiskSlot     bool
+	Version   string
+	OSVersion string // macOS product version; "" when undetectable
+	Model     string
+	Thinking  string // "" = model default
+	// A use's slot is shown only when it has one of its own (design §2.2):
+	// otherwise it rides another use's client at that use's level — the
+	// model tier and the summary ride main (gem-agent ADR-0082,
+	// gem-agent ADR-0014), the librarian rides the model tier
+	// (gem-agent ADR-0083 §2). Each shown slot names its level, as
+	// /settings and the startup uses lines do.
+	SummaryModel    string
+	SummaryThinking string // "" = model default
+	SummarySlot     bool
+	RiskModel       string
+	RiskThinking    string // "" = model default
+	RiskSlot        bool
+	// The librarian runs only under on-request, so it is shown only there.
+	LibrarianModel    string
+	LibrarianThinking string // "" = model default
+	LibrarianSlot     bool
 	// MCP advertisement under on-request (gem-agent ADR-0083 §8): how many MCP
 	// tools are registered, how many the model can see, how many the
 	// librarian withheld. Shown only when MCPOnRequest.
@@ -76,6 +86,14 @@ func versionLine(version string) string {
 	return fmt.Sprintf("nagent %s on %s (%s/%s)\n", version, osName, runtime.GOOS, runtime.GOARCH)
 }
 
+// infoLevel names a thinking level; "" is the model's own default.
+func infoLevel(level string) string {
+	if level == "" {
+		return "model default"
+	}
+	return level
+}
+
 // renderInfo turns a snapshot into the tool result. Model-facing
 // English by design (gem-agent ADR-0029 §3, gem-agent ADR-0030 §4).
 func renderInfo(s infoSnapshot) string {
@@ -88,20 +106,15 @@ func renderInfo(s infoSnapshot) string {
 	fmt.Fprintf(&b, "nagent %s on %s (%s, %d CPUs)\n",
 		s.Version, osName, runtime.GOOS+"/"+runtime.GOARCH, runtime.NumCPU())
 
-	thinking := s.Thinking
-	if thinking == "" {
-		thinking = "model default"
-	}
-	fmt.Fprintf(&b, "model: %s (thinking: %s)", s.Model, thinking)
-	if s.SummaryModel != "" && s.SummaryModel != s.Model {
-		fmt.Fprintf(&b, " · summary model: %s", s.SummaryModel)
+	fmt.Fprintf(&b, "model: %s (thinking: %s)", s.Model, infoLevel(s.Thinking))
+	if s.SummarySlot {
+		fmt.Fprintf(&b, " · summary model: %s (thinking: %s)", s.SummaryModel, infoLevel(s.SummaryThinking))
 	}
 	if s.RiskSlot {
-		rt := s.RiskThinking
-		if rt == "" {
-			rt = "model default"
-		}
-		fmt.Fprintf(&b, " · risk model: %s (thinking: %s)", s.RiskModel, rt)
+		fmt.Fprintf(&b, " · risk model: %s (thinking: %s)", s.RiskModel, infoLevel(s.RiskThinking))
+	}
+	if s.MCPOnRequest && s.LibrarianSlot {
+		fmt.Fprintf(&b, " · librarian model: %s (thinking: %s)", s.LibrarianModel, infoLevel(s.LibrarianThinking))
 	}
 	b.WriteString("\n")
 	if s.MCPOnRequest {

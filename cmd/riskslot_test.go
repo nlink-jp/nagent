@@ -1,9 +1,14 @@
 package cmd
 
 import (
-	"github.com/nlink-jp/nagent/internal/backend"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/nlink-jp/nagent/internal/backend"
 )
 
 // gem-agent ADR-0082 §4: /info names the slot only when there is one — without
@@ -43,6 +48,78 @@ func TestRiskSlotSettingsLabels(t *testing.T) {
 		}
 		if got := useThinkingLabel(c.u); got != c.lvl {
 			t.Errorf("%+v: level label %q, want %q", c.u, got, c.lvl)
+		}
+	}
+}
+
+// Every use with a slot of its own names its level in agent_info, as
+// /settings and the startup uses lines do: the summary was named only by
+// model, and only when the name differed from main's, and the librarian
+// not at all.
+func TestRenderInfoNamesEverySlotWithItsLevel(t *testing.T) {
+	s := infoFixture()
+	s.SummarySlot = false
+	if out := renderInfo(s); strings.Contains(out, "summary model") {
+		t.Errorf("no summary slot, but agent_info names one:\n%s", out)
+	}
+	// A slot of its own on main's model, at another level: the name alone
+	// does not tell it from main.
+	s.SummarySlot, s.SummaryModel, s.SummaryThinking = true, s.Model, "low"
+	if out := renderInfo(s); !strings.Contains(out, "summary model: gemini-test-model (thinking: low)") {
+		t.Errorf("summary slot not named with its level:\n%s", out)
+	}
+	s.SummaryThinking = ""
+	if out := renderInfo(s); !strings.Contains(out, "summary model: gemini-test-model (thinking: model default)") {
+		t.Errorf("unset summary level not explained:\n%s", out)
+	}
+
+	s.LibrarianSlot, s.LibrarianModel, s.LibrarianThinking = true, "gemini-picker", "minimal"
+	if out := renderInfo(s); strings.Contains(out, "librarian model") {
+		t.Errorf("the librarian runs only under on-request, but agent_info names it:\n%s", out)
+	}
+	s.MCPOnRequest = true
+	if out := renderInfo(s); !strings.Contains(out, "librarian model: gemini-picker (thinking: minimal)") {
+		t.Errorf("librarian slot not named with its level:\n%s", out)
+	}
+	s.LibrarianSlot = false
+	if out := renderInfo(s); strings.Contains(out, "librarian model") {
+		t.Errorf("no librarian slot, but agent_info names one:\n%s", out)
+	}
+}
+
+// The snapshot startup hands agent_info sets every field infoSnapshot
+// has: a field added for the page but never filled renders its zero
+// value, and every render test above still passes.
+func TestInfoSnapshotIsFilledInFull(t *testing.T) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "startup.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := map[string]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		cl, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		if id, ok := cl.Type.(*ast.Ident); !ok || id.Name != "infoSnapshot" {
+			return true
+		}
+		for _, e := range cl.Elts {
+			if kv, ok := e.(*ast.KeyValueExpr); ok {
+				if k, ok := kv.Key.(*ast.Ident); ok {
+					set[k.Name] = true
+				}
+			}
+		}
+		return false
+	})
+	if len(set) == 0 {
+		t.Fatal("no infoSnapshot literal in startup.go")
+	}
+	for _, field := range reflect.VisibleFields(reflect.TypeOf(infoSnapshot{})) {
+		if !set[field.Name] {
+			t.Errorf("startup's infoSnapshot leaves %s unset", field.Name)
 		}
 	}
 }

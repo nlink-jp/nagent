@@ -22,6 +22,7 @@ func infoFixture() infoSnapshot {
 		OSVersion:    "15.6",
 		Model:        "gemini-test-model",
 		SummaryModel: "gemini-test-lite",
+		SummarySlot:  true,
 		Thinking:     "",
 		Usage: agent.UsageStats{
 			Rounds: 5, Prompt: 45200, Output: 3100, Thoughts: 2000,
