@@ -124,6 +124,12 @@ type Spec struct {
 	// names denied to the write lane; a read root is written by no lane.
 	// The read lane reads both, even under a tree it denies for reach.
 	Added []AddedRoot
+	// Protected are nagent's own places (design §12.7, G1), resolved by
+	// ResolvePlace: the write and read lanes write nothing under them,
+	// whatever root contains them. The session's own work directory and
+	// approved-lane cache, which live in the state directory, stay
+	// writable as before.
+	Protected []string
 }
 
 // AddedRoot is one directory the operator added as a root (gem-agent ADR-0099
@@ -581,6 +587,8 @@ func LaneProfile(lane Lane, spec Spec) (string, error) {
 			}
 		}
 		b.WriteString(")\n")
+		b.WriteString(protectedRules(spec.Protected, writeDirs))
+		b.WriteString(reallowInside(spec.Protected, spec.WorkDir, spec.ApprovedCacheRoot))
 		writeCredentialBlock(&b, spec.Home)
 		return b.String(), nil
 	}
@@ -604,6 +612,10 @@ func LaneProfile(lane Lane, spec Spec) (string, error) {
 		fmt.Fprintf(&b, "    (subpath %s)\n", sbplString(filepath.Clean(a.Dir)))
 	}
 	b.WriteString(")\n")
+	// nagent's own places (G1): the shared here-document directory may
+	// hold a state directory (NAGENT_STATE_DIR); the private scratch,
+	// inside the work directory, is re-allowed just below.
+	b.WriteString(protectedRules(spec.Protected, append(append([]string{}, writeDirs...), "/private/var/tmp")))
 	if spec.ReadScratch != "" {
 		fmt.Fprintf(&b, "(allow file-write* (subpath %s))\n", sbplString(filepath.Clean(spec.ReadScratch)))
 	}

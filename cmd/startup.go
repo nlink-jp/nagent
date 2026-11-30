@@ -489,6 +489,10 @@ func buildConfinement(sess *liveSession, fl runFlags, rs runSettings, adm admiss
 	// the operator typed the path and must hear it did not apply. A
 	// configured one that does not fit this session is told and skipped
 	// (gem-agent ADR-0114 §1).
+	// nagent's own places (design §12.7, G1): the lanes and the file
+	// tools keep the model's writes out of them, whatever this session's
+	// project contains.
+	base := rootBaseContext(rs.cfgPath)
 	added, skippedDirs, err := resolveAddedDirs(sess.cfg, sess.projectDir, wa.workDir, rs.cfgPath, fl.addDir, fl.readDir)
 	if err != nil {
 		return confinement{}, err
@@ -503,7 +507,7 @@ func buildConfinement(sess *liveSession, fl runFlags, rs runSettings, adm admiss
 	// what changed since the previous session is said now, what this
 	// session changes at /clear and at exit.
 	sess.watch = newAddedWatch(added, sess.projectDir, sess.stderr, sess.msgs)
-	execFn, enforcement, laneNotes, err := buildExecFn(sess.sandboxOn, sess.projectDir, wa.workDir, sess.cfg.Sandbox.ReadLaneDenyExec, sess.cfg.Sandbox.Caches(), trustpin.Parents(sess.projectDir, sess.persistentSnap), rootsOf(added))
+	execFn, enforcement, laneNotes, err := buildExecFn(sess.sandboxOn, sess.projectDir, wa.workDir, sess.cfg.Sandbox.ReadLaneDenyExec, sess.cfg.Sandbox.Caches(), trustpin.Parents(sess.projectDir, sess.persistentSnap), base.Protected, rootsOf(added))
 	if err != nil {
 		return confinement{}, err
 	}
@@ -524,6 +528,7 @@ func buildConfinement(sess *liveSession, fl runFlags, rs runSettings, adm admiss
 	if err != nil {
 		return confinement{}, err
 	}
+	sess.registry.SetProtected(base.Protected)
 	// The lanes (gem-agent ADR-0073): a read-lane command runs without approval
 	// only where the read lane's denials were verified on this machine;
 	// with the sandbox off every shell call is the operator's alone.
@@ -547,7 +552,7 @@ func buildConfinement(sess *liveSession, fl runFlags, rs runSettings, adm admiss
 		projectDir: realOrSelf(sess.projectDir), workDir: func() string { return wa.workDir },
 		denyExec: sess.cfg.Sandbox.ReadLaneDenyExec, caches: sess.cfg.Sandbox.Caches(), readLanePrompts: sess.cfg.Sandbox.ReadLanePrompts,
 		parents: func() []string { return trustpin.Parents(sess.projectDir, sess.persistentSnap) },
-		base:    rootBaseContext(rs.cfgPath), watch: sess.watch, sources: map[string]string{}, msgs: sess.msgs,
+		base:    base, watch: sess.watch, sources: map[string]string{}, msgs: sess.msgs,
 		log: sess.log,
 	}
 	for _, a := range added {

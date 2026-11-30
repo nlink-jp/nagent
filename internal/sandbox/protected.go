@@ -1,0 +1,137 @@
+package sandbox
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/nlink-jp/nagent/internal/pathid"
+)
+
+// Protected places (design §12.7, G1) are nagent's own directories and
+// files: the configuration home, the state directory, the configuration
+// file in effect and the worker's runbook set. A later session, the
+// worker and its children trust what is in them — hooks, MCP servers'
+// commands, the ledger's approvals, memory, the runbooks — so the model
+// may not write them, whatever directory the session was started in.
+// The project of an interactive session is judged only against `/`,
+// home and home's ancestors, so a session started in ~/.config, in
+// ~/.config/nagent or in a repository holding the runbook set had them
+// inside its project; RefuseRoot never saw them (it judges added roots).
+//
+// One rule, two enforcers, as with PersistentFiles: the write and read
+// lanes deny writes under them (ProtectedRules), and the file tools'
+// verdict is OperatorOnly for a target in them (InProtected). The
+// operator lane writes them: the operator approves each of its calls.
+
+// ResolvePlace returns the path Seatbelt matches for place: the
+// kernel's name of its nearest existing ancestor, with the rest of the
+// path as written. A place that does not exist yet is protected too —
+// creating it is the write that plants it.
+func ResolvePlace(place string) string {
+	if place == "" {
+		return ""
+	}
+	p := filepath.Clean(place)
+	var rest []string
+	for {
+		if st, err := os.Lstat(p); err == nil {
+			real := p
+			if st.IsDir() {
+				if c, err := CanonicalDir(p); err == nil {
+					real = c
+				}
+			} else if r, err := filepath.EvalSymlinks(p); err == nil {
+				real = r
+			}
+			for i := len(rest) - 1; i >= 0; i-- {
+				real = filepath.Join(real, rest[i])
+			}
+			return real
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return filepath.Clean(place)
+		}
+		rest = append(rest, filepath.Base(p))
+		p = parent
+	}
+}
+
+// InProtected reports whether path lies in one of places. Case is
+// folded, as PersistentFile folds it: the default volume does, so a
+// runbook set not yet created as `runbooks` is the same directory when
+// the model creates it as `RunBooks`. On a case-sensitive volume the
+// fold over-protects, which costs nothing.
+func InProtected(path string, places []string) bool {
+	if path == "" {
+		return false
+	}
+	p := strings.ToLower(path)
+	for _, pl := range places {
+		if pl != "" && pathid.Within(strings.ToLower(pl), p) {
+			return true
+		}
+	}
+	return false
+}
+
+// protectedRules writes the denials for places, for a lane that may
+// write writable: each place and everything under it, and each of its
+// ancestors that lies in a writable directory — the directory entry
+// itself, so the place cannot be moved away, edited and moved back
+// (the reason PersistentParents exists). The ancestors are denied by
+// name only; writes inside them stay allowed.
+func protectedRules(places, writable []string) string {
+	var b strings.Builder
+	seen := map[string]bool{}
+	for _, pl := range places {
+		if pl == "" {
+			continue
+		}
+		pl = filepath.Clean(pl)
+		if !seen["s"+pl] {
+			seen["s"+pl] = true
+			fmt.Fprintf(&b, "    (subpath %s)\n", sbplString(pl))
+		}
+		for a := filepath.Dir(pl); a != filepath.Dir(a); a = filepath.Dir(a) {
+			in := false
+			for _, w := range writable {
+				if w != "" && within(w, a) && !pathid.Same(w, a) {
+					in = true
+				}
+			}
+			if in && !seen["l"+a] {
+				seen["l"+a] = true
+				fmt.Fprintf(&b, "    (literal %s)\n", sbplString(a))
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "(deny file-write*\n" + b.String() + ")\n"
+}
+
+// reallowInside re-allows dirs that lie in a protected place — the
+// session's own work directory and approved-lane cache live in the
+// state directory — unless the directory itself holds a place.
+func reallowInside(places []string, dirs ...string) string {
+	var b strings.Builder
+	for _, d := range dirs {
+		if d == "" || !InProtected(d, places) {
+			continue
+		}
+		holds := false
+		for _, pl := range places {
+			if pl != "" && !pathid.Same(pl, d) && within(d, pl) {
+				holds = true
+			}
+		}
+		if !holds {
+			fmt.Fprintf(&b, "(allow file-write* (subpath %s))\n", sbplString(filepath.Clean(d)))
+		}
+	}
+	return b.String()
+}

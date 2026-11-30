@@ -1,0 +1,43 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// WorkerRunbooks reads [worker].runbooks alone (design §12.7, G1): the
+// places nagent protects must not depend on the rest of the file
+// validating — a file with no backend, or with keys of a later release.
+func TestWorkerRunbooksReadsOnlyThatKey(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	full := write("full.toml", "[agent]\nmax_turns = 5\nfuture_key = 1\n\n[worker]\nrunbooks = \"/srv/runbooks\"\n")
+	if _, err := Load(full); err == nil {
+		t.Fatal("the fixture must not validate, or the test shows nothing")
+	}
+	if got, err := WorkerRunbooks(full); err != nil || got != "/srv/runbooks" {
+		t.Errorf("WorkerRunbooks = %q, %v", got, err)
+	}
+	home, _ := os.UserHomeDir()
+	tilde := write("tilde.toml", "[worker]\nrunbooks = \"~/ops/runbooks\"\n")
+	if got, _ := WorkerRunbooks(tilde); got != filepath.Join(home, "ops/runbooks") {
+		t.Errorf("~ not expanded: %q", got)
+	}
+	none := write("none.toml", "[agent]\nmax_turns = 5\n")
+	if got, err := WorkerRunbooks(none); err != nil || got != "" {
+		t.Errorf("no set: %q, %v", got, err)
+	}
+	if got, err := WorkerRunbooks(filepath.Join(dir, "missing.toml")); err != nil || got != "" {
+		t.Errorf("a missing file: %q, %v", got, err)
+	}
+	if _, err := WorkerRunbooks(write("bad.toml", "[worker\n")); err == nil {
+		t.Error("a file that is not TOML must say so")
+	}
+}

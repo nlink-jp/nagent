@@ -1034,6 +1034,15 @@ Some things that are useful to know:
   have commands run outside the sandbox. For that reason `git init`,
   `git clone`, `git remote add` and `git submodule add` are in the `operator`
   lane.
+- **nagent's own configuration, state and runbooks cannot be written from any
+  project.** The configuration directory (`~/.config/nagent`), the state
+  directory (`~/.local/state/nagent`), the configuration file in use and the
+  worker's runbook set (`[worker].runbooks`) cannot be written from the `read`
+  or `write` lane even when the project contains them (nagent run in
+  `~/.config`, or in a repository holding the runbook set), and a tool that
+  writes files asks you every time. The next session, the worker and its
+  children trust what is in them. The session's own work directory, which
+  lies in the state directory, is written as before.
 - **In any lane, a command cannot touch your terminal.** A command cannot type
   characters into nagent's input box or answer an approval dialog.
 - **`ps` and `top` do not work inside the sandbox.** This is a macOS
@@ -1054,6 +1063,7 @@ not ask".
 | `operator` lane commands | They reach instruction files and credentials |
 | Rewriting an instruction file or configuration file (`AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.nagent.toml`, `.gem-agent.toml`, `.lagent.toml`, everything under `.claude/`) | What is written becomes the instructions and settings from the next session on |
 | Writing under `.git/` with a tool that writes files | The git configuration and hooks are executed outside the sandbox by the next git command |
+| Writing nagent's configuration or state directory, the configuration file in use, or the worker's runbook set with a tool that writes files | The next session, the worker and its children trust what is in them |
 | Reading a credential file | The secret enters the conversation and is sent to the model's server |
 | Writing outside the project, the session's work directory and directories added for writing | Out of scope |
 | A request to make a directory outside the project usable | It widens the scope |

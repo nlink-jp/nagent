@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- The model could write nagent's own places from a session whose project
+  contained them — a session started in `~/.config`, in `~/.config/nagent`,
+  or in a repository holding the worker's runbook set: a planted runbook, a
+  rewritten configuration (hooks, MCP servers' commands) or a forged ledger
+  entry, without the operator's approval. The configuration and state
+  directories, the configuration file in use and the worker's runbook set
+  are now protected places (design §12.7): the `read` and `write` lanes
+  cannot write under them or move their parents, and a file tool's write
+  there is the operator's alone. The session's own work directory is written
+  as before; a write root may no longer lie inside or contain the runbook
+  set. MCP servers run outside the sandbox and are not covered.
+
 ## [0.3.1] - 2026-11-30
 
 ### Fixed

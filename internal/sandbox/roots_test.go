@@ -536,3 +536,39 @@ func TestVerifyAddedRootsFailsAReadRootThatIsGone(t *testing.T) {
 		t.Errorf("a read root this process cannot write: %v %v", notes, err)
 	}
 }
+
+// Design §12.7, G1: a write root may neither lie inside one of nagent's
+// own places nor contain one — the worker's runbook set among them,
+// which need not lie in the configuration home. A read root may.
+func TestRefuseRootKeepsWriteRootsOffTheProtectedPlaces(t *testing.T) {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	base, err := os.MkdirTemp(userHome, ".nagent-refuse-places-test-")
+	if err != nil {
+		t.Skip("cannot create a directory under home")
+	}
+	defer func() { _ = os.RemoveAll(base) }()
+	if base, err = ResolveWriteDir(base); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"home/repo/runbooks/sub", "home/repo/src", "home/proj"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := filepath.Join(base, "home/repo/runbooks")
+	c := RootContext{Home: filepath.Join(base, "home"), ProjectDir: filepath.Join(base, "home/proj"), Protected: []string{set}}
+	for _, p := range []string{filepath.Join(base, "home/repo"), set, filepath.Join(set, "sub")} {
+		if _, err := RefuseRoot(p, true, c); err == nil || !strings.Contains(err.Error(), "nagent protects") {
+			t.Errorf("write root %s: %v, want a refusal naming the protected place", p, err)
+		}
+		if _, err := RefuseRoot(p, false, c); err != nil {
+			t.Errorf("read root %s refused: %v", p, err)
+		}
+	}
+	if _, err := RefuseRoot(filepath.Join(base, "home/repo/src"), true, c); err != nil {
+		t.Errorf("a neighbour of the set refused: %v", err)
+	}
+}

@@ -161,6 +161,9 @@ type Registry struct {
 	abandoned *atomic.Int64
 	// onSpawn is told each shell command's pid as it starts.
 	onSpawn func(pid int)
+	// protected are nagent's own places (design §12.7, G1): a file
+	// tool's write there is the operator's to approve.
+	protected []string
 }
 
 // New creates the registry. projectDir must exist; it is resolved to a
@@ -200,6 +203,20 @@ func (r *Registry) ProjectDir() string { return r.projectDir }
 // starts (a worker's child records it; design §11.5, C2). Set it before
 // the session runs.
 func (r *Registry) SetOnSpawn(f func(pid int)) { r.onSpawn = f }
+
+// SetProtected names nagent's own places (design §12.7, G1). Set it
+// before the session runs.
+func (r *Registry) SetProtected(places []string) {
+	r.protected = append([]string(nil), places...)
+}
+
+// Protected returns nagent's own places, a view's from its parent.
+func (r *Registry) Protected() []string {
+	if r.protected == nil && r.parent != nil {
+		return r.parent.Protected()
+	}
+	return append([]string(nil), r.protected...)
+}
 
 func (r *Registry) spawned() func(int) {
 	if r.onSpawn == nil && r.parent != nil {

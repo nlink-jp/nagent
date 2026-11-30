@@ -35,6 +35,8 @@ What a worker's child can do through MCP is what the credentials of its MCP serv
 - **Name functions, not whole servers,** where you can: `mcp__<server>__*` gives a runbook everything the server offers (a discovery runbook may not use it).
 - **Never** give an MCP server credentials that can write the runbook set's directory or nagent's configuration: the runbooks are the worker's only instructions.
 
+The model cannot write the runbook set, nagent's configuration or its state from any session, even one started in a directory that contains them: the sandbox refuses the `read` and `write` lanes there, and a tool that writes files asks you every time. MCP servers run outside the sandbox, which is why their credentials matter.
+
 ## Coming from gem-agent or lagent
 
 ```bash

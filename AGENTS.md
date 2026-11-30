@@ -298,6 +298,17 @@ a new hook) is an architecture change and takes the same rows as a
   and the attach branches, and a refusal reported as a run cleared a remote
   tool's failure streak. A gate or pre-tool hook denial keeps `floorRan` and
   is kept out of `ran` by its own `denied`/`hookDenied` flag.
+- **nagent's own places are protected by one list, two enforcers** (design
+  §12.7, G1): `cmd/protected.go` builds it (configuration home, state
+  directory, configuration file, the runbook sets of the default
+  configuration and of `--config`, read with `config.WorkerRunbooks`, which
+  reads that key alone) into `RootContext.Protected`; the lanes get it as
+  `sandbox.Spec.Protected` and the file tools through
+  `Registry.Protected` → `risk.Protect` in `decide`. `rotateWorkDir` and the
+  granter read it from the registry, so a lane rebuild cannot drop it. The
+  write lane re-allows the session's own work directory and approved-lane
+  cache, which live in the state directory. Measured on the real kernel:
+  case variants and hard links to a place are refused.
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

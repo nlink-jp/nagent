@@ -29,6 +29,11 @@ type RootContext struct {
 	// model could rewrite the operator's hooks, approvals and roots for
 	// every later session.
 	ConfigFile string
+	// Protected are nagent's own places (design §12.7, G1), as
+	// ResolvePlace gives them: a root may neither lie inside one nor
+	// contain one. They include ConfigHome, StateDir and ConfigFile, and
+	// add the worker's runbook set; the lanes deny writes under them.
+	Protected []string
 	// Roots are the directories already added in this session.
 	Roots []AddedRoot
 }
@@ -108,6 +113,22 @@ func RefuseRoot(path string, write bool, c RootContext) (string, error) {
 	}
 	if write && c.ConfigFile != "" && within(real, c.ConfigFile) {
 		return refuse("a write root may not contain the nagent configuration file in use (" + c.ConfigFile + ")")
+	}
+	// nagent's own places, the worker's runbook set among them (design
+	// §12.7, G1): a write root may neither lie inside one nor contain
+	// one. Judged with the fold InProtected uses, since a place not yet
+	// created may be created in another case. A read root may: nothing
+	// in them is secret, and the lanes deny writes under them anyway.
+	for _, pl := range c.Protected {
+		if !write {
+			break
+		}
+		if InProtected(real, []string{pl}) {
+			return refuse("a write root may not lie inside " + pl + ", which nagent protects (its configuration, state or runbooks)")
+		}
+		if InProtected(pl, []string{real}) {
+			return refuse("a write root may not contain " + pl + ", which nagent protects (its configuration, state or runbooks)")
+		}
 	}
 	// A shared scratch root lets any write-lane command rename the root
 	// away and put another directory in its place: the profile names a

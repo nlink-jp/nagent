@@ -99,6 +99,7 @@ func rootBaseContext(cfgPath string) sandbox.RootContext {
 	if d, err := statedir.Root(); err == nil {
 		ctx.StateDir = realOrSelf(d)
 	}
+	ctx.Protected = protectedPlaces(ctx, cfgPath)
 	return ctx
 }
 

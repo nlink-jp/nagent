@@ -414,6 +414,38 @@ func persistentTarget(rel string) (Verdict, bool) {
 	return Verdict{}, false
 }
 
+// Protect raises the verdict of a file tool's write into one of
+// nagent's own places (design §12.7, G1) — its configuration, its state,
+// the worker's runbook set — to Review that only the operator may
+// answer: later sessions, the worker and its children trust what is
+// there, and a project that contains them (a session started in
+// ~/.config, or in a repository holding the runbook set) would
+// otherwise make the write an ordinary edit inside the project. The
+// session's own work directory, which lies in the state directory,
+// stays as Classify judged it. A Block stays a Block. The kernel side
+// of the same rule is sandbox.Spec.Protected.
+func Protect(v Verdict, toolName string, args map[string]any, projectDir, workDir string, places []string) Verdict {
+	if v.Tier == Block || len(places) == 0 || (toolName != "write_file" && toolName != "edit_file") {
+		return v
+	}
+	p, _ := args["path"].(string)
+	if p == "" {
+		return v
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(projectDir, p)
+	}
+	p = filepath.Clean(p)
+	if workDir != "" && withinDir(workDir, p) {
+		return v
+	}
+	if !sandbox.InProtected(p, places) && !sandbox.InProtected(aliasResolve(p), places) {
+		return v
+	}
+	return Verdict{Tier: Review, OperatorOnly: true,
+		Reason: "writes nagent's own configuration, state or runbooks, which later sessions and the worker trust — the operator decides, not the model tier"}
+}
+
 // segmentSplit separates the simple commands of a shell text: pipes,
 // lists, background, and newlines — bash runs each line as a separate
 // command, so a newline is a separator like `;` (review round 4: a

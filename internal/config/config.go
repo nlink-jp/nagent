@@ -217,6 +217,26 @@ type WorkerConfig struct {
 // RunbooksDir is Runbooks with a leading ~ resolved.
 func (w WorkerConfig) RunbooksDir() string { return expandHome(w.Runbooks) }
 
+// WorkerRunbooks reads only [worker].runbooks from the file at path, with
+// a leading ~ resolved: "" when the file does not exist or names none.
+// It does not validate the rest of the file, so the places nagent
+// protects (design §12.7, G1) do not depend on a backend being
+// configured.
+func WorkerRunbooks(path string) (string, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return "", nil
+	}
+	var only struct {
+		Worker struct {
+			Runbooks string `toml:"runbooks"`
+		} `toml:"worker"`
+	}
+	if _, err := toml.DecodeFile(path, &only, toml.AllowUnknownKeys()); err != nil {
+		return "", err
+	}
+	return WorkerConfig{Runbooks: only.Worker.Runbooks}.RunbooksDir(), nil
+}
+
 type DirectoriesConfig struct {
 	Write []string `toml:"write"`
 	Read  []string `toml:"read"`
