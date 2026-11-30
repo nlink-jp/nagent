@@ -44,12 +44,12 @@
 
 ## Phase 3 段 2 で見つかったもの
 
-> 状態: 未提出（利用者が文面を確かめる前）
+> 状態: 2026-11-30 に提出した（利用者が文面を確かめたあと）
 > 見つけた経緯: 2026-11-30、nagent の Phase 3 段 2 の実装で、worker のコマンドが端末に外の文字列を出すことを自動のセキュリティレビューが指摘し、同じ道を探して `sessions` に行き当たった。gem-agent の HEAD（15071ef）と lagent の HEAD（e2f4e39）で、同じ形が残っていることを確かめた
 
 | ファイル | 出す先 | 題 |
 |---|---|---|
-| [gem-agent-sessions-preview-inert.md](gem-agent-sessions-preview-inert.ja.md) | （未提出） | `gem-agent sessions` writes each session's first message to the terminal as it came |
-| [lagent-sessions-preview-inert.md](lagent-sessions-preview-inert.ja.md) | （未提出） | `lagent sessions` writes each session's first message to the terminal as it came |
+| [gem-agent-sessions-preview-inert.md](gem-agent-sessions-preview-inert.ja.md) | [nlink-jp/gem-agent#9](https://github.com/nlink-jp/gem-agent/issues/9) | `gem-agent sessions` writes each session's first message to the terminal as it came |
+| [lagent-sessions-preview-inert.md](lagent-sessions-preview-inert.ja.md) | [nlink-jp/lagent#8](https://github.com/nlink-jp/lagent/issues/8) | `lagent sessions` writes each session's first message to the terminal as it came |
 
 文面は英語にした。公開リポで、第三者の利用者も読むためである。提出した英語の文面が原本で、[英語版の一覧](../../../en/work/issues/README.md)から開ける。ここからリンクしている各文案は、その日本語訳。
