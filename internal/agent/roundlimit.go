@@ -9,6 +9,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
+	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nlk/guard"
 	"github.com/nlink-jp/nlk/jsonfix"
 )
@@ -166,11 +167,13 @@ func (a *Agent) roundIntervention(ctx context.Context, trigger, detail string, r
 		Trigger: trigger, Detail: detail,
 		Rounds: round, Limit: limit, Cap: cap,
 		Progressing: v.Progressing, Confidence: v.Confidence,
-		Reason:      strings.TrimSpace(v.Reason),
+		// The reviewer's reason rides the operator's one-line
+		// question: folded so it cannot add a line of its own.
+		Reason:      tools.OneLine(v.Reason),
 		RecentCalls: append([]string(nil), a.turnCalls...),
 	}
 	if err != nil {
-		info.ReviewErr = err.Error()
+		info.ReviewErr = tools.OneLine(err.Error())
 	}
 	confident := err == nil && v.Progressing && v.Confidence >= minConfidence
 
