@@ -807,130 +807,202 @@ On the pre-release independent verification ([record](work/verification-phase3-s
 
 ## 12. Phase 3 step 2b supplement: creating and managing runbooks from the TUI
 
-> Status: draft (2026-11-30), not yet approved; one independent pass to follow. The decisions to ask are Q12-1 to Q12-4 in §12.12. Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
+> Status: draft (2026-11-30). One independent pass has been run and its findings G1 to G13 applied ([record](work/verification-phase3-step2b-design-2026-11-30.md)); each fix carries its finding's number. Not yet approved. The decisions to ask are Q12-1 to Q12-5 in §12.12. Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
 
 ### 12.1 What this step builds and does not build
 
 - **Builds**:
-  - Two tools, for interactive sessions only, with which the model drafts a runbook in conversation (`runbook_options`, `propose_runbook`).
+  - Two tools, only for sessions interactive at a terminal, with which the model drafts a runbook in conversation (`runbook_options`, `propose_runbook`).
   - Checking a draft, showing it plainly, and writing it to the runbook set only on the operator's approval, keeping the last 10 earlier versions.
   - "What it can do" in a runbook's declaration (`can`).
+  - The "runbook fingerprint" that approvals bind to (G9).
   - The `/runbook` and `/ledger` slash commands in the TUI and the plain REPL, and the TUI's `/worker` screen.
   - The default location of the runbook set (`~/.config/nagent/runbooks`).
+  - A rule that protects nagent's configuration, state and runbook-set directories from the model's writes (G1, §12.7).
   - The telemetry event `runbook.change`.
 - **Does not build**: a GUI, management from another machine, any path by which the worker or its children create or change runbooks (RFP addendum A.3). Adding evaluators' viewpoints (step 3 adds them to the same screen).
 
 ### 12.2 "What it can do" (`can`)
 
-- A runbook's head may declare `can = ["read_project", ...]`. Loading turns it into tool names by a fixed list nagent defines (decision A-Q4), and puts them with `tools` through step 2's checks. `can` and `tools` may both be written.
+- A runbook's head may declare `can = ["read_project", ...]`. Loading turns it into tool names by a fixed list nagent defines (decision A-Q4), and puts them with `tools` through step 2's checks. `can` and `tools` may both be written. A runbook written with `can` and one naming the same tools in `tools` load to the same runbook and hand the child the same tools (A.4).
 - The list (the name is the word written in a declaration; the meaning is the words shown):
 
-| `can` | Meaning | Tools |
+| `can` | Meaning (the words shown) | Tools |
 |---|---|---|
-| `read_project` | read inside the project | `list_files`, `list_tree`, `search_files`, `read_file`, `file_info`, `read_document`, `view_image`, `summarize_file`, `agentic_file_search`, `datetime` |
-| `edit_project` | change files inside the project | `read_project`'s tools plus `write_file`, `edit_file` |
-| `run_commands` | run commands in the project | `shell_exec` |
+| `read_project` | read inside the project and the readable directories | `list_files`, `list_tree`, `search_files`, `read_file`, `file_info`, `read_document`, `view_image`, `summarize_file`, `agentic_file_search`, `datetime` |
+| `edit_project` | change files inside the project and the writable directories | the `read_project` tools plus `write_file`, `edit_file` |
+| `run_read_commands` | run read-only commands (cannot change files or reach the network) | `shell_exec` (pinned to the read lane, G3) |
+| `run_commands` | run commands. **They can change files in the project and the writable directories, and can reach the network** | `shell_exec` (the write lane) |
 | `search_web` | search the web | `web_search` |
 | `fetch_web` | fetch web pages | `web_fetch` |
 | `use_skills` | use installed skills | `load_skill` |
 
-- A discovery runbook may not declare `edit_project`, `search_web` or `fetch_web` (they hold tools the read-only ceiling refuses; the same rule as step 2's B5).
-- MCP functions are not in `can`: the runtime cannot know what one means (a server's description is not to be trusted), so they are written in `tools` as `mcp__<server>__<function>`, as now (A.2).
-- The list lives in `internal/runbook`, and the same test as step 2's "built-in tools a runbook may declare" checks that every tool in it exists.
+- **`run_read_commands` and `run_commands` (G3)**: in step 2 the shell of a task or idle child runs in the write lane, which writes and has the network (only the read lane has no network; confirmed in the code: `internal/sandbox/lane.go`). A single word "run commands" hides this, so there are two.
+  - `run_read_commands` pins the child's shell to the read lane. The spec (`spec.json`) gains `shell_lane = "read"`, and the child follows it.
+  - Naming `shell_exec` directly in `tools` is treated as `run_commands` (the write lane), as in step 2.
+  - When both are present, `run_commands` wins. A discovery runbook refuses `run_commands` and accepts `run_read_commands` (discovery runs read-only, as in step 2).
+- A discovery runbook refuses `edit_project`, `run_commands`, `search_web` and `fetch_web` (they include tools the read-only ceiling refuses; the same rule as step 2's B5).
+- MCP functions are not in `can`. The runtime cannot know what they mean (a server's description is not to be trusted), so they are written in `tools` as `mcp__<server>__<function>`, as before (A.2).
+- **A word's meaning does not change (G9)**: to widen a meaning (a set of tools), add a new word. Beyond that, approvals bind to the resolved set of tools, not to words (§12.2a).
+- The list lives in `internal/runbook`, and the test that checks step 2's "built-in tools a runbook may declare" checks that every tool in it exists.
 
-### 12.3 The drafting tools (what the model gets)
+### 12.2a The runbook fingerprint (G9, G4)
 
-- Registered in interactive sessions only (like `request_directory`, not in a one-shot run; confirmed in the code: `registerTools` in `cmd/startup.go`). Declared in a worker's child, they are refused (added to step 2's `workerRefused`).
+- Step 2's runbook hash is the sha256 of the file's raw bytes. With `can`, a runbook's power (its set of tools) also depends on the list in the nagent version. An MCP function also depends on the definition of the server the child starts (a project's `.mcp.json` wins over the global configuration by name; confirmed in the code: `cmd/mcp.go`). The raw bytes alone leave the hash unchanged when power changes.
+- So a runbook's **fingerprint** is the sha256 of the following, concatenated, and it replaces step 2's hash (`Runbook.Hash`, `Spec.Hash`, the ledger's `ApprovedHash`):
+  1. The file's raw bytes.
+  2. The resolved set of tool names (sorted) and the shell's lane.
+  3. For each server whose MCP functions are declared, the definition the child would use in that project (where it is defined: the global configuration or the project's `.mcp.json`; the command, the arguments, the names and values of the environment variables). The values go into the fingerprint only; they are never shown or recorded.
+- A change of power (the list in a nagent version, a server replaced in `.mcp.json`) changes the fingerprint. As step 2's F8 has it, an approved queued entry goes back to review.
+- **Moving from step 2**: upgrading changes every runbook's fingerprint. Approved queued entries go back to review once (the safe side; said in the CHANGELOG and the manual).
+
+### 12.3 The drafting tools (what the model is given)
+
+- **When they are registered (G8)**: only in interactive sessions whose standard input and output are both terminals (the TUI, or the plain REPL at a terminal). Not in a one-shot run (`-p`), like `request_directory` (confirmed in the code: `registerTools` in `cmd/startup.go` registers on `!rs.oneShot`). The plain REPL with piped standard input is also `!rs.oneShot` (confirmed in the code: `chooseFrontEnd`), so whether it is a terminal is checked separately (precedent: `workdirsStdinIsTerminal` in `cmd/workdirs.go`). A worker's child refuses them even when declared (added to step 2's `workerRefused`).
 - **`runbook_options`** (reads only; not subject to approval): returns the material for a draft.
-  - The `can` list and what each means.
-  - The connected MCP servers' function names and descriptions. Descriptions are folded to one line and clipped as in `librarianCatalogue`, and nonce-wrapped as **data the server wrote, not to be trusted** (confirmed in the code: `cmd/librarian.go`).
-  - The current runbooks' names, kinds, `feeds` and set-aside marks, and the runbook set's daily limits ("none yet" if there are none).
-- **`propose_runbook`** (writes nothing; not subject to approval): its arguments are a runbook's fields, structured (`name`, `kind`, `description`, `project`, `can`, `tools`, `trigger`, `limits`, `budget`, `criteria`, `body`, `feeds`, `max_tasks`), plus the daily limits (`daily_tokens`, `daily_runs`) when the set has no `set.toml`.
-  - The runtime renders the runbook file from the draft and puts **the whole runbook set as it would be after the change** through step 2's loading checks (§12.6).
-  - A fault is returned for the model to fix. A draft that passes gets a number (`#1`, `#2`, …), is kept in the session, and the answer says "`/runbook save #2` saves it". A draft cannot be changed afterwards (a fix is a new number).
-  - At most 20 drafts a session, each at most step 2's runbook size bound (64 KiB).
-- The tools' descriptions say: when the operator asks to automate work, look at the material with `runbook_options`, then call `propose_runbook`; declare only the `can` and MCP functions the work needs.
+  - The `can` list and its meanings.
+  - The names and descriptions of the functions of the MCP servers in the global configuration (G4; which servers a runbook may use is in §12.5). Descriptions are folded to one line and clipped as `librarianCatalogue` does (confirmed in the code: `cmd/librarian.go`). As a tool result they are nonce-wrapped like any other tool output, and marked as **written by the server and untrusted data**.
+  - The current runbooks' names, kinds, `feeds` and disabled marks, and the set's daily limits ("none yet" when there are none).
+- **`propose_runbook`** (writes nothing; not subject to approval): its arguments are every item of a runbook's declaration in structured form (`name`, `kind`, `description`, `project`, `add_dirs`, `read_dirs`, `can`, `tools`, `trigger`, `limits`, `budget`, `criteria`, `feeds`, `max_tasks`, `enabled`) and the body, plus the daily limits for when the set has no `set.toml` (`daily_tokens`, `daily_runs`) (G11).
+  - The runtime builds the runbook file's bytes from the draft, loads them, and checks that they give the draft back (a round trip; the body is compared with surrounding whitespace dropped, as loading does) (G11). If not, it returns an error.
+  - Then it puts **the whole set as it would be after the change** through the same checks as step 2's loading (§12.6).
+  - On an error, it returns the error for the model to fix. On success, it gives the draft a number (`#1`, `#2`, …), keeps it in the session, and replies that "the operator can save it with `/runbook save #2`". A draft cannot change afterwards (fixing one makes a new number). A draft holds the bytes it built and the fingerprint of the version then on disk ("none" when there is none) (G6).
+  - Changing an existing runbook rewrites the whole file in the TUI's form. Anything lost, such as comments in a hand-written head, shows in the diff.
+  - At most 20 drafts per session, each at most step 2's runbook limit (64 KiB).
+- The tools' descriptions say: when the operator asks to automate a job, look at the material with `runbook_options`, then call `propose_runbook`; put in `can` and the MCP functions only what the job needs.
 
 ### 12.4 Approving and writing
 
-- **Only `/runbook save #<n>` writes**: a slash command the operator types, not a tool call of the model. It takes the shape of `/riskbook learn` (confirmed in the code: `cmd/riskbook.go`).
-  1. Draft `#n` is rendered plainly (§12.5) into the scrollback (which has no length bound; in the TUI it runs as a turn, like `/compact`).
-  2. The operator is asked "save this runbook, and have the worker read it again?" (`askOperator`: a question asked directly from the code, which no auto-approval, standing allowlist, policy or approval ladder reaches).
-  3. On yes, the whole runbook set after the change is checked once more just before writing (another runbook may have changed since the draft). If it passes, it is written (§12.6).
-- The model cannot type a slash command. If it says in the conversation "please type `/runbook save #3`", what is rendered is `#3` itself, and the operator decides by what they see.
-- What is rendered and what is saved are the same (fixed by number, unchangeable).
+- **Only `/runbook save #<number>` writes**: a slash command the operator types, not a call of a model's tool. It has the shape of `/riskbook learn` (confirmed in the code: `cmd/riskbook.go`).
+  1. Render draft `#n` plainly (§12.5), straight into the screen's flow (the flow has no length limit).
+  2. Ask the operator "Save this runbook and have the worker reload?" (`askOperator`: a question asked directly from code, not a model's tool call; confirmed in the code: `ask` in `cmd/surface.go`). **"Do not save" is the first option, the default** (G2; the dialog opens with the first option selected, confirmed in the code: `internal/tui/model.go`; in the plain REPL an empty answer means "do not save").
+  3. On "save", take the lock (§12.6), check that the fingerprint of the version on disk is the one rendered (G6), and check the whole set after the change once more (another runbook may have changed since the draft was made). If any of these fails, write nothing and say why. Otherwise write (§12.6).
+- **How it runs in the TUI (G7)**: slash commands run synchronously inside `Update` (confirmed in the code: `m.slash` in `internal/tui/model.go`), and asking from there freezes the screen while it waits (`surface.ask` calls `p.Send` and waits for the answer). Today `/riskbook learn` runs as a turn through an exact-string match. Every `/runbook` and `/ledger` subcommand that asks, writes or loads the set runs as a turn, matched **by prefix** (they take arguments).
+- **When not at a terminal (G8)**: if standard input or output is not a terminal, the writing `/runbook` operations and the `/ledger` operations are refused (piped text could type both a slash command and the answer to its question).
+- The model cannot type slash commands. If the model says "please type `/runbook save #3`", what is rendered is `#3` itself, and the operator decides on that.
+- What is rendered is what is saved (fixed by number and unchangeable; what is rendered is the bytes to be saved, as loaded. G11).
 
 ### 12.5 Rendering a draft plainly
 
-Draft `#n` is shown in this order (in the operator's UI language; the strings are added to the uitext catalogs).
+Rendering `#n` prints, in order (in the operator's UI language; added to the uitext catalogues):
 
-1. The runbook's name, kind and description; whether it is new or a change to an existing one.
-2. When it runs (a cron expression in words such as "every morning at 8:00", with the expression too).
-3. In which project it runs; the directories it may write and read.
-4. **What it can do**: the meanings of its `can`. MCP functions as "function Y of server X", each with the server's description on one line marked "the server's description (not checked)".
-5. **What it cannot do**: the main powers this runbook does not have (changing files, commands, the web, other MCP servers). For a discovery runbook: "runs read-only; MCP calls cannot be stopped by that, so narrow them by credentials".
-6. The per-run limits (awake time, turns, tokens, attempts) and the set's daily limits.
-7. The completion criteria.
-8. **The whole body**, noting that it becomes the worker's only instruction.
-9. For a change to an existing runbook, the line-by-line difference from the previous version (§12.6).
+1. The runbook's name, kind and description. Whether it is new or a change to an existing runbook.
+2. When it runs (a cron in words such as "every morning at 8:00", with the expression).
+3. Which project it runs in. Its writable and readable directories.
+4. **What it can do**: the meanings of the `can` words (the table in §12.2). An MCP function as "function Y of server X", with where the server is defined (the global configuration or the project's `.mcp.json`) and its command (G4). The server's description is added on one line as "the server's description (unchecked)". When this session's definition of the server differs from the one the child would use in that project, the description is not shown, and the rendering says "a different program from this session's server of the same name".
+5. **What it cannot do**: built from **the resolved set of tools**, not from which words are absent (G3).
+   - Changing files: "can" when it has `write_file`, `edit_file` or a shell in the write lane.
+   - The network: "can reach" when it has `web_search`, `web_fetch`, a shell in the write lane, or any MCP function (every MCP function is treated as able to reach the network).
+   - Commands: "runs commands" when it has a shell, with the lane.
+   - No other MCP server can be used.
+   - For a discovery runbook: "runs read-only. MCP calls cannot be stopped, so narrow them with credentials".
+6. **Where its findings go** (a discovery runbook; G4): for each runbook in `feeds`, the short form of that runbook's items 4 and 5. Ingested text passes review and then runs with the power written here.
+7. The limits of one run (awake time, turns, tokens, attempts) and the set's daily limits.
+8. The completion criteria.
+9. **The whole body** (with a note that it is the worker's only instruction).
+10. For a change to an existing runbook, the line diff against the earlier version (§12.6).
+11. **The summary again (G2)**: right above the question, a short summary the runtime makes: the kind, when it runs, the project and the writable directories, what it can do (4), what it cannot do (5), where findings go (6), and the first 12 characters of the new fingerprint.
 
-Text from outside (servers' descriptions, the body the model wrote) is made inert by the streams to the terminal (gem-agent ADR-0093), and items shown on one line are kept on one line (step 2's B3).
+**A runtime gutter on body and diff lines (G2)**: every line of items 9 and 10 starts with a mark the runtime adds (for example `│ `). A forged "what it can do" block in the body is shown as gutter lines, which can be told from the lines the runtime renders. Item 11 comes last so that no forged block sits right above the question.
 
-### 12.6 Writing the runbook set
+Text from outside (servers' descriptions, the body the model wrote) is made inert by the terminal output stream (gem-agent ADR-0093), and an item shown on one line stays on one line (step 2's B3).
 
-- **The whole set after the change is checked first**: `internal/runbook` gains a function that loads the set on disk with "overwrite, add, remove" laid over it (`LoadWith(dir, env, overlay)`). The checks of the whole set, such as `feeds` names, apply as they are. Nothing is written unless it passes.
+### 12.6 Writing to the runbook set
+
+- **Check the whole set after the change first**: `internal/runbook` gains a function that loads the set on disk with an overlay of "overwrite, add, remove" (`LoadWith(dir, env, overlay)`). The whole-set checks, such as the cross-check of `feeds` names, apply as they are. If they fail, nothing is written.
+- **The lock (G6)**: take `flock` on `.lock` in the set's directory. It is held only while the final comparison, the recheck and the write happen, never while the operator is being asked. The worker's loading of the set takes the same lock (shared), so it never reads half of a change to several files (`set.toml` and a runbook). A person editing by hand takes no lock, as in step 2.
+- **Compare-and-set (G6)**: a save is bound to the fingerprint of the earlier version as rendered ("none" when there was none). If the earlier version on disk differs, nothing is written (another session or a hand edit got there first).
 - **How it is written**:
-  - If the set's directory does not exist it is made 0700, and if there is no `set.toml` it is made with the draft's daily limits (both rendered and approved).
-  - Files are 0600, written by temporary file and rename, without following links (as step 2's tamper checks).
-  - Changing or removing an existing runbook moves the previous version to `<set>/.history/<name>/<time>.md`. The last 10 versions are kept per runbook (decision A-Q5), the oldest removed first. Loading reads no entry starting with `.` and does not count it as skipped.
-- **After writing**: the worker is told to read the set again (step 2's `RequestReload` and `Notify`). Telemetry gets `runbook.change` (§12.10).
-- **Other operations** (each a slash command or a screen action of the operator's, each checking the whole set after the change and asking before writing):
-  - `/runbook disable <name>` and `enable <name>`: write or remove `enabled = false` in the head (Q12-3). A set-aside runbook is left off the schedule and treated as gone from discoveries' `feeds`. Its queued tasks stay queued.
-  - `/runbook remove <name>`: moves it to the earlier versions' place (never deleted outright).
-  - `/runbook history <name>` and `/runbook restore <name> <version>`: list earlier versions, render the chosen one, ask, and restore it.
-  - `/runbook budget <tokens> <runs>`: change the daily limits in `set.toml`.
+  - If the set's directory does not exist it is created 0700; if there is no `set.toml`, it is created with the draft's daily limits (both rendered and approved).
+  - Files are written 0600, through a temporary file and a rename, without following links (as step 2's tamper checks).
+  - To change or remove an existing runbook, **first copy the earlier version** to `<set>/.history/<name>/<UTC time>.md` (created new, 0600, without following links), **then** rename the new version over the earlier one (G6: there is no moment without the runbook, and a failure after the copy leaves the earlier version on disk). To remove, copy first, then remove.
+  - The last 10 versions of each runbook are kept (decision A-Q5), the oldest removed first. Only regular files with the name shape the TUI makes (`<UTC time>.md`) are removed (G12).
+  - Loading does not read entries whose names start with `.`, nor count them as "not read".
+- **An empty set (G12)**: step 2 refuses a set with no runbooks (confirmed in the code: `no runbooks` in `internal/runbook`). This changes: a set with only `set.toml` loads as valid (the worker starts nothing), so the last runbook can be removed.
+- **After writing (G10)**: ask the worker to reload (step 2's `RequestReload` and `Notify`). Then check, in the worker's state record (step 1's heartbeat), the fingerprint of the set the worker loaded (the hash of the runbooks' fingerprints concatenated). The worker writes this fingerprint and its last reload error into the state record. If it does not become the new fingerprint within a few seconds, say "the change is not in effect yet", with the reason (the worker is stopped; the reload failed and the earlier set is in use, with the error; a worker of another version). Emit `runbook.change` to telemetry (§12.10).
+- **Disabling (G5)**: `/runbook disable <name>` and `enable <name>` only add the single line `enabled = false` right before the closing `+++` of the head, or remove that line (G11: enable → disable → enable returns the bytes and the fingerprint to what they were). A disabled runbook:
+  - stays in the set, and stays a valid target in the cross-check of `feeds` (it is not treated as gone from `feeds`, so the whole set does not become invalid);
+  - is not scheduled (no time or state trigger starts it);
+  - a `submit_task` a discovery sends to it is dropped without entering the ledger, and counted as `runbook_disabled` in `discovery.result`;
+  - its review and queued entries are **held**: not started, and not counted in idle's "is the queue empty". They count toward the ledger's cap (1,000). The operator can cancel them;
+  - its review entries cannot be approved (refused with "the runbook is disabled");
+  - on enabling, held entries return to their normal handling (if the fingerprint changed after approval, they go back to review, as step 2's F8 has it).
+- **Other operations** (each is the operator's slash command or a screen action; each checks the whole set after the change, asks, and writes under the lock and compare-and-set above):
+  - `/runbook disable <name>`, `enable <name>`: as above. `enable` restores power, so it renders (§12.5) before asking (G12).
+  - `/runbook remove <name>`: copies to the earlier versions' place, then removes (nothing is erased).
+  - `/runbook history <name>`: lists earlier versions with numbers.
+  - `/runbook restore <name> <number>`: the version is chosen by the listing's number (no file name is accepted). The earlier version's file is opened without following links and checked to be a regular file, owned by the user, mode 0600 (G12). It renders, shows the diff against the current version (§12.5), asks, and restores.
+  - `/runbook budget <tokens> <runs>`: changes the daily limits in `set.toml`.
 
-### 12.7 The default location
+### 12.7 The default location, and protection from writes
 
-- With no `[worker].runbooks`, `~/.config/nagent/runbooks` is used (RFP addendum A.2). If that directory does not exist either, the worker starts nothing and says "no runbook set", as in step 2; saving the first runbook from the TUI makes it.
-- Step 2's checks on the location apply as they are. The configuration directory cannot be written by the model's file tools or a child's sandbox (confirmed in the code: `RefuseRoot` refuses the configuration directory as a write root). The read lane can read it (gem-agent ADR-0076), but runbooks are not secrets.
-- Step 2's hand-written runbooks run unchanged (decision A-Q2); the TUI writes the same file format.
+- Without `[worker].runbooks`, `~/.config/nagent/runbooks` is used (RFP addendum A.2). If that directory does not exist either, the worker starts nothing and says "no runbook set", as in step 2. Saving the first runbook from the TUI creates it.
+- **The TUI writes the worker's set (G12)**: it uses `[worker].runbooks` of the default configuration file (`config.DefaultPath`). The same holds in a session that read another configuration with `--config`; when that configuration's `[worker].runbooks` differs, the TUI says so.
+- **Protection from writes (G1)**: the earlier version of this section said "confirmed in the code: `RefuseRoot` refuses the configuration directory as a writable root". That was false. `RefuseRoot` judges only added directories (`/add-dir`, `request_directory`, a child's roots; confirmed in the code: `internal/sandbox/roots.go`). The **project itself** of an interactive session only goes through the check that refuses `/`, home and home's ancestors (`broadRoot` in `cmd/trust.go`). Running `nagent` in `~/.config`, in `~/.config/nagent`, or in a git repository holding the set lets the model's file tools and a write-lane shell write runbooks without `/runbook save`. The entries of the same kind are:
+  1. The runbook set's directory (where configured; by default inside the configuration directory).
+  2. nagent's configuration directory (`config.toml`, `local.toml`: `[worker].runbooks`, MCP servers' commands and hooks can be rewritten).
+  3. nagent's state directory (the ledger: an approved entry can be forged).
+  
+  The fix: these three become absolute "protected places".
+  - The write lane refuses writes under them (a `subpath` deny), and so does a child's sandbox. The operator lane allows them (the operator approves each call).
+  - The file tools make a call `OperatorOnly` when its resolved path lies under them (like `sandbox.PersistentFiles` and `PersistentFile`: one rule, two enforcers; confirmed in the code: `internal/sandbox/lane.go`).
+  - `RefuseRoot` refuses roots inside or containing the runbook set's directory, as it does for the configuration and state directories.
+  - The remaining gap: MCP servers run outside the sandbox and can write the protected places too. As with step 2's F1, this rests on credentials and on which servers are chosen (said in the README).
+  
+  This defect is already in step 2 (v0.3.x). The configuration and state directory part is likely in the rule that came from gem-agent and lagent too; the implementation checks each one's code, and where it holds, writes an issue draft in `docs/en/work/issues/` (ADR-025; nagent does not change them). When to fix is Q12-5.
+- Step 2's hand-written runbooks keep working (decision A-Q2), and the TUI writes files of the same format. Their fingerprints change, though, so approved queued entries go back to review once (§12.2a).
 
 ### 12.8 Slash commands
 
-Available in the TUI and the plain REPL; all output goes through the inert streams.
+Available in the TUI and in the plain REPL at a terminal (G8). All output goes through the terminal stream that makes text inert.
 
-- `/runbook` (the list), `/runbook show <name|#n>`, `save #<n>`, `drafts` (this session's drafts), `disable`, `enable`, `remove`, `history`, `restore`, `budget`.
-- `/ledger` (awaiting review and unfinished tasks) and `/ledger show|approve|reject|cancel|retry <id>`: the same as step 2's `nagent worker ledger` (the same functions; an approval binds the hash of the runbook as loaded then, and each operation reaches telemetry).
-- `/worker`: opens the screen in the TUI (§12.9); prints the state in the plain REPL. `/worker pause|resume|reload` are accepted too.
-- Added to completion and to `/help` (confirmed in the code: `slashCompletions` and the uitext Help test).
+- `/runbook` (list), `/runbook show <name|#number>`, `save #<number>`, `drafts` (this session's drafts), `disable`, `enable`, `remove`, `history`, `restore`, `budget`.
+- `/ledger` (entries in review and not yet finished), `/ledger show <id>`, `approve <id>`, `reject <id> [reason]` (G12), `cancel <id>`, `retry <id>`: the same behaviour as step 2's `nagent worker ledger` (the same functions; an approval binds to the fingerprint of the runbook loaded then, operations are kept in telemetry, and approving an entry of a disabled runbook is refused, G5).
+- `/worker`: opens the screen in the TUI (§12.9); prints the status in the plain REPL. `/worker pause|resume|reload` are accepted too.
+- Operations that write or load the set run as turns in the TUI (§12.4, G7).
+- Added to completion and the `/help` list (confirmed in the code: `slashCompletions` and the uitext Help test).
 
 ### 12.9 The TUI's `/worker` screen
 
-- A list in three sections: runbooks (name, kind, when, used or set aside), the ledger (awaiting review and running), and the worker (state, desired state, next fire).
-- Per-row actions (keys): for a runbook "show, set aside or use again, earlier versions"; for the ledger "show, approve, reject, cancel, retry"; for the worker "pause, resume, reload". An action that writes goes through a confirmation line in the screen (yes or no) first. The screen's keys are the operator's input, which the model cannot reach.
-- The `/settings` screen is built to cycle values, not to start actions (confirmed in the code: `internal/tui/settings.go`). A new phase (`phaseWorker`) builds a screen whose rows are actions, with height budgeting and a windowed view like `/settings`.
-- "Show" closes the screen and puts the content into the scrollback (a runbook as §12.5 renders it; the ledger as step 2's `ledger show`).
+- A list in three sections: runbooks (name, kind, when, enabled), the ledger (in review and running), the worker (state, desired state, next schedule, whether the set it loaded matches the disk, G10).
+- Actions per row (keys): for runbooks "view, disable/enable, earlier versions"; for the ledger "view, approve, reject, cancel, retry"; for the worker "pause, resume, reload". A writing action passes through a confirmation row in the screen (yes/no, defaulting to "no") first. Screen keys are the operator's input, out of the model's reach.
+- An action that widens power ("enable" and restoring an earlier version) closes the screen, renders as §12.5 does, and asks through the same path (a turn) as `/runbook enable` and `restore` (G12).
+- **Screen actions run as `tea.Cmd` (G7)**: approving and the like load the set, which runs `RefuseRoot` and `CanonicalDir` per project and may raise a TCC dialog. They run outside the event loop and report back as a message.
+- The `/settings` screen is built to "cycle values" and does not suit rows that "start actions" (confirmed in the code: `internal/tui/settings.go`). The screen is a new phase (`phaseWorker`) whose rows are of an "action" type. Its height allocation and drawing window follow `/settings`.
+- "View" closes the screen and prints the content into the screen's flow (a runbook as §12.5, a ledger entry as step 2's `ledger show`).
 
 ### 12.10 Telemetry
 
-- `runbook.change`: the runbook's name, the operation (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new version's hash, and the previous version's hash. Not the body, the description or the completion criteria.
-- Ledger operations use step 2's `ledger.state` and `intake.evaluation` as they are.
+- `runbook.change`: the runbook's name, the operation (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new version's fingerprint, the earlier version's fingerprint, and whether the worker loaded the new set (G10). No body, description or completion criteria.
+- Ledger operations use step 2's `ledger.state` and `intake.evaluation` as they are. A submission to a disabled runbook is `runbook_disabled` in `discovery.result` (G5).
 
 ### 12.11 Test design
 
-- `can`: each word turns into tool names, every tool exists, the words a discovery refuses, an unknown word is an error, `can` and `tools` overlapping.
-- `propose_runbook`: a draft that fails the checks (each of step 2's faults, the `feeds` names) gets no number and returns the fault; drafts cannot be changed; the bounds (count, size); not registered in a one-shot run or a worker's child.
-- Approval and writing: "no" to `save`'s question writes nothing; the question cannot be answered by auto-approval, a standing allowlist or a policy (a test with `--auto` and `never` in place still asks); the recheck just before writing refuses a set broken after the draft; earlier versions are kept, and the 11th removes the oldest; `set.toml` is created; the worker is asked to reload after writing (launchd replaced, as step 2's `workerLaunchd`).
-- `LoadWith`: overwrite, add and remove laid over the set give the same result as writing them to disk and loading.
-- Rendering: the meanings of `can`, what it cannot do, how MCP functions and servers' descriptions are shown, the body, the difference. Control characters and newlines in outside text.
-- Slash commands and the screen: the list, the actions, the confirmation line; completion and `/help`; ledger operations giving the same results as step 2's `ledger` commands.
-- On the machine: make a runbook in a TUI conversation, approve and save it, and check that the worker (the development build, under launchd) runs it. Cost on the local-model configuration (a paid model needs the cost estimated and told first).
+- `can`: each word in the list turns into tool names, every tool exists, the words a discovery refuses, an error for an unknown word, overlap of `can` and `tools`. **A runbook written with `can` and one naming the same tools in `tools` give the same `Runbook` tools and the same spec tools** (A.4, G13). A `run_read_commands` child's shell runs in the read lane, cannot write the project and cannot reach the network (G3).
+- The fingerprint: a change to the list, a server replaced in `.mcp.json`, and a change of the shell's lane each change the fingerprint and send approved queued entries back to review. Environment values in the fingerprint appear nowhere (G9, G4).
+- `propose_runbook`: a draft that fails the checks (each of step 2's errors, the `feeds` cross-check) gets no number and returns the error. An error for a draft that does not survive the round trip. Changing a hand-written runbook with `add_dirs` and `read_dirs` does not drop them (G11). A draft cannot change. The limits (count, size). Not registered in a one-shot run, in the plain REPL with piped standard input, or in a worker's child (G8).
+- Approving and writing:
+  - "Do not save" at the `save` question writes nothing. The dialog opens on "do not save" (G2).
+  - In the plain REPL with piped standard input, `save` and the `/ledger` operations are refused (G8).
+  - If the earlier version on disk changed after rendering, nothing is written. Two saves running at once do not both land (G6).
+  - The recheck just before writing refuses a set that broke after the draft.
+  - The earlier version is copied before the new version is placed, with no moment without the runbook. The 11th version removes the oldest, and files not in the TUI's name shape are not removed (G6, G12).
+  - Creating `set.toml`. The last runbook can be removed (G12).
+  - The request to reload after writing (launchd replaced, step 2's `workerLaunchd`). When the worker's fingerprint does not change (stopped, a reload error, a worker of another version), it says "not in effect yet" (G10).
+  - The earlier draft's test "it asks even with `--auto` and `never` set" shows nothing, because `askOperator` does not pass through the approval gate (G13). Instead, the test checks that a save cannot be started by a model's tool call (the registry has no saving tool).
+- Protected places (G1): when the project is the configuration directory, its parent, or a git repository holding the set, `write_file` and `edit_file` on the set, configuration and state directories become `OperatorOnly`, and a write-lane shell cannot write there (in the real sandbox). `RefuseRoot` refuses roots inside and containing the set.
+- Disabling (G5): a disabled runbook stays a `feeds` target and the set stays valid. A submission to it is dropped as `runbook_disabled`. Held entries are not started, do not stop idle, and cannot be approved. Enable → disable → enable returns the bytes and the fingerprint (G11).
+- `LoadWith`: an overlay of overwrite, add and remove gives the same result as writing to disk and loading.
+- Rendering: the meanings of `can`, "cannot do" built from the set of tools, where findings go in `feeds` and with what power, MCP functions with where the server is defined, its command and the handling of its description (not shown when the definitions differ), the gutter on body and diff lines, the final summary, control characters and newlines in outside text (G2, G3, G4).
+- `restore`: only a listing's number is accepted. An earlier version that is a link, another user's, or not 0600 is not read (G12).
+- Slash commands and the screen: the list, actions, the confirmation row (defaulting to "no"). Asking subcommands run as turns by prefix and do not freeze the screen. Screen actions run as `tea.Cmd` (G7). Completion and `/help`. Ledger operations give the same results as step 2's `ledger` commands.
+- Step 2's hand-written sample runbooks load unchanged at the default location (G13).
+- On the real machine: in the TUI, draft a runbook in conversation, approve and save it, and see the worker (the development build, under launchd) run it. Also see writes to the protected places stopped by the real sandbox. Use the local-model configuration for cost (if a paid model is used, estimate the cost and say so before running).
 
 ### 12.12 Decisions to ask the user
 
-- **Q12-1 The form of approval**: the operator types `/runbook save #n` (recommended: as with `/riskbook learn`, the question is detached from any tool call, so it is out of reach whatever the model, auto-approval or policies do), or a question only the operator can answer comes up when the model calls a saving tool (as with `request_directory`: a more natural flow, but the question box holds 20 lines, "always allow" and the like must be reliably removed, and the model can raise the question again and again).
-- **Q12-2 Whether this step builds the `/worker` screen**: it does (recommended: RFP addendum A.2 asks for it), or this step has slash commands only and the screen comes later.
-- **Q12-3 Where "set aside" is recorded**: `enabled = false` in the runbook's head (recommended: its versions are kept with the runbook, and it is the same for people writing by hand), or separately in the worker's state directory.
-- **Q12-4 How a difference is shown**: line by line in the file (recommended: changes to the body and the declaration show as they are), or field by field (the declaration's changes read more easily, but the body's difference needs showing separately).
-
+- **Q12-1 The form of approval**: the operator types `/runbook save #n` (recommended: like `/riskbook learn`, the question is detached from any tool call, so neither the model, auto-approval nor policy can reach it, whatever they do), or a question only the operator can answer appears when the model calls a saving tool (like `request_directory`: a natural flow, but the dialog holds 20 lines at most, "always allow" and the like must be reliably removed, and the model can raise the question again and again).
+- **Q12-2 Whether to build the `/worker` screen in this step**: build it (recommended; RFP addendum A.2 asks for it), or only slash commands in this step and the screen later.
+- **Q12-3 Where "disabled" is recorded**: `enabled = false` in the runbook's head (recommended: it is versioned with the runbook, the same for people writing by hand, and a one-line add and remove returns the fingerprint too), or separately in the worker's state directory.
+- **Q12-4 How differences are shown**: a line diff of the file (recommended: changes to the body and the declaration show as they are), or a diff per item (easier to read for the declaration, but the body needs its own diff).
+- **Q12-5 When to fix G1 (protected places)**: it is a defect already in step 2 (v0.3.x), so fix and release it as v0.3.2 before step 2b (recommended: it closes a defect in a released version without waiting for step 2b's design and implementation; the fix covers only §12.7's "protected places"), or fix it within step 2b's implementation and release them together.
