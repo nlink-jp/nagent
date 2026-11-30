@@ -223,7 +223,10 @@ func Load(dir string, env Env) (*Set, error) {
 		env.RefuseRoot = func(p string, write bool) (string, error) { return sandbox.RefuseRoot(p, write, ctx) }
 	}
 	c := &checker{env: env}
-	real, err := filepath.EvalSymlinks(expandHome(dir, env.Home))
+	// The kernel's name for it, not the typed one: the containment
+	// checks below compare strings, and the default volume folds case
+	// (the same reason RefuseRoot judges on CanonicalDir).
+	real, err := sandbox.CanonicalDir(expandHome(dir, env.Home))
 	if err != nil {
 		return nil, &Invalid{Dir: dir, Problems: []string{fmt.Sprintf("cannot open the directory: %v", err)}}
 	}

@@ -369,3 +369,26 @@ func TestSplitHead(t *testing.T) {
 }
 
 func mkfifo(p string) error { return syscall.Mkfifo(p, 0o600) }
+
+// A set reached by a spelling in another case is judged on the kernel's
+// name, so it is still found inside a project that can write it (the
+// default volume folds case; review of c8c0a30).
+func TestLoadJudgesTheSetOnItsKernelName(t *testing.T) {
+	f := newFixture(t)
+	box := filepath.Join(f.root, "Box")
+	set := filepath.Join(box, "runbooks")
+	if err := os.MkdirAll(set, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f.set = set
+	f.write(SetFile, setTOML)
+	f.write("label.md", strings.ReplaceAll(task(), `project = "PROJ"`, `project = "`+box+`"`))
+	other := filepath.Join(f.root, "BOX", "runbooks")
+	if _, err := os.Stat(other); err != nil {
+		t.Skip("this volume is case-sensitive")
+	}
+	_, err := Load(other, f.env())
+	if err == nil || !strings.Contains(err.Error(), "could rewrite its own instructions") {
+		t.Fatalf("got %v", err)
+	}
+}
