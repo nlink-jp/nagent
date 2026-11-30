@@ -3,10 +3,13 @@ package cmd
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/runbook"
@@ -152,3 +155,32 @@ func (l *noLaunchd) Bootstrap(string) error         { return errors.New("not in 
 func (l *noLaunchd) Bootout() error                 { return errors.New("not in tests") }
 func (l *noLaunchd) Kickstart() error               { return errors.New("not in tests") }
 func (l *noLaunchd) Kill(sig string) error          { l.kills = append(l.kills, sig); return nil }
+
+// A task's text comes from outside: on a terminal it is written inert
+// (gem-agent ADR-0093), so an escape in it cannot drive the terminal.
+func TestLedgerOutputIsInertOnATerminal(t *testing.T) {
+	s := ledgerHome(t, "")
+	prev := workerTerminal
+	workerTerminal = func(io.Writer) bool { return true }
+	t.Cleanup(func() {
+		workerTerminal = prev
+		// The hook set the commands' own streams; later tests must
+		// write where runCmd points them.
+		var reset func(c *cobra.Command)
+		reset = func(c *cobra.Command) {
+			c.SetOut(nil)
+			c.SetErr(nil)
+			for _, k := range c.Commands() {
+				reset(k)
+			}
+		}
+		reset(workerCmd)
+	})
+	e, _ := s.Add(ledger.New{Runbook: "label", Key: "k", Title: "evil\x1b]0;owned\x07", Body: "body\x1b[2J", State: ledger.Review, MaxAttempts: 1})
+	for _, args := range [][]string{{"worker", "ledger", "show", e.ID}, {"worker", "ledger"}} {
+		out, err := runCmd(t, args...)
+		if err != nil || strings.ContainsRune(out, 0x1b) || strings.ContainsRune(out, 0x07) || !strings.Contains(out, "evil") {
+			t.Fatalf("%v: %v\n%q", args, err, out)
+		}
+	}
+}

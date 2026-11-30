@@ -49,7 +49,16 @@ set [worker].runbooks names, one child at a time.
   nagent worker reload      have the worker read the runbook set again
   nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry`,
 	SilenceUsage: true,
+	// The ledger, the runs' results and the heartbeat's notices hold text
+	// from outside — a discovery's task, a model's summary — so every
+	// worker command writes to a terminal through the inert streams, as
+	// a session does (gem-agent ADR-0093 §3).
+	PersistentPreRun: func(cmd *cobra.Command, _ []string) { inertStreams(cmd, workerTerminal) },
 }
+
+// workerTerminal says whether a worker command writes to a terminal;
+// tests stand in for one.
+var workerTerminal = terminalWriter
 
 var (
 	flagPreflightDirs   []string
