@@ -1,0 +1,259 @@
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+// Exit codes of `nagent worker run` (design §10.2–§10.3, §10.9). 0 is
+// not restarted by launchd (L2); anything else is (L1, L6, L7).
+const (
+	ExitStopped = 0
+	ExitRestart = 75 // EX_TEMPFAIL: upgrade, lock held, SIGTERM while not stopped
+)
+
+// Events is where the supervisor reports, telemetry in nagent
+// (design §10.10).
+type Events interface {
+	WorkerState(from, to, reason, version string)
+	TriggerFired(f Fire)
+	TriggerMissed(m Missed)
+}
+
+// Runner is the resident supervisor's loop.
+type Runner struct {
+	Dir       string
+	Version   string
+	Schedules []Schedule
+	Loc       *time.Location
+	Dispatch  Dispatcher
+	Events    Events
+	// UnderLaunchd says launchd started this process (XPC_SERVICE_NAME
+	// is the label, L5): it then ends with 75 when another holds the
+	// lock, so launchd keeps trying (design §10.2).
+	UnderLaunchd bool
+	// Binary is the path the plist names; a change in where it resolves
+	// to is an upgrade (design §10.9). Empty disables the check.
+	Binary string
+	// Slept reports whether the machine slept between from and to, from
+	// the kernel's sleep and wake times (design §10.4).
+	Slept func(from, to time.Time) bool
+	// Signals carries SIGTERM, SIGINT and SIGUSR1.
+	Signals <-chan os.Signal
+	Tick    time.Duration
+	Out     io.Writer
+	Now     func() time.Time
+}
+
+func (r *Runner) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *Runner) say(format string, a ...any) {
+	if r.Out != nil {
+		fmt.Fprintf(r.Out, format+"\n", a...)
+	}
+}
+
+// Run supervises until stopped, and returns the exit code.
+func (r *Runner) Run(ctx context.Context) int {
+	lock, holder, err := AcquireLock(r.Dir)
+	if errors.Is(err, ErrLocked) {
+		if r.UnderLaunchd {
+			r.say("another nagent worker holds %s (pid %d); launchd will try again", filepath.Join(r.Dir, lockFile), holder.PID)
+			return ExitRestart
+		}
+		r.say("a nagent worker is already running (pid %d)", holder.PID)
+		return ExitStopped
+	}
+	if err != nil {
+		r.say("worker lock: %v", err)
+		return ExitRestart
+	}
+	defer lock.Release()
+
+	state := ReadDesired(r.Dir)
+	if state.Readable && state.State == Stopped {
+		r.event("", Stopped, "stopped_at_start")
+		return ExitStopped
+	}
+	current := state.State
+	r.event("", current, "start")
+	if !state.Readable {
+		r.event(current, current, "desired_unreadable")
+	}
+
+	statePath := filepath.Join(r.Dir, scheduleFile)
+	st, err := LoadState(statePath)
+	var notices []string
+	if err != nil {
+		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
+		st = &State{}
+	}
+	history := ReadDesiredHistory(r.Dir)
+	sched := &Scheduler{Schedules: r.Schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch,
+		MissReason: func(from, to time.Time) string {
+			if s, ok := history.StateAt(from); ok && s == Stopped {
+				return ReasonStopped
+			}
+			if r.Slept != nil && r.Slept(from, to) {
+				return ReasonAsleep
+			}
+			return ReasonNotRunning
+		}}
+
+	target := ""
+	if r.Binary != "" {
+		target, _ = filepath.EvalSymlinks(r.Binary)
+	}
+	tick := r.Tick
+	if tick <= 0 {
+		tick = time.Second
+	}
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	start := time.Now() // its monotonic reading measures awake time
+	upgrading, binaryMissing := false, false
+
+	for {
+		select {
+		case <-ctx.Done():
+			return r.finish(current, "signal")
+		case sig := <-r.Signals:
+			if sig == syscall.SIGUSR1 {
+				break // reread below
+			}
+			return r.finish(current, "signal")
+		case <-t.C:
+		}
+
+		d := ReadDesired(r.Dir)
+		switch {
+		case d.State != current:
+			reason := map[string]string{Running: "resume", Paused: "pause", Stopped: "stop"}[d.State]
+			if !d.Readable {
+				reason = "desired_unreadable"
+			}
+			r.event(current, d.State, reason)
+			current = d.State
+		case !d.Readable && state.Readable:
+			r.event(current, current, "desired_unreadable")
+		}
+		state = d
+		if current == Stopped {
+			r.stopChildren()
+			r.event(Stopped, "exited", "stop")
+			return ExitStopped
+		}
+
+		var hbNotices []string
+		hbNotices = append(hbNotices, notices...)
+		if !d.Readable {
+			hbNotices = append(hbNotices, d.Problem)
+		}
+		if r.Binary != "" {
+			now, err := filepath.EvalSymlinks(r.Binary)
+			switch {
+			case err != nil:
+				if !binaryMissing {
+					r.event(current, current, "binary_missing")
+				}
+				binaryMissing = true
+				hbNotices = append(hbNotices, "the nagent binary at "+r.Binary+" is missing; the worker keeps running")
+			case now != target:
+				binaryMissing = false
+				upgrading = true
+			default:
+				binaryMissing = false
+			}
+		}
+
+		paused := current != Running || upgrading
+		wall := r.now()
+		fires, missed, save := sched.Tick(wall, time.Since(start), paused)
+		for _, f := range fires {
+			if r.Events != nil {
+				r.Events.TriggerFired(f)
+			}
+		}
+		for _, m := range missed {
+			if r.Events != nil {
+				r.Events.TriggerMissed(m)
+			}
+		}
+		if save {
+			if err := st.Save(statePath); err != nil {
+				hbNotices = append(hbNotices, "the schedule state could not be saved: "+err.Error())
+			}
+		}
+		_ = WriteHeartbeat(r.Dir, Heartbeat{PID: holder.PID, Start: holder.Start, At: wall.UTC(), Version: r.Version, Desired: current, Next: sched.Next(wall), Children: r.children(), Notices: hbNotices})
+
+		if upgrading && !r.busy() {
+			r.event(current, "exited", "upgrade")
+			return ExitRestart
+		}
+	}
+}
+
+// finish ends on a signal: children are stopped, and the exit code
+// follows the desired state, so a SIGTERM that did not come from stop
+// (logout, bootout, a hand kill) is restarted (design §10.3).
+func (r *Runner) finish(current, reason string) int {
+	r.stopChildren()
+	d := ReadDesired(r.Dir)
+	r.event(current, "exited", reason)
+	if d.Readable && d.State == Stopped {
+		return ExitStopped
+	}
+	return ExitRestart
+}
+
+func (r *Runner) event(from, to, reason string) {
+	if r.Events != nil {
+		r.Events.WorkerState(from, to, reason, r.Version)
+	}
+}
+
+// Children is implemented by a Dispatcher that starts children (step 2).
+type Children interface {
+	Busy() bool
+	Names() []string
+	StopAll(wait time.Duration)
+}
+
+// ChildWait is how long the worker gives its children to end on stop
+// (design §10.3).
+const ChildWait = 30 * time.Second
+
+func (r *Runner) stopChildren() {
+	if c, ok := r.Dispatch.(Children); ok {
+		c.StopAll(ChildWait)
+	}
+}
+
+func (r *Runner) busy() bool {
+	c, ok := r.Dispatch.(Children)
+	return ok && c.Busy()
+}
+
+func (r *Runner) children() []string {
+	if c, ok := r.Dispatch.(Children); ok {
+		return c.Names()
+	}
+	return nil
+}
+
+// Recorder is step 1's Dispatcher: it starts nothing (design §10.1).
+type Recorder struct{}
+
+func (Recorder) Running(string) bool { return false }
+func (Recorder) Fire(Fire)           {}

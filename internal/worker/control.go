@@ -1,0 +1,276 @@
+package worker
+
+import (
+	"fmt"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// heartbeatFresh is how old a heartbeat may be before the worker is
+// reported as not responding: the worker writes one every second.
+const heartbeatFresh = 10 * time.Second
+
+// StopWait is how long stop waits for the worker to end after SIGTERM
+// before SIGKILL: past the 30 s the worker gives its children (design
+// §10.3).
+const StopWait = 35 * time.Second
+
+// Controller carries out status, pause, resume and stop from any state
+// (design §10.3's table). Its parts are injected so every cell of the
+// table is a test.
+type Controller struct {
+	Dir     string
+	Launchd Launchd
+	// Signal sends a signal to a hand-run worker's pid, which Held has
+	// checked against its start time.
+	Signal func(pid int, sig syscall.Signal) error
+	Now    func() time.Time
+	Sleep  func(time.Duration)
+	Wait   time.Duration // StopWait unless set
+}
+
+// Report is what a control did and says, ending with the next command
+// when there is one.
+type Report struct {
+	Lines []string
+}
+
+func (r *Report) say(format string, a ...any) { r.Lines = append(r.Lines, fmt.Sprintf(format, a...)) }
+
+func (c *Controller) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
+}
+
+func (c *Controller) sleep(d time.Duration) {
+	if c.Sleep != nil {
+		c.Sleep(d)
+		return
+	}
+	time.Sleep(d)
+}
+
+// situation is the state the table's rows name.
+type situation struct {
+	svc     Service
+	svcErr  error
+	holder  Holder
+	byHand  bool // a worker holds the lock and launchd does not run it
+	desired Desired
+	hb      Heartbeat
+	hbErr   error
+}
+
+func (c *Controller) look() situation {
+	var s situation
+	s.svc, s.svcErr = c.Launchd.Print()
+	s.holder, s.byHand = Held(c.Dir)
+	if s.byHand && s.svc.Registered && s.svc.PID == s.holder.PID {
+		s.byHand = false // the lock holder is launchd's job
+	}
+	s.desired = ReadDesired(c.Dir)
+	s.hb, s.hbErr = ReadHeartbeat(c.Dir)
+	return s
+}
+
+// responding reports whether the running worker's heartbeat is its own
+// and recent.
+func (c *Controller) responding(s situation) bool {
+	pid := s.svc.PID
+	if s.byHand {
+		pid = s.holder.PID
+	}
+	return s.hbErr == nil && s.hb.PID == pid && pid > 0 && c.now().Sub(s.hb.At) <= heartbeatFresh
+}
+
+// Status reports the worker's state.
+func (c *Controller) Status() Report {
+	var r Report
+	s := c.look()
+	if s.svcErr != nil {
+		r.say("launchd: %v", s.svcErr)
+	}
+	switch {
+	case s.byHand:
+		r.say("worker: running by hand (pid %d), not registered with launchd", s.holder.PID)
+	case !s.svc.Registered:
+		r.say("worker: not registered — run `nagent worker install`")
+	case s.svc.PID > 0 && c.responding(s):
+		r.say("worker: running (pid %d, %d start(s))", s.svc.PID, s.svc.Runs)
+	case s.svc.PID > 0:
+		r.say("worker: not responding (pid %d; last heartbeat %s) — `nagent worker stop` ends it", s.svc.PID, heartbeatAge(c.now(), s))
+	case s.desired.Readable && s.desired.State == Stopped:
+		r.say("worker: stopped — `nagent worker resume` starts it")
+	default:
+		r.say("worker: not running; launchd restarts it (last exit: %s)", orNone(s.svc.LastExit))
+	}
+	if s.desired.Readable {
+		r.say("desired: %s", s.desired.State)
+	} else {
+		r.say("desired: unreadable, behaving as paused — %s", s.desired.Problem)
+	}
+	if s.hbErr == nil {
+		r.say("version: %s", s.hb.Version)
+		for _, name := range SortedNames(s.hb.Next) {
+			r.say("next: %s at %s", name, s.hb.Next[name].Local().Format("2006-01-02 15:04"))
+		}
+		for _, n := range s.hb.Notices {
+			r.say("notice: %s", n)
+		}
+	}
+	r.say("the worker runs only while you are logged in")
+	return r
+}
+
+func heartbeatAge(now time.Time, s situation) string {
+	if s.hbErr != nil {
+		return "none"
+	}
+	return now.Sub(s.hb.At).Round(time.Second).String() + " ago"
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+// Pause stops new fires; running work finishes.
+func (c *Controller) Pause() (Report, error) {
+	var r Report
+	if err := WriteDesired(c.Dir, Paused, c.now()); err != nil {
+		return r, fmt.Errorf("worker/desired: %w", err)
+	}
+	s := c.look()
+	switch {
+	case s.byHand:
+		c.poke(s, &r)
+		r.say("paused (pid %d, run by hand)", s.holder.PID)
+	case !s.svc.Registered:
+		r.say("desired set to paused; the worker is not registered — run `nagent worker install`")
+	case s.svc.PID > 0:
+		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
+			r.say("could not notify the worker (%v); it reads worker/desired within a second", err)
+		}
+		if c.responding(s) {
+			r.say("paused: no new fires; running work finishes")
+		} else {
+			r.say("desired set to paused; the worker is not responding, and it takes effect when it does")
+		}
+	default:
+		r.say("desired set to paused; the worker is not running and is not started")
+	}
+	return r, nil
+}
+
+// Resume starts fires again, starting the worker when it is not running.
+func (c *Controller) Resume() (Report, error) {
+	var r Report
+	if err := WriteDesired(c.Dir, Running, c.now()); err != nil {
+		return r, fmt.Errorf("worker/desired: %w", err)
+	}
+	s := c.look()
+	switch {
+	case s.byHand:
+		c.poke(s, &r)
+		r.say("resumed (pid %d, run by hand)", s.holder.PID)
+	case !s.svc.Registered:
+		r.say("desired set to running; the worker is not registered — run `nagent worker install`")
+	case s.svc.PID > 0:
+		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
+			r.say("could not notify the worker (%v); it reads worker/desired within a second", err)
+		}
+		r.say("running")
+	default:
+		if err := c.Launchd.Kickstart(); err != nil {
+			return r, err
+		}
+		r.say("started")
+	}
+	return r, nil
+}
+
+// poke tells a hand-run worker to reread worker/desired, after Held has
+// checked its pid against its start time.
+func (c *Controller) poke(s situation, r *Report) {
+	if c.Signal == nil {
+		return
+	}
+	if err := c.Signal(s.holder.PID, syscall.SIGUSR1); err != nil {
+		r.say("could not notify pid %d (%v); it reads worker/desired within a second", s.holder.PID, err)
+	}
+}
+
+// Stop ends the worker and keeps it ended, from any state: desired is
+// set to stopped first, so a worker launchd restarts ends at once
+// (design §10.3).
+func (c *Controller) Stop() (Report, error) {
+	var r Report
+	werr := WriteDesired(c.Dir, Stopped, c.now())
+	s := c.look()
+	if werr != nil {
+		if s.svc.Registered {
+			if err := c.Launchd.Bootout(); err != nil {
+				return r, fmt.Errorf("worker/desired could not be written (%v), and launchctl bootout failed: %w", werr, err)
+			}
+			r.say("worker/desired could not be written (%v); removed the worker from launchd instead. It starts again at the next login — `nagent worker resume` or `nagent worker install` brings it back", werr)
+			return r, nil
+		}
+		return r, fmt.Errorf("worker/desired: %w", werr)
+	}
+	wait := c.Wait
+	if wait == 0 {
+		wait = StopWait
+	}
+	switch {
+	case s.byHand:
+		if c.Signal == nil {
+			return r, fmt.Errorf("cannot signal pid %d", s.holder.PID)
+		}
+		_ = c.Signal(s.holder.PID, syscall.SIGTERM)
+		if !c.waitGone(wait, func() bool { _, held := Held(c.Dir); return !held }) {
+			_ = c.Signal(s.holder.PID, syscall.SIGKILL)
+			r.say("the worker (pid %d, run by hand) did not end in %s; killed", s.holder.PID, wait)
+			return r, nil
+		}
+		r.say("stopped (pid %d, run by hand)", s.holder.PID)
+	case !s.svc.Registered:
+		r.say("desired set to stopped; the worker is not registered")
+	case s.svc.PID == 0:
+		r.say("stopped")
+	default:
+		pid := s.svc.PID
+		if err := c.Launchd.Kill("SIGTERM"); err != nil {
+			r.say("SIGTERM through launchd failed: %v", err)
+		}
+		if !c.waitGone(wait, func() bool { svc, err := c.Launchd.Print(); return err == nil && svc.PID != pid }) {
+			if err := c.Launchd.Kill("SIGKILL"); err != nil {
+				return r, fmt.Errorf("the worker did not end in %s and SIGKILL failed: %w", wait, err)
+			}
+			r.say("the worker did not end in %s; killed. launchd restarts it, and it ends at once because desired is stopped", wait)
+			return r, nil
+		}
+		r.say("stopped")
+	}
+	return r, nil
+}
+
+func (c *Controller) waitGone(wait time.Duration, gone func() bool) bool {
+	deadline := c.now().Add(wait)
+	for {
+		if gone() {
+			return true
+		}
+		if !c.now().Before(deadline) {
+			return false
+		}
+		c.sleep(250 * time.Millisecond)
+	}
+}
+
+// String joins a report for printing.
+func (r Report) String() string { return strings.Join(r.Lines, "\n") }
