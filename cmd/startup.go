@@ -993,7 +993,7 @@ func assembleHooks(sess *liveSession) (preToolHook func(ctx context.Context, nam
 	if sess.sessionID != "" {
 		sess.hookSession.TranscriptPath = sess.sessionPath
 	}
-	if sess.hookRunner != nil && len(sess.cfg.Hooks.PreToolUse) > 0 {
+	if sess.hookRunner != nil && sess.hookRunner.HasPreToolUse() {
 		preToolHook = func(ctx context.Context, name string, args map[string]any) (bool, string) {
 			return sess.hookRunner.Pre(ctx, sess.hookSession, name, args)
 		}

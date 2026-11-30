@@ -97,6 +97,11 @@ func New(hs Hooks, notify func(string)) *Runner {
 	return &Runner{hooks: hs, notify: notify}
 }
 
+// HasPreToolUse reports whether any pre-tool hook is configured, so the
+// session wires the agent's hook only when one can run (range A S10, from
+// lagent 8c9ad65 internal/hooks/hooks.go:104).
+func (r *Runner) HasPreToolUse() bool { return len(r.hooks.PreToolUse) > 0 }
+
 // HasSessionStart reports whether any session-start hook is configured.
 func (r *Runner) HasSessionStart() bool { return len(r.hooks.SessionStart) > 0 }
 
