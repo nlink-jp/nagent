@@ -567,7 +567,7 @@ After the pre-release independent pass ([record](work/verification-phase3-step1-
 
 ## 11. Phase 3 step 2 supplement: the runbook set and the ledger
 
-> Status: draft (2026-11-30), not yet approved. One independent pass was run and its 15 findings (3 high) triaged and fixed in the text ([record](work/verification-phase3-step2-design-2026-11-30.md); each fix carries its finding's number, F1–F15). Decisions Q1–Q6 were made by the user (2026-11-30; §11.16). Every claim says whether it was measured, documented or inferred; what was confirmed by reading the code says "confirmed in the code".
+> Status: approved (2026-11-30). ADR-0003 records decision Q5. One independent pass was run and its 15 findings (3 high) triaged and fixed in the text ([record](work/verification-phase3-step2-design-2026-11-30.md); each fix carries its finding's number, F1–F15). Decisions Q1–Q6 were made by the user (2026-11-30; §11.16). Every claim says whether it was measured, documented or inferred; what was confirmed by reading the code says "confirmed in the code".
 
 ### 11.1 What this step builds and does not build
 
