@@ -1797,6 +1797,12 @@ When it was given by a flag, startup stops.
   `/Volumes` and `/Network` can be added)
 - A place that contains the configuration file given with `--config` (as a
   writable directory)
+- As a writable directory, a place inside or containing one of nagent's own
+  protected places ([6.4](#64-the-three-lanes-of-a-shell-command)): the
+  worker's runbook set, the `policy.toml` and `risk-rules.md` beside a
+  `--config` file, and what a link directly inside nagent's configuration or
+  state directory leads to (a dotfiles directory holding `config.toml`, say).
+  Such a place can still be added read-only
 - Anything under `~/Library` as a writable directory (except cloud sync
   folders)
 
@@ -1806,9 +1812,11 @@ added.
 
 Of the paths written in `[directories]` in the configuration file, those that
 do not exist at the moment (a disk that has been removed and so on), those
-that contain the current project, and those already covered by something else
-are skipped with a notice, without stopping startup. The same paths given with
-a flag stop startup.
+that contain the current project, those already covered by something else,
+and writable ones inside or containing one of nagent's protected places are
+skipped with a notice, without stopping startup. The same paths given with a
+flag stop startup. Any other refusal of a `[directories]` path — one that
+contains nagent's configuration or record directory, say — stops startup too.
 
 When an added directory becomes unusable partway through (the disk was removed
 and so on), only that directory is dropped at the next `/clear`, and you are
@@ -1903,6 +1911,11 @@ With any of these, the operations in [6.5](#65-what-only-you-can-answer) are not
 run. A one-shot run has nobody to answer, so they are denied. Denial by a hook
 also applies unchanged.
 
+When the configuration turns read-only mode on (`[agent].read_only`, or
+`read_only_auto`), every one-shot run starts read-only, and `--allow edit_file`
+alone is still denied; add `--writable` for a run that is to change things
+([7.5](#75-read-only-mode)).
+
 Shell commands are handled as follows, lane by lane.
 
 | Lane | In a one-shot run |
@@ -1984,7 +1997,12 @@ The exit code does not tell you whether an operation was denied. Look at the
   `.mcp.json`. To have them loaded, start it interactively once first and
   answer, or, if it is your own project, list it in
   `[approval].trusted_projects`
-  ([11.4](#114-projects-trusted-without-asking)).
+  ([11.4](#114-projects-trusted-without-asking)). A project listed there and
+  only ever run without anyone to ask has no record of its files' content to
+  compare with: until there is one, each run loads its files as they are, and
+  the start says `project trust: no trusted files recorded yet`. Run
+  `nagent trust --accept` in the project once, after looking at its files, so
+  that later changes are caught ([11.3](#113-asked-again-when-content-changes)).
 - **Places that are too broad.** In the home directory or `/`, a one-shot run
   refuses to start. Change to the project directory and then run it.
 - **Environment variables alone are enough for configuration.** With
@@ -2050,10 +2068,12 @@ not trusted.
 
 The first time you start interactively in a directory, it lists what would be
 loaded and asks ([3.2](#32-answer-the-trust-question)). The default
-answer is "no".
+answer is "no". A directory that carries none of these things is not asked
+about, and nothing is recorded for it.
 
-- The answer is recorded per project in `~/.config/nagent/policy.toml`. It
-  does not ask again.
+- The answer is recorded per project in the `policy.toml` beside the
+  configuration file in use (`~/.config/nagent/policy.toml`, or beside the
+  file `--config` names). It does not ask again.
 - Even if you answer "no", nagent starts. It just does not load the
   project's own files; everything else works normally. It tells you so at
   startup.
@@ -2074,7 +2094,11 @@ answer is "no".
 Trust is given not to the name of a directory but to **the content of the
 files**. When you answer that you trust it, the digest (SHA-256) of the content
 of each file concerned is recorded. At every start it is compared with the
-current content, and if it has changed you are asked before it is loaded.
+current content, and if it has changed you are asked before it is loaded. A
+project trusted through `[approval].trusted_projects` gets its record at its
+first interactive start, or from `nagent trust --accept`; until then nothing
+is compared, and a start with nobody to ask loads its files as they are
+([11.4](#114-projects-trusted-without-asking)).
 
 ```
 AGENTS.md changed (1932 bytes) since you trusted it.
@@ -2133,7 +2157,10 @@ To stop this comparison and go back to trust per directory, set
 
 For projects you manage yourself, write them in the configuration and it does
 not ask the first trust question. The question when content changes
-([11.3](#113-asked-again-when-content-changes)) still comes up as before.
+([11.3](#113-asked-again-when-content-changes)) still comes up as before, once
+the content has been recorded: at the project's first interactive start, or
+when you run `nagent trust --accept` in it. A project you only ever run from
+cron or `-p` has no record until you do, and its files are loaded unchecked.
 
 ```toml
 [approval]
@@ -2221,7 +2248,9 @@ are.
 ```
 
 - What is supported is servers of the kind that nagent starts as a child
-  process and talks to over standard input and output (stdio).
+  process and talks to over standard input and output (stdio). An entry of
+  another `type` (`http`, `sse`), or one with no `command`, is skipped with a
+  warning naming it.
 - `${NAME}` and `${NAME:-default}` are replaced with the value of the
   environment variable.
 - When both files have a server with the same name, the project's is used.
@@ -2271,8 +2300,8 @@ exclude = [
 - A removed tool becomes invisible to the model. The server itself keeps
   running for its other tools. A server that mixes tools that read and tools
   that write can be used for its reading side only.
-- Only names that match exactly are covered. You cannot write something like
-  `search_*`.
+- Only names that match exactly are covered. A `*` (`search_*`) is not
+  allowed: an entry with one stops the start, saying so.
 - A name that matches nothing (the name changed on the server's side and so
   on) is reported at startup.
 - Built-in tools cannot be removed.
@@ -2280,7 +2309,9 @@ exclude = [
 You can do the same in `/settings`. The servers are listed under the MCP
 section; open a server with Enter to show its tools, and switch each on and
 off with ←→. The change is written to `policy.toml`, only that server is
-reconnected, and it takes effect at once.
+reconnected, and it takes effect at once. Once a server has been decided
+there, the entries for it in `config.toml`'s `exclude` no longer apply:
+`/settings` is what decides that server from then on.
 
 Exclusions can also be written in the project's `.nagent.toml`. From the
 project side, however, they **can only be added to**. What you removed cannot
@@ -2312,9 +2343,9 @@ by the model after it has been "loaded" in one of the following ways.
 | Who | How |
 |---|---|
 | The model | `find_tools`: it says what it wants to do, and a separate model call reads the whole catalogue of tools and picks the ones that fit |
-| The model | `mcp_load`: when it knows the server's name, it loads all of that server's tools |
-| You | `/mcp load <server>` |
-| You | `preload` in the configuration, or `--allow mcp__<server>__*` at startup |
+| The model | `mcp_load`: when it knows the server's name, it loads that server's tools, except those `find_tools` withheld (below) |
+| You | `/mcp load <server>`, which loads the withheld ones too |
+| You | `preload` in the configuration, or `--allow mcp__<server>__*` (the server) or `--allow mcp__<server>__<tool>` (that tool) at startup |
 
 When `find_tools` picks tools, one whose description text is not a description
 of the tool but **an instruction to the model** ("you must always use this
@@ -2322,7 +2353,9 @@ tool" and the like) is not picked and is **withheld**. A withheld tool is shown
 in `/mcp` with the reason, and `/mcp load <server>` overrides it.
 
 All that loading changes is what the model can see. How approval is handled
-does not change.
+does not change. A resumed session loads again what it had loaded, and warns
+about any server or tool that is no longer there; `/clear` goes back to the
+`preload` servers alone.
 
 ### 12.6 Large results and saved results
 
@@ -2406,6 +2439,12 @@ cp -R ~/.claude/skills/meeting-notes ~/.config/nagent/skills/meeting-notes
   cannot be read inside the sandbox and fail.
 - A project's skills can be used only after you have trusted the project.
 - When both have a skill with the same name, the project's is used.
+- A skill whose `SKILL.md` has no `description`, or whose name is not a valid
+  skill name, is left out of the list with a note saying why.
+- A global skill lives in nagent's configuration directory, which commands
+  cannot write ([6.4](#64-the-three-lanes-of-a-shell-command)). A script in it
+  that writes into its own directory fails; have it write into the project or
+  into `$NAGENT_WORK_DIR`.
 
 ### 13.2 Use a skill
 
@@ -2416,8 +2455,9 @@ each skill. The body is loaded when the skill is used.
   description, the model loads that skill with a tool called `load_skill` and
   follows the procedure.
 - **You name one.** Type `/skill <name> [extra instructions]` and the body of
-  that skill is sent as the request, as it is. The name can be completed with
-  Tab.
+  that skill is sent as the request, with a short preface naming the skill,
+  your extra instructions and the skill's directory. The name can be
+  completed with Tab.
 
 ```
 > /skill meeting-notes @transcript.txt
@@ -2491,9 +2531,17 @@ for Claude Code can be registered as it is.
 | `[[hooks.user_prompt_submit]]` | Just before your request is sent to the model | Add information. Stop the request |
 | `[[hooks.session_end]]` | When a session ends, or at `/clear` | Cleaning up, record keeping and so on |
 
-Hooks can be written only in `~/.config/nagent/config.toml`. They cannot be
+Hooks can be written only in nagent's configuration file
+(`~/.config/nagent/config.toml`, or the file `--config` names). They cannot be
 written in a project's files, because a fetched repository would then be able
 to run any command it liked on your Mac.
+
+Hooks run in every session: interactive ones, one-shot runs (`-p`), and the
+worker's runs ([15.13](#1513-worker--the-resident-worker)). A rule you keep
+with a hook holds when nobody is watching too, and a `session_end` hook that
+keeps a copy of the record runs for each of the worker's runs. A hook's
+command finds the session in its environment: `NAGENT_SESSION_ID`,
+`NAGENT_PROJECT_DIR` and `NAGENT_WORK_DIR`.
 
 A hook's command runs in the project directory, outside the sandbox. Write the
 script as an **absolute path**. With a relative path, a file inside the project
@@ -2537,6 +2585,9 @@ command is in `tool_input.command`.
   {"hookSpecificOutput": {"permissionDecision": "deny",
                           "permissionDecisionReason": "the reason"}}
   ```
+
+  Claude Code's older form, `{"decision": "block", "reason": "the reason"}`,
+  is read as a denial too.
 
 The following is a minimal example that denies a command that pipes a download
 straight into a shell.
@@ -2589,6 +2640,14 @@ What the script writes to standard output reaches the model in the next turn,
 attached to your request. For example, you can tell it the name of the current
 branch, the number of the ticket you are working on, or who is on duty that
 day.
+
+Output that is a JSON object (it starts with `{` and parses) is read as a
+verdict instead, as Claude Code reads it: only
+`hookSpecificOutput.additionalContext` reaches the model, and a denial stops
+the request. A hook that prints JSON data as it is (`gh … --json`, say) adds
+nothing; put it inside `additionalContext`, or print text around it. A hook
+that fails (it exits with a code other than 0 or 2, or runs out of time) adds
+nothing either, and a notice says so.
 
 - The text that arrives is treated as **data**. It does not become
   instructions.
