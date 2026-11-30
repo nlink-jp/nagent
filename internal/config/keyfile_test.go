@@ -44,13 +44,26 @@ func TestAPIKeyFile(t *testing.T) {
 	_ = os.WriteFile(outside, []byte("sk"), 0o600)
 	empty := filepath.Join(keys, "empty.key")
 	_ = os.WriteFile(empty, nil, 0o600)
+	// A link inside the keys directory to a file outside it.
 	link := filepath.Join(keys, "link.key")
-	_ = os.Symlink(good, link)
+	_ = os.Symlink(outside, link)
+	// The shapes the pre-release review found readable by the read lane.
+	sshElsewhere := filepath.Join(home, "work", ".ssh", "k")
+	_ = os.MkdirAll(filepath.Dir(sshElsewhere), 0o700)
+	_ = os.WriteFile(sshElsewhere, []byte("sk"), 0o600)
+	escape := filepath.Join(keys, "..", "..", "..", "notes", "k.txt")
+	dotHome := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dotHome, "dotfiles", "keys"), 0o700)
+	_ = os.WriteFile(filepath.Join(dotHome, "dotfiles", "keys", "k"), []byte("sk"), 0o600)
+	_ = os.MkdirAll(filepath.Join(dotHome, ".config", "nagent"), 0o700)
+	_ = os.Symlink(filepath.Join(dotHome, "dotfiles", "keys"), filepath.Join(dotHome, ".config", "nagent", "keys"))
 	for _, c := range []struct{ extra, want string }{
+		{`api_key_file = "` + sshElsewhere + `"`, "readable by read-lane commands"},
+		{`api_key_file = "` + escape + `"`, "readable by read-lane commands"},
 		{`api_key_file = "~/.config/nagent/keys/loose.key"`, "chmod 600"},
 		{`api_key_file = "~/notes/k.txt"`, "readable by read-lane commands"},
 		{`api_key_file = "~/.config/nagent/keys/empty.key"`, "is empty"},
-		{`api_key_file = "~/.config/nagent/keys/link.key"`, "not a regular file"},
+		{`api_key_file = "~/.config/nagent/keys/link.key"`, "readable by read-lane commands"},
 		{`api_key_file = "relative.key"`, "absolute path"},
 		{"api_key = \"sk\"\napi_key_file = \"~/.config/nagent/keys/local.key\"", "not both"},
 	} {
@@ -59,6 +72,11 @@ func TestAPIKeyFile(t *testing.T) {
 			t.Errorf("%s: err %v, want %q", c.extra, err, c.want)
 		}
 	}
+	t.Setenv("HOME", dotHome)
+	if _, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/k"`)), Overrides{}); err == nil || !strings.Contains(err.Error(), "not reached through a link") {
+		t.Errorf("a keys directory linked into dotfiles was accepted: %v", err)
+	}
+	t.Setenv("HOME", home)
 	vertex := "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\napi_key_file = \"~/.config/nagent/keys/local.key\"\n[model.main]\nname = \"m\"\n"
 	if _, err := LoadWithOverrides(writeCfg(t, vertex), Overrides{}); err == nil || !strings.Contains(err.Error(), "api_key_file does not apply") {
 		t.Errorf("a vertex profile took api_key_file: %v", err)

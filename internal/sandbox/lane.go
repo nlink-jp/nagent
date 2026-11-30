@@ -338,6 +338,22 @@ func CredentialFilters(home string) (deny []string) {
 	return deny
 }
 
+// UnderHomeCredentialDir reports whether a resolved, cleaned absolute
+// path lies inside one of the credential directories under home — the
+// same places CredentialFilters denies, anchored at home rather than
+// matched by segment anywhere (pre-release review of api_key_file: a
+// ".ssh" outside home passed CredentialPath but not the profile).
+func UnderHomeCredentialDir(home, resolved string) bool {
+	h := filepath.Clean(home)
+	for _, d := range credentialDirs {
+		dir := filepath.Join(h, d)
+		if resolved != dir && strings.HasPrefix(resolved, dir+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 // CredentialPath reports whether p (any spelling: relative, absolute,
 // ~-prefixed) names credential material by the same rule the profile
 // enforces — the file tools' side of CredentialFilters.

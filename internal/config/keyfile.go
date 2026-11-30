@@ -19,24 +19,41 @@ const keyFileCap = 64 << 10
 const KeysDir = "~/.config/nagent/keys"
 
 // readAPIKeyFile reads [backend.<name>].api_key_file (decision P5). The
-// file must be a regular file owned by the user with no group or other
-// permission, and sit where the sandbox already denies reads, so the
-// read lane cannot reach it.
+// path is resolved — every symbolic link and ".." — and the real file
+// must lie inside a credential directory under the real home, the same
+// places the read lane's profile denies: a path that only looks like
+// one (a ".ssh" elsewhere, a "../" escape, a keys directory that is a
+// link into a dotfiles tree) is refused (pre-release review). The file
+// is then opened without following a link, and its owner and mode are
+// checked on what was opened.
 func readAPIKeyFile(path string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
 	if strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
 		path = filepath.Join(home, path[2:])
 	}
 	if !filepath.IsAbs(path) {
 		return "", fmt.Errorf("%q must be an absolute path (or start with ~/)", path)
 	}
-	if !sandbox.CredentialPath(path) {
-		return "", fmt.Errorf("%s is readable by read-lane commands; put the key under %s", path, KeysDir)
+	realHome, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		realHome = home
 	}
-	fi, err := os.Lstat(path)
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return "", err
+	}
+	if !sandbox.UnderHomeCredentialDir(realHome, resolved) {
+		return "", fmt.Errorf("%s (really %s) is readable by read-lane commands; put the key under %s, not reached through a link", path, resolved, KeysDir)
+	}
+	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
 	if err != nil {
 		return "", err
 	}
@@ -49,11 +66,6 @@ func readAPIKeyFile(path string) (string, error) {
 	if fi.Mode().Perm()&0o077 != 0 {
 		return "", fmt.Errorf("%s is mode %#o; make it 0600 (chmod 600 %s)", path, fi.Mode().Perm(), path)
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
 	b, more, err := bounded.ReadAll(f, keyFileCap)
 	if err != nil {
 		return "", err
