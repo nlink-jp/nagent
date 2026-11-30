@@ -255,7 +255,7 @@ The appendix tables' "proposed settlement" and "needs a decision" entries are de
 | The model is also told about a reference that could not be attached | B-agent-18 (the operator's decision) |
 | An absolute image path without `@` (an image dropped on the terminal) is attached, and `\ ` is read as an escaped space | B-mention-03, 04 (the operator's decision) |
 | The note that credential files were not read survives the output cap | B-tools-06 (defect fix) |
-| Auto-compaction switched off by failures returns to its configured value on `/clear` and in a new session | B-agent-33 (defect fix) |
+| Auto-compaction switched off by failures comes back on `/clear` and in a new session (one the operator switched off on the panel stays off) | B-agent-33 (defect fix; revised 2026-11-30) |
 | Names, locations and environment variables become `nagent`, copied by `nagent import` | §1, §4 |
 | The per-use assignment display and the telemetry local log are added | §2.5, §6 |
 
@@ -265,7 +265,9 @@ The appendix tables' "proposed settlement" and "needs a decision" entries are de
 |---|---|---|
 | ArgsError is not read, and the tool runs with empty arguments | lagent | §3.2 |
 | The credential note disappears at the output cap | gem-agent (lagent fixed it in e6e8f47) | lagent's fix moves over (truncate the body only and append the notes after it) |
-| Auto-compaction switched off by failures does not come back | gem-agent | lagent's handling (on `/clear` and in a new session, restore the configured value and clear the failure count) |
+| Auto-compaction switched off by failures does not come back | gem-agent | Both upstreams' fix (gem-agent 7ba4630, 42271c6, 83ff79d, d1333ef, and lagent's four equivalents). The switch-off is marked only when the failures make it; `/clear` and a new session turn it back on only when marked, and clear the failure count and the one-time notice. An operator's switch on the panel clears the mark and is kept, and switching it back on starts the failure count over. An operator who switches it while the failing call is out has the last word |
+
+The third row was revised on 2026-11-30, before step 6 (the operator's decision). As approved it read "lagent's handling (on `/clear` and in a new session, restore the configured value and clear the failure count)". The same day both upstreams fixed, as a defect, `/clear` turning back on an auto-compaction the operator had switched off, and converged on the form above. Following the approved form would have brought into nagent alone a behaviour the upstreams fixed.
 
 ### 5.5 How each open question is decided (every "needs a decision" entry in the appendix tables)
 
