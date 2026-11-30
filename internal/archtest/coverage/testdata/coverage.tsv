@@ -1,0 +1,325 @@
+# 対応表の各行と、nagent で確かめる形（docs/work/appendix/tools/coverage/expect.py が作る。手で直さない）
+1	1	（ルート） --config	flag:rootCmd --config	同名で持つ
+2	1	（ルート） --model	flag:rootCmd --model;re:cfg\.Model\.Main\.Name = ov\.Model	詳細設計 §2.4（main の name）
+3	1	（ルート） --thinking	flag:rootCmd --thinking;re:cfg\.Model\.Main\.Thinking = ov\.Thinking	詳細設計 §2.3・§2.4（main の thinking）
+4	1	（ルート） --mcp	flag:rootCmd --mcp	同名で持つ
+5	1	（ルート） --no-sandbox	flag:rootCmd --no-sandbox	同名で持つ
+6	1	（ルート） --prompt	flag:rootCmd --prompt	同名で持つ
+7	1	（ルート） --auto	flag:rootCmd --auto	同名で持つ
+8	1	（ルート） --allow	flag:rootCmd --allow	同名で持つ
+9	1	（ルート） --writable	flag:rootCmd --writable	同名で持つ
+10	1	（ルート） --read-only	flag:rootCmd --read-only	同名で持つ
+11	1	（ルート） --auto-read-only	flag:rootCmd --auto-read-only	同名で持つ
+12	1	（ルート） --add-dir	flag:rootCmd --add-dir	同名で持つ
+13	1	（ルート） --read-dir	flag:rootCmd --read-dir	同名で持つ
+14	1	（ルート） --continue	flag:rootCmd --continue	同名で持つ
+15	1	（ルート） --resume	flag:rootCmd --resume	同名で持つ
+16	1	sessions --all	flag:sessionsCmd --all	同名で持つ
+17	1	trust --accept	flag:trustCmd --accept	同名で持つ
+18	1	trust --config	flag:trustCmd --config	同名で持つ
+19	1	workdirs clean --yes	flag:workdirsCleanCmd --yes	同名で持つ
+20	1	（ルート） --help / -h（cobra 自動）	re:^var rootCmd = &cobra\.Command	cobra の既定
+21	1	（ルート） --version / -v（cobra 自動）	re:rootCmd\.Version = 	cobra の既定
+22	2	__file-read	cmd:__file-read	同名で持つ
+23	2	（ルート） [first message]	cmd:nagent	同名で持つ
+24	2	sessions	cmd:sessions	同名で持つ
+25	2	trust	cmd:trust	同名で持つ
+26	2	workdirs	cmd:workdirs	同名で持つ
+27	2	workdirs clean	cmd:clean	同名で持つ
+28	2	version	!cmd:version	詳細設計 §5.2（version サブコマンドは持たない。--version が答える）
+29	2	help	re:^var rootCmd = &cobra\.Command	cobra の既定
+30	2	completion	re:^var rootCmd = &cobra\.Command;!re:CompletionOptions	詳細設計 §5.5（cobra の既定のまま）
+31	3	/help	re:case "/help"	同名で持つ
+32	3	/tools	re:case "/tools"	同名で持つ
+33	3	/auto [on|off]	re:case "/auto"	同名で持つ
+34	3	/readonly [on|off]	re:case "/readonly"	同名で持つ
+35	3	/readonly auto [on|off]	re:sub == "auto" && \(arg2	同名で持つ
+36	3	/add-dir <path>	re:case "/add-dir", "/read-dir", "/dirs"	同名で持つ
+37	3	/read-dir <path>	re:case "/add-dir", "/read-dir", "/dirs"	同名で持つ
+38	3	/dirs	re:case "/add-dir", "/read-dir", "/dirs"	同名で持つ
+39	3	/thinking [level|default]	re:case "/thinking"	詳細設計 §2.3
+40	3	/usage	re:case "/usage"	同名で持つ
+41	3	/version	re:case "/version"	同名で持つ
+42	3	/memory	re:case "/memory"	同名で持つ
+43	3	/remember [global] <name> <fact>	re:case "/remember", "/forget"	同名で持つ
+44	3	/forget [global] <name>	re:case "/remember", "/forget"	同名で持つ
+45	3	/skills	re:case "/skills"	同名で持つ
+46	3	/skills reload	re:fields\[0\] == "/mcp" \|\| fields\[0\] == "/skills"\) && sub != ""	同名で持つ
+47	3	/skill <name> [args]	re:input != "/skill"	同名で持つ
+48	3	/clear	re:case "/clear"	同名で持つ
+49	3	/quit・/exit	re:case "/quit", "/exit"	同名で持つ
+50	3	/mcp	re:case "/mcp":	同名で持つ
+51	3	/mcp reload	re:if sub == "reload"	同名で持つ
+52	3	/mcp load <server>	re:fields\[0\] == "/mcp" && sub == "load"	同名で持つ
+53	3	/show <path>	re:if fields\[0\] == "/show"	同名で持つ
+54	3	/settings	re:input == "/settings" && m\.settingsData	同名で持つ
+55	3	/compact	re:input == "/compact" && m\.compact	同名で持つ
+56	3	/riskbook [show]	re:case "", "show":	同名で持つ
+57	3	/riskbook reload	re:case "reload":	同名で持つ
+58	3	/riskbook clear	re:case "clear":	同名で持つ
+59	3	/riskbook learn	re:input == "/riskbook learn" && m\.riskbook	同名で持つ
+60	3	!<command>（シェルの直接実行）	re:if strings\.HasPrefix\(input, "!"\)	同名で持つ
+61	3	@<path>（添付）	re:^func Expand\(	同名で持つ
+62	3	Tab 補完（コマンド名と /skill の後のスキル名）	re:^func slashCompletions	同名で持つ
+63	4	config.toml：gcp.project	toml:Config|backend.<name>.project;!toml:Config|gcp.project	詳細設計 §2.1
+64	4	config.toml：gcp.location	toml:Config|backend.<name>.location;!toml:Config|gcp.location	詳細設計 §2.1
+65	4	config.toml：gcp.bucket	toml:Config|backend.<name>.bucket;!toml:Config|gcp.bucket	詳細設計 §2.1・§5.5
+66	4	config.toml：model.name	toml:Config|model.main.name;toml:Config|model.risk.name;!toml:Config|llm.model	詳細設計 §2.1
+67	4	config.toml：model.context_window	toml:Config|model.main.context_window	詳細設計 §2.2
+68	4	config.toml：model.summary	toml:Config|model.summary.name	詳細設計 §2.1・§2.2
+69	4	config.toml：model.safety	toml:Config|backend.<name>.safety	詳細設計 §2.1（kind=vertex の項目）
+70	4	config.toml：model.thinking	toml:Config|model.main.thinking	詳細設計 §2.3
+71	4	config.toml：model.risk	toml:Config|model.risk.name	詳細設計 §2.2
+72	4	config.toml：model.risk_thinking	toml:Config|model.risk.thinking;!toml:Config|model.risk_thinking	詳細設計 §2.2・§2.3
+73	4	config.toml：model.librarian	toml:Config|model.librarian.name	詳細設計 §2.2
+74	4	config.toml：model.librarian_thinking	toml:Config|model.librarian.thinking	詳細設計 §2.2・§2.3
+75	4	config.toml：sandbox.enabled	toml:Config|sandbox.enabled	同名で持つ
+76	4	config.toml：sandbox.read_lane_deny_exec	toml:Config|sandbox.read_lane_deny_exec	同名で持つ
+77	4	config.toml：sandbox.read_lane_prompts	toml:Config|sandbox.read_lane_prompts	同名で持つ
+78	4	config.toml：sandbox.scratch_caches	toml:Config|sandbox.scratch_caches	同名で持つ
+79	4	config.toml：agent.max_turns	toml:Config|agent.max_turns	同名で持つ
+80	4	config.toml：agent.shell_timeout_sec	toml:Config|agent.shell_timeout_sec	同名で持つ
+81	4	config.toml：agent.auto_approve	toml:Config|agent.auto_approve	同名で持つ
+82	4	config.toml：agent.auto_compact	toml:Config|agent.auto_compact	同名で持つ
+83	4	config.toml：agent.compact_at_pct	toml:Config|agent.compact_at_pct	同名で持つ
+84	4	config.toml：agent.read_only	toml:Config|agent.read_only	同名で持つ
+85	4	config.toml：agent.read_only_auto	toml:Config|agent.read_only_auto	同名で持つ
+86	4	config.toml：mcp.enabled	toml:Config|mcp.enabled	同名で持つ
+87	4	config.toml：mcp.call_timeout_sec	toml:Config|mcp.call_timeout_sec	同名で持つ
+88	4	config.toml：mcp.startup_timeout_sec	toml:Config|mcp.startup_timeout_sec	同名で持つ
+89	4	config.toml：mcp.exclude	toml:Config|mcp.exclude	同名で持つ
+90	4	config.toml：mcp.advertise	toml:Config|mcp.advertise;re:Advertise: +"all";re:m\["advertise"\] = "on-request"	詳細設計 §4.2・§5.5（gem-agent の語彙と既定。import で写す）
+91	4	config.toml：mcp.preload	toml:Config|mcp.preload	同名で持つ
+92	4	config.toml：tui.theme	toml:Config|tui.theme	同名で持つ
+93	4	config.toml：tui.language	toml:Config|tui.language	同名で持つ
+94	4	config.toml：tui.show_thoughts	toml:Config|tui.show_thoughts	同名で持つ
+95	4	config.toml：tui.images	toml:Config|tui.images	同名で持つ
+96	4	config.toml：tui.notify	toml:Config|tui.notify	同名で持つ
+97	4	config.toml：tui.diagram.font	toml:Config|tui.diagram.font	同名で持つ
+98	4	config.toml：tui.diagram.font_name	toml:Config|tui.diagram.font_name	同名で持つ
+99	4	config.toml：tui.diagram.bold_font	toml:Config|tui.diagram.bold_font	同名で持つ
+100	4	config.toml：tui.diagram.bold_font_name	toml:Config|tui.diagram.bold_font_name	同名で持つ
+101	4	config.toml：telemetry.enabled	!toml:Config|telemetry.enabled;toml:Config|telemetry.local.enabled;toml:Config|telemetry.otlp.enabled;toml:Config|telemetry.cloud_logging.enabled	詳細設計 §6.1
+102	4	config.toml：telemetry.backend	!toml:Config|telemetry.backend;toml:Config|telemetry.otlp.protocol;re:func \(c \*conversion\) telemetry\(\)	詳細設計 §6.1・§4.2
+103	4	config.toml：telemetry.endpoint	toml:Config|telemetry.otlp.endpoint	詳細設計 §6.1
+104	4	config.toml：telemetry.insecure	toml:Config|telemetry.otlp.insecure	詳細設計 §6.1
+105	4	config.toml：telemetry.headers_file	toml:Config|telemetry.otlp.headers_file	詳細設計 §6.1
+106	4	config.toml：approval.tools	toml:Config|approval.tools	同名で持つ
+107	4	config.toml：approval.trusted_projects	toml:Config|approval.trusted_projects	同名で持つ
+108	4	config.toml：approval.pin_trusted_files	toml:Config|approval.pin_trusted_files	同名で持つ
+109	4	config.toml：hooks.pre_tool_use[].matcher	toml:Config|hooks.pre_tool_use[].matcher	同名で持つ
+110	4	config.toml：hooks.pre_tool_use[].command	toml:Config|hooks.pre_tool_use[].command	同名で持つ
+111	4	config.toml：hooks.pre_tool_use[].timeout_sec	toml:Config|hooks.pre_tool_use[].timeout_sec	同名で持つ
+112	4	config.toml：hooks.session_start[].matcher	toml:Config|hooks.session_start[].matcher	同名で持つ
+113	4	config.toml：hooks.session_start[].command	toml:Config|hooks.session_start[].command	同名で持つ
+114	4	config.toml：hooks.session_start[].timeout_sec	toml:Config|hooks.session_start[].timeout_sec	同名で持つ
+115	4	config.toml：hooks.user_prompt_submit[].matcher	toml:Config|hooks.user_prompt_submit[].matcher	同名で持つ
+116	4	config.toml：hooks.user_prompt_submit[].command	toml:Config|hooks.user_prompt_submit[].command	同名で持つ
+117	4	config.toml：hooks.user_prompt_submit[].timeout_sec	toml:Config|hooks.user_prompt_submit[].timeout_sec	同名で持つ
+118	4	config.toml：hooks.session_end[].matcher	toml:Config|hooks.session_end[].matcher	同名で持つ
+119	4	config.toml：hooks.session_end[].command	toml:Config|hooks.session_end[].command	同名で持つ
+120	4	config.toml：hooks.session_end[].timeout_sec	toml:Config|hooks.session_end[].timeout_sec	同名で持つ
+121	4	config.toml：directories.write	toml:Config|directories.write	同名で持つ
+122	4	config.toml：directories.read	toml:Config|directories.read	同名で持つ
+123	4	policy.toml：tools	toml:PolicyFile|tools;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+124	4	policy.toml：projects.<name>.trust	toml:PolicyFile|projects.<name>.trust;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+125	4	policy.toml：projects.<name>.tools	toml:PolicyFile|projects.<name>.tools;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+126	4	policy.toml：projects.<name>.pins	toml:PolicyFile|projects.<name>.pins;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+127	4	policy.toml：projects.<name>.pinned_at	toml:PolicyFile|projects.<name>.pinned_at;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+128	4	policy.toml：projects.<name>.commands	toml:PolicyFile|projects.<name>.commands;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+129	4	policy.toml：mcp.decided	toml:PolicyFile|mcp.decided;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+130	4	policy.toml：mcp.exclude	toml:PolicyFile|mcp.exclude;re:func \(p \*Plan\) planPolicy\(	詳細設計 §4.1（import で写す）
+131	4	.gem-agent.toml / .lagent.toml：approval.tools	toml:ProjectConfig|approval.tools	同名で持つ
+132	4	.gem-agent.toml / .lagent.toml：mcp.exclude	toml:ProjectConfig|mcp.exclude	同名で持つ
+133	4	config.toml：llm.provider	toml:Config|backend.<name>.provider;!toml:Config|llm.provider	詳細設計 §2.1（kind=openai の項目）
+134	4	config.toml：llm.base_url	toml:Config|backend.<name>.base_url	詳細設計 §2.1
+135	4	config.toml：llm.api_key	toml:Config|backend.<name>.api_key	詳細設計 §2.1
+136	4	config.toml：approval.model_tier	!toml:Config|approval.model_tier;re:model_tier = %s not carried	詳細設計 §4.2・§5.5（キーを持たない）
+137	5	プロジェクト（Vertex）	env:NAGENT_PROJECT	詳細設計 §2.4
+138	5	プロジェクト（Google 標準）	env:GOOGLE_CLOUD_PROJECT	詳細設計 §2.4
+139	5	ロケーション（Vertex）	env:NAGENT_LOCATION	詳細設計 §2.4
+140	5	ロケーション（Google 標準）	env:GOOGLE_CLOUD_LOCATION	詳細設計 §2.4
+141	5	モデル名	env:NAGENT_MODEL	詳細設計 §2.4
+142	5	OpenAI 互換の provider	env:NAGENT_PROVIDER	詳細設計 §2.4
+143	5	OpenAI 互換の base_url	env:NAGENT_BASE_URL	詳細設計 §2.4
+144	5	OpenAI 互換の api_key	env:NAGENT_API_KEY	詳細設計 §2.4
+145	5	reasoning_effort	env:NAGENT_REASONING_EFFORT	詳細設計 §2.4
+146	5	状態のディレクトリ	env:NAGENT_STATE_DIR	詳細設計 §2.4
+147	5	MCP サーバの stderr の扱い	env:NAGENT_MCP_STDERR	同名で持つ
+148	5	LLM の要求・応答の記録先	env:NAGENT_LLM_TRACE;toml:Config|backend.<name>.trace	詳細設計 §2.1・§2.4・§5.5（kind=openai の trace）
+149	5	子へ渡す：セッションの作業ディレクトリ	env:NAGENT_WORK_DIR	同名で持つ
+150	5	子へ渡す：セッション ID	env:NAGENT_SESSION_ID	同名で持つ
+151	5	子へ渡す：プロジェクトのディレクトリ	env:NAGENT_PROJECT_DIR	同名で持つ
+152	5	GCS の課金先（一時的に設定して戻す）	env:GOOGLE_CLOUD_QUOTA_PROJECT	詳細設計 §2.1（kind=vertex の bucket）
+153	5	OTLP の認証ヘッダ（SDK が読む）	re:OTEL_EXPORTER_OTLP_HEADERS	同名で持つ（SDK が読む）
+154	5	East Asian Width	env:RUNEWIDTH_EASTASIAN	同名で持つ
+155	5	表示の言語	env:LC_ALL	同名で持つ
+156	5	表示の言語	env:LC_MESSAGES	同名で持つ
+157	5	表示の言語	re:"LANG"	同名で持つ
+158	5	端末の画像の判定	re:"TERM"	同名で持つ
+159	5	端末の画像の判定	env:TERM_PROGRAM	同名で持つ
+160	5	端末の画像の判定	re:"TMUX"	同名で持つ
+161	5	端末の画像の判定	env:KITTY_WINDOW_ID	同名で持つ
+162	5	端末の画像の判定	env:GHOSTTY_RESOURCES_DIR	同名で持つ
+163	5	.mcp.json／mcp.json の ${VAR} 展開（運用者の任意の変数）	re:os\.Expand\(|os\.ExpandEnv\(|LookupEnv\(name\)	同名で持つ
+164	6	agentic_file_search	tool:agentic_file_search	同名で持つ
+165	6	ask_user	tool:ask_user	同名で持つ
+166	6	request_directory	tool:request_directory	同名で持つ
+167	6	agent_info	tool:agent_info	同名で持つ
+168	6	find_tools	tool:find_tools	同名で持つ
+169	6	mcp__<server>__<tool>	re:^func mcpToolName\(	同名で持つ
+170	6	mcp_load	tool:mcp_load	同名で持つ
+171	6	save_memory	tool:save_memory	同名で持つ
+172	6	delete_memory	tool:delete_memory	同名で持つ
+173	6	load_skill	tool:load_skill	同名で持つ
+174	6	summarize_file	tool:summarize_file	同名で持つ
+175	6	web_search	tool:web_search	kind=vertex の性質（詳細設計 §5.3）
+176	6	web_fetch	tool:web_fetch	kind=vertex の性質（詳細設計 §5.3）
+177	6	datetime	tool:datetime	同名で持つ
+178	6	read_document	tool:read_document;re:ImagesOnly	詳細設計 §5.5（kind=openai は PDF を理由を付けて断る）
+179	6	edit_file	tool:edit_file	同名で持つ
+180	6	file_info	tool:file_info	同名で持つ
+181	6	list_tree	tool:list_tree	同名で持つ
+182	6	search_files	tool:search_files	同名で持つ
+183	6	view_image	tool:view_image	同名で持つ
+184	6	show_image	tool:show_image	同名で持つ
+185	6	list_files	tool:list_files	同名で持つ
+186	6	read_file	tool:read_file	同名で持つ
+187	6	write_file	tool:write_file	同名で持つ
+188	6	shell_exec	tool:shell_exec	同名で持つ
+189	7	イベント PreToolUse（入力 JSON：hook_event_name, session_id, transcript_path, tool_name, tool_input, cwd）	re:HookEventName: "PreToolUse"	同名で持つ（Claude Code の形のまま）
+190	7	イベント SessionStart（入力 JSON：hook_event_name, session_id, transcript_path, cwd, source）	re:HookEventName: "SessionStart"	同名で持つ（Claude Code の形のまま）
+191	7	イベント UserPromptSubmit（入力 JSON：hook_event_name, session_id, transcript_path, cwd, prompt）	re:HookEventName: "UserPromptSubmit"	同名で持つ（Claude Code の形のまま）
+192	7	イベント SessionEnd（入力 JSON：hook_event_name, session_id, transcript_path, cwd, reason）	re:HookEventName: "SessionEnd"	同名で持つ（Claude Code の形のまま）
+193	7	SessionStart の source：startup | resume | clear（matcher は source に当てる）	re:sessionStartHooks\("startup"\)	同名で持つ（Claude Code の形のまま）
+194	7	SessionEnd の reason：clear | exit	re:^func \(r \*Runner\) SessionEnd\(	同名で持つ（Claude Code の形のまま）
+195	7	出力：decision: "block" ＋ reason	re:v\.Decision == "block"	同名で持つ（Claude Code の形のまま）
+196	7	出力：hookSpecificOutput.permissionDecision: "deny" ＋ permissionDecisionReason	re:PermissionDecision == "deny"	同名で持つ（Claude Code の形のまま）
+197	7	出力：hookSpecificOutput.additionalContext（SessionStart・UserPromptSubmit で文脈に足す）	re:AdditionalContext\)\), false, ""	同名で持つ（Claude Code の形のまま）
+198	7	終了コード 2：止める（stderr が理由）。SessionStart では止められず通知だけ	re:ExitCode\(\) == 2	同名で持つ（Claude Code の形のまま）
+199	7	終了コード 0・出力なし：通す	re:^func \(r \*Runner\) Pre\(	同名で持つ（Claude Code の形のまま）
+200	7	終了コード 0・ただの文字列：文脈のフックでは文脈、PreToolUse では通知して通す	re:return clip\(raw\), false, ""	同名で持つ（Claude Code の形のまま）
+201	7	終了コード 0・判定ではない JSON（契約のキーも値も無い）	re:if v, isJSON := parseVerdict\(out\.stdout\)\x3b isJSON	gem-agent を正とする（詳細設計 §5.2・§5.5）
+202	7	その他の終了コード・起動失敗：通知して通す（fail open）	re:failed \(%v\) — the call proceeds	同名で持つ（Claude Code の形のまま）
+203	7	タイムアウト：既定 10 秒、超えたら通す	re:^const DefaultTimeout	同名で持つ（Claude Code の形のまま）
+204	7	注入する文脈の上限 8000 文字（超えた分は切って印を付ける）	re:^const ContextCap	同名で持つ（Claude Code の形のまま）
+205	7	ツール名の別名：shell_exec→Bash、write_file→Write、edit_file→Edit、read_file→Read（matcher はどちらの名でも当たる）	re:"shell_exec": "Bash"	同名で持つ（Claude Code の形のまま）
+206	7	フックは機械の設定だけ（プロジェクトの設定には無い）	re:HooksConfig\s+`toml:"hooks"`	同名で持つ（Claude Code の形のまま）
+207	8	記録 kind=persistent_changes	record:persistent_changes|added,changed,cut,reason,removed,root	同名で持つ
+208	8	記録 kind=agentic_search_usage	record:agentic_search_usage|model,question,rounds	同名で持つ
+209	8	記録 kind=library_log	record:library_log|line	同名で持つ
+210	8	記録 kind=added_directories	record:added_directories|absorbed,granted	同名で持つ
+211	8	記録 kind=librarian	record:librarian|flagged,loaded,model,note,unknown	同名で持つ
+212	8	記録 kind=mcp_reload	record:mcp_reload|server,servers,tools	同名で持つ
+213	8	記録 kind=skills_reload	record:skills_reload|count	同名で持つ
+214	8	記録 kind=mcp_advertise	record:mcp_advertise|;json:cmd.mcpAdvertiseRecord|servers;json:cmd.mcpAdvertiseRecord|tools	同名で持つ
+215	8	記録 kind=model_retry	record:model_retry|;re:^func retryRecord\(ev llm\.RetryEvent\);re:"attempt":;re:"cause":;re:"delay_ms":;re:"max":;re:"model":;re:"source":;re:"status":	同名で持つ
+216	8	記録 kind=riskbook_update	record:riskbook_update|action,decisions,in_force,runes,sessions	同名で持つ
+217	8	記録 kind=resumed	record:resumed|version	同名で持つ
+218	8	記録 kind=session	json:internal/session.Header|uses;json:internal/session.Header|location;json:internal/session.UseRef|backend_kind	詳細設計 §6.3
+219	8	記録 kind=summary_usage	record:summary_usage|model,path	同名で持つ
+220	8	記録 kind=usage	json:internal/session.UsageRecord|purpose;json:internal/session.UsageRecord|backend;json:internal/session.UsageRecord|backend_kind	詳細設計 §6.3
+221	8	記録 kind=web_search	record:web_search|query,sources	同名で持つ
+222	8	記録 kind=web_fetch	record:web_fetch|model,status,url	同名で持つ
+223	8	記録 kind=clear	record:clear|messages	同名で持つ
+224	8	記録 kind=mode_start	record:mode_start|auto_approve,read_only,read_only_auto	項目は和集合（RFP）
+225	8	記録 kind=mode_change	record:mode_change|by,setting,to	同名で持つ
+226	8	記録 kind=connection_lost	record:connection_lost|error,round	同名で持つ
+227	8	記録 kind=assistant_empty	record:assistant_empty|block_reason,finish_reason,output_tokens,prompt_tokens,retried,round,thought_tokens	項目は和集合（RFP）
+228	8	記録 kind=message	record:message|attachments,content,denial,role,runtime_note,saved,text_part_sig,thought_part_sigs,tool_call_id,tool_calls,tool_name	項目は和集合（RFP）
+229	8	記録 kind=tool_excluded	record:tool_excluded|name	同名で持つ
+230	8	記録 kind=tool_not_advertised	record:tool_not_advertised|name	同名で持つ
+231	8	記録 kind=hook_denied	record:hook_denied|name,reason	同名で持つ
+232	8	記録 kind=ceiling_refused	record:ceiling_refused|auto,ceiling,lane,name,reason	項目は和集合（RFP）
+233	8	記録 kind=ceiling_lifted	record:ceiling_lifted|auto,ceiling,lane,name,reason	項目は和集合（RFP）
+234	8	記録 kind=auto_decision	record:auto_decision|approved,confidence,evaluator_model,key,lane,min_confidence,model,name,reason,tier	同名で持つ
+235	8	記録 kind=gate_decision	record:gate_decision|credential_read,decision,deny_reason,detail,key,lane,must_prompt,name,no_standing,source	同名で持つ
+236	8	記録 kind=tool_late_return	record:tool_late_return|bytes,duration_ms,mutating,name,outcome	同名で持つ
+237	8	記録 kind=notice	record:notice|message	同名で持つ
+238	8	記録 kind=ceiling_auto	record:ceiling_auto|quote	同名で持つ
+239	8	記録 kind=compaction	record:compaction|;json:internal/session.Compaction|before;json:internal/session.Compaction|message;json:internal/session.Compaction|replaced	項目は和集合（裁定表 B-session-04：両方の判定を重ねる）
+240	8	記録 kind=mcp_fault	record:mcp_fault|count,error,kind,round,sent,server,tool	同名で持つ
+241	8	記録 kind=round_intervention	record:round_intervention|cap,confidence,decision,detail,limit,progressing,reason,review_err,round,source,trigger	項目は和集合（RFP）
+242	8	記録 kind=tool_skipped	record:tool_skipped|detail,name,purpose	同名で持つ
+243	8	記録 kind=window_full	!re:"window_full"	詳細設計 §5.5（J-tools-1：1 往復の割り当ては入れない。window_full はその記録）
+244	8	記録の封筒 ts	json:internal/session.Record|ts	同名で持つ
+245	8	記録の封筒 kind	json:internal/session.Record|kind	同名で持つ
+246	8	記録の封筒 data	json:internal/session.Record|data	同名で持つ
+247	8	message の項目 role	json:internal/llm.Message|role	同名で持つ
+248	8	message の項目 content	json:internal/llm.Message|content	同名で持つ
+249	8	message の項目 attachments	json:internal/llm.Message|attachments	同名で持つ
+250	8	message の項目 tool_calls	json:internal/llm.Message|tool_calls	同名で持つ
+251	8	message の項目 thought_part_sigs	json:internal/llm.Message|thought_part_sigs	kind=vertex の性質（詳細設計 §5.3）
+252	8	message の項目 text_part_sig	json:internal/llm.Message|text_part_sig	kind=vertex の性質（詳細設計 §5.3）
+253	8	message の項目 tool_name	json:internal/llm.Message|tool_name	同名で持つ
+254	8	message の項目 tool_call_id	json:internal/llm.Message|tool_call_id	同名で持つ
+255	8	message の項目 denial	json:internal/llm.Message|denial	同名で持つ
+256	8	message の項目 runtime_note	json:internal/llm.Message|runtime_note	同名で持つ
+257	8	message の項目 saved	json:internal/llm.Message|saved	同名で持つ
+258	8	tool_calls[] の項目 id	json:internal/llm.ToolCall|id	同名で持つ
+259	8	tool_calls[] の項目 name	json:internal/llm.ToolCall|name	同名で持つ
+260	8	tool_calls[] の項目 args	json:internal/llm.ToolCall|args	同名で持つ
+261	8	tool_calls[] の項目 thought_signature	json:internal/llm.ToolCall|thought_signature	kind=vertex の性質（詳細設計 §5.3）
+262	8	tool_calls[] の項目 args_error	json:internal/llm.ToolCall|args_error	同名で持つ
+263	8	attachments[] の項目 ref	json:internal/llm.Attachment|ref	同名で持つ
+264	8	attachments[] の項目 kind	json:internal/llm.Attachment|kind	同名で持つ
+265	8	attachments[] の項目 content	json:internal/llm.Attachment|content	同名で持つ
+266	8	attachments[] の項目 data	json:internal/llm.Attachment|data	同名で持つ
+267	8	attachments[] の項目 mime	json:internal/llm.Attachment|mime	同名で持つ
+268	8	attachments[] の項目 uri	json:internal/llm.Attachment|uri	kind=vertex の性質（詳細設計 §5.3）
+269	8	saved[] の項目 path	json:internal/llm.SavedFile|path	同名で持つ
+270	8	saved[] の項目 bytes	json:internal/llm.SavedFile|bytes	同名で持つ
+271	8	saved[] の項目 sha256	json:internal/llm.SavedFile|sha256	同名で持つ
+272	8	saved[] の項目 error	json:internal/llm.SavedFile|error	同名で持つ
+273	8	使用記録 source=main	re:Usage\w+ += "main"	同名で持つ
+274	8	使用記録 source=risk	re:Usage\w+ += "risk"	同名で持つ
+275	8	使用記録 source=progress_review	re:Usage\w+ += "progress_review"	同名で持つ
+276	8	使用記録 source=compact	re:Usage\w+ += "compact"	同名で持つ
+277	8	使用記録 source=summarize_file	re:Usage\w+ += "summarize_file"	同名で持つ
+278	8	使用記録 source=web_search	re:Usage\w+ += "web_search"	kind=vertex の性質（詳細設計 §5.3）
+279	8	使用記録 source=web_fetch	re:Usage\w+ += "web_fetch"	kind=vertex の性質（詳細設計 §5.3）
+280	8	使用記録 source=agentic_file_search	re:Usage\w+ += "agentic_file_search"	同名で持つ
+281	8	使用記録 source=riskbook_learn	re:Usage\w+ += "riskbook_learn"	同名で持つ
+282	8	使用記録 source=librarian	re:Usage\w+ += "librarian"	同名で持つ
+283	8	テレメトリ event=session.start	tel:session.start	3 つの送り先で同じ形（詳細設計 §6.1）
+284	8	テレメトリ event=session.end	tel:session.end	3 つの送り先で同じ形（詳細設計 §6.1）
+285	8	テレメトリ event=turn.end	tel:turn.end	3 つの送り先で同じ形（詳細設計 §6.1）
+286	8	テレメトリ event=tool.call	tel:tool.call	3 つの送り先で同じ形（詳細設計 §6.1）
+287	8	テレメトリ event=tool.late_return	tel:tool.late_return	3 つの送り先で同じ形（詳細設計 §6.1）
+288	8	テレメトリ event=approval.decision	tel:approval.decision	3 つの送り先で同じ形（詳細設計 §6.1）
+289	8	テレメトリ event=mode.change	tel:mode.change	3 つの送り先で同じ形（詳細設計 §6.1）
+290	8	テレメトリ event=model.usage	tel:model.usage	3 つの送り先で同じ形（詳細設計 §6.1）
+291	8	テレメトリ event=integration.reload	tel:integration.reload	3 つの送り先で同じ形（詳細設計 §6.1）
+292	8	テレメトリ event=compaction	tel:compaction	3 つの送り先で同じ形（詳細設計 §6.1）
+293	8	テレメトリ event=media.upload	tel:media.upload	3 つの送り先で同じ形（詳細設計 §6.1）
+294	8	テレメトリの共通属性 ServiceName	re:semconv\.ServiceName\("nagent"\)	nagent に改名
+295	8	テレメトリの共通属性 ServiceVersion	re:semconv\.ServiceVersion\(	同名で持つ
+296	8	テレメトリの共通属性 session.id	re:attribute\.String\("session\.id"	同名で持つ
+297	8	テレメトリの共通属性 project.dir	re:attribute\.String\("project\.dir"	同名で持つ
+298	8	テレメトリの共通属性 agent	re:attribute\.String\("agent"	同名で持つ
+299	8	Cloud Logging の logName gem-agent	re:\.Logger\("nagent"	nagent に改名
+300	9	~/.config/<A>/config.toml — 機械の設定	re:home, "\.config", "nagent", "config\.toml";re:func \(p \*Plan\) planConfig\(	import で写す（詳細設計 §4.1）
+301	9	~/.config/<A>/policy.toml — 承認方針・プロジェクトの信頼・固定（pins）・コマンドの判定・MCP の除外（ランタイムが書く）	re:^func PolicyPath\(;re:func \(p \*Plan\) planPolicy\(	import で写す（詳細設計 §4.1）
+302	9	~/.config/<A>/mcp.json — 機械の MCP サーバの一覧（Claude Code の形）	re:"\.config", "nagent", "mcp\.json";re:p\.planFile\("mcp\.json"	import で写す（詳細設計 §4.1）
+303	9	~/.config/<A>/risk-rules.md — リスクの規則の基層（運用者が手で書く。ランタイムは読むだけ）	re:"risk-rules\.md";re:p\.planFile\("risk-rules\.md	import で写す（詳細設計 §4.1）
+304	9	~/.config/<A>/AGENTS.md・AGENT.md・CLAUDE.md・GEMINI.md — 機械の指示（全プロジェクトに効く）	re:add\(filepath\.Join\(globalDir, name\);re:for _, name := range instructions\.Names	詳細設計 §4.1
+305	9	~/.config/<A>/skills/<name>/SKILL.md — 機械のスキル	re:"\.config", "nagent", "skills";re:func \(p \*Plan\) planSkills\(	詳細設計 §4.1
+306	9	~/.local/state/<A>/ — 状態の根（<A>_STATE_DIR で変えられる）	re:home, "\.local", "state", "nagent"	同名で持つ
+307	9	<state>/memory/global/<name>.md — 機械全体のメモリ	re:baseDir, "global";re:func \(p \*Plan\) planMemory\(	import で写す（詳細設計 §4.1）
+308	9	<state>/memory/projects/<esc>/<name>.md — プロジェクトのメモリ	re:baseDir, "projects", statedir\.EscapeProject;re:func \(p \*Plan\) planMemory\(	import で写す（詳細設計 §4.1）
+309	9	<state>/sessions/projects/<esc>/<id>.jsonl — transcript（使用記録もここ）	re:root, "sessions"	同名で持つ
+310	9	<state>/<esc>/.project — プロジェクトのディレクトリの印（どのパスのものか）	re:^const Marker = "\.project"	同名で持つ
+311	9	<state>/<esc>/work/<session-id>/（と scratch/） — セッションの作業ディレクトリ（workdirs が一覧・削除）	re:"work", sessionID	同名で持つ
+312	9	<state>/<esc>/approved-cache/<session-id>/ — 承認したレーンのツールチェーンのキャッシュ	re:approvedCacheDirName = "approved-cache"	同名で持つ
+313	9	<state>/<esc>/persistent.json — 前のセッションの永続ファイルの写し（変化の検出）	re:"persistent\.json";re:var snapshotFiles = \[\]string\{"persistent\.json"	詳細設計 §4.1
+314	9	<state>/<esc>/added-persistent.json — --add-dir 側の永続ファイルの写し	re:"added-persistent\.json";re:"added-persistent\.json"\}	詳細設計 §4.1
+315	9	<state>/risk-rules/projects/<esc>/rules.md — プロジェクトのリスクの規則（/riskbook learn が書く）	re:root, "risk-rules", "projects";re:p\.planProjectFiles\("risk rules	import で写す（詳細設計 §4.1）
+316	9	プロジェクト/.gem-agent.toml・.lagent.toml — プロジェクトの設定（信頼したときだけ読む）	re:^const ProjectFileName = "\.nagent\.toml";re:^func ProjectNotice\(	詳細設計 §4.4
+317	9	プロジェクト（と home までの祖先）/AGENTS.md・AGENT.md・CLAUDE.md・GEMINI.md — プロジェクトの指示	re:^var Names = \[\]string\{"AGENTS\.md"	同名で持つ
+318	9	プロジェクト/.mcp.json — プロジェクトの MCP サーバ	re:projectDir, "\.mcp\.json"	同名で持つ
+319	9	プロジェクト/.claude/skills/<name>/SKILL.md — プロジェクトのスキル	re:projectDir, "\.claude", "skills"	同名で持つ
+320	9	プロジェクト/.gitignore など — 無視の規則（list_tree・search_files の [ignored]）	re:syscall\.O_NONBLOCK	同名で持つ
+321	9	プロジェクト・/private/tmp・~ の '.<A>-lane-probe-*' — 起動時のレーンの実測で作って消す一時ファイル	re:"\.nagent-lane-probe-\*"	同名で持つ
+322	9	$TMPDIR/<A>-clipboard-*.png — 貼り付けた画像の一時ファイル	re:"nagent-clipboard-\*\.png"	同名で持つ
+323	9	[telemetry].headers_file が指すファイル（0600 の JSON） — OTLP の認証ヘッダ	re:HeadersFile string `toml:"headers_file"`	同名で持つ
+324	9	<LAGENT_LLM_TRACE>/<stamp>-request.json・-response.sse — LLM の要求と応答の記録	re:stamp\+"-request\.json"	詳細設計 §2.1（kind=openai の trace）

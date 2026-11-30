@@ -107,6 +107,11 @@ All notable changes to this project are documented here. The format follows
   each use's profile, kind, model and thinking; `model.usage`, the
   transcript's `usage` records and its header name the use and profile;
   `import.done` records an import as counts.
+- A test runs the coverage table's extraction (go/ast) on nagent's own
+  tree and checks all 324 rows — every flag, subcommand, slash command,
+  config key, environment variable, tool, hook contract, record and file
+  gem-agent or lagent had — against how the design settled it (design
+  §7.3).
 
 ### Security
 

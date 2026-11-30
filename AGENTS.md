@@ -616,6 +616,14 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   baseline round. Fold before `firstSentence` or a clip; the nonce wrap
   does not stop it, since the forged line is inside the wrap like the real
   ones.
+- **The coverage table is a test** (`internal/archtest/coverage`, design
+  §7.3): the table's go/ast extractor, moved into the test, runs on this
+  tree, and `testdata/coverage.tsv` says per row what must be there (or
+  must not). The TSV is generated — `python3 -I
+  docs/work/appendix/tools/coverage/expect.py > …/testdata/coverage.tsv` —
+  and a settled rename or removal goes into expect.py's OVERRIDE with the
+  design section, never into the TSV by hand. A removed operator-facing
+  name fails it; that is the point.
 - **Telemetry has three destinations on one provider** (design §6):
   each enabled one is a processor, so every event reaches all of them.
   The local log (`internal/telemetry/local.go`) is a processor of its own
