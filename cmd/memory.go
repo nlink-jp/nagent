@@ -108,7 +108,7 @@ func memorySlash(input, baseDir, projectDir string) (out string, isErr bool, han
 		if err != nil {
 			return err.Error() + "\n", true, true
 		}
-		return fmt.Sprintf("forgot %s memory %q (%s) — gone from the next session or /clear on\n", scope, args[0], path), false, true
+		return fmt.Sprintf("forgot %s memory %q (%s) — gone from the next session, or after /clear\n", scope, args[0], path), false, true
 	}
 	if len(args) < 2 {
 		return "usage: /remember [global] <name> <fact> — e.g. /remember staging-host The staging host is quokka-7\n", true, true
@@ -128,7 +128,7 @@ func memorySlash(input, baseDir, projectDir string) (out string, isErr bool, han
 	if existed {
 		verb = "updated"
 	}
-	return fmt.Sprintf("%s %s memory %q (%s) — recalled from the next session or /clear on\n", verb, m.Scope, m.Name, m.Path), false, true
+	return fmt.Sprintf("%s %s memory %q (%s) — recalled from the next session, or after /clear\n", verb, m.Scope, m.Name, m.Path), false, true
 }
 
 // memoryListing renders /memory from a fresh disk read: what is stored

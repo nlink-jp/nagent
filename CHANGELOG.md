@@ -121,6 +121,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Operator text: the read-only lane's refusal says the same in English and
+  Japanese, the declined-trust note says which line to delete to be asked
+  again, the memory commands say "or after /clear", and the manual quotes
+  the Japanese flush notice.
 - `nagent import`: a config.toml whose project or model the older runtime
   took from its environment is converted with those values left for you
   to write or set, instead of skipped whole; a snapshot or directory that
