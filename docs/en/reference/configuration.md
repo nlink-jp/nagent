@@ -119,12 +119,19 @@ notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | o
 # bold_font = "/path/Font.ttc" # entity names, frame titles; default: the body face
 # bold_font_name = "Font-Bold"
 
-[telemetry]
-enabled = false            # audit logging (gem-agent ADR-0035) — see below
-backend = "gcp"            # gcp (Cloud Logging, default) | otlp-grpc | otlp-http
-endpoint = "localhost:4317" # otlp-* only
-insecure = false            # otlp-* only
-# headers_file = "~/.config/nagent/auth.json"  # otlp-* auth headers, mode 0600
+[telemetry.local]          # audit log on this machine (design §6) — see below
+enabled = true
+max_file_bytes = 16777216  # one day's file
+retain_days = 30
+[telemetry.otlp]           # an OpenTelemetry collector
+enabled = false
+protocol = "grpc"          # grpc | http
+endpoint = "localhost:4317"
+insecure = false
+# headers_file = "~/.config/nagent/auth.json"  # auth headers, mode 0600
+[telemetry.cloud_logging]  # Cloud Logging through the Vertex ADC
+enabled = false
+# project = "..."          # default: main's vertex profile's, or the one vertex profile's
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # full project trust — see the warning below
@@ -511,39 +518,57 @@ trusted project the next start asks whether to trust it (gem-agent ADR-0074).
 
 ## Telemetry (gem-agent ADR-0035)
 
-With `[telemetry].enabled = true`, audit events are exported. The
-default backend `gcp` writes them into **Cloud Logging of main's
-Vertex AI project** via the same ADC Vertex uses — zero collector
-infrastructure, log name `nagent` in the Logs Explorer (needs
-`logging.googleapis.com` enabled and `roles/logging.logWriter`). The
-`otlp-grpc` / `otlp-http` backends send OpenTelemetry log records to
-your own collector instead. Events: `session.start/end`, `tool.call` (name,
-clipped detail, duration, outcome — `ok`, `error`, `denied`, `skipped`,
-`interrupted`, `abandoned` — and for `shell_exec` the `lane`: `read`,
-`write`, `operator`, prefixed `unverified:` or `unconfined:` when the
-sandbox did not back it), `tool.late_return` (an abandoned call
-that returned after all — gem-agent ADR-0065; carries `origin_session_id`),
-`approval.decision` (decision, which layer made it, and the lane),
-`mode.change` (a session setting moved mid-run — which setting, to what,
-by whom), `turn.end`, `model.usage`, `compaction`,
+Audit events go to up to three destinations (design §6.1), each turned on
+in its own table, all getting the same events:
+
+| Table | Default | Destination |
+|---|---|---|
+| `[telemetry.local]` | on | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`: one JSON line per event (`time`, `event`, `session_id`, `attributes`, `resource` — version, project, main's profile and kind); the directory 0700, the files 0600. `max_file_bytes` (16 MiB) caps a day's file, `retain_days` (30) is how many days of files the startup keeps; only files named like a day are removed |
+| `[telemetry.otlp]` | off | OpenTelemetry log records to your collector: `protocol` `grpc` or `http`, `endpoint`, `insecure`, `headers_file` |
+| `[telemetry.cloud_logging]` | off | **Cloud Logging** via the same ADC Vertex uses — zero collector infrastructure, log name `nagent` in the Logs Explorer (needs `logging.googleapis.com` enabled and `roles/logging.logWriter`). `project` defaults to main's profile's when it is kind=vertex, else the one vertex profile's; with neither, the start stops and names the key |
+
+The local log never waits: a line goes to one writer through a queue, and
+a full queue, a full day's file or a failed write drops it and counts it.
+`/usage` shows the count when there is one, and each session ends with a
+`telemetry.dropped` event carrying the count for that session.
+
+Events: `session.start/end` (the start names each use's `backend`,
+`backend_kind`, `model` and `thinking` as `<use>.backend` and so on, beside
+main's `model`), `tool.call` (name, clipped detail, duration, outcome — `ok`,
+`error`, `denied`, `skipped`, `interrupted`, `abandoned` — and for
+`shell_exec` the `lane`: `read`, `write`, `operator`, prefixed `unverified:`
+or `unconfined:` when the sandbox did not back it), `tool.late_return` (an
+abandoned call that returned after all — gem-agent ADR-0065; carries
+`origin_session_id`), `approval.decision` (decision, which layer made it,
+and the lane), `mode.change` (a session setting moved mid-run — which
+setting, to what, by whom), `turn.end`, `model.usage` (with the `purpose`,
+`backend` and `backend_kind` it was spent on), `compaction`,
 `media.upload`, `integration.reload` (an in-session `/mcp reload` or
-`/skills reload` changed the tool surface — gem-agent ADR-0039) — with
-service/session/project/host resource attributes. Cloud Logging entries
-carry the `global` monitored resource labelled with your `project_id`,
-declared rather than detected: creating the client contacts no
-network, so enabling telemetry adds nothing to startup (gem-agent ADR-0068).
-**Metadata only**: prompts, responses, file contents and
-thought summaries never leave the machine through this channel; the
-local transcript stays the full record. Only your global config can
-enable telemetry or set the endpoint — a project's `.nagent.toml`
+`/skills reload` changed the tool surface — gem-agent ADR-0039),
+`telemetry.dropped`, and `import.done` (what `nagent import` did, as counts
+per kind of item) — with service/session/project/host resource attributes
+and main's profile. Cloud Logging entries carry the `global` monitored
+resource labelled with your `project_id`, declared rather than detected:
+creating the client contacts no network, so enabling it adds nothing to
+startup (gem-agent ADR-0068). **Metadata only**: prompts, responses, file
+contents and thought summaries are never written; the local transcript
+stays the full record. A `tool.call`'s detail is cut at 300 characters and
+its declared purpose likewise, which for a shell command is the command
+line — the reason the local files are owner-only. Only your global config
+can enable a destination or set an endpoint — a project's `.nagent.toml`
 structurally cannot. OTLP auth headers come from
-`[telemetry].headers_file` — a mode-0600 JSON file (by convention
-`~/.config/nagent/auth.json`) of header name → value; a file
-survives launchd/cron/fresh shells where the environment variable
-does not. Unset falls back to the standard
-`OTEL_EXPORTER_OTLP_HEADERS`. Telemetry never
+`[telemetry.otlp].headers_file` — a mode-0600 JSON file (by convention
+`~/.config/nagent/auth.json`) of header name → value; a file survives
+launchd/cron/fresh shells where the environment variable does not. Unset
+falls back to the standard `OTEL_EXPORTER_OTLP_HEADERS`. Telemetry never
 blocks the session: export failures warn once on stderr and degrade
 silently; shutdown flushes with a 3s cap.
+
+gem-agent's one-table `[telemetry]` (`enabled`, `backend`, `endpoint`,
+`insecure`, `headers_file`) is refused at load with the tables to write;
+`nagent import gem-agent` converts it (`backend = "gcp"` to
+`[telemetry.cloud_logging]`, the otlp backends to `[telemetry.otlp]` with
+their protocol).
 
 ## Content filters
 

@@ -272,7 +272,7 @@ func TestSearchAgentSumsEveryBucketIntoOneRecord(t *testing.T) {
 	if len(recs) != 1 {
 		t.Fatalf("want one summed record, got %d: %+v", len(recs), recs)
 	}
-	want := session.UsageRecord{Source: session.UsageFileSearch, Model: "main-model",
+	want := session.UsageRecord{Source: session.UsageFileSearch, Purpose: "main", Model: "main-model",
 		Prompt: 220, Output: 40, Thoughts: 10, Cached: 110, ToolPrompt: 12, Total: 282}
 	if recs[0] != want {
 		t.Errorf("record = %+v, want %+v", recs[0], want)

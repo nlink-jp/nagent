@@ -465,7 +465,7 @@ func (sess *liveSession) clear() string {
 		sess.sessionStartHooks("clear")
 		return render()
 	}
-	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version)
+	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses))
 	if err != nil {
 		sess.ag.Reset()
 		sess.dates = sessionDates{Start: time.Now()}
@@ -566,7 +566,7 @@ func (sess *liveSession) clear() string {
 	if sess.cfg.MCP.Enabled {
 		extra.WriteString(sess.reconnectMCP(false))
 	}
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients), telemetryUses(sess.cfg.Uses))
 	sess.sessionStartHooks("clear")
 	return render()
 }
@@ -590,7 +590,9 @@ func (sess *liveSession) turn(ctx context.Context, input string, out func(string
 func (sess *liveSession) slash(input string, ld loaded, md models, as assembled) (output string, isErr bool, quit bool) {
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,
 		as.reloads,
-		func() string { return usageReport(sess.ag, md.tally, sess.cfg.Uses.Main.Model, md.riskModel) },
+		func() string {
+			return usageReport(sess.ag, md.tally, sess.cfg.Uses.Main.Model, md.riskModel, sess.sink.LocalDropped())
+		},
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)
 }

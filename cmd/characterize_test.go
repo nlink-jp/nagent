@@ -660,12 +660,13 @@ func TestCharacterizeOneShot(t *testing.T) {
 	r := runCharacterize(t, e, turns, nil, "--no-sandbox", "-p", "What do the notes say?")
 	checkCharacterization(t, "oneshot", r.render(e))
 	// gem-agent ADR-0124 §2.5 without what this run does not set up: no TUI, no
-	// exit summary under -p, telemetry off.
+	// exit summary under -p; telemetry is the local log alone (design §6.2).
 	checkExitSequence(t, r.exit, []string{
 		"report the added roots' persistent files",
 		"report the project's persistent files",
 		"run the session-end hooks",
 		"end the telemetry session",
+		"flush telemetry",
 		"close the MCP clients",
 		"close the skills' roots",
 		"remove the work directory if empty",
@@ -720,6 +721,7 @@ func TestCharacterizePlainREPL(t *testing.T) {
 		"report the project's persistent files",
 		"run the session-end hooks",
 		"end the telemetry session",
+		"flush telemetry",
 		"close the MCP clients",
 		"close the skills' roots",
 		"remove the work directory if empty",
@@ -781,6 +783,7 @@ command = "cat >> %[1]s/session_end.jsonl; echo >> %[1]s/session_end.jsonl"
 		"report the project's persistent files",
 		"run the session-end hooks",
 		"end the telemetry session",
+		"flush telemetry",
 		"close the MCP clients",
 		"close the skills' roots",
 		"remove the work directory if empty",
@@ -866,7 +869,7 @@ func TestExitSequenceOnStartupFailure(t *testing.T) {
 		// HOME is the child's: --add-dir refuses the operator's home.
 		{"buildConfinement: --add-dir names a home directory", "", []string{"--add-dir", "HOME"}, "home directory", after},
 		{"buildModels: the model client fails", charFailEnv + "=1", nil, "refuses to start", append([]string{
-			"end the telemetry session", "close the MCP clients", "close the skills' roots"}, after...)},
+			"end the telemetry session", "flush telemetry", "close the MCP clients", "close the skills' roots"}, after...)},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -897,9 +900,9 @@ func TestExitSequenceOnStartupFailure(t *testing.T) {
 // address, so the flush fails at once and the session carries on.
 func TestExitSummaryIsLastWithTelemetry(t *testing.T) {
 	e := newCharEnvWith(t, `
-[telemetry]
+[telemetry.otlp]
 enabled = true
-backend = "otlp-http"
+protocol = "http"
 endpoint = "127.0.0.1:9"
 insecure = true
 `)
@@ -966,5 +969,42 @@ func TestTheStartNamesAnOlderProjectFile(t *testing.T) {
 	want := "note: this project has .gem-agent.toml, which nagent does not read — `nagent import --project` copies it to .nagent.toml"
 	if n := strings.Count(r.stderr, want); n != 1 {
 		t.Errorf("the notice appears %d times, want once:\n%s", n, r.stderr)
+	}
+}
+
+// The local audit log (design §6.2, §7.7) gets the session's events and
+// none of its text: not the prompt, not what a tool read, not the reply.
+func TestTheLocalAuditLogCarriesNoText(t *testing.T) {
+	e := newCharEnv(t)
+	const fileMark, replyMark, promptMark = "FILE-MARK-6c1f", "REPLY-MARK-b07e", "PROMPT-MARK-93d2"
+	if err := os.WriteFile(filepath.Join(e.project, "secret.txt"), []byte("the body is "+fileMark+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	turns := []scriptTurn{
+		{Tool: "read_file", Args: map[string]any{"path": "secret.txt", "purpose": "read the note"}},
+		{Text: "It says " + replyMark + "."},
+	}
+	r := runCharacterize(t, e, turns, nil, "--no-sandbox", "-p", "What does secret.txt say? "+promptMark)
+	if r.status != 0 {
+		t.Fatalf("status %d:\n%s", r.status, r.stderr)
+	}
+	dir := filepath.Join(e.home, ".local", "state", "nagent", "telemetry")
+	if info, err := os.Stat(dir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("log directory: %v %v", info, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := string(data)
+	for _, event := range []string{`"event":"session.start"`, `"event":"tool.call"`, `"event":"model.usage"`, `"event":"telemetry.dropped"`, `"event":"session.end"`, `"tool":"read_file"`, `"main.backend":"gemini"`} {
+		if !strings.Contains(log, event) {
+			t.Errorf("the log lacks %s:\n%s", event, log)
+		}
+	}
+	for _, mark := range []string{fileMark, replyMark, promptMark} {
+		if strings.Contains(log, mark) {
+			t.Errorf("the log carries %s:\n%s", mark, log)
+		}
 	}
 }

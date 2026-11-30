@@ -157,12 +157,16 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 // openSessionLog starts a new transcript, or reopens the one being
 // resumed. A resumed session appends to its own file: one file is one
 // conversation, however many processes it took (gem-agent ADR-0005).
-func openSessionLog(dir, resumeID, projectDir, model, location, version string) (*session.Logger, error) {
+//
+// uses is the session's assignment: the header records it, and the logger
+// adds each use's profile to the usage records that name it (design §6.3).
+func openSessionLog(dir, resumeID, projectDir, model, location, version string, uses []session.UseRef) (*session.Logger, error) {
 	if resumeID != "" {
 		lg, err := session.Reopen(dir, projectDir, resumeID)
 		if err != nil {
 			return nil, err
 		}
+		lg.SetUses(uses)
 		// Best-effort marker: a transcript that shows where a resume
 		// happened is far easier to read back than one that does not.
 		_ = lg.Log(session.KindResumed, map[string]string{"version": version})
@@ -172,12 +176,14 @@ func openSessionLog(dir, resumeID, projectDir, model, location, version string) 
 	if err != nil {
 		return nil, err
 	}
+	lg.SetUses(uses)
 	if err := lg.Log(session.KindHeader, session.Header{
 		Schema:   session.SchemaVersion,
 		Version:  version,
 		Model:    model,
 		Project:  projectDir,
 		Location: location,
+		Uses:     uses,
 	}); err != nil {
 		_ = lg.Close()
 		return nil, err

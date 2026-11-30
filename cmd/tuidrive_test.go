@@ -255,9 +255,9 @@ command = "exit 3"
 // address, so the export fails at its first attempt.
 func TestTUITelemetryFailureIsANote(t *testing.T) {
 	e := newCharEnvWith(t, `
-[telemetry]
+[telemetry.otlp]
 enabled = true
-backend = "otlp-http"
+protocol = "http"
 endpoint = "127.0.0.1:9"
 insecure = true
 `)
@@ -293,9 +293,9 @@ insecure = true
 // TUI's first clear, and the clear wiped it.
 func TestTUITelemetryFailureDuringStartIsANote(t *testing.T) {
 	e := newCharEnvWith(t, `
-[telemetry]
+[telemetry.otlp]
 enabled = true
-backend = "otlp-http"
+protocol = "http"
 endpoint = "127.0.0.1:9"
 insecure = true
 

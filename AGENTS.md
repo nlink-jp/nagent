@@ -122,7 +122,7 @@ cmd/workdirs.go    `workdirs` list + `clean` (gem-agent ADR-0059): the remedy th
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
-internal/telemetry/ opt-in audit events (gem-agent ADR-0035): metadata only, Cloud Logging or OTLP, Sub(label) for child agents
+internal/telemetry/ audit events (gem-agent ADR-0035, design §6): metadata only; the local log (on by default), OTLP and Cloud Logging at once; Sub(label) for child agents
 cmd/filechild.go   the sandboxed child the covered reads run in (gem-agent ADR-0086):
                    the hidden `__file-read` subcommand, the spawn, the startup probe;
                    also write_file's copy source (tools.CopySourceOp, gem-agent ADR-0105 §2):
@@ -217,10 +217,8 @@ a new hook) is an architecture change and takes the same rows as a
   config.toml checks the file is still the size the plan read. A new
   item kind is planned in `Build` with its reason in the list, and a
   converted config goes through `config.CheckText` before it is written.
-  The telemetry section is carried as written while nagent's
-  `[telemetry]` keeps gem-agent's shape; when step 9 gives it the
-  per-destination tables (design §6.1), the conversion maps `backend` to
-  them.
+  gem-agent's one-table `[telemetry]` is converted to the destination
+  table it chose (`convert.go` `telemetry`).
 - Behaviour differences between gem-agent and lagent are already settled in
   design §5 and the tables in `docs/work/appendix/`. Do not re-decide one
   while moving code; if a case is not covered, it is a design question.
@@ -618,6 +616,15 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   baseline round. Fold before `firstSentence` or a clip; the nonce wrap
   does not stop it, since the forged line is inside the wrap like the real
   ones.
+- **Telemetry has three destinations on one provider** (design §6):
+  each enabled one is a processor, so every event reaches all of them.
+  The local log (`internal/telemetry/local.go`) is a processor of its own
+  that never blocks: `OnEmit` marshals and hands the line to one writer
+  through a buffered channel; full queue, full day or failed write drops
+  and counts. It outlives a `/clear` (Restart builds a new provider on
+  the same log) and only `Sink.Shutdown` closes it. A usage record names
+  its `Purpose` at the writer; `session.Logger` adds the profile from
+  `SetUses`, so the writer never repeats the profile.
 - **Context hooks inject DATA, never instructions or typed input**
   (gem-agent ADR-0069) — `session_start` (startup / resume / `/clear`) and
   `user_prompt_submit` output rides the next turn as a `hook`

@@ -53,6 +53,15 @@ func TestImportCommand(t *testing.T) {
 	if _, err := os.Stat(dst); err != nil {
 		t.Fatal(err)
 	}
+	// import.done reached the local log, as counts (design §6.3).
+	logs, _ := filepath.Glob(filepath.Join(home, "nstate", "telemetry", "*.jsonl"))
+	if len(logs) != 1 {
+		t.Fatalf("telemetry files = %v", logs)
+	}
+	data, _ := os.ReadFile(logs[0])
+	if !strings.Contains(string(data), `"event":"import.done"`) || !strings.Contains(string(data), `"from":"lagent"`) || !strings.Contains(string(data), `"convert":1`) {
+		t.Errorf("import.done = %s", data)
+	}
 	if _, err := runImportArgs(t, home, "claude"); err == nil {
 		t.Error("an unknown runtime was accepted")
 	}

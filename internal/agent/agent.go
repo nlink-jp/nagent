@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"os"
 	"sort"
 	"strconv"
@@ -2373,7 +2374,7 @@ func (a *Agent) notify(msg string) {
 // review, compaction — because a tally that lives only in memory is
 // gone when the process exits, and the API never reports cost.
 func (a *Agent) logUsage(source string, u llm.Usage) {
-	a.logUsageAs(source, a.model, u)
+	a.logUsageAs(source, backend.Main, a.model, u)
 }
 
 // tierBackend is the backend the model tier runs on (gem-agent ADR-0082 §1-2):
@@ -2395,12 +2396,15 @@ func (a *Agent) tierModel() string {
 
 // logUsageAs is logUsage for a call that did not run on the main model
 // — the model tier's, which bills against the risk slot (gem-agent ADR-0082 §4).
-func (a *Agent) logUsageAs(source, model string, u llm.Usage) {
+//
+// purpose is the use the call ran on (design §6.3); the transcript's
+// logger adds that use's profile.
+func (a *Agent) logUsageAs(source string, purpose backend.Purpose, model string, u llm.Usage) {
 	if u.Empty() {
 		return
 	}
 	a.logRecord(session.KindUsage, session.UsageRecord{
-		Source: source, Model: model,
+		Source: source, Purpose: string(purpose), Model: model,
 		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
 		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
 	})

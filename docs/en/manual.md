@@ -54,7 +54,7 @@ Conventions:
 13. [Using skills](#13-using-skills)
 14. [Building in your own rules with hooks](#14-building-in-your-own-rules-with-hooks)
 15. [Configuration reference](#15-configuration-reference)
-16. [Sending audit logs](#16-sending-audit-logs)
+16. [Audit logs](#16-audit-logs)
 
 **Part 4 The safety model**
 
@@ -2729,7 +2729,7 @@ All the screen settings take effect from the next start.
 
 ### 15.10 [telemetry] and [hooks]
 
-`[telemetry]` is explained in [chapter 16](#16-sending-audit-logs), and `[hooks]`
+`[telemetry]` is explained in [chapter 16](#16-audit-logs), and `[hooks]`
 in [chapter 14](#14-building-in-your-own-rules-with-hooks).
 
 ### 15.11 Settings from the environment
@@ -2796,79 +2796,110 @@ auto-approve, read-only, automatic compaction and the thinking depth. For the
 model, where to connect and the like, edit the configuration file and restart.
 A row that cannot be changed shows the reason.
 
-## 16. Sending audit logs
+## 16. Audit logs
 
-nagent can send a record of what was run to an external logging system.
-This is a feature for environments used by several people, for checking
-afterwards "when, which tool, and on whose approval it ran". By default
-nothing is sent.
+nagent keeps a record of what was run — "when, which tool, and on whose
+approval" — so it can be checked afterwards. By default the record is
+written to a file on this machine; it can also be sent to Cloud Logging or
+to an OpenTelemetry collector. Each destination is turned on or off on its
+own, and every one gets the same record.
 
-### 16.1 What is sent
+### 16.1 What is recorded
 
-What is sent is a **summary** of each event.
+What is recorded is a **summary** of each event.
 
 | Event | Contents |
 |---|---|
-| `session.start`, `session.end` | The start and end of a session |
+| `session.start`, `session.end` | The start and end of a session; the start names, for each use (main, risk, summary, librarian), its profile, kind, model and thinking level |
 | `tool.call` | The tool's name, a short summary of the content, the time taken, the outcome (success, error, denied and so on), and for a shell command the lane |
 | `tool.late_return` | A call that was given up on came back later (the tool, the outcome, the time taken, the original session ID) |
 | `approval.decision` | The outcome of the approval and where it was decided (rule, review, you) |
 | `mode.change` | Auto-approve or read-only was switched |
-| `turn.end`, `model.usage` | The end of a turn, the number of tokens used |
+| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on |
 | `compaction`, `media.upload`, `integration.reload` | Compaction, a file upload, a reload of MCP or skills |
+| `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
+| `import.done` | What `nagent import` copied and left, as counts |
 
 **The text of requests, the model's answers, the contents of files read, and
-the model's thinking are not sent.** The full text remains only in the session
-record on your machine.
+the model's thinking are not recorded.** The full text remains only in the
+session record on your machine.
 
 However, `tool.call` includes the beginning of the call's arguments (120
 characters per value, up to 300 characters in all) and the purpose the model
-wrote. This means a short command is sent in full, and content written to a
-file is sent as far as its opening. `approval.decision` includes the reason
-for the verdict (up to 200 characters).
+wrote. This means a short command is recorded in full, and content written to
+a file as far as its opening. `approval.decision` includes the reason for the
+verdict (up to 200 characters).
 
-### 16.2 Sending to Cloud Logging
+### 16.2 The local log
+
+The record is written as one JSON line per event to
+`~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`, a file per day. Only you
+can read it: the directory is `0700` and the files `0600`, since the lines
+hold the beginnings of shell commands. It is on by default.
 
 ```toml
-[telemetry]
+[telemetry.local]
+enabled        = true
+max_file_bytes = 16777216   # one day's file, 16 MiB
+retain_days    = 30
+```
+
+- Writing never makes the session wait. When a day's file reaches
+  `max_file_bytes`, or events come faster than they can be written, the rest
+  are not written and are counted: `/usage` shows the count, and the session's
+  last event carries it.
+- At startup, day files older than `retain_days` are removed. Nothing else in
+  the directory is touched.
+- `enabled = false` turns it off.
+
+### 16.3 Sending to Cloud Logging
+
+```toml
+[telemetry.cloud_logging]
 enabled = true
 ```
 
-This alone sends to Cloud Logging in the project given by `[backend.<name>].project`. It
-uses the same authentication as Vertex AI, so nothing extra is needed.
+This sends to Cloud Logging in main's profile's project (when main's profile
+is not `vertex`, in the project of the one `vertex` profile; with neither,
+write `project`). It uses the same authentication as Vertex AI, so nothing
+extra is needed.
 
 - Enable the Cloud Logging API (`logging.googleapis.com`) and give the account
   the permission to write logs (`roles/logging.logWriter`).
 - In the Logs Explorer, you can find them under the log name `nagent`.
 
-### 16.3 Sending to your own collector
-
-You can also send to an OpenTelemetry collector.
+### 16.4 Sending to your own collector
 
 ```toml
-[telemetry]
-enabled  = true
-backend  = "otlp-grpc"          # or "otlp-http"
-endpoint = "collector.example.com:4317"
+[telemetry.otlp]
+enabled      = true
+protocol     = "grpc"          # or "http"
+endpoint     = "collector.example.com:4317"
 headers_file = "~/.config/nagent/auth.json"
 ```
 
 | Key | Default | What it is |
 |---|---|---|
 | `enabled` | `false` | Whether to send |
-| `backend` | `gcp` | The kind of destination. `gcp`, `otlp-grpc`, `otlp-http` |
-| `endpoint` | `localhost:4317` | The collector (with `otlp-*`) |
-| `insecure` | `false` | Allow an unencrypted connection (with `otlp-*`) |
-| `headers_file` | (none) | A JSON file holding the authentication headers (pairs of header name and value). It can be written only with `otlp-*`. Give it permissions that let only you read it (`0600`). If others can read it, it is not used: sending stops and you are told |
+| `protocol` | `grpc` | `grpc` or `http` |
+| `endpoint` | `localhost:4317` | The collector |
+| `insecure` | `false` | Allow an unencrypted connection |
+| `headers_file` | (none) | A JSON file holding the authentication headers (pairs of header name and value). Give it permissions that let only you read it (`0600`). If others can read it, it is not used: sending stops and you are told |
 
-### 16.4 Things to know
+Cloud Logging and a collector can both be on.
+
+### 16.5 Things to know
 
 - A failure to send does not stop your work. It warns once and carries on
   without sending.
-- On exit, it sends what has not yet been sent. It waits at most 3 seconds,
-  showing "sending audit events…" meanwhile.
+- On exit, it sends what has not yet been sent. With Cloud Logging or a
+  collector on, it waits at most 3 seconds, showing "sending audit events…"
+  meanwhile.
 - These settings can be written only in `~/.config/nagent/config.toml`. A
-  project's file cannot change the destination or stop the sending.
+  project's file cannot change the destination or stop the recording.
+- gem-agent's one-table `[telemetry]` (`enabled`, `backend`, …) is refused
+  at startup with the tables to write instead; `nagent import gem-agent`
+  converts it.
 
 ---
 

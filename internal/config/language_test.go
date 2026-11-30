@@ -36,32 +36,51 @@ func TestLanguageValidation(t *testing.T) {
 	}
 }
 
-// [telemetry] validation (gem-agent ADR-0035): the gcp default needs nothing,
-// otlp backends need an endpoint, unknown backends fail.
+// [telemetry] validation (design §6.1): the local log is on by default
+// within its bounds, OTLP needs a protocol and an endpoint, Cloud Logging
+// finds its project from the profiles or names the key to write, and
+// gem-agent's flat shape is refused with the way to convert it.
 func TestTelemetryValidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
-	base := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
-
-	_ = os.WriteFile(path, []byte(base+"[telemetry]\nenabled = true\n"), 0o644)
-	if cfg, err := LoadWithOverrides(path, Overrides{}); err != nil || cfg.Telemetry.Backend != "gcp" {
-		t.Errorf("gcp default: %+v err=%v", cfg.Telemetry, err)
+	vertex := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
+	local := "[backend.local]\nkind = \"openai\"\n[model.main]\nname = \"m\"\n"
+	load := func(text string) (*Config, error) {
+		_ = os.WriteFile(path, []byte(text), 0o644)
+		return LoadWithOverrides(path, Overrides{})
 	}
-	_ = os.WriteFile(path, []byte(base+"[telemetry]\nenabled = true\nbackend = \"otlp-grpc\"\nendpoint = \"\"\n"), 0o644)
-	if _, err := LoadWithOverrides(path, Overrides{}); err == nil || !strings.Contains(err.Error(), "endpoint") {
-		t.Errorf("otlp without endpoint accepted: %v", err)
-	}
-	_ = os.WriteFile(path, []byte(base+"[telemetry]\nenabled = true\nbackend = \"udp\"\n"), 0o644)
-	if _, err := LoadWithOverrides(path, Overrides{}); err == nil || !strings.Contains(err.Error(), "backend") {
-		t.Errorf("bad backend accepted: %v", err)
-	}
-	_ = os.WriteFile(path, []byte(base+"[telemetry]\nenabled = true\nheaders_file = \"/x.json\"\n"), 0o644)
-	if _, err := LoadWithOverrides(path, Overrides{}); err == nil || !strings.Contains(err.Error(), "headers_file") {
-		t.Errorf("headers_file with gcp backend accepted: %v", err)
-	}
-	_ = os.WriteFile(path, []byte(base), 0o644)
-	cfg, err := LoadWithOverrides(path, Overrides{})
-	if err != nil || cfg.Telemetry.Enabled {
+	cfg, err := load(vertex)
+	if err != nil || !cfg.Telemetry.Local.Enabled || cfg.Telemetry.Local.MaxFileBytes != 16<<20 || cfg.Telemetry.Local.RetainDays != 30 ||
+		cfg.Telemetry.OTLP.Enabled || cfg.Telemetry.CloudLogging.Enabled {
 		t.Errorf("defaults: %+v err=%v", cfg.Telemetry, err)
+	}
+	for text, want := range map[string]string{
+		vertex + "[telemetry.local]\nmax_file_bytes = 10\n":               "max_file_bytes",
+		vertex + "[telemetry.local]\nretain_days = 0\n":                   "retain_days",
+		vertex + "[telemetry.otlp]\nenabled = true\nprotocol = \"udp\"\n": "protocol",
+		vertex + "[telemetry.otlp]\nenabled = true\nendpoint = \"\"\n":    "endpoint",
+		local + "[telemetry.cloud_logging]\nenabled = true\n":             "write [telemetry.cloud_logging].project",
+		vertex + "[telemetry]\nenabled = true\nbackend = \"gcp\"\n":       "nagent import gem-agent",
+	} {
+		if _, err := load(text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to name %q\n%s", err, want, text)
+		}
+	}
+	if cfg, err := load(vertex + "[telemetry.cloud_logging]\nenabled = true\n"); err != nil || cfg.Telemetry.CloudLogging.ResolvedProject != "p" {
+		t.Errorf("main's vertex project: %+v err=%v", cfg.Telemetry.CloudLogging, err)
+	}
+	two := "[backend.local]\nkind = \"openai\"\n[backend.g]\nkind = \"vertex\"\nproject = \"q\"\n" +
+		"[model.main]\nbackend = \"local\"\nname = \"m\"\n[model.risk]\nbackend = \"g\"\nname = \"r\"\n"
+	if cfg, err := load(two + "[telemetry.cloud_logging]\nenabled = true\n"); err != nil {
+		t.Errorf("the one vertex profile: %v", err)
+	} else if cfg.Telemetry.CloudLogging.ResolvedProject != "q" {
+		t.Errorf("the one vertex profile: %+v", cfg.Telemetry.CloudLogging)
+	}
+	if cfg, err := load(vertex + "[telemetry.cloud_logging]\nenabled = true\nproject = \"elsewhere\"\n"); err != nil || cfg.Telemetry.CloudLogging.ResolvedProject != "elsewhere" {
+		t.Errorf("a written project: %+v err=%v", cfg.Telemetry.CloudLogging, err)
+	}
+	if cfg, err := load(vertex + "[telemetry.otlp]\nenabled = true\nprotocol = \"http\"\nendpoint = \"c:4318\"\n[telemetry.cloud_logging]\nenabled = true\n"); err != nil ||
+		!cfg.Telemetry.OTLP.Enabled || !cfg.Telemetry.CloudLogging.Enabled {
+		t.Errorf("both outside destinations: %+v err=%v", cfg.Telemetry, err)
 	}
 }

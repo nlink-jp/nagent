@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/telemetry"
@@ -83,6 +84,9 @@ func (searchDenyGate) ApproveOnce(string, string, string, string) (bool, string)
 type agenticSearchOptions struct {
 	backend   llm.Backend // main model — multi-round tool judgment is the job
 	modelName string
+	// mainUse is main's assignment: the profile the child's usage events
+	// name (design §6.3).
+	mainUse backend.Use
 	// The model tier's slot (gem-agent ADR-0082): the child's progress review is
 	// a model-tier call and must run where the parent's does. nil/""
 	// means the main backend/name, as in the parent.
@@ -182,7 +186,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 					childUsage.Cached += u.Cached
 					childUsage.ToolPrompt += u.ToolPrompt
 					childUsage.Total += u.Total
-					subSink.Usage(u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
+					subSink.Usage(string(backend.Main), opts.mainUse.Profile.Name, string(opts.mainUse.Profile.Kind), u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
 				},
 			})
 			report, runErr := sub.Run(llm.WithSource(ctx, session.UsageFileSearch), question, nil)
@@ -196,7 +200,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				// main conversation (gem-agent ADR-0019), and the child never touches it.
 				// The child has no transcript of its own, so its rounds are
 				// accounted here, summed (gem-agent ADR-0057).
-				logUsage(opts.log, session.UsageFileSearch, opts.modelName, childUsage)
+				logUsage(opts.log, session.UsageFileSearch, backend.Main, opts.modelName, childUsage)
 				_ = opts.log.Log("agentic_search_usage", map[string]any{
 					"question": clipRunes(question, 200), "model": opts.modelName,
 					"rounds": rounds,

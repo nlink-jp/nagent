@@ -219,7 +219,7 @@ func TestRiskbookLearnLeavesAnAccountingRecord(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("want 1 usage record for the draft call, got %d", len(got))
 	}
-	want := session.UsageRecord{Source: session.UsageRiskbookLearn, Model: "test-lite",
+	want := session.UsageRecord{Source: session.UsageRiskbookLearn, Purpose: "summary", Model: "test-lite",
 		Prompt: 500, Output: 40, Thoughts: 3, Total: 543}
 	if got[0] != want {
 		t.Errorf("record = %+v, want %+v", got[0], want)

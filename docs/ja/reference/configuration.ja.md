@@ -116,12 +116,19 @@ notify = "bell"            # 6 秒キー入力の無い対話を知らせる: be
 # bold_font = "/path/Font.ttc" # 実体名・枠の見出し。既定は本文の書体
 # bold_font_name = "Font-Bold"
 
-[telemetry]
-enabled = false            # 監査ロギング（gem-agent ADR-0035）— 後述
-backend = "gcp"            # gcp（Cloud Logging・既定）| otlp-grpc | otlp-http
-endpoint = "localhost:4317" # otlp-* のみ
-insecure = false            # otlp-* のみ
-# headers_file = "~/.config/nagent/auth.json"  # otlp-* 認証ヘッダ・mode 0600
+[telemetry.local]          # この機械の監査ログ（詳細設計 §6）— 後述
+enabled = true
+max_file_bytes = 16777216  # 1 日のファイルの上限
+retain_days = 30
+[telemetry.otlp]           # OpenTelemetry のコレクタ
+enabled = false
+protocol = "grpc"          # grpc | http
+endpoint = "localhost:4317"
+insecure = false
+# headers_file = "~/.config/nagent/auth.json"  # 認証ヘッダ・mode 0600
+[telemetry.cloud_logging]  # Vertex と同じ ADC で Cloud Logging へ
+enabled = false
+# project = "..."          # 既定: main の vertex プロファイルの、または唯一の vertex プロファイルの
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # プロジェクト全体の信頼 — 下の注意を参照
@@ -487,38 +494,55 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 
 ## テレメトリ（gem-agent ADR-0035）
 
-`[telemetry].enabled = true` で監査イベントがエクスポートされます。
-既定バックエンド `gcp` は **main の Vertex AI プロジェクトの Cloud Logging** に、
-Vertex と同じ ADC で直接書き込みます — コレクタ基盤ゼロ、Logs
-Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化
-と `roles/logging.logWriter` が必要）。`otlp-grpc` / `otlp-http`
-バックエンドは代わりに自前のコレクタへ OpenTelemetry ログレコードを
-送ります。イベント: `session.start/end`・`tool.call`
-（名前・切詰め詳細・所要・結果 — `ok`・`error`・`denied`・`skipped`・
+監査イベントは、最大 3 つの送り先に届きます（詳細設計 §6.1）。それぞれ自分の表で
+有効にし、どれにも同じイベントが届きます。
+
+| 表 | 既定 | 送り先 |
+|---|---|---|
+| `[telemetry.local]` | 有効 | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`。イベントごとに 1 行の JSON（`time`・`event`・`session_id`・`attributes`・`resource` — 版・プロジェクト・main のプロファイルと種類）。ディレクトリは 0700、ファイルは 0600。`max_file_bytes`（16 MiB）が 1 日のファイルの上限、`retain_days`（30）が起動のときに残す日数。消すのは日付の名前のファイルだけ |
+| `[telemetry.otlp]` | 無効 | 自前のコレクタへ OpenTelemetry のログレコードを送る。`protocol`（`grpc` か `http`）・`endpoint`・`insecure`・`headers_file` |
+| `[telemetry.cloud_logging]` | 無効 | Vertex と同じ ADC で **Cloud Logging** に直接書く — コレクタ基盤ゼロ、Logs Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化と `roles/logging.logWriter` が必要）。`project` の既定は、main のプロファイルが kind=vertex ならその project、そうでなければ唯一の vertex プロファイルの project。どちらも無ければ起動を止めてキーを名指す |
+
+ローカルのログは待ちません。1 行はキューを通って 1 つの書き手に渡り、キューが
+満ちたとき、その日のファイルが上限に達したとき、書き込みに失敗したときは、落として
+数えます。数があれば `/usage` に出し、各セッションは、そのセッションの数を運ぶ
+`telemetry.dropped` で終わります。
+
+イベント: `session.start/end`（開始は、main の `model` に並べて、用途ごとの
+`backend`・`backend_kind`・`model`・`thinking` を `<用途>.backend` などとして持つ）・
+`tool.call`（名前・切詰め詳細・所要・結果 — `ok`・`error`・`denied`・`skipped`・
 `interrupted`・`abandoned` — と `shell_exec` の `lane`: `read`・`write`・
 `operator`、sandbox が裏付けないときは `unverified:`・`unconfined:` 接頭）・
 `tool.late_return`（放棄された呼び出しが結局戻った — gem-agent ADR-0065。
 `origin_session_id` を持つ）・`approval.decision`（判定とどの層が
 決めたか、レーン）・`mode.change`（実行中に動いたセッション設定 —
-どの設定が、何に、誰の手で）・`turn.end`・`model.usage`・`compaction`・`media.upload`・
+どの設定が、何に、誰の手で）・`turn.end`・`model.usage`（使った `purpose`・`backend`・
+`backend_kind` を持つ）・`compaction`・`media.upload`・
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`
-がツール面を変えた — gem-agent ADR-0039）—
-サービス/セッション/プロジェクト/ホストのリソース属性付き。
+がツール面を変えた — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`
+（`nagent import` がしたことを、項目の種類ごとの数で）—
+サービス/セッション/プロジェクト/ホストのリソース属性と main のプロファイル付き。
 Cloud Logging のエントリは `project_id` をラベルにした `global`
 モニタードリソースを持ちます。これは検出ではなく宣言で、クライアント
-作成はネットワークに触れないため、テレメトリを有効にしても起動時間は
-増えません（gem-agent ADR-0068）。
-**メタデータのみ**: プロンプト・応答・ファイル内容・思考サマリは
-この経路からマシンを出ません。全文はローカル transcript が正本の
-ままです。テレメトリを有効化・宛先設定できるのはグローバル config
+作成はネットワークに触れないため、有効にしても起動時間は増えません
+（gem-agent ADR-0068）。
+**メタデータのみ**: プロンプト・応答・ファイル内容・思考サマリは書きません。
+全文はローカル transcript が正本のままです。`tool.call` の詳細は 300 文字で切り、
+申告された目的も同じで、シェルならコマンド行です — ローカルのファイルを本人だけが
+読める権限にするのはこのためです。送り先を有効化・指定できるのはグローバル config
 だけで、プロジェクトの `.nagent.toml` からは構造的に不可能です。
-OTLP の認証ヘッダは `[telemetry].headers_file` — モード 0600 の JSON
+OTLP の認証ヘッダは `[telemetry.otlp].headers_file` — モード 0600 の JSON
 ファイル（慣例として `~/.config/nagent/auth.json`、ヘッダ名 → 値）
 から読みます。ファイルは launchd/cron/新しいシェルでも生きています —
 環境変数は消えます。未設定なら標準の `OTEL_EXPORTER_OTLP_HEADERS` に
 フォールバックします。
 テレメトリは決してセッションをブロックしません: 送信失敗は stderr に
 1 回警告して静かに劣化し、終了時 flush は 3 秒上限です。
+
+gem-agent の 1 つの表の `[telemetry]`（`enabled`・`backend`・`endpoint`・`insecure`・
+`headers_file`）は、読み込みのときに、代わりに書く表を示して拒みます。
+`nagent import gem-agent` が変換します（`backend = "gcp"` は `[telemetry.cloud_logging]`
+に、otlp の 2 つは protocol を付けて `[telemetry.otlp]` に）。
 
 ## コンテンツフィルタ
 

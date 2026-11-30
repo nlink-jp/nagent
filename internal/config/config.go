@@ -276,19 +276,48 @@ func (d DiagramConfig) Files() (font, bold string) {
 	return x(d.Font), x(d.BoldFont)
 }
 
-// TelemetryConfig is the audit-log exporter (gem-agent ADR-0035). Deliberately
-// absent from ProjectConfig: the exporter is an egress channel, and a
+// TelemetryConfig is the audit log (gem-agent ADR-0035, design §6.1): three
+// destinations, each on or off, all writing the same events. Deliberately
+// absent from ProjectConfig: an exporter is an egress channel, and a
 // cloned repository must not be able to enable it or redirect it.
 type TelemetryConfig struct {
+	Local        LocalTelemetry        `toml:"local"`
+	OTLP         OTLPTelemetry         `toml:"otlp"`
+	CloudLogging CloudLoggingTelemetry `toml:"cloud_logging"`
+}
+
+// LocalTelemetry is the log on this machine (design §6.2): one JSON line
+// per event under the state root, a file per day, on by default.
+type LocalTelemetry struct {
 	Enabled bool `toml:"enabled"`
-	// Backend: "gcp" (default — Cloud Logging in main's Vertex AI project via
-	// the same ADC as Vertex), "otlp-grpc", or "otlp-http".
-	Backend  string `toml:"backend"`
-	Endpoint string `toml:"endpoint"` // otlp-* only
-	Insecure bool   `toml:"insecure"` // otlp-* only
+	// MaxFileBytes caps one day's file; past it the day's events are
+	// dropped and counted.
+	MaxFileBytes int64 `toml:"max_file_bytes"`
+	// RetainDays is how many days of files are kept; older ones are
+	// removed at startup.
+	RetainDays int `toml:"retain_days"`
+}
+
+// OTLPTelemetry sends to an OpenTelemetry collector (gem-agent's
+// backend = "otlp-grpc" | "otlp-http").
+type OTLPTelemetry struct {
+	Enabled  bool   `toml:"enabled"`
+	Protocol string `toml:"protocol"` // grpc | http
+	Endpoint string `toml:"endpoint"`
+	Insecure bool   `toml:"insecure"`
 	// HeadersFile: JSON file of OTLP auth headers (mode 0600). A file
 	// survives launchd/cron/fresh shells; the env variable does not.
 	HeadersFile string `toml:"headers_file"`
+}
+
+// CloudLoggingTelemetry sends to Cloud Logging through the same ADC as
+// Vertex (gem-agent's backend = "gcp").
+type CloudLoggingTelemetry struct {
+	Enabled bool `toml:"enabled"`
+	// Project is the project written; empty resolves from the profiles
+	// (design §6.1) into ResolvedProject.
+	Project         string `toml:"project"`
+	ResolvedProject string `toml:"-"`
 }
 
 // MCPConfig controls the MCP client. Server definitions live in the
@@ -525,12 +554,15 @@ func DefaultPath() (string, error) {
 
 func defaults() Config {
 	return Config{
-		Sandbox:   SandboxConfig{Enabled: true, ScratchCaches: map[string]string{"GOCACHE": "go-build"}},
-		Approval:  ApprovalConfig{PinTrustedFiles: true},
-		Agent:     AgentConfig{MaxTurns: 50, ShellTimeoutSec: 120, AutoCompact: true, CompactAtPct: 80},
-		MCP:       MCPConfig{Enabled: true, CallTimeoutSec: 60, StartupTimeoutSec: 30, Advertise: "all"},
-		TUI:       TUIConfig{Theme: "auto", Language: "auto", ShowThoughts: true, Images: "auto", Notify: "bell"},
-		Telemetry: TelemetryConfig{Backend: "gcp", Endpoint: "localhost:4317"},
+		Sandbox:  SandboxConfig{Enabled: true, ScratchCaches: map[string]string{"GOCACHE": "go-build"}},
+		Approval: ApprovalConfig{PinTrustedFiles: true},
+		Agent:    AgentConfig{MaxTurns: 50, ShellTimeoutSec: 120, AutoCompact: true, CompactAtPct: 80},
+		MCP:      MCPConfig{Enabled: true, CallTimeoutSec: 60, StartupTimeoutSec: 30, Advertise: "all"},
+		TUI:      TUIConfig{Theme: "auto", Language: "auto", ShowThoughts: true, Images: "auto", Notify: "bell"},
+		Telemetry: TelemetryConfig{
+			Local: LocalTelemetry{Enabled: true, MaxFileBytes: 16 << 20, RetainDays: 30},
+			OTLP:  OTLPTelemetry{Protocol: "grpc", Endpoint: "localhost:4317"},
+		},
 	}
 }
 
@@ -666,9 +698,21 @@ func (c *Config) decoded(md toml.MetaData, err error, path string) error {
 		for i, k := range undecoded {
 			keys[i] = k.String()
 		}
-		return fmt.Errorf("unknown key(s) in %s: %s", path, strings.Join(keys, ", "))
+		return fmt.Errorf("unknown key(s) in %s: %s%s", path, strings.Join(keys, ", "), oldShapeHint(keys))
 	}
 	return nil
+}
+
+// oldShapeHint names gem-agent's [telemetry] shape when the unknown keys
+// are its, so the error says what to write instead.
+func oldShapeHint(keys []string) string {
+	for _, k := range keys {
+		switch k {
+		case "telemetry.enabled", "telemetry.backend", "telemetry.endpoint", "telemetry.insecure", "telemetry.headers_file":
+			return " — that is gem-agent's [telemetry]; nagent's has the tables [telemetry.local], [telemetry.otlp] and [telemetry.cloud_logging] (`nagent import gem-agent` converts it)"
+		}
+	}
+	return ""
 }
 
 // settle validates c and resolves the uses to their profiles.
@@ -892,8 +936,10 @@ var trackedKeys = []string{
 	"mcp.enabled", "mcp.call_timeout_sec", "mcp.startup_timeout_sec", "mcp.advertise", "mcp.preload",
 	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify",
 	"tui.diagram.font", "tui.diagram.font_name", "tui.diagram.bold_font", "tui.diagram.bold_font_name",
-	"telemetry.enabled", "telemetry.backend", "telemetry.endpoint", "telemetry.insecure",
-	"telemetry.headers_file",
+	"telemetry.local.enabled", "telemetry.local.max_file_bytes", "telemetry.local.retain_days",
+	"telemetry.otlp.enabled", "telemetry.otlp.protocol", "telemetry.otlp.endpoint",
+	"telemetry.otlp.insecure", "telemetry.otlp.headers_file",
+	"telemetry.cloud_logging.enabled", "telemetry.cloud_logging.project",
 }
 
 func (c *Config) validate() error {
@@ -987,19 +1033,22 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("[tui].notify must be bell, osc9, or off (got %q)", c.TUI.Notify)
 	}
-	if c.Telemetry.Enabled {
-		switch c.Telemetry.Backend {
-		case "", "gcp":
-			// Cloud Logging rides main's Vertex AI project (validateUses).
-			if c.Telemetry.HeadersFile != "" {
-				return fmt.Errorf("[telemetry].headers_file applies to the otlp backends; the gcp backend authenticates via ADC")
-			}
-		case "otlp-grpc", "otlp-http":
-			if c.Telemetry.Endpoint == "" {
-				return fmt.Errorf("[telemetry].endpoint is required for backend %q", c.Telemetry.Backend)
-			}
+	if l := c.Telemetry.Local; l.Enabled {
+		if l.MaxFileBytes < 4096 {
+			return fmt.Errorf("[telemetry.local].max_file_bytes must be at least 4096 (got %d)", l.MaxFileBytes)
+		}
+		if l.RetainDays < 1 {
+			return fmt.Errorf("[telemetry.local].retain_days must be at least 1 (got %d)", l.RetainDays)
+		}
+	}
+	if o := c.Telemetry.OTLP; o.Enabled {
+		switch o.Protocol {
+		case "grpc", "http":
 		default:
-			return fmt.Errorf("[telemetry].backend must be gcp, otlp-grpc, or otlp-http (got %q)", c.Telemetry.Backend)
+			return fmt.Errorf("[telemetry.otlp].protocol must be grpc or http (got %q)", o.Protocol)
+		}
+		if o.Endpoint == "" {
+			return fmt.Errorf("[telemetry.otlp].endpoint is required when it is enabled")
 		}
 	}
 	for _, p := range backend.Purposes() {
@@ -1080,12 +1129,36 @@ func (c *Config) validateUses() error {
 	if m := c.Uses.Main; m.Profile.Kind == backend.OpenAI && m.Profile.Provider == "openai" && m.ContextWindow == 0 {
 		return fmt.Errorf("[model.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", m.Profile.Name)
 	}
-	if c.Telemetry.Enabled && (c.Telemetry.Backend == "" || c.Telemetry.Backend == "gcp") {
-		if c.Uses.Main.Profile.Kind != backend.Vertex {
-			return fmt.Errorf("[telemetry].backend = \"gcp\" sends to Cloud Logging in main's Vertex AI project, and main's profile %q is kind=%s", c.Uses.Main.Profile.Name, c.Uses.Main.Profile.Kind)
+	return c.resolveCloudLogging()
+}
+
+// resolveCloudLogging finds the project Cloud Logging writes to when
+// [telemetry.cloud_logging].project is not written (design §6.1): main's
+// profile's when it is kind=vertex, else the one vertex profile's.
+func (c *Config) resolveCloudLogging() error {
+	cl := &c.Telemetry.CloudLogging
+	if !cl.Enabled {
+		return nil
+	}
+	if cl.Project != "" {
+		cl.ResolvedProject = cl.Project
+		return nil
+	}
+	if m := c.Uses.Main.Profile; m.Kind == backend.Vertex && m.Project != "" {
+		cl.ResolvedProject = m.Project
+		return nil
+	}
+	var vertex []string
+	for name, b := range c.Backend {
+		if b.Kind == string(backend.Vertex) {
+			vertex = append(vertex, name)
 		}
 	}
-	return nil
+	if len(vertex) == 1 && c.Backend[vertex[0]].Project != "" {
+		cl.ResolvedProject = c.Backend[vertex[0]].Project
+		return nil
+	}
+	return fmt.Errorf("[telemetry.cloud_logging] is enabled and names no project, and none follows from the profiles (main is not kind=vertex, and there is not exactly one vertex profile) — write [telemetry.cloud_logging].project")
 }
 
 // ProjectFileCap bounds a project-supplied config file (.nagent.toml,

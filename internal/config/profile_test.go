@@ -109,13 +109,13 @@ func TestOpenAIProfileTakesNone(t *testing.T) {
 	}
 }
 
-// TestCloudLoggingNeedsAVertexMain pins validateUses: the gcp telemetry
-// backend sends to main's Vertex AI project, so a kind=openai main with it
-// enabled is an error rather than an empty project at runtime.
-func TestCloudLoggingNeedsAVertexMain(t *testing.T) {
+// TestCloudLoggingNeedsAProject pins design §6.1: with no project
+// written and no vertex profile to take one from, enabling Cloud Logging
+// is an error at load rather than an empty project at runtime.
+func TestCloudLoggingNeedsAProject(t *testing.T) {
 	clearEnv(t)
-	_, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"http://x\"\n[model.main]\nname = \"m\"\n[telemetry]\nenabled = true\n"))
-	if err == nil || !strings.Contains(err.Error(), "Cloud Logging") {
+	_, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"http://x\"\n[model.main]\nname = \"m\"\n[telemetry.cloud_logging]\nenabled = true\n"))
+	if err == nil || !strings.Contains(err.Error(), "Cloud Logging") && !strings.Contains(err.Error(), "cloud_logging") {
 		t.Fatalf("err = %v", err)
 	}
 }

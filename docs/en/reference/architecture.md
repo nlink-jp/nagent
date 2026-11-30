@@ -331,10 +331,10 @@ persistent files under the project as the last session left them; the
 next start notes what changed since, and each session reports what it
 added or changed at `/clear` and exit (`persistent_changes`).
 
-Telemetry (gem-agent ADR-0035) is the one outbound channel: with
-`[telemetry].enabled`, audit events — sessions, tool calls with
-outcomes, approval decisions, token usage — export to Cloud Logging of
-main's Vertex AI project (default) or to an OTLP collector. Metadata only,
+Telemetry (gem-agent ADR-0035, design §6) writes audit events — sessions,
+tool calls with outcomes, approval decisions, token usage — to a local
+log under the state root (on by default) and, when enabled, out to Cloud
+Logging and an OTLP collector, the one outbound channel. Metadata only,
 and only the operator's global config can enable it or aim it; a
 project file structurally cannot. Events from the file-search child
 agent carry an `agent` label. Export failures warn once and never

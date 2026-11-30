@@ -1,9 +1,10 @@
-// Package telemetry emits nagent's audit events as OpenTelemetry
-// log records over OTLP (gem-agent ADR-0035). Metadata only — prompts, model
-// responses, file contents, and thoughts never travel this channel;
-// the local transcript stays the full record. Disabled is the zero
-// value: every method on a nil or no-op Sink is free, so call sites
-// never branch.
+// Package telemetry emits nagent's audit events as OpenTelemetry log
+// records (gem-agent ADR-0035) to up to three destinations at once
+// (design §6.1): a local log on this machine, an OTLP collector and Cloud
+// Logging, all getting the same events. Metadata only — prompts, model
+// responses, file contents, and thoughts never travel this channel; the
+// transcript stays the full record. Disabled is the zero value: every
+// method on a nil or no-op Sink is free, so call sites never branch.
 package telemetry
 
 import (
@@ -13,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,23 +29,45 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 )
 
-// Config mirrors the [telemetry] table. It lives ONLY in the
-// operator's global config — a project file cannot enable telemetry or
-// redirect the endpoint (gem-agent ADR-0035 §2): the exporter is an egress
-// channel.
+// Config mirrors the [telemetry] tables. It lives ONLY in the operator's
+// global config — a project file cannot enable telemetry or redirect it
+// (gem-agent ADR-0035 §2): an exporter is an egress channel.
 type Config struct {
-	Enabled bool `toml:"enabled"`
-	// Backend: "gcp" (default — Cloud Logging in main's Vertex AI project,
-	// riding the same ADC as Vertex), "otlp-grpc", or "otlp-http".
-	Backend  string `toml:"backend"`
-	Endpoint string `toml:"endpoint"` // otlp-* only
-	Insecure bool   `toml:"insecure"` // otlp-* only
+	Local        LocalConfig
+	OTLP         OTLPConfig
+	CloudLogging CloudLoggingConfig
+}
+
+// OTLPConfig is [telemetry.otlp].
+type OTLPConfig struct {
+	Enabled  bool
+	Protocol string // grpc | http
+	Endpoint string
+	Insecure bool
 	// HeadersFile names a JSON file of OTLP auth headers
 	// ({"Authorization": "Bearer …"}). A file survives launchd, cron,
 	// and shells that never sourced the profile — the environment
 	// variable does not (operator observation). Must be mode 0600;
 	// unset falls back to the standard OTEL_EXPORTER_OTLP_HEADERS.
-	HeadersFile string `toml:"headers_file"`
+	HeadersFile string
+}
+
+// CloudLoggingConfig is [telemetry.cloud_logging], its project resolved.
+type CloudLoggingConfig struct {
+	Enabled bool
+	Project string
+}
+
+// Any reports whether a destination is enabled.
+func (c Config) Any() bool { return c.Local.Enabled || c.OTLP.Enabled || c.CloudLogging.Enabled }
+
+// Resource is what every event is from: the build, the project, and main's
+// profile (design §6.2).
+type Resource struct {
+	Version     string
+	ProjectDir  string
+	Profile     string
+	BackendKind string
 }
 
 // Sink emits audit events. The zero/nil Sink is a no-op.
@@ -67,6 +91,34 @@ type Sink struct {
 	// New captured — so Restart can re-resource the sink in place. nil
 	// on sinks that cannot be restarted (Restart is then a no-op).
 	build func(ctx context.Context, sessionID string) (otellog.Logger, *sdklog.LoggerProvider, error)
+	// local is the log on this machine, shared by every provider build
+	// (nil when [telemetry.local] is off); remote reports an outside
+	// destination, whose flush the exit names.
+	local  *localLog
+	remote bool
+}
+
+// root is the sink holding the provider: s, or a Sub sink's parent.
+func (s *Sink) root() *Sink {
+	if s.parent != nil {
+		return s.parent
+	}
+	return s
+}
+
+// Remote reports whether an outside destination (OTLP, Cloud Logging) is
+// enabled: what the exit's flush notice is about. A local log alone
+// flushes at once.
+func (s *Sink) Remote() bool { return s != nil && s.root().remote }
+
+// LocalDropped is the count of events the local log dropped in this
+// process — a full queue, a full day's file, a failed write (design
+// §6.2). -1 when there is no local log.
+func (s *Sink) LocalDropped() int64 {
+	if s == nil || s.root().local == nil {
+		return -1
+	}
+	return s.root().local.dropped.Load()
 }
 
 // current returns the logger and provider in force, following a Sub
@@ -128,20 +180,36 @@ func (s *Sink) Sub(label string) *Sink {
 	return &Sink{parent: root, label: label}
 }
 
-// New builds an OTLP-backed sink. Telemetry must never hurt the
-// session (gem-agent ADR-0035 §4): export failures reach warn once via the
-// global error handler and degrade silently after. warn is the
-// caller's: it runs on the exporter's goroutine, and inside a flush
-// the caller started, so it must not block; nil writes to stderr.
-func New(ctx context.Context, cfg Config, gcpProject, version, sessionID, projectDir string, warn func(msg string)) (*Sink, error) {
+// New builds the sink for the enabled destinations; nil when none is.
+// Telemetry must never hurt the session (gem-agent ADR-0035 §4): export
+// failures reach warn once via the global error handler and degrade
+// silently after. warn is the caller's: it runs on the exporter's
+// goroutine, and inside a flush the caller started, so it must not
+// block; nil writes to stderr.
+func New(ctx context.Context, cfg Config, res Resource, sessionID string, warn func(msg string)) (*Sink, error) {
+	if !cfg.Any() {
+		return nil, nil
+	}
+	var local *localLog
+	if cfg.Local.Enabled {
+		l, err := openLocal(cfg.Local, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		local = l
+	}
 	build := func(ctx context.Context, sessionID string) (otellog.Logger, *sdklog.LoggerProvider, error) {
-		return newProvider(ctx, cfg, gcpProject, version, sessionID, projectDir, warn)
+		return newProvider(ctx, cfg, res, sessionID, local, warn)
 	}
 	logger, provider, err := build(ctx, sessionID)
 	if err != nil {
+		if local != nil {
+			local.close(context.Background())
+		}
 		return nil, err
 	}
-	return &Sink{logger: logger, provider: provider, sessionID: sessionID, build: build}, nil
+	return &Sink{logger: logger, provider: provider, sessionID: sessionID, build: build,
+		local: local, remote: cfg.OTLP.Enabled || cfg.CloudLogging.Enabled}, nil
 }
 
 // SessionID is the session the sink's resource currently names — what
@@ -160,19 +228,63 @@ func (s *Sink) SessionID() string {
 	return root.sessionID
 }
 
-// newProvider builds the exporter and the resourced provider for one
-// session id — once at startup, and again on every /clear.
-func newProvider(ctx context.Context, cfg Config, gcpProject, version, sessionID, projectDir string, warn func(msg string)) (otellog.Logger, *sdklog.LoggerProvider, error) {
-	var exp sdklog.Exporter
-	var err error
-	switch cfg.Backend {
-	case "", "gcp":
-		exp, err = newGCPExporter(ctx, gcpProject, version, sessionID, projectDir)
-	case "otlp-grpc":
-		headers, herr := loadHeaders(cfg.HeadersFile)
-		if herr != nil {
-			return nil, nil, herr
+// newProvider builds the processors and the resourced provider for one
+// session id — once at startup, and again on every /clear. Each enabled
+// destination is one processor on the same provider, so every one gets
+// every event.
+func newProvider(ctx context.Context, cfg Config, r Resource, sessionID string, local *localLog, warn func(msg string)) (otellog.Logger, *sdklog.LoggerProvider, error) {
+	var procs []sdklog.Processor
+	if local != nil {
+		procs = append(procs, &localProcessor{log: local, sessionID: sessionID, resource: map[string]string{
+			"service.version": r.Version, "project.dir": r.ProjectDir, "profile": r.Profile, "backend_kind": r.BackendKind,
+		}})
+	}
+	if cfg.OTLP.Enabled {
+		exp, err := newOTLPExporter(ctx, cfg.OTLP)
+		if err != nil {
+			return nil, nil, err
 		}
+		procs = append(procs, sdklog.NewBatchProcessor(exp))
+	}
+	if cfg.CloudLogging.Enabled {
+		exp, err := newGCPExporter(ctx, cfg.CloudLogging.Project, r.Version, sessionID, r.ProjectDir)
+		if err != nil {
+			return nil, nil, fmt.Errorf("telemetry exporter: %w", err)
+		}
+		procs = append(procs, sdklog.NewBatchProcessor(exp))
+	}
+
+	res, err := resource.New(ctx,
+		resource.WithHost(),
+		resource.WithAttributes(
+			semconv.ServiceName("nagent"),
+			semconv.ServiceVersion(r.Version),
+			attribute.String("session.id", sessionID),
+			attribute.String("project.dir", r.ProjectDir),
+			attribute.String("nagent.profile", r.Profile),
+			attribute.String("nagent.backend_kind", r.BackendKind),
+		))
+	if err != nil {
+		res = resource.Default()
+	}
+	opts := []sdklog.LoggerProviderOption{sdklog.WithResource(res)}
+	for _, p := range procs {
+		opts = append(opts, sdklog.WithProcessor(p))
+	}
+	provider := sdklog.NewLoggerProvider(opts...)
+	otel.SetErrorHandler(warnOnceHandler(warn))
+	return provider.Logger("nagent"), provider, nil
+}
+
+// newOTLPExporter is the collector's exporter for the protocol.
+func newOTLPExporter(ctx context.Context, cfg OTLPConfig) (sdklog.Exporter, error) {
+	headers, err := loadHeaders(cfg.HeadersFile)
+	if err != nil {
+		return nil, err
+	}
+	var exp sdklog.Exporter
+	switch cfg.Protocol {
+	case "grpc":
 		opts := []otlploggrpc.Option{otlploggrpc.WithEndpoint(cfg.Endpoint)}
 		if cfg.Insecure {
 			opts = append(opts, otlploggrpc.WithInsecure())
@@ -181,11 +293,7 @@ func newProvider(ctx context.Context, cfg Config, gcpProject, version, sessionID
 			opts = append(opts, otlploggrpc.WithHeaders(headers))
 		}
 		exp, err = otlploggrpc.New(ctx, opts...)
-	case "otlp-http":
-		headers, herr := loadHeaders(cfg.HeadersFile)
-		if herr != nil {
-			return nil, nil, herr
-		}
+	case "http":
 		opts := []otlploghttp.Option{otlploghttp.WithEndpoint(cfg.Endpoint)}
 		if cfg.Insecure {
 			opts = append(opts, otlploghttp.WithInsecure())
@@ -195,29 +303,12 @@ func newProvider(ctx context.Context, cfg Config, gcpProject, version, sessionID
 		}
 		exp, err = otlploghttp.New(ctx, opts...)
 	default:
-		return nil, nil, fmt.Errorf("[telemetry].backend must be gcp, otlp-grpc, or otlp-http (got %q)", cfg.Backend)
+		return nil, fmt.Errorf("[telemetry.otlp].protocol must be grpc or http (got %q)", cfg.Protocol)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("telemetry exporter: %w", err)
+		return nil, fmt.Errorf("telemetry exporter: %w", err)
 	}
-
-	res, err := resource.New(ctx,
-		resource.WithHost(),
-		resource.WithAttributes(
-			semconv.ServiceName("nagent"),
-			semconv.ServiceVersion(version),
-			attribute.String("session.id", sessionID),
-			attribute.String("project.dir", projectDir),
-		))
-	if err != nil {
-		res = resource.Default()
-	}
-	provider := sdklog.NewLoggerProvider(
-		sdklog.WithProcessor(sdklog.NewBatchProcessor(exp)),
-		sdklog.WithResource(res),
-	)
-	otel.SetErrorHandler(warnOnceHandler(warn))
-	return provider.Logger("nagent"), provider, nil
+	return exp, nil
 }
 
 // warnOnceHandler hands the first export failure to warn and swallows
@@ -236,7 +327,7 @@ func warnOnceHandler(warn func(msg string)) otel.ErrorHandlerFunc {
 }
 
 // Shutdown flushes with a hard cap — exit must not hang on a dead
-// collector.
+// collector — and closes the local log.
 func (s *Sink) Shutdown() {
 	if s == nil {
 		return
@@ -248,6 +339,9 @@ func (s *Sink) Shutdown() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = provider.Shutdown(ctx)
+	if l := s.root().local; l != nil {
+		l.close(ctx)
+	}
 }
 
 // clip bounds attribute values: audit metadata, not payload transport.
@@ -281,15 +375,66 @@ func (s *Sink) emit(name string, attrs ...attribute.KeyValue) {
 
 // --- audit events (gem-agent ADR-0035 §1) ---
 
-func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers int) {
-	s.emit("session.start",
+// Use is one use's assignment as the session's first event names it
+// (design §6.3).
+type Use struct {
+	Purpose     string // main | risk | summary | librarian
+	Backend     string // the profile's name
+	BackendKind string
+	Model       string
+	Thinking    string
+}
+
+// SessionStart opens the session's events. model stays main's model, as
+// gem-agent wrote it; each use adds <purpose>.backend, .backend_kind,
+// .model and .thinking.
+func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers int, uses []Use) {
+	attrs := []attribute.KeyValue{
 		attribute.String("model", model),
 		attribute.Bool("sandbox", sandbox),
 		attribute.Bool("auto_approve", autoApprove),
-		attribute.Int("mcp_servers", mcpServers))
+		attribute.Int("mcp_servers", mcpServers),
+	}
+	for _, u := range uses {
+		attrs = append(attrs,
+			attribute.String(u.Purpose+".backend", u.Backend),
+			attribute.String(u.Purpose+".backend_kind", u.BackendKind),
+			attribute.String(u.Purpose+".model", u.Model),
+			attribute.String(u.Purpose+".thinking", u.Thinking))
+	}
+	s.emit("session.start", attrs...)
 }
 
-func (s *Sink) SessionEnd() { s.emit("session.end") }
+// SessionEnd closes the session's events. With a local log, the count it
+// dropped in this session comes first, once (design §6.3).
+func (s *Sink) SessionEnd() {
+	if s == nil {
+		return
+	}
+	if l := s.root().local; l != nil {
+		s.emit("telemetry.dropped", attribute.Int64("dropped", l.sinceReported()))
+	}
+	s.emit("session.end")
+}
+
+// ImportDone records what `nagent import` did, as counts per kind of
+// item — never the items (design §6.3).
+func (s *Sink) ImportDone(from string, counts map[string]int) {
+	attrs := []attribute.KeyValue{attribute.String("from", from)}
+	for _, k := range sortedCountKeys(counts) {
+		attrs = append(attrs, attribute.Int(k, counts[k]))
+	}
+	s.emit("import.done", attrs...)
+}
+
+func sortedCountKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
 
 func (s *Sink) TurnEnd(rounds int, dur time.Duration, errClass string) {
 	s.emit("turn.end",
@@ -380,8 +525,14 @@ func (s *Sink) ModeChange(setting, to, by string) {
 // uses the same arithmetic as one computed from a local transcript
 // (prompt + output + thoughts + tool_prompt == total). Counts only —
 // gem-agent ADR-0035's metadata-only rule is untouched.
-func (s *Sink) Usage(promptTok, outputTok, thoughtTok, cachedTok, toolPromptTok, totalTok int) {
+//
+// purpose is the use the call ran on (main, risk, summary, librarian),
+// backend its profile and kind the profile's kind (design §6.3).
+func (s *Sink) Usage(purpose, backend, kind string, promptTok, outputTok, thoughtTok, cachedTok, toolPromptTok, totalTok int) {
 	s.emit("model.usage",
+		attribute.String("purpose", purpose),
+		attribute.String("backend", backend),
+		attribute.String("backend_kind", kind),
 		attribute.Int("prompt_tokens", promptTok),
 		attribute.Int("output_tokens", outputTok),
 		attribute.Int("thought_tokens", thoughtTok),

@@ -176,7 +176,7 @@ func registerFindToolsTool(registry *tools.Registry, adv *mcpAdvertiser, backend
 				tally.add(FindToolsName, modelName, ans.Usage.Prompt, ans.Usage.Output, ans.Usage.ToolPrompt)
 			}
 			if log != nil && !ans.Usage.Empty() {
-				logUsage(log, session.UsageLibrarian, modelName, ans.Usage)
+				logUsage(log, session.UsageLibrarian, purposeLibrarian, modelName, ans.Usage)
 			}
 			if err != nil {
 				return "", fmt.Errorf("librarian (%s): %w — nothing was loaded", modelName, err)

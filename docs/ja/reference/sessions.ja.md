@@ -141,16 +141,23 @@ API が返すのはトークン数であって金額ではない。したがっ�
 
 そこで、すべてのモデル呼び出しが `usage` レコードを 1 行書く:
 
-    {"kind":"usage","data":{"source":"risk","model":"gemini-…",
+    {"kind":"usage","data":{"source":"risk","purpose":"risk","backend":"gemini",
+     "backend_kind":"vertex","model":"gemini-…",
      "prompt":4183,"output":42,"thoughts":81,"cached":0,"tool_prompt":0,
      "total":4306}}
 
 `source` は `main` / `risk` / `progress_review` / `compact` /
 `summarize_file` / `web_search` / `web_fetch` / `agentic_file_search` /
 `riskbook_learn` / `librarian` のいずれか — source で合計し、`model` で値付けし、
-`total` で検算する。
+`total` で検算する。`purpose` は呼び出しが動いた用途（`main`・`risk`・`summary`・
+`librarian`）、`backend` / `backend_kind` はその用途のプロファイル（詳細設計 §6.3）。
+レコードは用途を名指し、transcript の書き手がセッションの割り当てからプロファイルを
+足すので、両者が食い違うことはない。`compact`・`web_search`・`agentic_file_search` は
+main、`progress_review` は risk、`summarize_file`・`web_fetch`・`riskbook_learn` は
+summary で動く。nagent より前に書かれたレコードには 3 つとも無い。
 単価は SKU × リージョンで解決されるので、セッションヘッダにはモデルと
-並んでリージョンも記録される。
+並んでリージョンも記録される。ヘッダには `uses` もあり、開始時の用途ごとの
+`purpose`・`backend`・`backend_kind`・`model` を持つ。
 
 計算が依存する事実が 3 つ: thinking トークンは output とは**別の
 バケツ**であり（課金上は output 扱い）、`cached` は `prompt` への加算

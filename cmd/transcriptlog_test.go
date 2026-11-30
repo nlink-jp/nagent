@@ -38,7 +38,7 @@ func TestNilLoggerMethodValuePanics(t *testing.T) {
 
 func TestTranscriptLogPresentWrites(t *testing.T) {
 	dir := t.TempDir()
-	lg, err := openSessionLog(dir, "", t.TempDir(), "gemini-x", "global", "v0.0.0-test")
+	lg, err := openSessionLog(dir, "", t.TempDir(), "gemini-x", "global", "v0.0.0-test", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

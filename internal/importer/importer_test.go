@@ -179,7 +179,8 @@ func TestImportGemAgentCopiesEveryItem(t *testing.T) {
 	if cfg.Agent.MaxTurns != 30 || cfg.Approval.Tools["mcp__tor-exit-lookup__*"] != "always" ||
 		len(cfg.Approval.TrustedProjects) != 1 || len(cfg.Hooks.PreToolUse) != 1 ||
 		cfg.Hooks.PreToolUse[0].Command != `echo "quoted" \ back` ||
-		!cfg.Telemetry.Enabled || cfg.Telemetry.Backend != "otlp-http" || cfg.Telemetry.Endpoint != "localhost:4318" {
+		!cfg.Telemetry.OTLP.Enabled || cfg.Telemetry.OTLP.Protocol != "http" || cfg.Telemetry.OTLP.Endpoint != "localhost:4318" ||
+		cfg.Telemetry.CloudLogging.Enabled || !cfg.Telemetry.Local.Enabled {
 		t.Errorf("a section did not carry over: %+v", cfg)
 	}
 	if info, _ := os.Stat(cfgPath); info.Mode().Perm() != 0o600 {
@@ -240,7 +241,7 @@ func TestImportGemAgentCopiesEveryItem(t *testing.T) {
 	if strings.Contains(out, w.home) {
 		t.Errorf("the list names the home directory instead of ~:\n%s", out)
 	}
-	for _, want := range []string{"[gcp].project → [backend.gemini].project", "[model].risk_thinking → [model.risk].thinking", "[telemetry] carried as written", "not imported: transcripts"} {
+	for _, want := range []string{"[gcp].project → [backend.gemini].project", "[model].risk_thinking → [model.risk].thinking", `[telemetry] backend = "otlp-http" → [telemetry.otlp]`, "an audit log on this machine", "not imported: transcripts"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q:\n%s", want, out)
 		}
@@ -641,5 +642,25 @@ func TestAConfigChangedAfterThePlanIsLeftAlone(t *testing.T) {
 	}
 	if read(t, cfgPath) != edited {
 		t.Error("the edited file was appended to")
+	}
+}
+
+// gem-agent's telemetry on Cloud Logging becomes [telemetry.cloud_logging],
+// its project following main's profile as it followed [gcp] (design §4.2).
+func TestImportGemAgentCloudLoggingTelemetry(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	put(t, filepath.Join(from.Config, "config.toml"), "[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\n\n[telemetry]\nenabled = true\nendpoint = \"x:1\"\n")
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	apply(t, p)
+	cfg, err := config.Load(filepath.Join(w.to.Config, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl := cfg.Telemetry.CloudLogging; !cl.Enabled || cl.Project != "" || cl.ResolvedProject != "p" || cfg.Telemetry.OTLP.Enabled {
+		t.Errorf("telemetry = %+v", cfg.Telemetry)
+	}
+	if out := rendered(p, false); !strings.Contains(out, "[telemetry].endpoint not carried: it is for an otlp backend") {
+		t.Errorf("the dropped key is not listed:\n%s", out)
 	}
 }

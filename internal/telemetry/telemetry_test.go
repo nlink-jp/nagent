@@ -56,12 +56,12 @@ func attrsOf(rec sdklog.Record) map[string]string {
 // call sites never branch (gem-agent ADR-0035 §4).
 func TestNopSinkIsSafe(t *testing.T) {
 	var s *Sink
-	s.SessionStart("m", true, false, 0)
+	s.SessionStart("m", true, false, 0, nil)
 	s.SessionEnd()
 	s.TurnEnd(1, time.Second, "ok")
 	s.ToolCall("t", true, "d", "why", time.Second, "ok", "")
 	s.Approval("t", "approved", "gate", false, "", "")
-	s.Usage(1, 2, 3, 4, 0, 10)
+	s.Usage("main", "gemini", "vertex", 1, 2, 3, 4, 0, 10)
 	s.Compaction(1, 2)
 	s.MediaUpload(1, "gs://x")
 	s.Shutdown()
@@ -127,12 +127,12 @@ func TestOTLPHTTPWireFormat(t *testing.T) {
 
 	endpoint := strings.TrimPrefix(srv.URL, "http://")
 	sink, err := New(context.Background(), Config{
-		Enabled: true, Backend: "otlp-http", Endpoint: endpoint, Insecure: true,
-	}, "", "v-test", "sess-1", "/proj", nil)
+		OTLP: OTLPConfig{Enabled: true, Protocol: "http", Endpoint: endpoint, Insecure: true},
+	}, Resource{Version: "v-test", ProjectDir: "/proj"}, "sess-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink.SessionStart("gemini-test", true, false, 2)
+	sink.SessionStart("gemini-test", true, false, 2, nil)
 	sink.Shutdown()
 
 	select {
@@ -225,14 +225,14 @@ func TestHeadersRideTheWire(t *testing.T) {
 	_ = os.WriteFile(path, []byte(`{"Authorization":"Bearer file-token"}`), 0o600)
 
 	sink, err := New(context.Background(), Config{
-		Enabled: true, Backend: "otlp-http",
-		Endpoint: strings.TrimPrefix(srv.URL, "http://"), Insecure: true,
-		HeadersFile: path,
-	}, "", "v", "s", "/p", nil)
+		OTLP: OTLPConfig{Enabled: true, Protocol: "http",
+			Endpoint: strings.TrimPrefix(srv.URL, "http://"), Insecure: true,
+			HeadersFile: path},
+	}, Resource{Version: "v", ProjectDir: "/p"}, "s", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink.SessionStart("m", true, false, 0)
+	sink.SessionStart("m", true, false, 0, nil)
 	sink.Shutdown()
 	select {
 	case auth := <-gotAuth:
@@ -249,7 +249,7 @@ func TestHeadersRideTheWire(t *testing.T) {
 // Cloud Logging uses the same four-term arithmetic as a local one.
 func TestUsageEventCarriesEveryBucket(t *testing.T) {
 	s, rec := recordingSink(t)
-	s.Usage(1200, 900, 40, 0, 7000, 9140)
+	s.Usage("risk", "local", "openai", 1200, 900, 40, 0, 7000, 9140)
 	if len(rec.recs) != 1 {
 		t.Fatalf("records = %d, want 1", len(rec.recs))
 	}
@@ -257,6 +257,7 @@ func TestUsageEventCarriesEveryBucket(t *testing.T) {
 	want := map[string]string{
 		"prompt_tokens": "1200", "output_tokens": "900", "thought_tokens": "40",
 		"cached_tokens": "0", "tool_prompt_tokens": "7000", "total_tokens": "9140",
+		"purpose": "risk", "backend": "local", "backend_kind": "openai",
 	}
 	for k, v := range want {
 		if attrs[k] != v {
@@ -275,5 +276,29 @@ func TestWarnOnceHandlerHandsTheFirstFailureToWarn(t *testing.T) {
 	h(errors.New("again"))
 	if len(got) != 1 || got[0] != "telemetry export failing (reported once): dial tcp: connection refused" {
 		t.Fatalf("warned %q", got)
+	}
+}
+
+// session.start names each use (design §6.3) beside main's model as
+// gem-agent wrote it; import.done carries counts and nothing else.
+func TestSessionStartNamesEachUseAndImportDoneCounts(t *testing.T) {
+	s, rec := recordingSink(t)
+	s.SessionStart("m", true, false, 0, []Use{
+		{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Model: "m", Thinking: "high"},
+		{Purpose: "risk", Backend: "local", BackendKind: "openai", Model: "j", Thinking: "none"},
+	})
+	s.ImportDone("lagent", map[string]int{"copy": 3, "skip": 1})
+	if len(rec.recs) != 2 {
+		t.Fatalf("records = %d", len(rec.recs))
+	}
+	start := attrsOf(rec.recs[0])
+	for k, v := range map[string]string{"model": "m", "main.backend": "gemini", "main.thinking": "high", "risk.backend": "local", "risk.backend_kind": "openai", "risk.model": "j", "risk.thinking": "none"} {
+		if start[k] != v {
+			t.Errorf("%s = %q, want %q", k, start[k], v)
+		}
+	}
+	done := attrsOf(rec.recs[1])
+	if rec.recs[1].EventName() != "import.done" || done["from"] != "lagent" || done["copy"] != "3" || done["skip"] != "1" || len(done) != 3 {
+		t.Errorf("import.done = %v", done)
 	}
 }

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"os/exec"
 	"testing"
 	"time"
@@ -96,19 +97,19 @@ func TestWebToolsLeaveAccountingRecords(t *testing.T) {
 // which code path spent the tokens.
 func TestUsageRecordShapeIsShared(t *testing.T) {
 	log := &capturingLog{}
-	logUsage(log, session.UsageSummarizeFile, "light-model",
+	logUsage(log, session.UsageSummarizeFile, purposeSummary, "light-model",
 		llm.Usage{Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20})
 	recs := log.usage(t)
 	if len(recs) != 1 {
 		t.Fatalf("got %d records", len(recs))
 	}
-	want := session.UsageRecord{Source: session.UsageSummarizeFile, Model: "light-model",
+	want := session.UsageRecord{Source: session.UsageSummarizeFile, Purpose: "summary", Model: "light-model",
 		Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20}
 	if recs[0] != want {
 		t.Errorf("record = %+v, want %+v", recs[0], want)
 	}
 	// A call that spent nothing is not an accounting event.
-	logUsage(log, session.UsageWebSearch, "main-model", llm.Usage{})
+	logUsage(log, session.UsageWebSearch, backend.Main, "main-model", llm.Usage{})
 	if len(log.usage(t)) != 1 {
 		t.Error("a zero-token call wrote a record")
 	}

@@ -151,16 +151,24 @@ happen. `/usage` lives in memory and leaves with the process.
 
 Every model call therefore writes one `usage` record:
 
-    {"kind":"usage","data":{"source":"risk","model":"gemini-…",
+    {"kind":"usage","data":{"source":"risk","purpose":"risk","backend":"gemini",
+     "backend_kind":"vertex","model":"gemini-…",
      "prompt":4183,"output":42,"thoughts":81,"cached":0,"tool_prompt":0,
      "total":4306}}
 
 `source` is one of `main`, `risk`, `progress_review`, `compact`,
 `summarize_file`, `web_search`, `web_fetch`, `agentic_file_search`,
 `riskbook_learn`, `librarian` — sum by source, price by `model`, check against
-`total`. The session
-header records the region alongside the model, because prices are
-resolved per SKU per region.
+`total`. `purpose` is the use the call ran on (`main`, `risk`, `summary`,
+`librarian`) and `backend` / `backend_kind` that use's profile (design
+§6.3): the record names its purpose and the transcript writer adds the
+profile from the session's assignment, so the two cannot disagree.
+`compact`, `web_search` and `agentic_file_search` run on main;
+`progress_review` on risk; `summarize_file`, `web_fetch` and
+`riskbook_learn` on summary. Records written before nagent have none of
+the three. The session header records the region alongside the model,
+because prices are resolved per SKU per region, and `uses`: each use's
+`purpose`, `backend`, `backend_kind` and `model` as the session started.
 
 Three facts the arithmetic depends on: thinking tokens are a
 **separate bucket** from output (and bill as output), `cached` is a

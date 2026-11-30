@@ -53,7 +53,7 @@ func TestUsageReportStatement(t *testing.T) {
 	// tool's input (measured 953 of 1054).
 	tally.add("web_fetch", "light-model", 900, 60, 1091)
 
-	out := usageReport(ag, tally, "main-model", "judge-model")
+	out := usageReport(ag, tally, "main-model", "judge-model", 3)
 	for _, want := range []string{
 		"main loop (main-model):",
 		"rounds 2 · prompt 22.0k · output 500",
@@ -62,6 +62,7 @@ func TestUsageReportStatement(t *testing.T) {
 		"context now 12.0k of 1.0M window (1%)",
 		"summarize_file (light-model): 2 calls · prompt 1.0k · output 70\n",
 		"web_fetch (light-model): 1 calls · prompt 900 · output 60 · tool results 1.1k\n",
+		"audit log: 3 event(s) not written to the local log",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q:\n%s", want, out)
@@ -74,7 +75,7 @@ func TestUsageReportStatement(t *testing.T) {
 
 	// A fresh session is honest about having nothing to report.
 	fresh := agent.New(agent.Options{Backend: mb, Registry: reg, System: "s", MaxTurns: 5})
-	if out := usageReport(fresh, newUsageTally(), "m", "j"); !strings.Contains(out, "no requests yet") {
+	if out := usageReport(fresh, newUsageTally(), "m", "j", 0); !strings.Contains(out, "no requests yet") || strings.Contains(out, "audit log") {
 		t.Errorf("fresh report = %q", out)
 	}
 }

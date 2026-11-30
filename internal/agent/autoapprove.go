@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -375,7 +376,7 @@ func (a *Agent) evaluateRisk(ctx context.Context, tc llm.ToolCall, withContext b
 	a.stats.RiskOutput += resp.OutputTokens
 	a.mu.Unlock()
 	// …and on disk: the tally above dies with the process (gem-agent ADR-0057).
-	a.logUsageAs(session.UsageRisk, a.tierModel(), resp.Usage())
+	a.logUsageAs(session.UsageRisk, backend.Risk, a.tierModel(), resp.Usage())
 
 	var verdict riskVerdict
 	// Models wrap JSON in prose or fences often enough that a plain

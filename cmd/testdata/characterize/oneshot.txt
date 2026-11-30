@@ -1177,11 +1177,11 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
 
 === transcripts
 --- transcript 1
-{"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","location":"global"}}
+{"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","location":"global","uses":[{"purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main"},{"purpose":"risk","backend":"gemini","backend_kind":"vertex","model":"scripted-main"},{"purpose":"summary","backend":"gemini","backend_kind":"vertex","model":"scripted-main"},{"purpose":"librarian","backend":"gemini","backend_kind":"vertex","model":"scripted-main"}]}}
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"What do the notes say?"}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","tool_calls":[{"id":"call-1","name":"read_file","args":{"path":"notes.txt","purpose":"read the notes"}}]}}
 {"ts":"<TIME>","kind":"message","data":{"role":"tool","content":"first line\nsecond line\n","tool_name":"read_file","tool_call_id":"call-1"}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"The notes have two lines."}}

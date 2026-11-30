@@ -79,14 +79,22 @@ const (
 // tool_prompt is written always, zero included: a missing key marks a
 // pre-0066 record, which an aggregator must derive rather than trust.
 type UsageRecord struct {
-	Source     string `json:"source"`
-	Model      string `json:"model"`
-	Prompt     int    `json:"prompt"`
-	Output     int    `json:"output"`
-	Thoughts   int    `json:"thoughts"`
-	Cached     int    `json:"cached"`
-	ToolPrompt int    `json:"tool_prompt"`
-	Total      int    `json:"total"`
+	Source string `json:"source"`
+	// Purpose is the use the call ran on — main, risk, summary or
+	// librarian — and Backend and BackendKind that use's profile
+	// (design §6.3). The writer names the purpose; the Logger fills the
+	// profile from the assignment it was given, so the two cannot
+	// disagree. Absent in records written before nagent.
+	Purpose     string `json:"purpose,omitempty"`
+	Backend     string `json:"backend,omitempty"`
+	BackendKind string `json:"backend_kind,omitempty"`
+	Model       string `json:"model"`
+	Prompt      int    `json:"prompt"`
+	Output      int    `json:"output"`
+	Thoughts    int    `json:"thoughts"`
+	Cached      int    `json:"cached"`
+	ToolPrompt  int    `json:"tool_prompt"`
+	Total       int    `json:"total"`
 }
 
 // ShellContextPrefix opens the user-role message the agent injects when
@@ -118,6 +126,17 @@ type Header struct {
 	// Location is the Vertex region the session billed against —
 	// prices are resolved per SKU per region (gem-agent ADR-0057 §4).
 	Location string `json:"location,omitempty"`
+	// Uses is the assignment the session started with: each use's
+	// profile, its kind and its model (design §6.3).
+	Uses []UseRef `json:"uses,omitempty"`
+}
+
+// UseRef is one use's assignment as a transcript records it.
+type UseRef struct {
+	Purpose     string `json:"purpose"`
+	Backend     string `json:"backend"`
+	BackendKind string `json:"backend_kind"`
+	Model       string `json:"model,omitempty"`
 }
 
 // Compaction is the record written when history is compacted (gem-agent ADR-0006).
@@ -175,6 +194,20 @@ type Logger struct {
 	// resume (review round 4; Reopen makes the same repair across
 	// processes). The next write starts with the newline.
 	torn bool
+	// uses maps a purpose to its profile, so a usage record names the
+	// profile its purpose ran on (SetUses).
+	uses map[string]UseRef
+}
+
+// SetUses gives the logger the session's assignment: from then on a
+// usage record that names its purpose gets that use's profile and kind.
+func (l *Logger) SetUses(uses []UseRef) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.uses = map[string]UseRef{}
+	for _, u := range uses {
+		l.uses[u.Purpose] = u
+	}
 }
 
 // DefaultDir returns the state location for session logs — under the
@@ -339,6 +372,12 @@ func (l *Logger) ID() string { return l.id }
 func (l *Logger) Log(kind string, data any) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if u, ok := data.(UsageRecord); ok && u.Purpose != "" && u.Backend == "" {
+		if ref, ok := l.uses[u.Purpose]; ok {
+			u.Backend, u.BackendKind = ref.Backend, ref.BackendKind
+			data = u
+		}
+	}
 	line, err := json.Marshal(Record{Time: time.Now(), Kind: kind, Data: data})
 	if err != nil {
 		return fmt.Errorf("marshal session record: %w", err)

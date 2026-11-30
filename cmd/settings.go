@@ -234,17 +234,31 @@ func (s *settingsStore) data() tui.SettingsData {
 		"on-request declares an MCP tool only once loaded (find_tools, mcp_load, preload, /mcp load); restart to change")
 	ro("limits", "mcp.preload", preloadLabel(s.cfg.MCP.Preload), "mcp.preload",
 		"servers advertised from the start under on-request")
-	ro("telemetry", "telemetry.enabled", strconv.FormatBool(s.cfg.Telemetry.Enabled), "telemetry.enabled",
-		"audit events to Cloud Logging or an OTLP collector; applies at next start")
-	if s.cfg.Telemetry.Enabled {
-		ro("telemetry", "telemetry.backend", s.cfg.Telemetry.Backend, "telemetry.backend", "")
-		if s.cfg.Telemetry.Backend != "gcp" && s.cfg.Telemetry.Backend != "" {
-			ro("telemetry", "telemetry.endpoint", s.cfg.Telemetry.Endpoint, "telemetry.endpoint", "")
-			ro("telemetry", "telemetry.insecure", strconv.FormatBool(s.cfg.Telemetry.Insecure), "telemetry.insecure", "")
-			if s.cfg.Telemetry.HeadersFile != "" {
-				ro("telemetry", "telemetry.headers_file", s.cfg.Telemetry.HeadersFile, "telemetry.headers_file", "")
-			}
+	// The three destinations (design §6.1), each with what it needs
+	// shown only while it is on; all apply at the next start.
+	tl := s.cfg.Telemetry
+	ro("telemetry", "telemetry.local.enabled", strconv.FormatBool(tl.Local.Enabled), "telemetry.local.enabled",
+		"audit events as JSON lines under ~/.local/state/nagent/telemetry/; applies at next start")
+	if tl.Local.Enabled {
+		ro("telemetry", "telemetry.local.max_file_bytes", strconv.FormatInt(tl.Local.MaxFileBytes, 10), "telemetry.local.max_file_bytes", "one day's file; past it the day's events are dropped and counted")
+		ro("telemetry", "telemetry.local.retain_days", strconv.Itoa(tl.Local.RetainDays), "telemetry.local.retain_days", "older files are removed at startup")
+	}
+	ro("telemetry", "telemetry.otlp.enabled", strconv.FormatBool(tl.OTLP.Enabled), "telemetry.otlp.enabled",
+		"audit events to an OTLP collector; applies at next start")
+	if tl.OTLP.Enabled {
+		ro("telemetry", "telemetry.otlp.protocol", tl.OTLP.Protocol, "telemetry.otlp.protocol", "")
+		ro("telemetry", "telemetry.otlp.endpoint", tl.OTLP.Endpoint, "telemetry.otlp.endpoint", "")
+		ro("telemetry", "telemetry.otlp.insecure", strconv.FormatBool(tl.OTLP.Insecure), "telemetry.otlp.insecure", "")
+		if tl.OTLP.HeadersFile != "" {
+			ro("telemetry", "telemetry.otlp.headers_file", tl.OTLP.HeadersFile, "telemetry.otlp.headers_file", "")
 		}
+	}
+	ro("telemetry", "telemetry.cloud_logging.enabled", strconv.FormatBool(tl.CloudLogging.Enabled), "telemetry.cloud_logging.enabled",
+		"audit events to Cloud Logging; applies at next start")
+	if tl.CloudLogging.Enabled {
+		// The project in use, whether written or found from the profiles.
+		ro("telemetry", "telemetry.cloud_logging.project", tl.CloudLogging.ResolvedProject, "telemetry.cloud_logging.project",
+			"unwritten: main's vertex profile's project, or the one vertex profile's")
 	}
 	// Read-only by design (gem-agent ADR-0029 §1): the chrome is built with the
 	// resolved language at startup; a live switch would bisect the

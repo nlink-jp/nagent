@@ -22,7 +22,7 @@ func TestRestartSwapsTheProviderUnderEveryHolder(t *testing.T) {
 	if _, subProvider := sub.current(); subProvider != after {
 		t.Fatal("a Sub created before Restart still points at the old provider")
 	}
-	sink.SessionStart("m", true, false, 0)
+	sink.SessionStart("m", true, false, 0, nil)
 	sub.ToolCall("read_file", false, "x", "why", 0, "ok", "")
 	events := rec.Events()
 	if len(events) != 2 {

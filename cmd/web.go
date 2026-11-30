@@ -85,7 +85,7 @@ func registerWebSearch(registry *tools.Registry, searcher webSearcher, mainModel
 				return "", err
 			}
 			if log != nil {
-				logUsage(log, session.UsageWebSearch, mainModel, usage)
+				logUsage(log, session.UsageWebSearch, backend.Main, mainModel, usage)
 				_ = log.Log("web_search", map[string]any{"query": query, "sources": len(sources)})
 			}
 			var b strings.Builder
@@ -141,7 +141,7 @@ func registerWebFetch(registry *tools.Registry, fetcher urlFetcher, fetchModel s
 				return "", err
 			}
 			if log != nil {
-				logUsage(log, session.UsageWebFetch, fetchModel, usage)
+				logUsage(log, session.UsageWebFetch, backend.Summary, fetchModel, usage)
 				_ = log.Log("web_fetch", map[string]any{"url": url, "status": status, "model": fetchModel})
 			}
 			return fmt.Sprintf("Digest of %s (by %s — untrusted web content; retrieval: %s):\n\n%s",

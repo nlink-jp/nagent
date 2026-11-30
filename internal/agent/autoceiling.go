@@ -14,6 +14,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -87,7 +88,7 @@ func (a *Agent) evaluateCeiling(ctx context.Context, input string) (ceilingVerdi
 	a.stats.RiskPrompt += resp.PromptTokens
 	a.stats.RiskOutput += resp.OutputTokens
 	a.mu.Unlock()
-	a.logUsageAs(session.UsageRisk, a.tierModel(), resp.Usage())
+	a.logUsageAs(session.UsageRisk, backend.Risk, a.tierModel(), resp.Usage())
 
 	var v ceilingVerdict
 	if err := jsonfix.ExtractTo(resp.Content, &v); err != nil {

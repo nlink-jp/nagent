@@ -96,6 +96,17 @@ All notable changes to this project are documented here. The format follows
   only them: `roles/storage.objectCreator` and `roles/storage.objectViewer`
   on the bucket, `roles/serviceusage.serviceUsageConsumer` on the project.
   Vertex reads the object with its own service agent.
+- Audit events go to up to three destinations at once, each in its own
+  table (design §6): `[telemetry.local]`, on by default, writes one JSON line
+  per event to `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl` (owner-only,
+  a day's file capped, old days removed at startup, never waiting on the
+  session — what it drops is counted in `/usage` and a `telemetry.dropped`
+  event); `[telemetry.otlp]` and `[telemetry.cloud_logging]` replace
+  gem-agent's one-destination `[telemetry]`, which is refused with the tables
+  to write and converted by `nagent import gem-agent`. `session.start` names
+  each use's profile, kind, model and thinking; `model.usage`, the
+  transcript's `usage` records and its header name the use and profile;
+  `import.done` records an import as counts.
 
 ### Security
 

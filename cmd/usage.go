@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 	"sync"
 
@@ -65,22 +66,33 @@ type recordFunc func(kind string, data any)
 
 func (f recordFunc) Log(kind string, data any) error { f(kind, data); return nil }
 
+// The purposes a usage record names, for the files where a parameter
+// called backend hides the package.
+const (
+	purposeSummary   = backend.Summary
+	purposeLibrarian = backend.Librarian
+)
+
 // logUsage writes one accounting record for a side call (gem-agent ADR-0057).
 // Same shape and same kind as the agent's own: an aggregator reads one
 // record type, sums by source, and prices by model.
-func logUsage(log sessionLogger, source, model string, u llm.Usage) {
+//
+// purpose is the use the call ran on (design §6.3): the transcript's
+// logger adds that use's profile.
+func logUsage(log sessionLogger, source string, purpose backend.Purpose, model string, u llm.Usage) {
 	if log == nil || u.Empty() {
 		return
 	}
 	_ = log.Log(session.KindUsage, session.UsageRecord{
-		Source: source, Model: model,
+		Source: source, Purpose: string(purpose), Model: model,
 		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
 		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
 	})
 }
 
-// usageReport renders the /usage statement.
-func usageReport(ag *agent.Agent, tally *usageTally, mainModel, riskModel string) string {
+// usageReport renders the /usage statement. dropped is what the local
+// audit log dropped in this process (design §6.2), -1 when it is off.
+func usageReport(ag *agent.Agent, tally *usageTally, mainModel, riskModel string, dropped int64) string {
 	s := ag.Usage()
 	var b strings.Builder
 
@@ -124,6 +136,9 @@ func usageReport(ag *agent.Agent, tally *usageTally, mainModel, riskModel string
 	}
 	tally.mu.Unlock()
 
+	if dropped > 0 {
+		fmt.Fprintf(&b, "audit log: %d event(s) not written to the local log (its queue or the day's file was full)\n", dropped)
+	}
 	return b.String()
 }
 

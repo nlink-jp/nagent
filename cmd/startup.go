@@ -351,7 +351,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 	if sess.sessionDirErr != nil {
 		fmt.Fprintf(sess.stderr, "warning: session log disabled: %v\n", sess.sessionDirErr)
 	} else {
-		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version)
+		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses))
 		switch {
 		case err != nil && resumedID != "":
 			return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)
@@ -633,40 +633,41 @@ func loadProject(sess *liveSession, cmd *cobra.Command, cl *cleanups, fl runFlag
 
 func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSettings) (models, error) {
 	var err error
-	// --- telemetry: audit events to the operator's collector (gem-agent ADR-0035) ---
-	// Default off. Failures never hurt the session: creation errors
-	// warn and fall back to the no-op sink.
+	// --- telemetry: audit events (gem-agent ADR-0035, design §6) ---
+	// The local log is on by default; the outside destinations are off.
+	// Failures never hurt the session: creation errors warn and fall
+	// back to the no-op sink.
 	sess.sink = telemetry.Nop()
 	// Where operator-facing output goes (gem-agent ADR-0124 §2.4): the TUI while
 	// prog runs, stderr before, after and without one. Built here, ahead
 	// of the telemetry exporter, whose warnings it routes; the plain
 	// REPL's answer reader joins it with stdin (assembleSession).
 	sess.surf = &surface{w: sess.stderr, term: cmd.ErrOrStderr(), msgs: sess.msgs, oneShot: rs.oneShot}
-	if sess.cfg.Telemetry.Enabled {
-		if s, err := telemetry.New(sess.ctx, telemetry.Config{
-			Enabled: true, Backend: sess.cfg.Telemetry.Backend,
-			Endpoint: sess.cfg.Telemetry.Endpoint, Insecure: sess.cfg.Telemetry.Insecure,
-			HeadersFile: sess.cfg.Telemetry.HeadersFile,
-		}, sess.cfg.Uses.Main.Profile.Project, cmd.Root().Version, sess.sessionID, sess.projectDir, sess.surf.backgroundWarning); err != nil {
-			fmt.Fprintf(sess.stderr, "warning: telemetry disabled: %v\n", err)
-		} else {
-			sess.sink = s
-			cl.push("flush telemetry", func() {
-				// The flush is bounded (3s) but was silent, and a
-				// silent wait after the last Ctrl+C reads as a hang
-				// (gem-agent ADR-0065 §4). One-shot mode stays quiet for
-				// pipelines, like the exit receipt.
-				if !rs.oneShot {
-					fmt.Fprintln(cmd.ErrOrStderr(), sess.msgs.ExitFlushing)
-				}
-				sess.sink.Shutdown()
-			})
-		}
+	if tcfg, err := telemetryConfig(sess.cfg); err != nil {
+		fmt.Fprintf(sess.stderr, "warning: telemetry disabled: %v\n", err)
+	} else if s, err := telemetry.New(sess.ctx, tcfg, telemetry.Resource{
+		Version: cmd.Root().Version, ProjectDir: sess.projectDir,
+		Profile: sess.cfg.Uses.Main.Profile.Name, BackendKind: string(sess.cfg.Uses.Main.Profile.Kind),
+	}, sess.sessionID, sess.surf.backgroundWarning); err != nil {
+		fmt.Fprintf(sess.stderr, "warning: telemetry disabled: %v\n", err)
+	} else if s != nil {
+		sess.sink = s
+		cl.push("flush telemetry", func() {
+			// The flush is bounded (3s) but was silent, and a silent
+			// wait after the last Ctrl+C reads as a hang
+			// (gem-agent ADR-0065 §4). One-shot mode stays quiet for
+			// pipelines, like the exit receipt; a local log alone
+			// flushes at once.
+			if !rs.oneShot && sess.sink.Remote() {
+				fmt.Fprintln(cmd.ErrOrStderr(), sess.msgs.ExitFlushing)
+			}
+			sess.sink.Shutdown()
+		})
 	}
 	// The effective auto state, not the raw config field: one-shot mode
 	// disarms auto-approve, and an audit event claiming it was armed in
 	// a run where it never could be is a false record (gem-agent ADR-0053 §4).
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), telemetryUses(sess.cfg.Uses))
 	cl.push("end the telemetry session", sess.sink.SessionEnd) // last-first: runs before Shutdown's flush
 
 	// --- LLM backend ---
@@ -960,6 +961,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		imagesOnly:  sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
 		emptyReasks: openaiEmptyReasks(sess.cfg.Uses.Main.Profile.Kind),
 		modelName:   sess.cfg.Uses.Main.Model,
+		mainUse:     sess.cfg.Uses.Main,
 		riskBackend: md.riskBackend,
 		riskModel:   md.riskModel,
 		log:         md.sideLog,
@@ -1127,7 +1129,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		PreToolHook: preToolHook,
 		PromptHook:  promptHook,
 		OnUsage: func(u llm.Usage) {
-			sess.sink.Usage(u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
+			sess.sink.Usage(string(backend.Main), sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind), u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
 			sess.surf.usage(u)
 		},
 		AutoCompact:  sess.cfg.Agent.AutoCompact,

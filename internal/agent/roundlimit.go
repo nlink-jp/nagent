@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -127,7 +128,7 @@ func (a *Agent) evaluateProgress(ctx context.Context) (progressVerdict, error) {
 	a.stats.RiskPrompt += resp.PromptTokens
 	a.stats.RiskOutput += resp.OutputTokens
 	a.mu.Unlock()
-	a.logUsageAs(session.UsageProgress, a.tierModel(), resp.Usage())
+	a.logUsageAs(session.UsageProgress, backend.Risk, a.tierModel(), resp.Usage())
 
 	var v progressVerdict
 	if err := jsonfix.ExtractTo(resp.Content, &v); err != nil {

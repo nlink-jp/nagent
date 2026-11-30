@@ -126,6 +126,16 @@ type Plan struct {
 
 func (p *Plan) add(it Item) { p.Items = append(p.Items, it) }
 
+// Counts is how many items of each kind the plan has — what the
+// import.done event records, never the items (design §6.3).
+func (p *Plan) Counts() map[string]int {
+	out := map[string]int{}
+	for _, it := range p.Items {
+		out[string(it.Kind)]++
+	}
+	return out
+}
+
 // Writes counts the items that write.
 func (p *Plan) Writes() int {
 	n := 0

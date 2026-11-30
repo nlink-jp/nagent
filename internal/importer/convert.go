@@ -22,6 +22,9 @@ type conversion struct {
 	doc     map[string]any
 	profile map[string]any // the [backend.<name>] table alone
 	lines   []string
+	// telemetryDone is set when [telemetry] was converted rather than
+	// carried as written.
+	telemetryDone bool
 }
 
 func (c *conversion) say(format string, a ...any) {
@@ -129,7 +132,53 @@ func (c *conversion) gemAgent() {
 		}
 		delete(c.doc, "model")
 	}
+	c.telemetry()
 	c.place(name, be, main, uses)
+}
+
+// telemetry maps gem-agent's one-destination [telemetry] to the table of
+// the destination it chose (design §4.2, §6.1): backend = "gcp" (or none)
+// is [telemetry.cloud_logging], whose project then follows main's
+// profile as gem-agent's followed [gcp]; an otlp backend is
+// [telemetry.otlp] with its protocol.
+func (c *conversion) telemetry() {
+	t, ok := table(c.doc, "telemetry")
+	if !ok {
+		return
+	}
+	out := map[string]any{}
+	enabled, _ := t["enabled"].(bool)
+	be, _ := t["backend"].(string)
+	switch be {
+	case "", "gcp":
+		out["cloud_logging"] = map[string]any{"enabled": enabled}
+		c.say("[telemetry] backend = \"gcp\" → [telemetry.cloud_logging].enabled = %v (the project follows main's profile, as it followed [gcp])", enabled)
+		for _, k := range []string{"endpoint", "insecure", "headers_file"} {
+			if _, ok := t[k]; ok {
+				c.say("[telemetry].%s not carried: it is for an otlp backend", k)
+			}
+		}
+	case "otlp-grpc", "otlp-http":
+		o := map[string]any{"enabled": enabled, "protocol": strings.TrimPrefix(be, "otlp-")}
+		for _, k := range []string{"endpoint", "insecure", "headers_file"} {
+			if v, ok := t[k]; ok {
+				o[k] = v
+			}
+		}
+		out["otlp"] = o
+		c.say("[telemetry] backend = %s → [telemetry.otlp] (enabled = %v, protocol = %s)", quote(be), enabled, quote(o["protocol"].(string)))
+	default:
+		c.say("[telemetry].backend = %s not carried: gem-agent took gcp, otlp-grpc or otlp-http", quote(be))
+	}
+	for k := range t {
+		switch k {
+		case "enabled", "backend", "endpoint", "insecure", "headers_file":
+		default:
+			c.say("[telemetry].%s not carried: nagent has no such key", k)
+		}
+	}
+	c.doc["telemetry"] = out
+	c.telemetryDone = true
 }
 
 // lagent maps [llm] and [model] to [backend.local] and main and risk,
@@ -245,11 +294,15 @@ func (c *conversion) place(name string, be, main map[string]any, uses map[string
 		}
 	}
 	for _, k := range sortedKeys(c.doc) {
-		switch k {
-		case "backend", "model":
+		switch {
+		case k == "backend", k == "model", k == "telemetry" && c.telemetryDone:
 		default:
 			c.say("[%s] carried as written", k)
 		}
+	}
+	// The local log is new in nagent and on by default (design §6.2).
+	if l, _ := table(c.doc, "telemetry"); l == nil || l["local"] == nil {
+		c.say("nagent also keeps an audit log on this machine (~/.local/state/nagent/telemetry/, on by default); [telemetry.local] enabled = false turns it off")
 	}
 }
 

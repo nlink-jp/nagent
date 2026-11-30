@@ -1,10 +1,16 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/session"
+	"github.com/nlink-jp/nagent/internal/telemetry"
 
 	"github.com/nlink-jp/nagent/internal/importer"
 	"github.com/nlink-jp/nagent/internal/statedir"
@@ -87,9 +93,42 @@ func runPlan(plan *importer.Plan, dryRun bool, out io.Writer) error {
 	if dryRun {
 		return nil
 	}
-	if err := plan.Apply(); err != nil {
+	err := plan.Apply()
+	counts := plan.Counts()
+	if err != nil {
+		counts["failed"] = 1
+	}
+	recordImport(plan.Title, counts)
+	if err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "done: %d item(s) written\n", plan.Writes())
 	return nil
+}
+
+// recordImport writes the import.done event (design §6.3): to the
+// destinations nagent's config enables, or, when that config does not
+// load — the import may just have written it, or not yet — to the local
+// log alone, which is on by default. A telemetry failure is not the
+// import's.
+func recordImport(title string, counts map[string]int) {
+	tcfg, loaded := telemetry.Config{}, false
+	if path, err := config.DefaultPath(); err == nil {
+		if cfg, err := config.Load(path); err == nil {
+			if c, err := telemetryConfig(cfg); err == nil {
+				tcfg, loaded = c, true
+			}
+		}
+	}
+	if !loaded {
+		if root, err := statedir.Root(); err == nil {
+			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: 16 << 20, RetainDays: 30}
+		}
+	}
+	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: rootCmd.Version}, session.NewID(), func(string) {})
+	if err != nil || sink == nil {
+		return
+	}
+	sink.ImportDone(strings.TrimPrefix(title, "nagent import "), counts)
+	sink.Shutdown()
 }
