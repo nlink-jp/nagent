@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -20,8 +21,10 @@ var sessionsCmd = &cobra.Command{
 	Use:   "sessions",
 	Short: "List resumable sessions for this project",
 	Long: `List the recorded sessions for the current project, newest first.
+A one-shot (-p) run is marked [-p], a worker run [worker].
 
-Resume one with --resume <id>, or the most recent with --continue.
+Resume one with --resume <id>, or the most recent interactive one with
+--continue (it passes over [-p] and [worker] sessions).
 Sessions from other project directories are not listed: a session
 resumes only into the directory it was recorded in.`,
 	Args:         cobra.NoArgs,
@@ -50,6 +53,15 @@ func runSessions(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The worker's children, kept apart (design §13.4), are listed too,
+	// marked; resume reaches them by id.
+	worker, wmore, err := session.ListWorker(dir, projectDir)
+	if err != nil {
+		return err
+	}
+	metas = append(metas, worker...)
+	more = more || wmore
+	sort.Slice(metas, func(i, j int) bool { return metas[i].LastActive.After(metas[j].LastActive) })
 	out := cmd.OutOrStdout()
 	if more {
 		fmt.Fprintf(cmd.ErrOrStderr(), "note: more than %d session files — the listing is cut; --resume takes a full id\n", session.ListCap)
@@ -73,7 +85,7 @@ func writeSessions(out io.Writer, metas []session.Meta, showProject bool) {
 	for _, m := range metas {
 		// The id no longer carries the start time (gem-agent ADR-0071 §1): the
 		// listing shows both, the id shortened to what resume accepts.
-		row := []string{session.Short(m.ID), m.Started.Local().Format("2006-01-02 15:04"), ago(m.LastActive), humanBytes(m.Size), m.Header.Model}
+		row := []string{session.Short(m.ID) + originMark(m.Header.Origin), m.Started.Local().Format("2006-01-02 15:04"), ago(m.LastActive), humanBytes(m.Size), m.Header.Model}
 		if showProject {
 			row = append(row, abbreviateHome(m.Header.Project))
 		}
@@ -81,7 +93,19 @@ func writeSessions(out io.Writer, metas []session.Meta, showProject bool) {
 		fmt.Fprintln(tw, strings.Join(row, "\t"))
 	}
 	_ = tw.Flush()
-	fmt.Fprintln(out, "\nresume with:  nagent --resume <id or its first characters>   (or --continue for the most recent)")
+	fmt.Fprintln(out, "\nresume with:  nagent --resume <id or its first characters>   (or --continue for the most recent interactive one)")
+}
+
+// originMark is the listing's mark for a session that did not start
+// interactively (design §13.3): --continue passes it over.
+func originMark(origin string) string {
+	switch origin {
+	case session.OriginOneShot:
+		return " [-p]"
+	case session.OriginWorker:
+		return " [worker]"
+	}
+	return ""
 }
 
 // resolveResume finds the session --continue / --resume names and loads
@@ -94,17 +118,22 @@ func writeSessions(out io.Writer, metas []session.Meta, showProject bool) {
 func resolveResume(dir, projectDir, model, id string) (session.Meta, error) {
 	var meta session.Meta
 	if id == "" {
-		latest, ok, more, err := session.Latest(dir, projectDir)
+		latest, ok, more, others, err := session.Latest(dir, projectDir)
 		if err != nil {
 			return meta, err
 		}
-		if !ok {
-			return meta, fmt.Errorf("no previous session recorded for %s — start one without --continue", projectDir)
-		}
 		if more {
 			// The newest of a cut listing is not the latest session
-			// (review A-04): name one instead of guessing.
+			// (review A-04): name one instead of guessing. Checked
+			// before "not found", which a cut listing would otherwise
+			// be blamed on (design §13.3).
 			return meta, fmt.Errorf("more than %d session files — --continue cannot tell which is latest; pass --resume <id>", session.ListCap)
+		}
+		if !ok {
+			if others {
+				return meta, fmt.Errorf("no previous interactive session recorded for %s — --continue does not resume one-shot (-p) or worker sessions; `nagent sessions` lists them, and --resume <id> opens one", projectDir)
+			}
+			return meta, fmt.Errorf("no previous session recorded for %s — start one without --continue", projectDir)
 		}
 		meta = latest
 	} else {
@@ -162,7 +191,7 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 // adds each use's profile to the usage records that name it (design §6.3).
 //
 // onUsage, when set, sees every usage record the logger writes.
-func openSessionLog(dir, resumeID, projectDir, model, location, version string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
+func openSessionLog(dir, resumeID, projectDir, model, location, version, origin string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
 	if resumeID != "" {
 		lg, err := session.Reopen(dir, projectDir, resumeID)
 		if err != nil {
@@ -172,10 +201,20 @@ func openSessionLog(dir, resumeID, projectDir, model, location, version string, 
 		lg.SetUsageHook(onUsage)
 		// Best-effort marker: a transcript that shows where a resume
 		// happened is far easier to read back than one that does not.
-		_ = lg.Log(session.KindResumed, map[string]string{"version": version})
+		// The header keeps the origin of the run that began it; the
+		// marker names the resuming run's (design §13.2).
+		resumedBy := origin
+		if resumedBy == "" {
+			resumedBy = "interactive"
+		}
+		_ = lg.Log(session.KindResumed, map[string]string{"version": version, "origin": resumedBy})
 		return lg, nil
 	}
-	lg, err := session.Open(dir, projectDir)
+	open := session.Open
+	if origin == session.OriginWorker {
+		open = session.OpenWorker
+	}
+	lg, err := open(dir, projectDir)
 	if err != nil {
 		return nil, err
 	}
@@ -188,9 +227,17 @@ func openSessionLog(dir, resumeID, projectDir, model, location, version string, 
 		Project:  projectDir,
 		Location: location,
 		Uses:     uses,
+		Origin:   origin,
 	}); err != nil {
 		_ = lg.Close()
 		return nil, err
+	}
+	if origin == session.OriginWorker {
+		// The worker's transcripts are kept 90 days (design §13.4); each
+		// child sweeps its project's on the way in. Best effort: a
+		// failed sweep is retried by the next child. The transcript just
+		// opened is new and held, so it is never one of them.
+		_, _ = session.PruneWorker(dir, projectDir, session.WorkerKeep, time.Now())
 	}
 	return lg, nil
 }

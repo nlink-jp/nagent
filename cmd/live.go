@@ -471,7 +471,9 @@ func (sess *liveSession) clear() string {
 		sess.sessionStartHooks("clear")
 		return render()
 	}
-	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses), sess.usageEvent)
+	// /clear reaches only the TUI and the plain REPL: what it opens is
+	// interactive, whatever session it left (design §13.2).
+	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, "", sessionUses(sess.cfg.Uses), sess.usageEvent)
 	if err != nil {
 		sess.ag.Reset()
 		sess.dates = sessionDates{Start: time.Now()}

@@ -129,7 +129,24 @@ type Header struct {
 	// Uses is the assignment the session started with: each use's
 	// profile, its kind and its model (design §6.3).
 	Uses []UseRef `json:"uses,omitempty"`
+	// Origin is where the session came from (design §13.2): absent for
+	// an interactive session — and for every transcript written before
+	// v0.3.3 — OriginOneShot for a -p start, OriginWorker for a child the
+	// worker started. It belongs to the run that began the transcript;
+	// a resume does not change it.
+	Origin string `json:"origin,omitempty"`
 }
+
+// The origins a header may name (design §13.2).
+const (
+	OriginOneShot = "one-shot"
+	OriginWorker  = "worker"
+)
+
+// WorkerSubdir is the directory, inside a project's session directory,
+// that holds the transcripts of the worker's children (design §13.4):
+// out of --continue and out of the project's listing and its cap.
+const WorkerSubdir = "worker"
 
 // UseRef is one use's assignment as a transcript records it.
 type UseRef struct {
@@ -290,11 +307,30 @@ func Short(id string) string {
 // two projects escaping to the same name — refuses loudly rather than
 // mixing their transcripts.
 func Open(dir, projectDir string) (*Logger, error) {
+	return openIn(dir, projectDir, false)
+}
+
+// OpenWorker is Open for a child the worker started: its transcript goes
+// in the project's WorkerSubdir (design §13.4).
+func OpenWorker(dir, projectDir string) (*Logger, error) {
+	return openIn(dir, projectDir, true)
+}
+
+func openIn(dir, projectDir string, worker bool) (*Logger, error) {
 	sub := projectSubdir(dir, projectDir)
 	if err := statedir.EnsureProjectDir(sub, projectDir); err != nil {
 		return nil, err
 	}
 	dir = sub
+	if worker {
+		dir = filepath.Join(sub, WorkerSubdir)
+		if err := os.Mkdir(dir, 0o700); err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+		if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory", dir)
+		}
+	}
 	// O_EXCL prevents two sessions from silently sharing one file; a
 	// UUID collision is not expected, but the loop stays honest.
 	for i := 0; i < 3; i++ {
@@ -722,6 +758,7 @@ func FindByPrefix(dir, projectDir, typed string) (Meta, error) {
 		}
 	}
 	add(projectSubdir(dir, projectDir))
+	add(filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir))
 	if len(matches) == 0 {
 		add(dir)
 	}
@@ -731,6 +768,7 @@ func FindByPrefix(dir, projectDir, typed string) (Meta, error) {
 			for _, e := range entries {
 				if e.IsDir() {
 					add(filepath.Join(dir, "projects", e.Name()))
+					add(filepath.Join(dir, "projects", e.Name(), WorkerSubdir))
 				}
 			}
 		}
@@ -776,24 +814,106 @@ func findSessionFile(dir, projectDir, id string) (string, error) {
 			if !e.IsDir() {
 				continue
 			}
-			p := filepath.Join(dir, "projects", e.Name(), id+".jsonl")
-			if _, err := os.Stat(p); err == nil {
-				return p, nil
+			// A worker child's transcript, in its project's
+			// WorkerSubdir (design §13.4), is found here too.
+			for _, p := range []string{
+				filepath.Join(dir, "projects", e.Name(), id+".jsonl"),
+				filepath.Join(dir, "projects", e.Name(), WorkerSubdir, id+".jsonl"),
+			} {
+				if _, err := os.Stat(p); err == nil {
+					return p, nil
+				}
 			}
 		}
 	}
 	return "", fmt.Errorf("no session %s", id)
 }
 
-// Latest returns the most recent session for a project, if any.
-func Latest(dir, projectDir string) (meta Meta, found bool, more bool, err error) {
+// Latest returns the most recent interactive session for a project, if
+// any (design §13.3): a one-shot run or a worker's child is not what
+// --continue resumes. others reports that the project has such sessions,
+// so a caller that found none can say where they are.
+func Latest(dir, projectDir string) (meta Meta, found bool, more bool, others bool, err error) {
 	// more reports a cut listing: the newest of the first ListCap
 	// entries is not necessarily the latest session (review A-04).
 	metas, more, err := List(dir, projectDir)
-	if err != nil || len(metas) == 0 {
-		return Meta{}, false, more, err
+	if err != nil {
+		return Meta{}, false, more, false, err
 	}
-	return metas[0], true, more, nil
+	for _, m := range metas {
+		if m.Header.Origin == "" {
+			return m, true, more, false, nil
+		}
+		others = true
+	}
+	if !others && projectDir != "" {
+		w, _ := listDir(filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir), projectDir)
+		others = len(w) > 0
+	}
+	return Meta{}, false, more, others, nil
+}
+
+// ListWorker describes the transcripts of the worker's children for
+// projectDir, or for every project when it is empty, newest first, with
+// more reporting a cut listing (design §13.4).
+func ListWorker(dir, projectDir string) (metas []Meta, more bool, err error) {
+	var dirs []string
+	if projectDir != "" {
+		dirs = append(dirs, filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir))
+	} else if entries, cut, err := readDirCapped(filepath.Join(dir, "projects")); err == nil {
+		more = cut
+		for _, e := range entries {
+			if e.IsDir() {
+				dirs = append(dirs, filepath.Join(dir, "projects", e.Name(), WorkerSubdir))
+			}
+		}
+	}
+	for _, d := range dirs {
+		m, cut := listDir(d, projectDir)
+		metas = append(metas, m...)
+		more = more || cut
+	}
+	sort.Slice(metas, func(i, j int) bool { return metas[i].LastActive.After(metas[j].LastActive) })
+	return metas, more, nil
+}
+
+// WorkerKeep is how long a worker child's transcript is kept after it
+// was last written (design §13.4): the ledger's retention for finished
+// tasks.
+const WorkerKeep = 90 * 24 * time.Hour
+
+// PruneWorker removes projectDir's worker transcripts last written
+// before now-keep, and returns how many it removed. It reads at most
+// ListCap entries, removes only regular files named as a session (never
+// a link, never another kind of file) and none a running process holds.
+func PruneWorker(dir, projectDir string, keep time.Duration, now time.Time) (int, error) {
+	wd := filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir)
+	entries, _, err := readDirCapped(wd)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	removed := 0
+	for _, e := range entries {
+		id := strings.TrimSuffix(e.Name(), ".jsonl")
+		if !strings.HasSuffix(e.Name(), ".jsonl") || !ValidID(id) {
+			continue
+		}
+		path := filepath.Join(wd, e.Name())
+		st, err := os.Lstat(path)
+		if err != nil || !st.Mode().IsRegular() || now.Sub(st.ModTime()) < keep {
+			continue
+		}
+		if held(path) {
+			continue
+		}
+		if err := os.Remove(path); err == nil {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 // describe reads a session's header and first user message without
@@ -915,6 +1035,12 @@ func InUse(dir, projectDir, id string) bool {
 	if err != nil {
 		return false
 	}
+	return held(path)
+}
+
+// held reports whether a running process holds the transcript at path
+// (the flock every live logger keeps).
+func held(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false

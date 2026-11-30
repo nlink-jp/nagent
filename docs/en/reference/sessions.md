@@ -9,7 +9,7 @@ memory.
 ```sh
 nagent sessions        # ids, age, size, model, and the opening question
 nagent sessions --all  # every project, not just this one
-nagent -c              # the most recent session in this directory
+nagent -c              # the most recent interactive session in this directory
 nagent --resume 2acb328c            # a full id, or any unambiguous prefix
 ```
 
@@ -62,6 +62,21 @@ owner, so two projects whose paths escape to the same name refuse
 loudly instead of mixing. Transcripts recorded by older versions in
 the flat `sessions/` directory keep working in place: listed and
 resumed where they are, never moved.
+
+**Where a session came from** (design §13). The header's `origin` is
+absent for an interactive session, `"one-shot"` for a `-p` start and
+`"worker"` for a child the worker started; it belongs to the run that
+began the transcript, and a resume keeps it (the `resumed` record names
+the resuming run's origin instead). `-c` resumes the newest transcript
+with a conversation and no origin; `--resume` opens any. A worker child's
+transcript is written in the project's `worker/` subdirectory — out of
+`-c` and of the listing's cap, found by `--resume`, listed by `nagent
+sessions` with `[worker]` — and removed 90 days after it was last
+written, swept by the next worker child in that project. Existing
+transcripts are never moved: gem-usage-lens keys usage records by path,
+and a moved file would be counted twice. A `gate_decision` that the
+one-shot or worker gate made for nobody records `source: "unattended"`,
+and `/learn` reads neither those nor any transcript with an origin.
 
 Parallel launches are safe: session ids are UUIDs (gem-agent ADR-0071) and the
 transcript is created with `O_EXCL`, so two sessions can never share a

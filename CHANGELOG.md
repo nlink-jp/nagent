@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `nagent -c` resumed the newest session of the project whatever started
+  it, so in a project where cron ran `-p` or the worker ran tasks it could
+  bring back a worker task's conversation — data from outside — into an
+  interactive session. Every session now records where it came from; `-c`
+  resumes the newest interactive one, `nagent sessions` marks the others
+  `[-p]` and `[worker]`, and `--resume <id>` still opens any. Sessions
+  recorded before this version carry no mark and count as interactive.
+- `/learn` counted a call a `-p` run or a worker run denied — nobody there
+  to ask — as a denial you typed, and used its command as an example. Such
+  denials are now recorded as unattended, and `/learn` reads neither them
+  nor the records of `-p` and worker runs. Records written before this
+  version are still read as before.
+
+### Fixed
+
+- The worker's runs were recorded among your sessions and never removed:
+  past 10,000 of them, `nagent -c` refused in that project for good. A
+  worker run's record now goes in `sessions/projects/<project>/worker/`,
+  out of `-c` and of the listing's cap, and is removed 90 days after it
+  was last written. Existing records are not moved (gem-usage-lens keys
+  usage by file path and would count a moved file twice); if you total
+  costs with gem-usage-lens, ingest at least every 90 days.
+- When the session listing was cut, `nagent -c` could report "no previous
+  session" instead of the cut.
+- A file named with two dots, such as `notes..md`, was always asked about
+  when written, even under `never` or `--auto`.
+- Links inside a protected place were read only up to 4,096 entries; every
+  entry is read now.
+- `nagent worker --help` did not list `preflight`, and `preflight --dir`
+  named only part of its default.
+
 ### Changed
 
 - `nagent import --help` lists what it copies, item by item, with the

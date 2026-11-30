@@ -115,7 +115,7 @@ func init() {
 	rootCmd.Flags().BoolVar(&flagAutoRO, "auto-read-only", false, "let the runtime tighten the ceiling to read-only from what you type; the starting ceiling is unchanged, so pair it with --writable to be sure of starting off (interactive only)")
 	rootCmd.Flags().StringArrayVar(&flagAddDir, "add-dir", nil, "add a directory outside the project that the file tools and the write lane may write like the project (repeatable; its AGENTS.md, .mcp.json and skills are not loaded)")
 	rootCmd.Flags().StringArrayVar(&flagReadDir, "read-dir", nil, "add a directory outside the project that the file tools and the read lane may read, and nothing may write (repeatable)")
-	rootCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "resume this project's most recent session")
+	rootCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "resume this project's most recent interactive session (not a -p run or a worker run; --resume opens those)")
 	rootCmd.Flags().StringVar(&flagResume, "resume", "", "resume a specific session id (see: nagent sessions)")
 }
 

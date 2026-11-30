@@ -333,6 +333,20 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 	return admission{home: home, approvalPolicy: approvalPolicy, projectMayLoosen: projectMayLoosen, policyNotes: policyNotes, afterShell: afterShell}, nil
 }
 
+// sessionOrigin is where this start's session comes from (design §13.2):
+// a worker's child, else a one-shot run (the start's own one-shot test),
+// else interactive. The worker's child is tested first: it runs on the
+// one-shot path too.
+func sessionOrigin(fl runFlags) string {
+	switch {
+	case fl.worker != nil:
+		return session.OriginWorker
+	case fl.prompt != "":
+		return session.OriginOneShot
+	}
+	return ""
+}
+
 func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error) {
 	// --- session transcript: the log, and the resume source (gem-agent ADR-0005) ---
 	if fl.continueLast && fl.resume != "" {
@@ -373,7 +387,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 	if sess.sessionDirErr != nil {
 		fmt.Fprintf(sess.stderr, "warning: session log disabled: %v\n", sess.sessionDirErr)
 	} else {
-		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses), sess.usageEvent)
+		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionOrigin(fl), sessionUses(sess.cfg.Uses), sess.usageEvent)
 		switch {
 		case err != nil && resumedID != "":
 			return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)

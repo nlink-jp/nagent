@@ -1206,7 +1206,7 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
 
 === transcripts
 --- transcript 1
-{"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","uses":[{"purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"risk","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"summary","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"librarian","backend":"local","backend_kind":"openai","model":"scripted-main"}]}}
+{"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","uses":[{"purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"risk","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"summary","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"librarian","backend":"local","backend_kind":"openai","model":"scripted-main"}],"origin":"one-shot"}}
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"What do the notes say?"}}
 {"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
