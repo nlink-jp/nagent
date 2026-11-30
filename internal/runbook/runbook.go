@@ -173,6 +173,10 @@ type Env struct {
 	Builtins map[string]bool
 	// Waiting are the tools that wait for a person: refused (§11.4).
 	Waiting map[string]bool
+	// Requires names, for a tool that uses other tools inside it, the
+	// tools it uses: declaring it needs them declared too, or it would
+	// bring tools the runbook did not name.
+	Requires map[string][]string
 	// DefaultMaxTurns is [agent].max_turns.
 	DefaultMaxTurns int
 	// ParseCron checks a five-field cron expression.
@@ -531,6 +535,13 @@ func (c *checker) tools(rb *Runbook) {
 			c.bad("%s: %q is not a built-in tool (check the spelling) or an mcp__ name", n, t)
 		}
 		seen[t] = true
+	}
+	for _, t := range rb.Head.Tools {
+		for _, need := range c.env.Requires[t] {
+			if !seen[need] {
+				c.bad("%s: %s uses %s inside it, so tools must list %s too", n, t, need, need)
+			}
+		}
 	}
 }
 

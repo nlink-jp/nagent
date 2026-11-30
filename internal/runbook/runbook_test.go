@@ -78,7 +78,8 @@ func (f *fixture) write(name, text string) {
 
 func (f *fixture) env() Env {
 	return Env{
-		Builtins:        map[string]bool{"read_file": true, "write_file": true, "list_tree": true, "shell_exec": true, "ask_user": true},
+		Builtins:        map[string]bool{"read_file": true, "write_file": true, "list_tree": true, "shell_exec": true, "ask_user": true, "search": true},
+		Requires:        map[string][]string{"search": {"read_file", "list_tree"}},
 		Waiting:         map[string]bool{"ask_user": true, "request_directory": true},
 		DefaultMaxTurns: 50,
 		ParseCron: func(s string) error {
@@ -200,6 +201,7 @@ func TestLoadRefusesEachFault(t *testing.T) {
 		{"no opening line", map[string]string{"label.md": "kind = \"task\"\n"}, `must open with a "+++" line`},
 		{"no closing line", map[string]string{"label.md": "+++\nkind = \"task\"\n"}, `no closing "+++"`},
 		{"bad name", map[string]string{"Label.md": task()}, "may hold only lowercase"},
+		{"a tool that brings others", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"search"`, 1)}, "search uses list_tree inside it"},
 		{"no runbooks", map[string]string{}, "no runbooks"},
 	}
 	for _, tc := range cases {
