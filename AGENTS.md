@@ -19,7 +19,7 @@ CHANGELOG say which step is done.
 |------|---------|
 | Build | `make build` → `dist/nagent` (never `go build` directly) |
 | Test | `make test` (or `go test ./...`) |
-| Lint | `make lint` (golangci-lint, org config in `.golangci.yml`) |
+| Lint | `make lint` (golangci-lint, org config in `.golangci.yml`, with the gofmt formatter: a file gofmt would rewrite fails it) |
 | Vet + lint + test + docs mirror + release gate + build | `make check` |
 | Docs mirror only | `make docs-check` |
 | Release gate's own test | `make gate-check` — runs `verify-release` against synthetic bad zips |

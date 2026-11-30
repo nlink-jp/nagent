@@ -76,6 +76,9 @@ All notable changes to this project are documented here. The format follows
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,
   lagent d0660e7, 20d4bae, fc8d528 and f27c61f).
+- `make lint` (and so `make check`) fails on a file gofmt would rewrite:
+  `.golangci.yml` enables the gofmt formatter, as gem-agent and lagent do.
+  golangci-lint v2 runs no formatter unless one is named.
 - The RFP, architecture, detailed design and development plan (English and
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).
