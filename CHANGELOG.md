@@ -8,17 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
-- The model could write nagent's own places from a session whose project
-  contained them — a session started in `~/.config`, in `~/.config/nagent`,
-  or in a repository holding the worker's runbook set: a planted runbook, a
-  rewritten configuration (hooks, MCP servers' commands) or a forged ledger
-  entry, without the operator's approval. The configuration and state
+- Under auto-approval (`--auto`), or after a tool was allowed for the
+  session or for good (`a`, `p`), the model could write nagent's own places
+  without asking when the session's project contained them — a session
+  started in `~/.config`, in `~/.config/nagent`, or in a repository holding
+  the worker's runbook set: a planted runbook, a rewritten configuration
+  (hooks, MCP servers' commands) or a forged ledger entry. Without those, each
+  such write was already asked, and starting there and approving the edit
+  stays the operator's choice. The configuration and state
   directories, the configuration file in use and the worker's runbook set
   are now protected places (design §12.7): the `read` and `write` lanes
   cannot write under them or move their parents, and a file tool's write
-  there is the operator's alone. The session's own work directory is written
+  there is the operator's alone, as for `AGENTS.md` or `.nagent.toml`. The
+  session's own work directory is written
   as before; a write root may no longer lie inside or contain the runbook
-  set. MCP servers run outside the sandbox and are not covered.
+  set. `[worker].runbooks` must now be absolute or start with `~/`. MCP
+  servers run outside the sandbox and are not covered.
 
 ## [0.3.1] - 2026-11-30
 

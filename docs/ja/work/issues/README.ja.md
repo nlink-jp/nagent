@@ -59,7 +59,7 @@
 
 | ファイル | 出す先 | 題 |
 |---|---|---|
-| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.ja.md) | 未提出 | A session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state without asking |
-| [lagent-own-places-writable.md](lagent-own-places-writable.ja.md) | 未提出 | A session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state without asking |
+| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.ja.md) | 未提出 | Under auto-approval, a session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state |
+| [lagent-own-places-writable.md](lagent-own-places-writable.ja.md) | 未提出 | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
 
 文面は英語にした。公開リポで、第三者の利用者も読むためである。提出した英語の文面が原本で、[英語版の一覧](../../../en/work/issues/README.md)から開ける。ここからリンクしている各文案は、その日本語訳。

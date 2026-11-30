@@ -1,4 +1,4 @@
-**Title:** A session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state without asking
+**Title:** Under auto-approval, a session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state
 
 **Repository:** nlink-jp/gem-agent (found at 1cbbb21)
 
@@ -10,6 +10,8 @@ So when gem-agent is started in `~/.config` (a common dotfiles repository), in `
 
 - The write lane's profile allows the whole project (`LaneProfile`, `internal/sandbox/lane.go`); `PersistentFiles` names project files such as `AGENTS.md` and `.mcp.json`, not the global configuration. A write-lane shell command can rewrite `config.toml`.
 - `risk.Classify` judges `write_file` / `edit_file` on `gem-agent/config.toml` as an ordinary edit inside the project (Safe), because `persistentTarget` checks project-relative names only. Under auto-approval it runs without asking.
+
+In the ordinary interactive mode each such write is still asked, and starting there and approving it is the operator's choice. The gap is under auto-approval (`--auto`), and after a tool was allowed with `a` or `p`: then these writes run without asking. A project's `AGENTS.md` and `.mcp.json` are OperatorOnly for exactly this reason (ADR-0072), even in auto mode; the global configuration and the state directory are left out of that rule when the project contains them.
 
 The global `config.toml` holds hooks and MCP servers' commands, which run outside the sandbox at the next start; the state directory holds memory and session transcripts that later sessions read. A page or file that steers the model can therefore plant a hook or an MCP command that runs unconfined in the next session.
 

@@ -61,7 +61,7 @@ The other finding from the same review (putting the reason for a reference that 
 
 | File | Filed at | Title |
 |---|---|---|
-| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.md) | not filed | A session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state without asking |
-| [lagent-own-places-writable.md](lagent-own-places-writable.md) | not filed | A session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state without asking |
+| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.md) | not filed | Under auto-approval, a session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state |
+| [lagent-own-places-writable.md](lagent-own-places-writable.md) | not filed | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
 
 The text is in English, because the repositories are public and third-party users read them too. The drafts here are the filed originals; their Japanese translations are listed at [../../../ja/work/issues/README.ja.md](../../../ja/work/issues/README.ja.md).

@@ -27,4 +27,6 @@ Claims the reviewer checked and found true: `request_directory` is registered on
 
 What the reviewer found sound: the drafting tools reach neither `-p` nor a child (the child's `restrict` removes undeclared tools; `-p` is one-shot). `runbook_options` shows nothing beyond the session's MCP registry and the runbooks' names. `.history` adds no write path for a child (the configuration directory is refused as a child's root).
 
+**G1's scope restated (2026-11-30)**: after the implementation, the user asked "isn't that by design, since the operator started in that directory?". Checked: in the ordinary interactive mode every write inside the project is asked, and starting there and approving is by design. The gap is only under auto-approval and after an `a`/`p` allowance. The finding's "high" holds under that condition; I took it without the condition and wrote "without approval" too strongly in the docs and the issue drafts. By the user's decision the fix stays, with its scope restated (design §12.7, the CHANGELOG, the issue drafts).
+
 The design's verification ends with this one pass (ADR-029).
