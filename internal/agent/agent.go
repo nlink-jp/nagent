@@ -165,6 +165,19 @@ type Agent struct {
 	lastPrompt      int // prompt tokens of the most recent round
 	compactedAt     int // history length right after the last compaction
 	compactFailures int // consecutive failures; two disables auto-compaction
+	// compactGaveUp says the failures, not the operator, turned
+	// autoCompact off. The notice promises "off for this session", so
+	// Reset and Restart turn it back on; an operator's own switch on the
+	// settings panel clears the mark and is kept, like every other panel
+	// edit (design §5.4; gem-agent#6, gem-agent ADR-0072 §2.3). Guarded
+	// by mu with autoCompact.
+	compactGaveUp bool
+	// compactRearmed says the operator turned automatic compaction on
+	// from off: the failures counted before no longer apply, so the agent
+	// goroutine starts the count over at its next check. The count is the
+	// agent goroutine's, so the panel only leaves this mark (guarded by
+	// mu).
+	compactRearmed bool
 	// riskFailNoticed is set by the first failed judgment of the model
 	// tier, so its notice is said once a session (judgeFailed). Guarded
 	// by mu: the tier runs on the agent goroutine, Restart elsewhere.
@@ -495,6 +508,12 @@ func (a *Agent) Reset() {
 	a.lastPrompt = 0
 	a.measuredPrompt, a.estAtMeasure = 0, 0
 	a.warnedNoRoom = false
+	// The failures were against the conversation just discarded: a
+	// cleared history gets automatic compaction back (gem-agent#6,
+	// 7ba4630 after the pinned 97eb24f).
+	a.compactFailures = 0
+	a.warnedNoCut = false
+	a.restoreAutoCompact()
 	a.tag = guard.NewTagWithPrefix("tool_output")
 	a.mu.Lock()
 	a.epoch++
@@ -524,6 +543,10 @@ func (a *Agent) Restart(log SessionLog) {
 	a.warnedNoCut = false
 	a.warnedNoRoom = false
 	a.measuredPrompt, a.estAtMeasure = 0, 0
+	// The switch those failures turned off belongs to the session that
+	// ends too (gem-agent ADR-0072 §2.3): resetting only the count left a
+	// new session running without automatic compaction (gem-agent#6).
+	a.restoreAutoCompact()
 	a.mu.Lock()
 	a.epoch++
 	a.log = log
@@ -794,9 +817,57 @@ func (a *Agent) AutoCompact() bool {
 }
 
 // SetAutoCompact turns automatic compaction on or off (settings panel).
+// It is the operator's choice, so it replaces a switch-off the failures
+// made: the choice is kept across /clear, the give-up is not (gem-agent
+// 42271c6, 83ff79d after the pinned 97eb24f).
 func (a *Agent) SetAutoCompact(on bool) {
 	a.mu.Lock()
+	if on && !a.autoCompact {
+		a.compactRearmed = true
+	}
 	a.autoCompact = on
+	a.compactGaveUp = false
+	a.mu.Unlock()
+}
+
+// takeRearm reports, once, that the operator turned automatic
+// compaction back on since the agent goroutine last looked.
+func (a *Agent) takeRearm() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r := a.compactRearmed
+	a.compactRearmed = false
+	return r
+}
+
+// giveUpAutoCompact is the runtime's switch-off after repeated failures
+// (maxCompactFailures), marked so Reset and Restart can undo it. It
+// reports whether it switched off: an operator who switched automatic
+// compaction while the failing call was out has the last word. Turned
+// back on, the re-arm mark is still pending and the next check starts
+// the count over; turned off, it is the operator's switch-off, and
+// marking it as the runtime's would let /clear undo it (gem-agent
+// d1333ef). The check only runs with it on, so off here is the
+// operator's.
+func (a *Agent) giveUpAutoCompact() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.compactRearmed || !a.autoCompact {
+		return false
+	}
+	a.autoCompact = false
+	a.compactGaveUp = true
+	return true
+}
+
+// restoreAutoCompact undoes giveUpAutoCompact, and nothing else: an
+// operator's own switch-off is not touched.
+func (a *Agent) restoreAutoCompact() {
+	a.mu.Lock()
+	if a.compactGaveUp {
+		a.autoCompact = true
+		a.compactGaveUp = false
+	}
 	a.mu.Unlock()
 }
 

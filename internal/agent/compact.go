@@ -500,6 +500,13 @@ func newWindowSet(lookup bool) chan struct{} {
 // last measurement — a small window overflows within one round, so the
 // last round's size is too late.
 func (a *Agent) maybeAutoCompact(ctx context.Context) {
+	if a.takeRearm() {
+		// Turned back on by the operator: the failures that turned it
+		// off are not counted against the new attempt, or one failure
+		// would turn it off again (gem-agent 42271c6).
+		a.compactFailures = 0
+		a.warnedNoCut = false
+	}
 	if !a.AutoCompact() {
 		return
 	}
@@ -557,8 +564,7 @@ func (a *Agent) maybeAutoCompact(ctx context.Context) {
 		}
 		a.compactFailures++
 		msg := fmt.Sprintf(a.msgs.CompactFailedFmt, err)
-		if a.compactFailures >= maxCompactFailures {
-			a.SetAutoCompact(false)
+		if a.compactFailures >= maxCompactFailures && a.giveUpAutoCompact() {
 			msg += a.msgs.CompactOffSuffix
 		}
 		a.notify(msg)

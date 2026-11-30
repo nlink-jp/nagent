@@ -10,6 +10,6 @@
 | 2026-11-30 | lagent | 41506df・4874a4f | 同じ直しの lagent 版 | gem-agent の版を入れた（上の行）。ArgsError の拒否も `floorRefused` を返す |
 | 2026-11-30 | lagent | d0660e7・20d4bae・fc8d528・f27c61f | ArgsError（lagent#2）: 引数を解析できない呼び出しは動かさず、理由をモデルに返す。運用者に知らせる。出力の上限で切れた呼び出しには、内容を落とさずに分ける道をツールごとに示す。引数が始まる前に切れた呼び出しを `{}` で動かさない | 段 4 で取り込んだ（詳細設計 §3.2 の実装として）。テストは lagent の argserror_test.go を移した internal/agent/argserror_test.go と、internal/llm/openai_cut_test.go |
 | 2026-11-30 | gem-agent | e656823・aefa73d | search_files・list_tree の注記を出力の上限の後ろに付ける（gem-agent#5）。取り消された list_tree が空行で始まらない | 段 6 で取り込んだ（詳細設計 §5.4 の 2 行目）。段 5 で入れた続きの読み方（`truncateNarrow`）は本文に掛けたまま。テストは footercap_test.go（直す前に落ち、直した後に通ることを確かめた）と nav_cancel_test.go の 1 項目 |
-| 2026-11-30 | gem-agent | 7ba4630・42271c6・83ff79d・d1333ef | 失敗で切れた自動圧縮が `/clear` で戻る（gem-agent#6）。運用者が入れ直したら失敗の回数を数え直す。運用者が自分で切ったときと入れ直したときは、それに従う | 段 6 で取り込む。ただし詳細設計 §5.4 の 3 行目は「lagent の扱い（`/clear` と新しいセッションで設定の値に戻す）」と書いており、上流の両方は、その後、運用者が自分で切った圧縮を `/clear` で戻さない形に変えた。段 6 の前に、どちらに合わせるかを利用者に確かめる |
+| 2026-11-30 | gem-agent | 7ba4630・42271c6・83ff79d・d1333ef | 失敗で切れた自動圧縮が `/clear` で戻る（gem-agent#6）。運用者が入れ直したら失敗の回数を数え直す。運用者が自分で切ったときと入れ直したときは、それに従う | 段 6 で取り込んだ。段 6 の前に利用者が上流の形に合わせると決め、詳細設計 §5.4 の 3 行目を改めた（6abd56b）。テストは compact_test.go の TestAutoCompactGivesUpAfterRepeatedFailures に上流の確認を足したもの。直しの肝（Reset・Restart での入れ直し）を外すと落ち、戻すと通ることを確かめた |
 | 2026-11-30 | lagent | 6339164・2662209・65d351e・e0dc8b2 | 同じ自動圧縮の直しの lagent 版 | 上の行と一緒に扱う（gem-agent を正とする） |
 | 2026-11-30 | gem-agent・lagent | 7fc2ad9・30686f6 | リリースのコミット | 扱うものは無い |

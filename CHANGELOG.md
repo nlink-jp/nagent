@@ -95,6 +95,11 @@ All notable changes to this project are documented here. The format follows
   the walk refused to read, what it ignored — after the cut instead of
   losing them to it; a tree cancelled before any row no longer starts with
   a blank line (gem-agent#5; gem-agent e656823 and aefa73d).
+- Automatic compaction switched off by two failures comes back on `/clear`
+  and in a new session, with the failure count and its one-time notice
+  cleared; one the operator switched off in `/settings` stays off, and
+  switching it back on there starts the count over (gem-agent#6; gem-agent
+  7ba4630, 42271c6, 83ff79d and d1333ef; design §5.4, revised).
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.

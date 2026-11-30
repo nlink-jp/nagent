@@ -1508,8 +1508,10 @@ reliable to `/clear` at a natural break and start afresh.
 | Stop automatic compaction | `[agent].auto_compact = false` (`/compact` still works) |
 
 When summarising fails, it carries on without changing the conversation. After
-two failures in a row, it stops automatic compaction for that session and tells
-you so. You can retry by hand with `/compact`.
+two failures in a row, it stops automatic compaction for that conversation and
+tells you so. You can retry by hand with `/compact`. `/clear` and a new session
+turn it back on. If you switch it off yourself in `/settings`, it stays off
+across `/clear`; switching it back on there starts the count of failures over.
 
 ### 8.5 Usage
 

@@ -322,6 +322,82 @@ func TestAutoCompactGivesUpAfterRepeatedFailures(t *testing.T) {
 	if offMsg == "" {
 		t.Error("auto-compaction switched itself off without saying so")
 	}
+	if a.AutoCompact() {
+		t.Fatal("auto-compaction still on after the failures")
+	}
+
+	// "Off for this session" (gem-agent#6, gem-agent ADR-0072 §2.3; 7ba4630, 42271c6, 83ff79d, d1333ef after the pinned 97eb24f): a new session
+	// starts with automatic compaction back on and the count cleared.
+	a.Restart(&recordingLog{})
+	if !a.AutoCompact() || a.compactFailures != 0 {
+		t.Errorf("after Restart: auto=%v failures=%d, want on and 0", a.AutoCompact(), a.compactFailures)
+	}
+	// The in-place /clear (no new transcript could be opened) clears
+	// the conversation the failures were against, and the switch too.
+	a.compactFailures = maxCompactFailures
+	a.giveUpAutoCompact()
+	a.Reset()
+	if !a.AutoCompact() || a.compactFailures != 0 || a.warnedNoCut {
+		t.Errorf("after Reset: auto=%v failures=%d warned=%v, want on, 0, false", a.AutoCompact(), a.compactFailures, a.warnedNoCut)
+	}
+	// The operator's own switch-off on the panel is a choice, not a
+	// give-up, and is kept like every other panel edit.
+	a.giveUpAutoCompact()
+	a.SetAutoCompact(false)
+	a.Restart(&recordingLog{})
+	a.Reset()
+	if a.AutoCompact() {
+		t.Error("/clear turned on automatic compaction the operator had turned off")
+	}
+
+	// Turned back on in the panel: the failures that turned it off no
+	// longer count, or one more failure would turn it off again.
+	a.compactFailures = maxCompactFailures
+	a.giveUpAutoCompact()
+	a.SetAutoCompact(true)
+	a.lastPrompt = 0 // the check returns before compacting; the count is reset first
+	a.maybeAutoCompact(context.Background())
+	if a.compactFailures != 0 {
+		t.Errorf("after the panel turned it back on: failures=%d, want 0", a.compactFailures)
+	}
+	// Switching it on while already on is not a re-arm.
+	a.compactFailures = 1
+	a.SetAutoCompact(true)
+	a.maybeAutoCompact(context.Background())
+	if a.compactFailures != 1 {
+		t.Errorf("a no-op switch reset the count: failures=%d, want 1", a.compactFailures)
+	}
+
+	// Switched back on by the operator while a failing compaction was
+	// out: the give-up does not override that, and the pending re-arm
+	// starts the count over at the next check.
+	a.SetAutoCompact(false)
+	a.SetAutoCompact(true) // the mark is pending: no check has run since
+	if a.giveUpAutoCompact() || !a.AutoCompact() {
+		t.Errorf("the give-up overrode the operator's switch-on: auto=%v", a.AutoCompact())
+	}
+	if !a.takeRearm() {
+		t.Error("the re-arm mark was lost")
+	}
+	if !a.giveUpAutoCompact() || a.AutoCompact() {
+		t.Error("with no re-arm pending, the give-up must switch it off")
+	}
+
+	// Switched off by the operator while the failing call was out: that
+	// is the operator's switch-off, not a give-up, and /clear keeps it.
+	a.Reset()
+	if !a.AutoCompact() {
+		t.Fatal("setup: Reset did not undo the give-up")
+	}
+	a.SetAutoCompact(false)
+	if a.giveUpAutoCompact() {
+		t.Error("the give-up claimed an operator's switch-off")
+	}
+	a.Reset()
+	a.Restart(&recordingLog{})
+	if a.AutoCompact() {
+		t.Error("/clear undid a switch-off the operator made during a failing compaction")
+	}
 }
 
 // The whole point of recording compactions: a resumed session must come
