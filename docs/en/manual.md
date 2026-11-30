@@ -3014,7 +3014,7 @@ point of view arrive in a later release).
 | `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free |
 | `nagent worker ledger reject <id> --reason <text>` | Reject a task under review |
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
-| `nagent worker ledger retry <id>` | Queue a task that has failed for good once more |
+| `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
 
 An approval is for the runbook as it is then. Edit the runbook afterwards
 and the task goes back to review before it runs. Remove a runbook and its

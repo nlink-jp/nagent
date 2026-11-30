@@ -650,6 +650,15 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 			d.settleMissing()
 			return false
 		}
+		if !e.Reviewed() {
+			// Queued without passing review — never run it so (a second
+			// line behind Retry's).
+			if ne, err := d.Ledger.Move(e.ID, []string{ledger.Queued}, ledger.Review, ledger.ReasonNotReviewed, nil); err == nil {
+				d.index[e.ID] = ne
+				d.ledgerEvent(e, ne)
+			}
+			return false
+		}
 		if e.ApprovedHash != "" && e.ApprovedHash != rb.Hash {
 			// Approved for another version of the runbook (F8).
 			if ne, err := d.Ledger.Move(e.ID, []string{ledger.Queued}, ledger.Review, ledger.ReasonRunbookChanged, func(x *ledger.Entry) { x.ApprovedHash = "" }); err == nil {

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- A discovered task that failed while under review (its runbook was
+  removed) went to the queue on `nagent worker ledger retry` and ran
+  without ever passing review. A retry now sends a task that never passed
+  review back to review, and the worker sends such a task back to review
+  rather than start it.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added

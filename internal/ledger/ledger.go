@@ -45,6 +45,7 @@ const (
 	ReasonRunbookMissing  = "runbook_missing"
 	ReasonRunbookChanged  = "runbook_changed"
 	ReasonWorkerRestarted = "worker_restarted"
+	ReasonNotReviewed     = "not_reviewed"
 )
 
 // Bounds (design §11.8, §11.9).
@@ -66,7 +67,7 @@ var allowed = map[string]map[string]bool{
 	Review:  {Queued: true, Rejected: true, Stopped: true, Failed: true},
 	Queued:  {Running: true, Stopped: true, Review: true, Failed: true},
 	Running: {Done: true, Failed: true, Stopped: true},
-	Failed:  {Queued: true},
+	Failed:  {Queued: true, Review: true},
 }
 
 // The caps as the store applies them; tests lower them.
@@ -558,14 +559,28 @@ func (s *Store) Cancel(id string) (Entry, error) {
 	return e, s.write(e)
 }
 
-// Retry puts a terminal failed entry back in the queue with one more
-// attempt.
+// Retry puts a terminal failed entry back with one more attempt: in the
+// queue if it passed review (or a time trigger put it in), and back to
+// review if it never did — a discovered task failed before review (its
+// runbook was removed) must not reach the queue by a retry.
 func (s *Store) Retry(id string) (Entry, error) {
-	return s.Move(id, []string{Failed}, Queued, ReasonRetry, func(e *Entry) {
+	e, err := s.Get(id)
+	if err != nil {
+		return e, err
+	}
+	to := Queued
+	if !e.Reviewed() {
+		to = Review
+	}
+	return s.Move(id, []string{Failed}, to, ReasonRetry, func(e *Entry) {
 		e.MaxAttempts = e.Attempts + 1
 		e.Finished = time.Time{}
 	})
 }
+
+// Reviewed reports whether the entry may run without review: a time
+// trigger put it in (no ingested text), or an evaluation approved it.
+func (e Entry) Reviewed() bool { return e.Timed || e.ApprovedHash != "" }
 
 // Prune removes finished entries past KeepFinished, then the oldest
 // past MaxFinished (F11). It deletes only the files the ledger writes,

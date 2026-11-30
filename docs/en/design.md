@@ -725,7 +725,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 | `queued` | waiting to run | a child starts → `running`; cancel → `stopped` |
 | `running` | a child is running | `done`, `failed`; cancel → `stopped` |
 | `done` | `report_result` said `done` | end |
-| `failed` | with a reason; back to `queued` while attempts remain | `queued` (automatic, or `retry`) / end |
+| `failed` | with a reason; back to `queued` while attempts remain | `queued` (automatic, or `retry`; `review` if it never passed review) / end |
 | `rejected` | rejected by evaluation | end |
 | `stopped` | cancelled by the operator | end |
 
@@ -745,7 +745,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 
 - `nagent worker runbooks`: loads and checks the runbook set and shows each runbook's name, kind, trigger, tools and next fire; when the set is invalid, says what is wrong (checkable without running the worker).
 - `nagent worker reload`: has the worker read the runbook set again. It writes a request to `worker/reload` and sends `SIGUSR1` (addressed as in §10.3); on each `SIGUSR1` the worker checks it along with `desired`. `SIGHUP` is not used: today's worker does not catch it (confirmed in the code: `signal.Notify` in `cmd/worker.go` lists only `SIGTERM`, `SIGINT` and `SIGUSR1`), and its default action ends the process, so one reaching an older worker, or a worker before it installs its handler, would kill it and leave its child behind (F13).
-- `nagent worker ledger`: the list (counts per state and the entries not finished). `ledger show <id>`: one entry in full (the body shown with control characters removed). `ledger approve <id>` and `ledger reject <id> [--reason <text>]`: `review` entries only. `ledger cancel <id>`: `review` and `queued` go to `stopped`; `running` has the worker stop the child, then goes to `stopped`. `ledger retry <id>`: a `failed` entry back to `queued` (with one more attempt).
+- `nagent worker ledger`: the list (counts per state and the entries not finished). `ledger show <id>`: one entry in full (the body shown with control characters removed). `ledger approve <id>` and `ledger reject <id> [--reason <text>]`: `review` entries only. `ledger cancel <id>`: `review` and `queued` go to `stopped`; `running` has the worker stop the child, then goes to `stopped`. `ledger retry <id>`: a `failed` entry back to `queued` (with one more attempt). An entry that never passed review (not timed, never approved) goes back to `review` instead.
 - `status` adds: where the runbook set is and whether it is valid, the ledger's counts per state, the running child (runbook, entry id, awake time and its cap), and the last discovery's result.
 - `preflight` adds the runbook set's directory and each runbook's `project`, `add_dirs` and `read_dirs` (§10.7).
 
@@ -802,4 +802,5 @@ On the pre-release independent verification ([record](work/verification-phase3-s
 - **Why a run stopped**: `max_turns` when a child stopped at the turn cap (discoveries too).
 - **Declared tools**: tools a child cannot run are refused at declaration (§11.4).
 - **Telemetry**: the operator's moves of the ledger and each review verdict (`intake.evaluation`) are recorded too (§11.13).
+- **The review gate**: an entry that never passed review goes back to `review` on `retry`, and if found queued it is sent back to `review` rather than started (reason `not_reviewed`). An entry failed in review because its runbook vanished had run after a retry without any review (found by an automated security review after v0.3.0 was released; fixed in v0.3.1).
 - **Display**: ledger titles, summaries and the like are shown on one line, so a newline cannot forge a line. `status` and `approve` say when the set on disk may differ from the one the worker loaded.

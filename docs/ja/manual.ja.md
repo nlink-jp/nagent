@@ -2908,7 +2908,7 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 | `nagent worker ledger approve <id>` | 審査中のタスクを承認する。待ち（`queued`）になり、空いたときに動く |
 | `nagent worker ledger reject <id> --reason <文>` | 審査中のタスクを却下する |
 | `nagent worker ledger cancel <id>` | 止める。待っていればすぐ、動いていれば worker がその子を止める |
-| `nagent worker ledger retry <id>` | 失敗し終えたタスクを、もう 1 回だけ待ちに戻す |
+| `nagent worker ledger retry <id>` | 失敗し終えたタスクを、もう 1 回だけ待ちに戻す。審査を通っていないタスクは審査中に戻す |
 
 承認は、その時の手順書に対してのものです。承認のあとで手順書を書き換えると、
 そのタスクは動く前に審査中に戻ります。手順書を消すと、その手順書の待ちの

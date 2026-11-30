@@ -217,8 +217,18 @@ func (h *harness) queue(rb, body string) ledger.Entry { return h.queueN(rb, body
 // goes back to the queue and starts again on the same tick.
 func (h *harness) queueN(rb, body string, attempts int) ledger.Entry {
 	h.t.Helper()
-	e, err := h.d.Ledger.Add(ledger.New{Runbook: rb, Body: body, RunbookHash: "h-" + rb, MaxAttempts: attempts, State: ledger.Queued})
+	// As a discovered task gets there: under review, then approved.
+	e, err := h.d.Ledger.Add(ledger.New{Runbook: rb, Body: body, RunbookHash: "h-" + rb, MaxAttempts: attempts, State: ledger.Review})
 	if err != nil {
+		h.t.Fatal(err)
+	}
+	hash := "h-" + rb
+	if h.set != nil {
+		if r, ok := h.set.Find(rb); ok {
+			hash = r.Hash
+		}
+	}
+	if e, err = h.d.Ledger.Decide(e.ID, ledger.Decision{Name: "operator", Approved: true}, hash); err != nil {
 		h.t.Fatal(err)
 	}
 	h.d.Refresh()
@@ -1121,5 +1131,23 @@ func TestTheRunIsRecordedBeforeTheChildStarts(t *testing.T) {
 	run := h.entry(e.ID).Runs[0]
 	if !strings.Contains(seen, run) {
 		t.Fatalf("worker/children at launch: %q", seen)
+	}
+}
+
+// A queued entry that never passed review — no approval, not timed — is
+// sent back to review, not run.
+func TestAnUnreviewedQueuedEntryIsNotRun(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	e, err := h.d.Ledger.Add(ledger.New{Runbook: "label", Body: "b", RunbookHash: "h-label", MaxAttempts: 1, State: ledger.Queued})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Refresh()
+	h.step(false, false)
+	if len(f.started) != 0 {
+		t.Fatal("an entry that never passed review ran")
+	}
+	if got := h.entry(e.ID); got.State != ledger.Review || got.LastReason != ledger.ReasonNotReviewed {
+		t.Fatalf("%+v", got)
 	}
 }

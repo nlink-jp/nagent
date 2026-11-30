@@ -86,7 +86,7 @@ func TestLedgerCommands(t *testing.T) {
 	if out, err := runCmd(t, "worker", "ledger", "cancel", q.ID); err != nil || !strings.Contains(out, "stopped") {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	f, _ := s.Add(ledger.New{Runbook: "label", Body: "b", State: ledger.Queued, MaxAttempts: 1})
+	f, _ := s.Add(ledger.New{Runbook: "label", Body: "b", State: ledger.Queued, MaxAttempts: 1, Timed: true})
 	_, _ = s.Start(f.ID, "r1")
 	_, _ = s.Finish(f.ID, false, "no_result")
 	if out, err := runCmd(t, "worker", "ledger", "retry", f.ID); err != nil || !strings.Contains(out, "queued (attempt 2 of 2)") {

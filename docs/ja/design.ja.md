@@ -725,7 +725,7 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 | `queued`（待ち） | 実行を待つ | 子を起こす → `running`、取り消し → `stopped` |
 | `running`（実行中） | 子プロセスが動いている | `done`、`failed`、取り消し → `stopped` |
 | `done`（完了） | `report_result` が `done` | 終わり |
-| `failed`（失敗） | 理由つき。試行が残っていれば `queued` に戻す | `queued`（自動、または `retry`）／終わり |
+| `failed`（失敗） | 理由つき。試行が残っていれば `queued` に戻す | `queued`（自動、または `retry`。審査を通っていなければ `review`）／終わり |
 | `rejected`（却下） | 評価で拒否 | 終わり |
 | `stopped`（止めた） | 操作者が取り消した | 終わり |
 
@@ -745,7 +745,7 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 
 - `nagent worker runbooks`：手順書セットを読み込んで検査し、手順書ごとに名前・種類・トリガー・道具・次の発火を出す。無効ならどこが悪いかを言う（worker を動かさずに確かめられる）。
 - `nagent worker reload`：worker に手順書セットを読み直させる。`worker/reload` に求めを書き、`SIGUSR1` を送る（宛先の決め方は §10.3 と同じ）。worker は `SIGUSR1` のたびに `desired` と一緒にこれを見る。`SIGHUP` は使わない：いまの worker は受けておらず（コードで確認：`cmd/worker.go` の `signal.Notify` は `SIGTERM`・`SIGINT`・`SIGUSR1` だけ）、既定の動作でプロセスが終わるので、古い版の worker や受ける前の worker に届くと、子を残して死ぬ（F13）。
-- `nagent worker ledger`：一覧（状態ごとの数と、終わっていない項目）。`ledger show <id>`：1 件の全部（本文は制御文字を除いて表示）。`ledger approve <id>`・`ledger reject <id> [--reason <文>]`：`review` の項目だけ。`ledger cancel <id>`：`review`・`queued` は `stopped` に、`running` は worker に知らせて子を止めてから `stopped` に。`ledger retry <id>`：`failed` を `queued` に戻す（試行を 1 回足す）。
+- `nagent worker ledger`：一覧（状態ごとの数と、終わっていない項目）。`ledger show <id>`：1 件の全部（本文は制御文字を除いて表示）。`ledger approve <id>`・`ledger reject <id> [--reason <文>]`：`review` の項目だけ。`ledger cancel <id>`：`review`・`queued` は `stopped` に、`running` は worker に知らせて子を止めてから `stopped` に。`ledger retry <id>`：`failed` を `queued` に戻す（試行を 1 回足す）。審査を通ったことの無い項目（時刻のタスクでなく、承認されていない）は `review` に戻す。
 - `status` に足すもの：手順書セットの場所と有効か、台帳の状態ごとの数、動いている子（手順書・項目の id・起きている時間と上限）、最後の発見の結果。
 - `preflight`：手順書セットのディレクトリと、各手順書の `project`・`add_dirs`・`read_dirs` を足す（§10.7）。
 
@@ -802,4 +802,5 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 - **止まった理由**：子がターンの上限で止まったら `max_turns`（発見も）。
 - **道具の宣言**：子で動けない道具は、宣言で断る（§11.4）。
 - **テレメトリ**：操作者の台帳の操作と、審査の判定（`intake.evaluation`）も残す（§11.13）。
+- **審査の門**：審査を通ったことの無い項目は、`retry` でも `review` に戻り、待ちにあっても起こさずに `review` に戻す（理由 `not_reviewed`）。手順書が消えて審査中のまま失敗した項目が、再試行で審査を飛ばして動いた（v0.3.0 のリリースのあとの自動のセキュリティレビューで見つけ、v0.3.1 で直した）。
 - **表示**：台帳の題・要約などは 1 行にして出し、改行で偽の行を作らせない。`status` と `approve` は、ディスクの手順書セットが worker の読み込んだものと違いうることを言う。

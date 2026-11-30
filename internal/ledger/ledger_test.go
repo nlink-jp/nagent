@@ -27,7 +27,9 @@ func newStore(t *testing.T) (*Store, *clock) {
 
 func add(t *testing.T, s *Store, state string, attempts int) Entry {
 	t.Helper()
-	e, err := s.Add(New{Runbook: "label", Source: "gh", Key: "k", Title: "t", Body: "the task", RunbookHash: "h1", MaxAttempts: attempts, State: state})
+	// An entry made queued here stands for a time-started task: it needs
+	// no review to run.
+	e, err := s.Add(New{Runbook: "label", Source: "gh", Key: "k", Title: "t", Body: "the task", RunbookHash: "h1", MaxAttempts: attempts, State: state, Timed: state == Queued})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,5 +362,25 @@ func TestMovedIsTheCallsOwnMove(t *testing.T) {
 	}
 	if got, _ := s.Get(e.ID); got.Moved != nil {
 		t.Fatal("an entry read from disk carried a move")
+	}
+}
+
+// A retry does not let a task that never passed review into the queue:
+// one whose runbook vanished while it waited in review goes back to
+// review; a timed or approved one is queued.
+func TestRetryKeepsTheReviewGate(t *testing.T) {
+	s, _ := newStore(t)
+	never := add(t, s, Review, 1)
+	if _, err := s.Move(never.ID, []string{Review}, Failed, ReasonRunbookMissing, func(e *Entry) { e.MaxAttempts = e.Attempts }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Retry(never.ID); err != nil || got.State != Review {
+		t.Fatalf("%+v %v", got, err)
+	}
+	timed, _ := s.Add(New{Runbook: "r", State: Queued, MaxAttempts: 1, Timed: true})
+	_, _ = s.Start(timed.ID, "r1")
+	_, _ = s.Finish(timed.ID, false, "no_result")
+	if got, err := s.Retry(timed.ID); err != nil || got.State != Queued {
+		t.Fatalf("%+v %v", got, err)
 	}
 }
