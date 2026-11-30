@@ -31,7 +31,8 @@ var importCmd = &cobra.Command{
 	Long: `Copy what gem-agent or lagent has into nagent's directories. Run it
 with --dry-run first: it lists what it would copy and writes nothing.
 
-Copied, from ~/.config/<runtime>/ and ~/.local/state/<runtime>/:
+Copied, from ~/.config/<runtime>/ and ~/.local/state/<runtime>/ (or where
+GEMAGENT_STATE_DIR or LAGENT_STATE_DIR puts the latter):
   config.toml        converted to profiles and uses
   mcp.json           the MCP servers
   AGENTS.md etc.     the instruction files for every project
@@ -40,7 +41,8 @@ Copied, from ~/.config/<runtime>/ and ~/.local/state/<runtime>/:
   policy.toml        the approval policy and trust
   memory/global/     the global memories (*.md)
   memory/projects/   each project's memories (*.md)
-  <project>/*.json   the persistent-file snapshots
+  <project>/persistent.json, added-persistent.json
+                     the persistent-file snapshots
 
 The older runtime's directories are only read, and nothing nagent already
 has is replaced: a file, skill or memory nagent has by the same name is
