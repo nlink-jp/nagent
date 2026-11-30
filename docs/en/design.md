@@ -807,7 +807,7 @@ On the pre-release independent verification ([record](work/verification-phase3-s
 
 ## 12. Phase 3 step 2b supplement: creating and managing runbooks from the TUI
 
-> Status: draft (2026-11-30). One independent pass has been run and its findings G1 to G13 applied ([record](work/verification-phase3-step2b-design-2026-11-30.md)); each fix carries its finding's number. The user has decided Q12-1 to Q12-5 (§12.12). Not yet approved. Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
+> Status: approved (2026-11-30). One independent pass has been run and its findings G1 to G13 applied ([record](work/verification-phase3-step2b-design-2026-11-30.md)); each fix carries its finding's number. The user has decided Q12-1 to Q12-5 (§12.12). Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
 
 ### 12.1 What this step builds and does not build
 
