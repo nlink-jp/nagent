@@ -31,6 +31,15 @@ All notable changes to this project are documented here. The format follows
   runbook set does not exist yet, the write lane cannot create the
   directories on the way to it. `[worker].runbooks` must now be absolute or
   start with `~/`. MCP servers run outside the sandbox and are not covered.
+- A tool that writes files judged its target before it ran and wrote it
+  afterwards by walking the path again. A directory on the way replaced by a
+  link in between — by a program an earlier shell command left running —
+  led a write judged an ordinary project file into `.git/hooks`, `.claude/`
+  or one of nagent's own places (measured). The write is now judged again
+  where it lands, in the directory it opened once: a write that would land in
+  a file only the operator may write, other than the one it was judged to
+  write, is refused and nothing is written. This was in earlier versions for
+  `.git/hooks` and `.claude/`.
 
 ## [0.3.1] - 2026-11-30
 

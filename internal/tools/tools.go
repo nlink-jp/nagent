@@ -427,29 +427,30 @@ func (r *Registry) UseWorkDir(dir string) error {
 // its open is done. The handle is acquired under the same lock that
 // rotates it, so a retire cannot slip between the choice and the use.
 func (r *Registry) rootFor(abs string) (*os.Root, string, func(), error) {
-	root, rel, release, _, err := r.rootAndLevel(abs)
+	root, _, rel, release, _, err := r.rootAndLevel(abs)
 	return root, rel, release, err
 }
 
 // rootForWrite is rootFor for a write: a path whose innermost root is a
 // directory added read-only is refused here, whatever the verdict said
-// (gem-agent ADR-0099 §1 — no write path reaches a read root).
-func (r *Registry) rootForWrite(abs string) (*os.Root, string, func(), error) {
-	root, rel, release, write, err := r.rootAndLevel(abs)
+// (gem-agent ADR-0099 §1 — no write path reaches a read root). dir is
+// the root's own path as the registry spells it.
+func (r *Registry) rootForWrite(abs string) (root *os.Root, dir, rel string, release func(), err error) {
+	root, dir, rel, release, write, err := r.rootAndLevel(abs)
 	if err != nil {
-		return nil, "", nil, err
+		return nil, "", "", nil, err
 	}
 	if !write {
 		release()
-		return nil, "", nil, fmt.Errorf("path is in a directory added read-only: %s", abs)
+		return nil, "", "", nil, fmt.Errorf("path is in a directory added read-only: %s", abs)
 	}
-	return root, rel, release, nil
+	return root, dir, rel, release, nil
 }
 
 // rootAndLevel picks the innermost root containing abs — an added write
 // root may sit inside an added read root — and reports whether it may
-// be written.
-func (r *Registry) rootAndLevel(abs string) (*os.Root, string, func(), bool, error) {
+// be written, with the root's own path.
+func (r *Registry) rootAndLevel(abs string) (*os.Root, string, string, func(), bool, error) {
 	if r.parent != nil {
 		return r.parent.rootAndLevel(abs)
 	}
@@ -475,14 +476,14 @@ func (r *Registry) rootAndLevel(abs string) (*os.Root, string, func(), bool, err
 		}
 	}
 	if best == nil {
-		return nil, "", nil, false, fmt.Errorf("path escapes the project directory: %s", abs)
+		return nil, "", "", nil, false, fmt.Errorf("path escapes the project directory: %s", abs)
 	}
 	rel, err := pathid.Rel(best.dir, abs)
 	if err != nil {
-		return nil, "", nil, false, err
+		return nil, "", "", nil, false, err
 	}
 	best.h.acquire()
-	return best.h.root, rel, best.h.release, best.write, nil
+	return best.h.root, best.dir, rel, best.h.release, best.write, nil
 }
 
 // openRead opens abs for reading through its root. os.Root resolves
@@ -523,8 +524,6 @@ func openRegular(open func(flag int) (*os.File, error)) (*os.File, error) {
 	return f, nil
 }
 
-// openWrite opens abs for writing (create, truncate) through its root,
-// creating missing parent directories inside the root.
 // replaceFile writes data to abs by creating a new file beside it and
 // renaming it into place, through the root. A write never lands in an
 // inode reached through another name: a hard link or a symlink named
@@ -532,6 +531,17 @@ func openRegular(open func(flag int) (*os.File, error)) (*os.File, error) {
 // `AGENTS.md` keeps its bytes (gem-agent ADR-0073 final review R2 — the
 // name-based verdict was Safe, and the in-place write went through the
 // link).
+//
+// The directory the file lands in is opened once and everything after
+// happens inside that open directory: the check below, the temporary
+// file and the rename. Its path is walked only that once, so a link
+// swapped in later cannot move the write. A WriteJudge on ctx (the
+// agent installs one) is then asked about the target as that directory
+// really is: the decision was taken on the path as it was before the
+// call ran, and a directory replaced by a link in between — by a child
+// an earlier shell call left running — led a write judged an ordinary
+// project file into .git/hooks, .claude or nagent's own configuration
+// (pre-release review of v0.3.2, #3, measured).
 //
 // An existing regular file keeps its own permission bits. Replacing by
 // rename installs a new inode, so the mode has to be carried across
@@ -541,24 +551,38 @@ func openRegular(open func(flag int) (*os.File, error)) (*os.File, error) {
 // two files away passed the stat'd mode and was correct (review
 // 2026-09-08, F-03). newFileMode applies only when rel does not exist,
 // and a name that is a symlink or a directory is not a mode to inherit.
-func (r *Registry) replaceFile(abs string, data []byte) error {
-	root, rel, release, err := r.rootForWrite(abs)
+func (r *Registry) replaceFile(ctx context.Context, abs string, data []byte) error {
+	root, rootDir, rel, release, err := r.rootForWrite(abs)
 	if err != nil {
 		return err
 	}
 	defer release()
-	dir := filepath.Dir(rel)
-	if dir != "." {
-		if err := root.MkdirAll(dir, 0o755); err != nil {
+	dirRel, base := filepath.Dir(rel), filepath.Base(rel)
+	if dirRel != "." {
+		if err := root.MkdirAll(dirRel, 0o755); err != nil {
+			return err
+		}
+	}
+	dir, err := openDirRoot(root, dirRel)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	if judge := writeJudge(ctx); judge != nil {
+		real, err := landingPath(root, dir, rootDir, base)
+		if err != nil {
+			return fmt.Errorf("could not read back where %s lands, so it was not written: %w", abs, err)
+		}
+		if err := judge(real); err != nil {
 			return err
 		}
 	}
 	perm, preserved := os.FileMode(newFileMode), false
-	if st, err := root.Lstat(rel); err == nil && st.Mode().IsRegular() {
+	if st, err := dir.Lstat(base); err == nil && st.Mode().IsRegular() {
 		perm, preserved = st.Mode().Perm(), true
 	}
-	tmp := filepath.Join(dir, fmt.Sprintf(".%s.nagent-%d.tmp", filepath.Base(rel), os.Getpid()))
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	tmp := fmt.Sprintf(".%s.nagent-%d.tmp", base, os.Getpid())
+	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
 		return err
 	}
@@ -571,24 +595,61 @@ func (r *Registry) replaceFile(abs string, data []byte) error {
 	if preserved {
 		if err := f.Chmod(perm); err != nil {
 			_ = f.Close()
-			_ = root.Remove(tmp)
+			_ = dir.Remove(tmp)
 			return err
 		}
 	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
-		_ = root.Remove(tmp)
+		_ = dir.Remove(tmp)
 		return err
 	}
 	if err := f.Close(); err != nil {
-		_ = root.Remove(tmp)
+		_ = dir.Remove(tmp)
 		return err
 	}
-	if err := root.Rename(tmp, rel); err != nil {
-		_ = root.Remove(tmp)
+	if err := dir.Rename(tmp, base); err != nil {
+		_ = dir.Remove(tmp)
 		return err
 	}
 	return nil
+}
+
+// landingPath is where a write of base into the open directory dir
+// lands, spelled as the registry spells root's path (rootDir): both
+// open directories are read back from the kernel (DescriptorPath, so
+// links are resolved and the case is the volume's) and dir's place
+// under root is joined to rootDir. The rule tier compares paths with
+// the registry's spelling, so the kernel's own spelling of the project
+// (a case typed differently, /tmp for /private/tmp) would put every
+// write outside it.
+func landingPath(root, dir *os.Root, rootDir, base string) (string, error) {
+	read := func(h *os.Root) (string, error) {
+		f, err := h.Open(".")
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = f.Close() }()
+		return sandbox.DescriptorPath(f)
+	}
+	top, err := read(root)
+	if err != nil {
+		return "", err
+	}
+	here, err := read(dir)
+	if err != nil {
+		return "", err
+	}
+	if !pathid.Within(top, here) {
+		// os.Root keeps every open inside the root; a directory read
+		// back outside it is not a place to judge or to write.
+		return "", fmt.Errorf("the directory read back as %s, outside %s", here, top)
+	}
+	under, err := pathid.Rel(top, here)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(rootDir, under, base), nil
 }
 
 // RealPath resolves p as the file tools will open it — inside the
@@ -1818,7 +1879,7 @@ func (r *Registry) writeFile() *Tool {
 			if err := ctx.Err(); err != nil {
 				return "", err
 			}
-			if err := r.replaceFile(abs, []byte(content)); err != nil {
+			if err := r.replaceFile(ctx, abs, []byte(content)); err != nil {
 				return "", err
 			}
 			if !hasFrom {

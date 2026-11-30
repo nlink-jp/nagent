@@ -1049,6 +1049,11 @@ Some things that are useful to know:
   does not exist yet, the directories on the way to it cannot be created from
   the `write` lane either; git operations that touch them (checkout, pull) in
   the repository holding the set go in the `operator` lane.
+- **A tool that writes files writes where it was judged.** A write is judged
+  on its path as it is when the call is made. If a directory on the way is
+  replaced by a link before the write lands — by a program an earlier command
+  left running, say — and the write would now land in one of the files above
+  or in nagent's own places, it is refused and nothing is written.
 - **In any lane, a command cannot touch your terminal.** A command cannot type
   characters into nagent's input box or answer an approval dialog.
 - **`ps` and `top` do not work inside the sandbox.** This is a macOS

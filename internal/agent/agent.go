@@ -1999,6 +1999,12 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 	// once the floor has decided, so a late Run never rebuilds the
 	// declarations by itself.
 	runCtx := tools.WithCallID(ctx, tc.ID)
+	if d.Target != "" {
+		// The write is judged again where it lands (design §12.7): the
+		// decision above was taken on the path as it was before the
+		// prompt, the model tier and the hooks had their time.
+		runCtx = tools.WithWriteJudge(runCtx, a.writeJudge(tc, d))
+	}
 	if d.Verdict.CredentialRead {
 		// The operator answered the credential prompt above; the cage
 		// would refuse what they just allowed (gem-agent ADR-0086 §2).
