@@ -23,7 +23,10 @@ All notable changes to this project are documented here. The format follows
   what each use resolved to, `/settings` shows every profile and use with
   where its values came from, and startup notes an environment variable that
   did not apply and risk evaluation assigned to a kind=openai profile.
-  kind=openai is accepted in the configuration and reached from step 4.
+- A tool call whose arguments are not a JSON object is answered with the
+  reason and not run, and the operator is told; a call the output limit
+  cut is routed to split the work without dropping content (design §3.2,
+  lagent d0660e7, 20d4bae, fc8d528 and f27c61f).
 - The RFP, architecture, detailed design and development plan (English and
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).
@@ -35,3 +38,6 @@ All notable changes to this project are documented here. The format follows
   counted as a run: such a refusal between two identical failures of a
   remote tool reset the "same error N times" streak (gem-agent 34c7b8f and
   544949f, after the pinned 97eb24f).
+- A response that ended on `stop` or `tool_calls`, the normal endings of an
+  OpenAI-compatible server, is no longer reported as cut off; an empty
+  response cut by `length` or stopped by `content_filter` explains itself.

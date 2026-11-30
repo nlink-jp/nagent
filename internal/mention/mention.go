@@ -55,7 +55,15 @@ type Limits struct {
 	// reopen: a path re-resolved after the check was a swap away from
 	// reading outside (review after v0.68.2, R05).
 	UploadMedia func(ctx context.Context, f *os.File, name, mime string) (string, error)
+	// ImagesOnly refuses what the model cannot take as a part: a PDF,
+	// audio and video, each with the reason (main on a kind=openai
+	// profile; design J-tools-2). Office files are extracted to text and
+	// images attach as before.
+	ImagesOnly bool
 }
+
+// imagesOnlyReason ends the refusal of a part the model cannot take.
+const imagesOnlyReason = "this session's model takes text and images only (main runs on a kind=openai profile)"
 
 // DefaultLimits are sized so a handful of source files fit comfortably
 // while a stray @ on a huge tree cannot blow up the context.
@@ -234,6 +242,10 @@ func Expand(ctx context.Context, text, projectDir, workDir string, lim Limits, a
 		// Audio and video (gem-agent ADR-0027): via the operator's bucket when
 		// configured, inline under the media cap otherwise.
 		if IsMediaPath(ref) {
+			if lim.ImagesOnly {
+				problems = append(problems, Problem{ref, "audio and video cannot be attached: " + imagesOnlyReason})
+				continue
+			}
 			att, err := attachMedia(ctx, ref, projectDir, lim)
 			if err != nil {
 				problems = append(problems, Problem{ref, err.Error()})
@@ -402,6 +414,9 @@ func attachDocument(ref, projectDir string, lim Limits) (Attachment, error) {
 		return Attachment{}, err
 	}
 	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		if lim.ImagesOnly {
+			return Attachment{}, fmt.Errorf("a PDF cannot be attached: %s — attach its text instead", imagesOnlyReason)
+		}
 		cap := lim.DocumentBytes
 		if cap <= 0 {
 			cap = 12 * 1024 * 1024

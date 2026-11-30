@@ -53,3 +53,33 @@ func TestExpandDocuments(t *testing.T) {
 		t.Errorf("renamed file: %v", problems)
 	}
 }
+
+// Design J-tools-2: with ImagesOnly (a kind=openai main) a PDF, audio and
+// video are refused with the reason; an Office file is extracted as
+// before.
+func TestImagesOnlyRefusesDocumentAndMediaParts(t *testing.T) {
+	dir := realTempDir(t)
+	_ = os.WriteFile(filepath.Join(dir, "spec.pdf"), []byte("%PDF-1.4\nfake"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "talk.mp3"), []byte("ID3fake"), 0o644)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("word/document.xml")
+	_, _ = w.Write([]byte(`<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>memo</w:t></w:r></w:p></w:body></w:document>`))
+	_ = zw.Close()
+	_ = os.WriteFile(filepath.Join(dir, "note.docx"), buf.Bytes(), 0o644)
+
+	lim := DefaultLimits()
+	lim.ImagesOnly = true
+	atts, problems := Expand(context.Background(), "@spec.pdf @talk.mp3 @note.docx", dir, "", lim)
+	if len(atts) != 1 || !strings.Contains(atts[0].Content, "memo") {
+		t.Errorf("attachments = %+v, want the docx text only", atts)
+	}
+	if len(problems) != 2 {
+		t.Fatalf("problems = %+v, want the PDF and the audio", problems)
+	}
+	for _, p := range problems {
+		if !strings.Contains(p.Reason, "text and images only") {
+			t.Errorf("%s: reason %q does not say why", p.Ref, p.Reason)
+		}
+	}
+}

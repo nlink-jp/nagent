@@ -299,8 +299,13 @@ type Messages struct {
 	// (independent review). This is the line the suppressed dialog owes
 	// them.
 	CeilingRefusedAgainFmt string
-	HistoryCleared         string
-	NothingToCompact       string
+	// ArgsRefusedFmt: %s = the tool. The call was shown as it arrived
+	// and then not run, because its arguments did not parse; without
+	// this line the operator watched the model retry with nothing said
+	// (lagent 20d4bae, design §3.2).
+	ArgsRefusedFmt   string
+	HistoryCleared   string
+	NothingToCompact string
 	// CompactedFmt reports a /compact: messages summarised, kept.
 	CompactedFmt string
 
@@ -587,6 +592,7 @@ keys:
 	ReadOnlyAutoOnFmt:      "You asked for %q, so this session is now read-only. /readonly off lifts it",
 	ReadOnlyAutoOnPlain:    "This reads as a read-only session, so it is now read-only. /readonly off lifts it",
 	CeilingRefusedAgainFmt: "%s refused: read-only is still on. You declined to lift it this turn, so this one was not asked",
+	ArgsRefusedFmt:         "%s was not run: the model's arguments were not a JSON object. The model was told why",
 	HistoryCleared:         "history cleared — the next message starts a fresh conversation\n",
 	NothingToCompact:       "nothing to compact yet — the conversation is still short",
 	CompactedFmt:           "compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
@@ -815,6 +821,7 @@ var ja = Messages{
 	ReadOnlyAutoOnFmt:      "%q という依頼のため、読み取り専用モードに切り替えました。解除は /readonly off",
 	ReadOnlyAutoOnPlain:    "読み取り専用の依頼と判断し、読み取り専用モードに切り替えました。解除は /readonly off",
 	CeilingRefusedAgainFmt: "%s を拒否: 読み取り専用モードのままです。このターンで解除しないと答えたため、確認は出していません",
+	ArgsRefusedFmt:         "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
 	HistoryCleared:         "履歴をクリアしました — 次のメッセージから新しい会話が始まります\n",
 	NothingToCompact:       "まだ /compact の対象がありません — 会話がまだ短いためです",
 	CompactedFmt:           "古いメッセージ %d 件を要約に畳みました; %d 件はそのまま保持。要約された部分の詳細は伝聞になります",

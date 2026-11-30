@@ -184,6 +184,7 @@ type Agent struct {
 	roundReview  bool
 	onRoundLimit func(ctx context.Context, info RoundLimitInfo) bool
 	noMentions   bool
+	imagesOnly   bool
 	onToolDone   func(tc llm.ToolCall)
 	turnCalls    []string
 	loopPrevSig  string
@@ -365,6 +366,12 @@ type Options struct {
 	// agentic_file_search child — must not inherit that grant
 	// (review round 3).
 	NoMentions bool
+	// ImagesOnly says the model takes text and images and nothing else
+	// (main on a kind=openai profile; design J-tools-2): a PDF is not
+	// attached as a document part — read_document's PDF is refused with
+	// the reason, and so is an @-reference to a PDF, audio or video. Off
+	// (the zero value) is the Vertex session as gem-agent ran it.
+	ImagesOnly bool
 	// OnToolDone, when set, fires after every tool call has produced
 	// its result (executed, denied, or skipped) — the UI's signal
 	// that stream silence is no longer the tool's doing. Paired with
@@ -421,6 +428,7 @@ func New(opts Options) *Agent {
 		roundReview:      opts.RoundReview,
 		onRoundLimit:     opts.OnRoundLimit,
 		noMentions:       opts.NoMentions,
+		imagesOnly:       opts.ImagesOnly,
 		onToolDone:       opts.OnToolDone,
 		tag:              guard.NewTagWithPrefix("tool_output"),
 	}
@@ -870,6 +878,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		lim := mention.DefaultLimits()
 		lim.Clipboard = a.clipboard
 		lim.UploadMedia = a.mediaUpload
+		lim.ImagesOnly = a.imagesOnly
 		var problems []mention.Problem
 		atts, problems = mention.Expand(ctx, input, a.registry.ProjectDir(), a.registry.WorkDir(), lim, addedDirNames(a.registry.AddedDirs())...)
 		if a.onAttach != nil && (len(atts) > 0 || len(problems) > 0) {
@@ -992,11 +1001,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		// happened, happened — but presenting it silently as a complete
 		// answer misleads (gem-agent ADR-0021 §8): the guard above only catches
 		// fully empty turns.
-		if (resp.FinishReason != "" && resp.FinishReason != "STOP") || resp.BlockReason != "" {
-			why := resp.FinishReason
-			if resp.BlockReason != "" {
-				why = resp.BlockReason
-			}
+		if why := resp.EndedEarly(); why != "" {
 			a.notify(fmt.Sprintf(a.msgs.TruncatedFmt, why))
 		}
 
@@ -1018,11 +1023,22 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		}
 
 		stopAfterRound := ""
-		for _, tc := range resp.ToolCalls {
+		for i, tc := range resp.ToolCalls {
 			// A path typed through a link outside every root becomes the
 			// real path it leads to, once, before anything shows, judges,
 			// runs or records the call (gem-agent ADR-0108 §1).
 			tc = a.intoRoots(tc)
+			// Arguments that did not parse in a response the output
+			// limit cut are almost always the cut itself ("unexpected
+			// end of JSON input"), and the model is not otherwise told
+			// that its output stopped: the reason says so, so the route
+			// it is given (argsRoute) splits the work rather than
+			// repeating the call. Only the last call of a response can
+			// have been cut: an earlier one with bad JSON keeps its own
+			// reason and route (lagent 20d4bae, fc8d528; design §3.2).
+			if tc.ArgsError != "" && resp.Truncated() && i == len(resp.ToolCalls)-1 {
+				tc.ArgsError = argsCutPrefix + tc.ArgsError
+			}
 			if a.onToolCall != nil {
 				a.onToolCall(tc)
 			}
@@ -1119,7 +1135,15 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			if tc.Name == tools.ReadDocumentName && ran && !strings.HasPrefix(result, "error:") {
 				if path, _ := tc.Args["path"].(string); path != "" {
 					if data, err := a.registry.ReadDocumentPDF(path); err == nil {
-						msg.Attachments = []llm.Attachment{{Ref: path, Kind: "document", Data: data, MIME: "application/pdf"}}
+						if a.imagesOnly {
+							// The tool said the PDF follows; on a model that
+							// takes no document part it would not, and the
+							// model would answer about a file it never saw
+							// (design J-tools-2: refused with the reason).
+							msg.Content = fmt.Sprintf("error: %s is a PDF, and this session's model takes text and images only (main runs on a kind=openai profile), so it cannot be read as a document here. Office files (docx, xlsx, pptx) are extracted to text on every backend", path)
+						} else {
+							msg.Attachments = []llm.Attachment{{Ref: path, Kind: "document", Data: data, MIME: "application/pdf"}}
+						}
 					}
 				}
 			}
@@ -1153,6 +1177,41 @@ type connectionLostError struct {
 func (e *connectionLostError) Error() string { return e.msg }
 func (e *connectionLostError) Unwrap() error { return e.err }
 
+// argsCutPrefix leads the reason for unparsed arguments in a response
+// the output limit cut (finish_reason "length").
+const argsCutPrefix = "your output reached its length limit and cut this call off: "
+
+// argsRoute is what the model is told to do after its arguments did not
+// parse (lagent fc8d528, f27c61f). A cut call would be cut at the same
+// place again, and "send a shorter call" invited a condensed file — a
+// new file has no shrink guard, so the loss would go unrecorded — so the
+// routes for a cut keep every byte the call was to carry, and name the
+// tool that fits: telling a cut edit_file to write_file its first part
+// would replace the whole existing file. A call cut before its arguments
+// began lost the budget to the text before it, not to its own size.
+func argsRoute(name, reason string) string {
+	if !strings.HasPrefix(reason, argsCutPrefix) {
+		return "send it again with the arguments as one JSON object"
+	}
+	if strings.HasSuffix(reason, llm.ArgsNotBegun) {
+		return "nothing was run. The limit was spent before this call began: send it again with less text before it"
+	}
+	switch name {
+	case "edit_file":
+		return "nothing was changed. Do not drop content to make it fit: split the change into several smaller edit_file calls"
+	case "write_file":
+		return "nothing was written. Do not drop content to make it fit: write the first part with write_file, then add each further part with edit_file (replace the file's last lines with those lines followed by the next part)"
+	default:
+		return "nothing was run. Do not drop content to make it fit: split the work into smaller calls"
+	}
+}
+
+// outputLimit is the output budget running out, in either backend's
+// word: Gemini's MAX_TOKENS, an OpenAI-compatible server's length.
+func outputLimit(resp *llm.Response) bool {
+	return resp.FinishReason == "MAX_TOKENS" || resp.FinishReason == "length"
+}
+
 func emptyResponseError(resp *llm.Response) error {
 	switch {
 	case resp.BlockReason != "":
@@ -1163,16 +1222,20 @@ func emptyResponseError(resp *llm.Response) error {
 		// "retry", not "change a setting".
 		return fmt.Errorf("the provider's content filter blocked this exchange (%s) — send it again, or /clear and narrow the request",
 			resp.BlockReason)
-	case resp.FinishReason == "MAX_TOKENS" && resp.ThoughtTokens == 0:
+	case outputLimit(resp) && resp.ThoughtTokens == 0:
 		// Nothing went to thinking, so lowering it is no remedy.
 		return fmt.Errorf("the model hit its output limit before answering — ask for something narrower")
-	case resp.FinishReason == "MAX_TOKENS":
+	case outputLimit(resp):
 		// Both remedies: slash commands do not exist under -p, and the
 		// same text reaches compaction and the search child.
 		return fmt.Errorf("the model hit its output limit before answering (%d reasoning tokens spent) — ask for something narrower, or lower the thinking level (/thinking low, or --thinking low / [model.main].thinking)",
 			resp.ThoughtTokens)
 	case resp.FinishReason == "SAFETY":
 		return fmt.Errorf("the model stopped without answering: its response tripped a content filter (SAFETY); set safety = \"relaxed\" or \"off\" in main's [backend.<name>] table if this is legitimate work, or rephrase")
+	case resp.FinishReason == "content_filter":
+		// An OpenAI-compatible server's own filter: nagent sets nothing
+		// there, so the remedy is the request (lagent's wording).
+		return fmt.Errorf("the model stopped without answering: the server's content filter stopped the response (content_filter); rephrase the request")
 	case resp.FinishReason == "RECITATION":
 		return fmt.Errorf("the model stopped without answering (RECITATION: the answer looked like verbatim recitation); rephrase the request")
 	default:
@@ -1431,6 +1494,22 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 	if a.advertise != nil && !a.advertise(tc.Name) {
 		a.logRecord("tool_not_advertised", map[string]any{"name": tc.Name})
 		return fmt.Sprintf("error: unknown tool %q", tc.Name), false, false, floorRefused, nil
+	}
+	// Arguments the client could not parse (llm.ToolCall.ArgsError; only
+	// the kind=openai backend sets it) are the model's fault, and the
+	// model is the one told: no hook, no approval and no tool sees a call
+	// whose Args is nil because the text was not a JSON object (design
+	// §3.2; lagent d0660e7 — without this the call went on with no
+	// arguments, the gate asked about an empty call and the tool ran on
+	// its defaults).
+	if tc.ArgsError != "" {
+		cut := strings.HasPrefix(tc.ArgsError, argsCutPrefix)
+		// The record keeps the parse error as the client reported it; the
+		// cut is a field, not prose addressed to the model.
+		a.logRecord("tool_args_invalid", map[string]any{"name": tc.Name,
+			"reason": strings.TrimPrefix(tc.ArgsError, argsCutPrefix), "cut": cut})
+		a.notify(fmt.Sprintf(a.msgs.ArgsRefusedFmt, tc.Name))
+		return "error: " + tc.ArgsError + " — the call was not run; " + argsRoute(tc.Name, tc.ArgsError), false, false, floorRefused, nil
 	}
 	// Operator pre-tool hooks run before the ladder (gem-agent ADR-0044 §2): the
 	// org's guards exist to catch the agent's lapses deterministically,
