@@ -22,11 +22,25 @@ type Schedule struct {
 	// NoCatchUp turns off the one catch-up fire after a miss (decision
 	// P2 makes catching up the default; a runbook may choose in step 2).
 	NoCatchUp bool
+	// Kind is the trigger kind its fires and misses are reported under:
+	// time, or discovery for a discovery runbook (design §11.13).
+	Kind string
+}
+
+func (sc Schedule) kind() string {
+	if sc.Kind != "" {
+		return sc.Kind
+	}
+	return KindTime
 }
 
 // Kind is the trigger kind telemetry names (RFP §2); step 2 adds state
 // and discovery triggers.
-const KindTime = "time"
+const (
+	KindTime      = "time"
+	KindDiscovery = "discovery"
+	KindState     = "state"
+)
 
 // Outcomes of a fire and reasons for a miss (design §10.4, §10.10).
 const (
@@ -301,16 +315,16 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 			// its end on the next tick, so every time is counted and the
 			// catch-up is the latest one (pre-release review).
 			if len(noSuch) > 0 {
-				missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
+				missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
 			}
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(dues), From: dues[0], To: dues[len(dues)-1], Reason: s.reason(dues[0], dues[len(dues)-1])})
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: len(dues), From: dues[0], To: dues[len(dues)-1], Reason: s.reason(dues[0], dues[len(dues)-1])})
 			st.LastEval = dues[len(dues)-1]
 			s.State.Schedules[sc.Name] = st
 			save = true
 			continue
 		}
 		if len(noSuch) > 0 {
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
 		}
 		if prevWall.IsZero() || wall.Truncate(time.Minute) != prevWall.Truncate(time.Minute) {
 			save = true
@@ -323,7 +337,7 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		save = true
 		last := dues[len(dues)-1]
 		if n := len(dues) - 1; n > 0 {
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: n, From: dues[0], To: dues[n-1], Reason: s.reason(dues[0], dues[n-1])})
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: n, From: dues[0], To: dues[n-1], Reason: s.reason(dues[0], dues[n-1])})
 		}
 		late := wall.Sub(last)
 		// A fire the wake gate held is late however near its time it now
@@ -331,17 +345,17 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		held := releasing && !s.heldSince.IsZero() && !last.Before(s.heldSince)
 		switch {
 		case paused:
-			fires = append(fires, Fire{Schedule: sc.Name, Kind: KindTime, Scheduled: last, At: wall, Late: late, Outcome: OutcomePaused})
+			fires = append(fires, Fire{Schedule: sc.Name, Kind: sc.kind(), Scheduled: last, At: wall, Late: late, Outcome: OutcomePaused})
 		case s.Dispatch != nil && s.Dispatch.Running(sc.Name):
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: 1, From: last, To: last, Reason: ReasonPreviousRunning})
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: ReasonPreviousRunning})
 		case late > onTimeWithin && sc.NoCatchUp:
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: 1, From: last, To: last, Reason: s.reason(last, last)})
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: s.reason(last, last)})
 		default:
 			out := OutcomeOnTime
 			if late > onTimeWithin || held {
 				out = OutcomeLate
 			}
-			f := Fire{Schedule: sc.Name, Kind: KindTime, Scheduled: last, At: wall, Late: late, Outcome: out}
+			f := Fire{Schedule: sc.Name, Kind: sc.kind(), Scheduled: last, At: wall, Late: late, Outcome: out}
 			fires = append(fires, f)
 			if s.Dispatch != nil {
 				s.Dispatch.Fire(f)

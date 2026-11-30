@@ -1,0 +1,854 @@
+package worker
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/proctree"
+	"github.com/nlink-jp/nagent/internal/runbook"
+)
+
+// Supervisor is a Dispatcher that also runs on the worker's tick
+// (design §11): the cleanup at start, one step per tick, and a reload.
+type Supervisor interface {
+	// Cleanup stops what a previous worker left running and settles its
+	// runs. It runs before the worker reads desired, so a worker that
+	// starts stopped cleans up too (F3).
+	Cleanup()
+	// Step runs once per tick and returns notices for the heartbeat.
+	Step(now time.Time, awake time.Duration, paused, upgrading bool) []string
+	// Reload reads the runbook set again and returns its schedules.
+	Reload() ([]Schedule, []string)
+	// Refresh rereads the ledger (an operator changed it).
+	Refresh()
+}
+
+// RunEvents is what the dispatcher reports (design §11.13).
+type RunEvents interface {
+	TriggerFired(f Fire, runbook, cause string)
+	RunStart(r RunInfo)
+	RunEnd(r RunInfo, outcome, reason string, awake time.Duration, missing int)
+	LedgerState(id, runbook, from, to, reason string, attempts int)
+	DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int)
+}
+
+// RunInfo names one child run.
+type RunInfo struct {
+	RunID   string
+	Runbook string
+	Kind    string
+	EntryID string
+	Attempt int
+}
+
+// ChildProc is a started child.
+type ChildProc interface {
+	PID() int
+	Start() time.Time
+	Done() <-chan struct{}
+	ExitCode() int
+	// Signal signals the child's process group.
+	Signal(sig syscall.Signal)
+	// Companion is the caffeinate started with it, if any.
+	Companion() (pid int, start time.Time)
+}
+
+// Launcher starts a child for a run.
+type Launcher func(spec Spec, runDir, stdin string) (ChildProc, error)
+
+// Reasons a run ends with (design §11.5, §11.7).
+const (
+	ReasonAwakeCap    = "awake_cap"
+	ReasonNoResult    = "no_result"
+	ReasonInterrupted = "interrupted"
+	ReasonCancelled   = "cancelled"
+)
+
+// Bounds of the dispatcher (design §11.5, §11.9).
+const (
+	KillGrace     = 10 * time.Second
+	KeepRuns      = 30 * 24 * time.Hour
+	MaxRuns       = 2000
+	MaxRunsBytes  = 1 << 30
+	runsTodayFile = "runs-today.json"
+	reloadFile    = "reload"
+)
+
+// RequestReload writes the reload request the worker reads on SIGUSR1
+// (F13).
+func RequestReload(workerDir string) error {
+	return writeAtomic(filepath.Join(workerDir, reloadFile), []byte("reload\n"), 0o600)
+}
+
+// takeReload reports and removes a reload request.
+func takeReload(workerDir string) bool {
+	p := filepath.Join(workerDir, reloadFile)
+	if _, err := os.Lstat(p); err != nil {
+		return false
+	}
+	_ = os.Remove(p)
+	return true
+}
+
+// childRecord is one line of worker/children.json.
+type childRecord struct {
+	RunID     string    `json:"run_id"`
+	Runbook   string    `json:"runbook"`
+	Kind      string    `json:"kind"`
+	EntryID   string    `json:"entry_id,omitempty"`
+	PID       int       `json:"pid"`
+	Start     time.Time `json:"start"`
+	CaffPID   int       `json:"caffeinate_pid,omitempty"`
+	CaffStart time.Time `json:"caffeinate_start,omitempty"`
+}
+
+type active struct {
+	info    RunInfo
+	spec    Spec
+	runDir  string
+	proc    ChildProc
+	awake   time.Duration // when it started, in awake time
+	limit   time.Duration
+	termAt  time.Duration
+	reason  string
+	feeds   []string
+	maxTask int
+}
+
+// RunbookDispatcher starts the runbook set's children, one at a time
+// (design §11.5), and keeps the ledger moving.
+type RunbookDispatcher struct {
+	Dir    string
+	Ledger *ledger.Store
+	Launch Launcher
+	Events RunEvents
+	// Load reads the runbook set; Config is the file it came from, handed
+	// to the children.
+	Load   func() (*runbook.Set, error)
+	Config string
+	Now    func() time.Time
+
+	mu        sync.Mutex
+	set       *runbook.Set
+	setErr    string
+	cur       *active
+	waiting   []Fire
+	ledgerNow bool // whose turn the slot is: ledger after a fire
+	index     map[string]ledger.Entry
+	keys      map[string]bool
+	idleFrom  time.Duration
+	idleDone  map[string]bool
+	idleOn    bool
+	pausedRec bool
+	lastAwake time.Duration
+	pruned    time.Time
+}
+
+func (d *RunbookDispatcher) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
+}
+
+func (d *RunbookDispatcher) runsDir() string { return RunsDir(d.Dir) }
+
+// Init loads the set and the ledger; it returns the schedules of the
+// timed runbooks.
+func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refresh()
+	return d.reload()
+}
+
+// Reload implements Supervisor.
+func (d *RunbookDispatcher) Reload() ([]Schedule, []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.reload()
+}
+
+func (d *RunbookDispatcher) reload() ([]Schedule, []string) {
+	set, err := d.Load()
+	if err != nil {
+		if d.set == nil {
+			d.setErr = err.Error()
+			return nil, []string{"the runbook set is not in use: " + err.Error()}
+		}
+		// The set in use stays (design §11.2).
+		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
+	}
+	d.set, d.setErr = set, ""
+	d.settleMissing()
+	return schedulesOf(set), nil
+}
+
+func schedulesOf(set *runbook.Set) []Schedule {
+	if set == nil {
+		return nil
+	}
+	var out []Schedule
+	for _, r := range set.Runbooks {
+		if !r.Timed() {
+			continue
+		}
+		sc := Schedule{Name: r.Name, Every: r.Every, NoCatchUp: !r.CatchUp, Kind: KindTime}
+		if r.Head.Kind == runbook.KindDiscovery {
+			sc.Kind = KindDiscovery
+		}
+		if r.Head.Trigger.Cron != "" {
+			c, err := ParseCron(r.Head.Trigger.Cron)
+			if err != nil {
+				continue
+			}
+			sc.Cron = &c
+		}
+		out = append(out, sc)
+	}
+	return out
+}
+
+// Refresh implements Supervisor.
+func (d *RunbookDispatcher) Refresh() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refresh()
+}
+
+func (d *RunbookDispatcher) refresh() {
+	all, _, err := d.Ledger.List()
+	if err != nil {
+		return
+	}
+	d.index = map[string]ledger.Entry{}
+	d.keys = map[string]bool{}
+	for _, e := range all {
+		if e.Key != "" {
+			d.keys[e.Runbook+"\x00"+e.Key] = true
+		}
+		if !e.Terminal() {
+			d.index[e.ID] = e
+		}
+	}
+}
+
+// settleMissing fails the waiting entries of a runbook the set no longer
+// has (F8).
+func (d *RunbookDispatcher) settleMissing() {
+	if d.set == nil {
+		return
+	}
+	for id, e := range d.index {
+		if _, ok := d.set.Find(e.Runbook); ok || (e.State != ledger.Review && e.State != ledger.Queued) {
+			continue
+		}
+		if ne, err := d.Ledger.Move(id, []string{ledger.Review, ledger.Queued}, ledger.Failed, ledger.ReasonRunbookMissing, func(x *ledger.Entry) { x.MaxAttempts = x.Attempts }); err == nil {
+			d.ledgerEvent(e, ne)
+			delete(d.index, id)
+		}
+	}
+}
+
+func (d *RunbookDispatcher) ledgerEvent(before, after ledger.Entry) {
+	if d.Events == nil {
+		return
+	}
+	// A failure that went back to the queue is two moves; report both.
+	if n := len(after.History); n >= 2 && after.History[n-1].From == ledger.Failed && before.State != ledger.Failed {
+		h := after.History[n-2]
+		d.Events.LedgerState(after.ID, after.Runbook, h.From, h.To, h.Reason, after.Attempts)
+	}
+	last := after.History[len(after.History)-1]
+	d.Events.LedgerState(after.ID, after.Runbook, last.From, last.To, last.Reason, after.Attempts)
+}
+
+// Running implements Dispatcher: the runbook's previous fire is still
+// at work, or waiting for the slot.
+func (d *RunbookDispatcher) Running(name string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cur != nil && d.cur.info.Runbook == name {
+		return true
+	}
+	for _, f := range d.waiting {
+		if f.Schedule == name {
+			return true
+		}
+	}
+	for _, e := range d.index {
+		if e.Runbook == name && e.Source == "time" {
+			return true
+		}
+	}
+	return false
+}
+
+// Fire implements Dispatcher: a discovery waits for the slot; a timed
+// task becomes a queued ledger entry (design §11.10).
+func (d *RunbookDispatcher) Fire(f Fire) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.set == nil {
+		return
+	}
+	rb, ok := d.set.Find(f.Schedule)
+	if !ok {
+		return
+	}
+	if rb.Head.Kind == runbook.KindDiscovery {
+		d.waiting = append(d.waiting, f)
+		return
+	}
+	e, err := d.Ledger.Add(ledger.New{Runbook: rb.Name, Source: "time", Key: "time:" + f.Scheduled.UTC().Format(time.RFC3339),
+		RunbookHash: rb.Hash, MaxAttempts: rb.Attempts, State: ledger.Queued})
+	if err != nil {
+		return
+	}
+	d.index[e.ID] = e
+	if d.Events != nil {
+		d.Events.TriggerFired(f, rb.Name, "")
+		d.Events.LedgerState(e.ID, e.Runbook, "", e.State, "time", 0)
+	}
+}
+
+// Busy implements Children.
+func (d *RunbookDispatcher) Busy() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.cur != nil
+}
+
+// Names implements Children.
+func (d *RunbookDispatcher) Names() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cur == nil {
+		return nil
+	}
+	s := d.cur.info.Runbook + " (" + d.cur.info.Kind
+	if d.cur.info.EntryID != "" {
+		s += ", " + d.cur.info.EntryID
+	}
+	s += fmt.Sprintf(", up to %s awake)", d.cur.limit)
+	return []string{s}
+}
+
+// StopAll implements Children: SIGTERM, then SIGKILL after wait, and the
+// run ends as interrupted (design §11.5).
+func (d *RunbookDispatcher) StopAll(wait time.Duration) {
+	d.mu.Lock()
+	cur := d.cur
+	d.mu.Unlock()
+	if cur == nil {
+		return
+	}
+	cur.proc.Signal(syscall.SIGTERM)
+	select {
+	case <-cur.proc.Done():
+	case <-time.After(wait):
+		d.kill(cur)
+		<-cur.proc.Done()
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if cur.reason == "" {
+		cur.reason = ReasonInterrupted
+	}
+	d.finish(cur, d.lastAwake)
+}
+
+func (d *RunbookDispatcher) kill(a *active) {
+	a.proc.Signal(syscall.SIGKILL)
+	proctree.Kill(ReadDescendants(a.runDir), syscall.SIGKILL)
+}
+
+// Cleanup implements Supervisor (F3, F9).
+func (d *RunbookDispatcher) Cleanup() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	var recs []childRecord
+	if b, err := readNoFollow(filepath.Join(d.Dir, childrenFile), maxSpecBytes); err == nil {
+		_ = json.Unmarshal(b, &recs)
+	}
+	for _, r := range recs {
+		d.stopLeftover(r)
+	}
+	_ = os.Remove(filepath.Join(d.Dir, childrenFile))
+	d.refresh()
+	for id, e := range d.index {
+		if e.State != ledger.Running {
+			continue
+		}
+		runID := ""
+		if len(e.Runs) > 0 {
+			runID = e.Runs[len(e.Runs)-1]
+		}
+		done := false
+		if res, ok, _ := ReadResult(filepath.Join(d.runsDir(), runID)); ok && runID != "" {
+			done = res.Status == StatusDone
+		}
+		reason := ledger.ReasonWorkerRestarted
+		if done {
+			reason = ""
+		}
+		if ne, err := d.Ledger.Finish(id, done, reason); err == nil {
+			d.ledgerEvent(e, ne)
+		}
+	}
+	// A discovery that ended but was not ingested (F9).
+	for _, r := range recs {
+		if r.Kind == runbook.KindDiscovery {
+			runDir := filepath.Join(d.runsDir(), r.RunID)
+			if spec, err := ReadSpec(filepath.Join(runDir, SpecFile), d.runsDir()); err == nil {
+				d.ingest(spec, runDir)
+			}
+		}
+	}
+	d.refresh()
+}
+
+// stopLeftover stops a child, its caffeinate and its descendants, each
+// only if its start time is the one recorded (design §11.5).
+func (d *RunbookDispatcher) stopLeftover(r childRecord) {
+	t, err := proctree.Snapshot()
+	if err != nil {
+		return
+	}
+	var procs []proctree.Proc
+	if p := (proctree.Proc{PID: r.PID, PGID: r.PID, Start: r.Start}); t.Alive(p) {
+		procs = append(procs, p)
+		procs = append(procs, t.Descendants(r.PID)...)
+	}
+	procs = append(procs, ReadDescendants(filepath.Join(d.runsDir(), r.RunID))...)
+	if r.CaffPID > 0 {
+		procs = append(procs, proctree.Proc{PID: r.CaffPID, PGID: r.CaffPID, Start: r.CaffStart})
+	}
+	proctree.Kill(procs, syscall.SIGTERM)
+	deadline := time.Now().Add(KillGrace)
+	for time.Now().Before(deadline) {
+		t, _ := proctree.Snapshot()
+		alive := false
+		for _, p := range procs {
+			alive = alive || t.Alive(p)
+		}
+		if !alive {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	proctree.Kill(procs, syscall.SIGKILL)
+}
+
+// Step implements Supervisor.
+func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upgrading bool) []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lastAwake = awake
+	var notes []string
+	if d.cur != nil {
+		d.watch(awake)
+	}
+	if now.Sub(d.pruned) > time.Hour {
+		d.pruned = now
+		_, _ = d.Ledger.Prune()
+		d.pruneRuns(now)
+	}
+	if d.set == nil {
+		return append(notes, "the runbook set is not in use, so nothing starts: "+d.setErr)
+	}
+	if paused {
+		d.dropWaiting()
+		d.idleOn = false
+		if !d.pausedRec && d.couldStart() && d.Events != nil {
+			d.Events.TriggerFired(Fire{Schedule: "ledger", Kind: KindState, At: now, Outcome: OutcomePaused}, "", "ledger")
+		}
+		d.pausedRec = d.couldStart()
+		return notes
+	}
+	d.pausedRec = false
+	if upgrading || d.cur != nil {
+		d.idleOn = false
+		return notes
+	}
+	day, n := d.runsToday(now)
+	if n >= d.set.Decl.Budget.DailyRuns {
+		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", n))
+	}
+	if d.startNext(now, awake) {
+		_ = writeAtomic(filepath.Join(d.Dir, runsTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n+1), 0o600)
+	}
+	return notes
+}
+
+// couldStart says whether there is work the slot would take.
+func (d *RunbookDispatcher) couldStart() bool {
+	if len(d.waiting) > 0 {
+		return true
+	}
+	for _, e := range d.index {
+		if e.State == ledger.Queued {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *RunbookDispatcher) dropWaiting() {
+	for _, f := range d.waiting {
+		f.Outcome = OutcomePaused
+		if d.Events != nil {
+			d.Events.TriggerFired(f, f.Schedule, "")
+		}
+	}
+	d.waiting = nil
+}
+
+func (d *RunbookDispatcher) runsToday(now time.Time) (string, int) {
+	day := now.Local().Format("2006-01-02")
+	var rec struct {
+		Day  string `json:"day"`
+		Runs int    `json:"runs"`
+	}
+	if b, err := readNoFollow(filepath.Join(d.Dir, runsTodayFile), 256); err == nil {
+		_ = json.Unmarshal(b, &rec)
+	}
+	if rec.Day != day {
+		return day, 0
+	}
+	return day, rec.Runs
+}
+
+// startNext starts the next child: a waiting fire and a queued entry
+// take turns (F15), idle only when neither is there.
+func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
+	queued := d.oldestQueued()
+	switch {
+	case len(d.waiting) > 0 && (queued == nil || !d.ledgerNow):
+		f := d.waiting[0]
+		d.waiting = d.waiting[1:]
+		d.ledgerNow = true
+		d.idleOn = false
+		rb, ok := d.set.Find(f.Schedule)
+		if !ok {
+			return false
+		}
+		late := now.Sub(f.Scheduled)
+		f.At, f.Late, f.Outcome = now, late, OutcomeOnTime
+		if late > onTimeWithin {
+			f.Outcome = OutcomeLate
+		}
+		if d.Events != nil {
+			d.Events.TriggerFired(f, rb.Name, "")
+		}
+		return d.start(rb, nil, awake)
+	case queued != nil:
+		d.ledgerNow = false
+		d.idleOn = false
+		e := *queued
+		rb, ok := d.set.Find(e.Runbook)
+		if !ok {
+			d.settleMissing()
+			return false
+		}
+		if e.ApprovedHash != "" && e.ApprovedHash != rb.Hash {
+			// Approved for another version of the runbook (F8).
+			if ne, err := d.Ledger.Move(e.ID, []string{ledger.Queued}, ledger.Review, ledger.ReasonRunbookChanged, func(x *ledger.Entry) { x.ApprovedHash = "" }); err == nil {
+				d.index[e.ID] = ne
+				d.ledgerEvent(e, ne)
+			}
+			return false
+		}
+		if d.Events != nil {
+			d.Events.TriggerFired(Fire{Schedule: "ledger", Kind: KindState, At: now, Outcome: OutcomeOnTime}, rb.Name, "ledger")
+		}
+		return d.start(rb, &e, awake)
+	}
+	return d.idle(now, awake)
+}
+
+func (d *RunbookDispatcher) oldestQueued() *ledger.Entry {
+	var ids []string
+	for id, e := range d.index {
+		if e.State == ledger.Queued {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	e := d.index[ids[0]]
+	return &e
+}
+
+// idle starts each idle runbook once per idle period (design §11.11).
+func (d *RunbookDispatcher) idle(now time.Time, awake time.Duration) bool {
+	if !d.idleOn {
+		d.idleOn, d.idleFrom, d.idleDone = true, awake, map[string]bool{}
+		return false
+	}
+	for _, rb := range d.set.Runbooks {
+		if rb.Head.Kind != runbook.KindIdle || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
+			continue
+		}
+		d.idleDone[rb.Name] = true
+		if d.Events != nil {
+			d.Events.TriggerFired(Fire{Schedule: rb.Name, Kind: KindState, At: now, Outcome: OutcomeOnTime}, rb.Name, "idle")
+		}
+		return d.start(rb, nil, awake)
+	}
+	return false
+}
+
+// start launches one child.
+func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake time.Duration) bool {
+	runID := ledger.NewID(d.now())
+	spec := Spec{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, Body: rb.Body, Hash: rb.Hash,
+		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
+		Tools: rb.Head.Tools, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config}
+	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind}
+	stdin := ""
+	if e != nil {
+		ne, err := d.Ledger.Start(e.ID, runID)
+		if err != nil {
+			d.refresh()
+			return false
+		}
+		d.index[e.ID] = ne
+		d.ledgerEvent(*e, ne)
+		spec.EntryID, info.EntryID, info.Attempt = e.ID, e.ID, ne.Attempts
+		if stdin, err = d.Ledger.Body(e.ID); err != nil {
+			stdin = ""
+		}
+	}
+	runDir, err := WriteSpec(d.runsDir(), spec)
+	if err == nil {
+		var proc ChildProc
+		if proc, err = d.Launch(spec, runDir, stdin); err == nil {
+			d.cur = &active{info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
+				feeds: rb.Head.Feeds, maxTask: rb.MaxTasks}
+			d.recordChildren()
+			if d.Events != nil {
+				d.Events.RunStart(info)
+			}
+			return true
+		}
+	}
+	// It did not start: the attempt counts as a failure.
+	if e != nil {
+		if ne, ferr := d.Ledger.Finish(e.ID, false, "start: "+err.Error()); ferr == nil {
+			d.index[e.ID] = ne
+			d.ledgerEvent(d.index[e.ID], ne)
+		}
+	}
+	return true
+}
+
+func (d *RunbookDispatcher) recordChildren() {
+	var recs []childRecord
+	if a := d.cur; a != nil {
+		r := childRecord{RunID: a.info.RunID, Runbook: a.info.Runbook, Kind: a.info.Kind, EntryID: a.info.EntryID,
+			PID: a.proc.PID(), Start: a.proc.Start()}
+		r.CaffPID, r.CaffStart = a.proc.Companion()
+		recs = append(recs, r)
+	}
+	b, _ := json.Marshal(recs)
+	_ = writeAtomic(filepath.Join(d.Dir, childrenFile), b, 0o600)
+}
+
+// watch enforces the per-run cap and a cancel, and settles a child that
+// ended (design §11.5).
+func (d *RunbookDispatcher) watch(awake time.Duration) {
+	a := d.cur
+	select {
+	case <-a.proc.Done():
+		d.finish(a, awake)
+		return
+	default:
+	}
+	switch {
+	case a.termAt > 0:
+		if awake-a.termAt > KillGrace {
+			d.kill(a)
+		}
+	case awake-a.awake > a.limit:
+		a.reason, a.termAt = ReasonAwakeCap, awake
+		a.proc.Signal(syscall.SIGTERM)
+	case a.info.EntryID != "":
+		if e, err := d.Ledger.Get(a.info.EntryID); err == nil && e.CancelRequested {
+			a.reason, a.termAt = ReasonCancelled, awake
+			a.proc.Signal(syscall.SIGTERM)
+		}
+	}
+}
+
+// finish settles a run that ended.
+func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
+	if d.cur != a {
+		return
+	}
+	d.cur = nil
+	d.recordChildren()
+	res, ok, _ := ReadResult(a.runDir)
+	info, _ := ReadChildInfo(a.runDir)
+	outcome, reason := StatusFailed, a.reason
+	switch {
+	case a.reason != "":
+	case a.info.Kind == runbook.KindDiscovery && a.proc.ExitCode() == 0:
+		outcome = StatusDone
+	case a.info.Kind == runbook.KindDiscovery:
+		reason = fmt.Sprintf("exit_%d", a.proc.ExitCode())
+	case ok && res.Status == StatusDone:
+		outcome = StatusDone
+	case ok:
+		reason = "reported_failed"
+	case a.proc.ExitCode() != 0:
+		reason = fmt.Sprintf("exit_%d", a.proc.ExitCode())
+	default:
+		reason = ReasonNoResult
+	}
+	if a.info.Kind == runbook.KindDiscovery {
+		d.ingest(a.spec, a.runDir)
+	}
+	if a.info.EntryID != "" {
+		before := d.index[a.info.EntryID]
+		if ne, err := d.Ledger.Finish(a.info.EntryID, outcome == StatusDone, reason); err == nil {
+			if ne.Terminal() {
+				delete(d.index, ne.ID)
+			} else {
+				d.index[ne.ID] = ne
+			}
+			d.ledgerEvent(before, ne)
+		}
+	}
+	if d.Events != nil {
+		d.Events.RunEnd(a.info, outcome, reason, awake-a.awake, len(info.Missing))
+	}
+}
+
+// ingest puts what a discovery reported into the ledger, each line
+// checked again (F14), once per run (F9).
+func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
+	if _, err := os.Lstat(filepath.Join(runDir, IngestedFile)); err == nil {
+		return
+	}
+	lines, _ := ReadTasks(runDir)
+	accepted, dup, dropped := 0, 0, 0
+	for i, l := range lines {
+		var s ledger.Submission
+		if i >= spec.MaxTasks || json.Unmarshal([]byte(l), &s) != nil {
+			dropped++
+			continue
+		}
+		s, err := ledger.CheckSubmission(s, spec.Feeds)
+		if err != nil {
+			dropped++
+			continue
+		}
+		if d.keys[s.Runbook+"\x00"+s.Key] {
+			dup++
+			continue
+		}
+		hash, attempts := "", 1
+		if d.set != nil {
+			if rb, ok := d.set.Find(s.Runbook); ok {
+				hash, attempts = rb.Hash, rb.Attempts
+			}
+		}
+		e, err := d.Ledger.Add(ledger.New{Runbook: s.Runbook, Source: s.Source, Key: s.Key, Title: s.Title, Body: s.Body,
+			RunbookHash: hash, MaxAttempts: attempts, State: ledger.Review})
+		if err != nil {
+			dropped++
+			continue
+		}
+		accepted++
+		d.keys[s.Runbook+"\x00"+s.Key] = true
+		d.index[e.ID] = e
+		if d.Events != nil {
+			d.Events.LedgerState(e.ID, e.Runbook, "", e.State, "discovered", 0)
+		}
+	}
+	_ = writeAtomic(filepath.Join(runDir, IngestedFile), []byte("ingested\n"), 0o600)
+	if d.Events != nil {
+		d.Events.DiscoveryResult(spec.Runbook, spec.RunID, len(lines), accepted, dup, dropped)
+	}
+}
+
+// runFiles are the files a run directory may hold; pruning removes
+// exactly these, by name, then the directory.
+var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile}
+
+// pruneRuns removes run records past KeepRuns, then the oldest past
+// MaxRuns or MaxRunsBytes (F11). The running child's is kept.
+func (d *RunbookDispatcher) pruneRuns(now time.Time) {
+	f, err := os.Open(d.runsDir())
+	if err != nil {
+		return
+	}
+	names, _ := f.Readdirnames(MaxRuns * 2)
+	_ = f.Close()
+	type run struct {
+		id    string
+		bytes int64
+		mod   time.Time
+	}
+	var runs []run
+	var total int64
+	for _, n := range names {
+		if !ledger.ValidID(n) || (d.cur != nil && d.cur.info.RunID == n) {
+			continue
+		}
+		r := run{id: n}
+		for _, fn := range runFiles {
+			if st, err := os.Lstat(filepath.Join(d.runsDir(), n, fn)); err == nil {
+				r.bytes += st.Size()
+				if st.ModTime().After(r.mod) {
+					r.mod = st.ModTime()
+				}
+			}
+		}
+		total += r.bytes
+		runs = append(runs, r)
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].id < runs[j].id })
+	for i, r := range runs {
+		over := len(runs)-i > MaxRuns || total > MaxRunsBytes
+		if !over && now.Sub(r.mod) < KeepRuns {
+			break
+		}
+		dir := filepath.Join(d.runsDir(), r.id)
+		for _, fn := range runFiles {
+			_ = os.Remove(filepath.Join(dir, fn))
+		}
+		if err := os.Remove(dir); err == nil || errors.Is(err, os.ErrNotExist) {
+			total -= r.bytes
+		}
+	}
+}
+
+// Summary is what status shows of the runbook set and the ledger.
+func (d *RunbookDispatcher) Summary() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	counts := map[string]int{}
+	for _, e := range d.index {
+		counts[e.State]++
+	}
+	var parts []string
+	for _, s := range []string{ledger.Review, ledger.Queued, ledger.Running} {
+		if counts[s] > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", counts[s], s))
+		}
+	}
+	return strings.Join(parts, ", ")
+}

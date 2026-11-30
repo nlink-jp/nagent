@@ -87,6 +87,12 @@ func (r *Runner) Run(ctx context.Context) int {
 	}
 	defer lock.Release()
 
+	sup, _ := r.Dispatch.(Supervisor)
+	if sup != nil {
+		// Before desired is read: a worker that starts stopped still
+		// stops what a killed one left running (design §11.5, F3).
+		sup.Cleanup()
+	}
 	state := ReadDesired(r.Dir)
 	if state.Readable && state.State == Stopped {
 		r.event("", Stopped, "stopped_at_start")
@@ -107,14 +113,7 @@ func (r *Runner) Run(ctx context.Context) int {
 	}
 	// A schedule the scheduler cannot keep is left out and named, not
 	// skipped in silence (second review).
-	var schedules []Schedule
-	for _, sc := range r.Schedules {
-		if err := sc.Validate(); err != nil {
-			notices = append(notices, "not kept: "+err.Error())
-			continue
-		}
-		schedules = append(schedules, sc)
-	}
+	schedules := keepValid(r.Schedules, &notices)
 	sched := &Scheduler{Schedules: schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
 		GateAtStart: r.WokeRecently != nil && r.WokeRecently(),
 		MissReason: func(from, to time.Time) string {
@@ -140,6 +139,7 @@ func (r *Runner) Run(ctx context.Context) int {
 	defer t.Stop()
 	start := time.Now() // its monotonic reading measures awake time
 	upgrading, binaryMissing := false, false
+	var reloadNotes []string
 
 	for {
 		select {
@@ -147,7 +147,17 @@ func (r *Runner) Run(ctx context.Context) int {
 			return r.finish(current, "signal")
 		case sig := <-r.Signals:
 			if sig == syscall.SIGUSR1 {
-				break // reread below
+				// Reread below; a supervisor also rereads the ledger, and
+				// the runbook set when a reload was asked for (F13).
+				if sup != nil {
+					sup.Refresh()
+					if takeReload(r.Dir) {
+						fresh, notes := sup.Reload()
+						sched.Schedules = keepValid(fresh, &notes)
+						reloadNotes = notes
+					}
+				}
+				break
 			}
 			return r.finish(current, "signal")
 		case <-t.C:
@@ -213,9 +223,15 @@ func (r *Runner) Run(ctx context.Context) int {
 			hbNotices = append(hbNotices, fmt.Sprintf("the clock is %s behind the time the schedules last reached; they wait for it, so nothing fires twice", sched.Behind.Round(time.Minute)))
 		}
 		for _, f := range fires {
-			if r.Events != nil {
+			// A supervisor reports the fires it acts on itself, when the
+			// child starts (F15); the scheduler reports the paused ones.
+			if r.Events != nil && (sup == nil || f.Outcome == OutcomePaused) {
 				r.Events.TriggerFired(f)
 			}
+		}
+		if sup != nil {
+			hbNotices = append(hbNotices, reloadNotes...)
+			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, upgrading)...)
 		}
 		for _, m := range missed {
 			if r.Events != nil {
@@ -291,3 +307,17 @@ type Recorder struct{}
 
 func (Recorder) Running(string) bool { return false }
 func (Recorder) Fire(Fire)           {}
+
+// keepValid leaves out a schedule the scheduler cannot keep, and names
+// it, rather than skipping it in silence (second review).
+func keepValid(in []Schedule, notices *[]string) []Schedule {
+	var out []Schedule
+	for _, sc := range in {
+		if err := sc.Validate(); err != nil {
+			*notices = append(*notices, "not kept: "+err.Error())
+			continue
+		}
+		out = append(out, sc)
+	}
+	return out
+}
