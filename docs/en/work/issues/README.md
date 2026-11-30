@@ -54,4 +54,14 @@ The other finding from the same review (putting the reason for a reference that 
 | [gem-agent-sessions-preview-inert.md](gem-agent-sessions-preview-inert.md) | [nlink-jp/gem-agent#9](https://github.com/nlink-jp/gem-agent/issues/9) | `gem-agent sessions` writes each session's first message to the terminal as it came |
 | [lagent-sessions-preview-inert.md](lagent-sessions-preview-inert.md) | [nlink-jp/lagent#8](https://github.com/nlink-jp/lagent/issues/8) | `lagent sessions` writes each session's first message to the terminal as it came |
 
+## Found in Phase 3 step 2b
+
+> Status: drafts, not filed (the operator checks the wording first)
+> How they were found: on 2026-11-30, the independent pass on nagent's design §12 found that the runbook set could be written by a session whose project contained it (G1). Listing the entries of the same kind led to the configuration and state directories, whose protection came from gem-agent and lagent. Confirmed in the code at gem-agent's HEAD (1cbbb21) and lagent's HEAD (414e0fe)
+
+| File | Filed at | Title |
+|---|---|---|
+| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.md) | not filed | A session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state without asking |
+| [lagent-own-places-writable.md](lagent-own-places-writable.md) | not filed | A session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state without asking |
+
 The text is in English, because the repositories are public and third-party users read them too. The drafts here are the filed originals; their Japanese translations are listed at [../../../ja/work/issues/README.ja.md](../../../ja/work/issues/README.ja.md).
