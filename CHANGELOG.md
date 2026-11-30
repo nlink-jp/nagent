@@ -90,6 +90,11 @@ All notable changes to this project are documented here. The format follows
   counted as a run: such a refusal between two identical failures of a
   remote tool reset the "same error N times" streak (gem-agent 34c7b8f and
   544949f, after the pinned 97eb24f).
+- A `search_files` or `list_tree` result cut at the output cap keeps its
+  footers — the match count, the stop at the line or entry cap, the files
+  the walk refused to read, what it ignored — after the cut instead of
+  losing them to it; a tree cancelled before any row no longer starts with
+  a blank line (gem-agent#5; gem-agent e656823 and aefa73d).
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.
