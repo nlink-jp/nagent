@@ -532,9 +532,10 @@ func openRegular(open func(flag int) (*os.File, error)) (*os.File, error) {
 // name-based verdict was Safe, and the in-place write went through the
 // link).
 //
-// The directory the file lands in is opened once and everything after
-// happens inside that open directory: the check below, the temporary
-// file and the rename. Its path is walked only that once, so a link
+// The deepest directory on the way that exists is opened once and
+// everything after happens inside it: the check below, the directories
+// still to make (each made and opened inside the one before), the
+// temporary file and the rename. Its path is walked only that once, so a link
 // swapped in later cannot move the write. A WriteJudge on ctx (the
 // agent installs one) is then asked about the target as that directory
 // really is: the decision was taken on the path as it was before the
@@ -558,24 +559,37 @@ func (r *Registry) replaceFile(ctx context.Context, abs string, data []byte) err
 	}
 	defer release()
 	dirRel, base := filepath.Dir(rel), filepath.Base(rel)
-	if dirRel != "." {
-		if err := root.MkdirAll(dirRel, 0o755); err != nil {
-			return err
-		}
-	}
-	dir, err := openDirRoot(root, dirRel)
+	// The deepest directory on the way that exists is opened and held;
+	// what is missing below it is created only after the judge, one
+	// directory at a time inside the one held. MkdirAll before the judge
+	// walked the path by name and made directories wherever a swapped
+	// link led, even for a write it then refused (pre-release pass 2,
+	// #2, measured: a directory left in .git/hooks).
+	dir, missing, err := openDeepest(root, dirRel)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = dir.Close() }()
 	if judge := writeJudge(ctx); judge != nil {
-		real, err := landingPath(root, dir, rootDir, base)
+		real, err := landingPath(root, dir, rootDir, filepath.Join(append(missing, base)...))
 		if err != nil {
 			return fmt.Errorf("could not read back where %s lands, so it was not written: %w", abs, err)
 		}
 		if err := judge(real); err != nil {
 			return err
 		}
+	}
+	// A call abandoned while it was judged writes nothing (pass 2, #4).
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("%w (nothing was written)", err)
+	}
+	for _, name := range missing {
+		next, err := makeDirIn(dir, name)
+		if err != nil {
+			return err
+		}
+		_ = dir.Close()
+		dir = next
 	}
 	perm, preserved := os.FileMode(newFileMode), false
 	if st, err := dir.Lstat(base); err == nil && st.Mode().IsRegular() {
@@ -615,6 +629,70 @@ func (r *Registry) replaceFile(ctx context.Context, abs string, data []byte) err
 	return nil
 }
 
+// openDeepest opens the deepest directory of dirRel (slash-separated,
+// inside root) that exists, and returns the components below it that do
+// not. The directories on the way are opened one at a time through the
+// one before, so the result is a directory that was on the path.
+func openDeepest(root *os.Root, dirRel string) (*os.Root, []string, error) {
+	dir, err := openDirRoot(root, ".")
+	if err != nil {
+		return nil, nil, err
+	}
+	if dirRel == "." {
+		return dir, nil, nil
+	}
+	parts := strings.Split(filepath.ToSlash(dirRel), "/")
+	for i, name := range parts {
+		next, err := openDirRoot(dir, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return dir, parts[i:], nil
+		}
+		if err != nil {
+			_ = dir.Close()
+			return nil, nil, err
+		}
+		_ = dir.Close()
+		dir = next
+	}
+	return dir, nil, nil
+}
+
+// makeDirIn creates name in the held directory dir and opens it, and
+// checks that what it opened is the directory just made there: a link
+// put in its place between the two would lead the write elsewhere, past
+// the judge.
+func makeDirIn(dir *os.Root, name string) (*os.Root, error) {
+	if err := dir.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+		return nil, err
+	}
+	next, err := openDirRoot(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	here, err := heldPath(dir)
+	if err == nil {
+		var got string
+		if got, err = heldPath(next); err == nil && !pathid.Same(got, filepath.Join(here, name)) {
+			err = fmt.Errorf("%s changed while it was being created, so nothing was written", name)
+		}
+	}
+	if err != nil {
+		_ = next.Close()
+		return nil, err
+	}
+	return next, nil
+}
+
+// heldPath is the kernel's path of a held directory.
+func heldPath(h *os.Root) (string, error) {
+	f, err := h.Open(".")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	return sandbox.DescriptorPath(f)
+}
+
 // landingPath is where a write of base into the open directory dir
 // lands, spelled as the registry spells root's path (rootDir): both
 // open directories are read back from the kernel (DescriptorPath, so
@@ -624,19 +702,11 @@ func (r *Registry) replaceFile(ctx context.Context, abs string, data []byte) err
 // (a case typed differently, /tmp for /private/tmp) would put every
 // write outside it.
 func landingPath(root, dir *os.Root, rootDir, base string) (string, error) {
-	read := func(h *os.Root) (string, error) {
-		f, err := h.Open(".")
-		if err != nil {
-			return "", err
-		}
-		defer func() { _ = f.Close() }()
-		return sandbox.DescriptorPath(f)
-	}
-	top, err := read(root)
+	top, err := heldPath(root)
 	if err != nil {
 		return "", err
 	}
-	here, err := read(dir)
+	here, err := heldPath(dir)
 	if err != nil {
 		return "", err
 	}

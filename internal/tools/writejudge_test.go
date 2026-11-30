@@ -120,3 +120,76 @@ func TestLandingPathRefusesADirectoryOutsideTheRoot(t *testing.T) {
 		t.Errorf("landingPath = %q, want a refusal", got)
 	}
 }
+
+// A refused write leaves nothing behind, not even the directories on
+// the way: they are made after the judge, inside the directory judged
+// (pre-release pass 2, #2, measured: MkdirAll before the judge left a
+// directory in .git/hooks).
+func TestRefusedWriteMakesNoDirectories(t *testing.T) {
+	r := newRegistry(t)
+	p := r.ProjectDir()
+	if err := os.MkdirAll(filepath.Join(p, ".git", "hooks"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(".git/hooks", filepath.Join(p, "x")); err != nil {
+		t.Fatal(err)
+	}
+	var seen string
+	refuse := errors.New("refused")
+	ctx := WithWriteJudge(context.Background(), func(real string) error { seen = real; return refuse })
+	tool, _ := r.Get("write_file")
+	if _, err := tool.Run(ctx, map[string]any{"path": "x/pre-commit/f", "content": "x"}); !errors.Is(err, refuse) {
+		t.Errorf("err = %v, want the refusal", err)
+	}
+	if want := filepath.Join(p, ".git", "hooks", "pre-commit", "f"); seen != want {
+		t.Errorf("judged %q, want %q (the directories still to make included)", seen, want)
+	}
+	if _, err := os.Lstat(filepath.Join(p, ".git", "hooks", "pre-commit")); err == nil {
+		t.Error("a refused write made .git/hooks/pre-commit")
+	}
+}
+
+// A call abandoned while it was being judged writes nothing (pre-release
+// pass 2, #4).
+func TestWriteAbandonedDuringTheJudgeWritesNothing(t *testing.T) {
+	r := newRegistry(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx = WithWriteJudge(ctx, func(string) error { cancel(); return nil })
+	tool, _ := r.Get("write_file")
+	if _, err := tool.Run(ctx, map[string]any{"path": "d/notes.md", "content": "x"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the cancellation", err)
+	}
+	if _, err := os.Lstat(filepath.Join(r.ProjectDir(), "d")); err == nil {
+		t.Error("an abandoned write made its directory")
+	}
+}
+
+// A directory being made that turns out to be a link — put there between
+// the mkdir and the open — is not followed: the write would land past
+// the judge.
+func TestMakeDirInRefusesALinkInItsPlace(t *testing.T) {
+	r := newRegistry(t)
+	p := r.ProjectDir()
+	if err := os.Mkdir(filepath.Join(p, "elsewhere"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("elsewhere", filepath.Join(p, "made")); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if next, err := makeDirIn(root, "made"); err == nil {
+		_ = next.Close()
+		t.Error("makeDirIn followed a link in place of the directory it made")
+	}
+	// The directory it does make is opened.
+	next, err := makeDirIn(root, "fresh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = next.Close()
+}

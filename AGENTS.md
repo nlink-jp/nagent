@@ -314,11 +314,12 @@ a new hook) is an architecture change and takes the same rows as a
   cache, which live in the state directory. Measured on the real kernel:
   case variants and hard links to a place are refused.
 - **A file tool's write is judged again where it lands** (design §12.7):
-  `replaceFile` opens the landing directory once (`openDirRoot`) and does the
-  read-back (`landingPath`, spelled from the registry's root), the
+  `replaceFile` opens the deepest existing directory once (`openDeepest`) and
+  does the read-back (`landingPath`, spelled from the registry's root), the
   `WriteJudge` the agent puts on the context (`Agent.writeJudge`, which is
   `decide` on the landing path — `risk.Classify` stays in `decide`), the
-  temporary file and the rename inside it. Never go back to path-walking
+  missing directories (`makeDirIn`, after the judge), the temporary file
+  and the rename inside it. Never go back to path-walking
   opens from the root after the judge: a link swapped in after the answer
   would move the write (measured before the fix: a write judged ordinary
   landed in `.git/hooks`, `.claude/` and a place). A guarded landing must be
