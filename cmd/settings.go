@@ -129,6 +129,7 @@ func (s *settingsStore) Rebuild() (tui.SettingsData, error) {
 // data renders the current state as panel rows.
 func (s *settingsStore) data() tui.SettingsData {
 	autoApprove := strconv.FormatBool(s.ag.AutoApprove())
+	autoCompact := strconv.FormatBool(s.ag.AutoCompact())
 	ceiling := s.ag.CeilingState()
 	readOnly, readOnlyAuto := strconv.FormatBool(ceiling.ReadOnly), strconv.FormatBool(ceiling.Auto)
 	if s.startValues == nil {
@@ -137,6 +138,7 @@ func (s *settingsStore) data() tui.SettingsData {
 		// build compares against.
 		s.startValues = map[string]string{
 			"agent.auto_approve":   autoApprove,
+			"agent.auto_compact":   autoCompact,
 			"agent.read_only":      readOnly,
 			"agent.read_only_auto": readOnlyAuto,
 		}
@@ -262,7 +264,11 @@ func (s *settingsStore) data() tui.SettingsData {
 			Value: autoApprove, Source: s.liveSource("agent.auto_approve", autoApprove),
 			Values: []string{"false", "true"}},
 		tui.SettingRow{Section: "session", Label: "agent.auto_compact",
-			Value: strconv.FormatBool(s.ag.AutoCompact()), Source: s.settingSource("agent.auto_compact"),
+			// Provenance follows the live value: the runtime switches
+			// automatic compaction off after repeated failures, and the
+			// row then credited config.toml with a value it never had
+			// (step 7, from lagent 8c9ad65's TestSettingsCompactionRows).
+			Value: autoCompact, Source: s.liveSource("agent.auto_compact", autoCompact),
 			Values: []string{"false", "true"}},
 		// The lane ceiling and its watcher (gem-agent ADR-0080 §1). Both were in
 		// trackedKeys, so their provenance was computed and shown
