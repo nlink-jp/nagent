@@ -398,7 +398,7 @@ By the operator's decision, the older runtimes' defects get issues only, filed a
 Each step's detailed design is added at the start of that step (RFP §4). Only the boundaries that later steps must not need to rebuild are decided here.
 
 - **Processes**: `nagent worker` is the supervisor, and discovery and tasks are started as child processes (architecture §3.8). A child is started along today's `-p` path:
-  - The tools a runbook allows enter the same policy layer as `--allow`.
+  - The tools a runbook allows enter the same policy layer as `--allow`. (Revised in step 2: `--allow` skips the approval ladder, so the declaration narrows the child's tool set instead, and calls are evaluated by the ladder; §11.4, decision Q5.)
   - `--auto` runs the approval ladder.
   - Discovery runs with `--read-only`.
   - A task's ingested text is passed on standard input as data (gem-agent ADR-0055).
@@ -567,7 +567,7 @@ After the pre-release independent pass ([record](work/verification-phase3-step1-
 
 ## 11. Phase 3 step 2 supplement: the runbook set and the ledger
 
-> Status: draft (2026-11-30), not yet approved. One independent pass was run and its 15 findings (3 high) triaged and fixed in the text ([record](work/verification-phase3-step2-design-2026-11-30.md); each fix carries its finding's number, F1–F15). The decisions to ask are Q1–Q6. Every claim says whether it was measured, documented or inferred; what was confirmed by reading the code says "confirmed in the code".
+> Status: draft (2026-11-30), not yet approved. One independent pass was run and its 15 findings (3 high) triaged and fixed in the text ([record](work/verification-phase3-step2-design-2026-11-30.md); each fix carries its finding's number, F1–F15). Decisions Q1–Q6 were made by the user (2026-11-30; §11.16). Every claim says whether it was measured, documented or inferred; what was confirmed by reading the code says "confirmed in the code".
 
 ### 11.1 What this step builds and does not build
 
@@ -775,11 +775,14 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 - **Cleanup**: the cleanup at start from `worker/children` and `descendants` (nothing done when the start time differs), the cleanup also running on a start with `desired = stopped`, `stop` against a child that ignores `SIGTERM`, `awake_cap`, `stop` stopping the child and giving `interrupted`, a `done` in `result.json` not run twice after a crash, `cancel_requested` holding across a restart, entries of a runbook removed or changed, no child started while waiting to change versions, `daily_runs`, and the retention count and size caps.
 - **On the machine**: with a free local model (a paid model needs the call count and cost estimated and told first), under launchd: a time-started `task`, discovery → operator approval → task, idle, `awake_cap`, the cleanup after the worker is killed and restarted, and `pmset -g assertions`, cleaning up afterwards. M2 only after consent.
 
-### 11.16 Decisions to ask the user
+### 11.16 Decisions (the user's, 2026-11-30)
 
-- **Q1 The head declaration's format**: TOML between `+++` lines (recommended: read by the organization's strict TOML, and nested tables such as `[limits]` are plain to write), or YAML between `---` lines as skills use (it would look like Claude Code's files, but today's hand-written reader cannot read nested lists, and a YAML library would be community-made).
-- **Q2 Intake until step 3**: hold discovered tasks in `review` and have the operator approve them (recommended: step 2 can be checked end to end on its own, and the evaluator interface is step 3's), or do not run `discovery` until step 3. Putting tasks into the ledger without review is against the RFP and is not offered.
-- **Q3 The budget's unit**: tokens (recommended: countable on both backends, and today's usage records suffice), or money (a price table would be needed, and local models count as zero).
-- **Q4 How many children at once**: one across the whole set (recommended: the budget, sleep, TCC dialogs and cleanup stay simple; a discovery and a task that coincide wait), or one per kind.
-- **Q5 Declared tools and approval**: the declaration only narrows the tool set and every call is evaluated by the ladder (recommended: keeps the RFP's "one by one"; revises §9), or keep §9 and put them in `--allow` (declared tools skip the ladder).
-- **Q6 Reading "a runbook set without a budget does not start the worker"**: the worker keeps running, starts no child, and says so in `status` (recommended: if it exited, launchd would keep restarting it, or with 0 it would stay down with `desired = running`; the same handling as step 1's missing binary), or the worker's start ends with an error.
+Each went to the recommended option. The options not chosen, and why, stay in each item.
+
+
+- **Decision Q1 The head declaration's format**: TOML between `+++` lines (recommended: read by the organization's strict TOML, and nested tables such as `[limits]` are plain to write), or YAML between `---` lines as skills use (it would look like Claude Code's files, but today's hand-written reader cannot read nested lists, and a YAML library would be community-made).
+- **Decision Q2 Intake until step 3**: hold discovered tasks in `review` and have the operator approve them (recommended: step 2 can be checked end to end on its own, and the evaluator interface is step 3's), or do not run `discovery` until step 3. Putting tasks into the ledger without review is against the RFP and is not offered.
+- **Decision Q3 The budget's unit**: tokens (recommended: countable on both backends, and today's usage records suffice), or money (a price table would be needed, and local models count as zero).
+- **Decision Q4 How many children at once**: one across the whole set (recommended: the budget, sleep, TCC dialogs and cleanup stay simple; a discovery and a task that coincide wait), or one per kind.
+- **Decision Q5 Declared tools and approval**: the declaration only narrows the tool set and every call is evaluated by the ladder (recommended: keeps the RFP's "one by one"; revises §9), or keep §9 and put them in `--allow` (declared tools skip the ladder).
+- **Decision Q6 Reading "a runbook set without a budget does not start the worker"**: the worker keeps running, starts no child, and says so in `status` (recommended: if it exited, launchd would keep restarting it, or with 0 it would stay down with `desired = running`; the same handling as step 1's missing binary), or the worker's start ends with an error.
