@@ -125,6 +125,9 @@ cmd/workdirs.go    `workdirs` list + `clean` (gem-agent ADR-0059): the remedy th
 internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps itself (cron and
                    intervals on the wall clock, misses recorded with a reason, nagent
                    ADR-0002), the desired state, the controls, the launchd registration
+internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set (set.toml + *.md
+                   with a TOML head between +++ lines) and refuses the whole set on any fault;
+                   tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root)
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
