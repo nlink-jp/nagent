@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe vuln clean
+.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -124,6 +124,15 @@ labels: build
 		$(DIST_DIR)/$(BINARY) $$c --help >> $(DIST_DIR)/labels.md 2>&1; \
 		echo '```' >> $(DIST_DIR)/labels.md; done
 	@echo "labels: $(DIST_DIR)/labels.md ($$(grep -c '^- ' $(DIST_DIR)/labels.md) strings) — read it through before a release"
+
+## workerprobe: how a process run by launchd behaves on this Mac — restarts,
+## a binary replaced under it, sleep, a locked screen, protected folders and
+## the keychain (Phase 3 step 1; RFP §7). Signed like nagent so TCC sees the
+## same kind of identity; dist/workerprobe.
+workerprobe:
+	@mkdir -p $(DIST_DIR)
+	go build -o $(DIST_DIR)/workerprobe ./tools/workerprobe
+	@scripts/codesign-darwin.sh $(DIST_DIR)/workerprobe "$(CODESIGN_IDENTITY)" jp.nlink.nagent-workerprobe
 
 ## rowprobe: does this terminal honour an inline image's DECLARED height
 ## (ADR-0089)? Draws sized payloads into /dev/tty and reports the rows
