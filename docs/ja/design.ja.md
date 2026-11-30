@@ -763,7 +763,7 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 - **M2** 子プロセスの連なりでの TCC：launchd の worker → `nagent worker exec` → 読み取りのレーンのシェル、で保護されたフォルダを読んだときに、確認と答えがどの識別子に付くか。**`nagent` の識別子に TCC の記録が残り、`tccutil` で消せない（T4）ので、測る前に利用者の了承をもらう。**
 - **M3** `-p` の道の子プロセスに `SIGTERM` を送ったとき、どれくらいで終わり、transcript と使用記録が閉じるか（`stop` の 30 秒と、`awake_cap` の 10 秒の決め方の根拠）。子に `SIGKILL` を送ったとき、MCP サーバー・hook・シェルのコマンドが残ること（F4 の前提）と、`descendants` から止められること。
 - 測った結果が設計と食い違えば、実装の前に設計を直して報告する。
-- **測った結果**（2026-11-30、[記録](work/measurements-phase3-step2.ja.md)）：M1 は設計のとおり（AC 電源のみ）。M3 で、`-p` は `SIGTERM` に手当てが無くすぐ終わり、シェルのコマンドが残ることが分かった（`SIGINT` なら何も残らない）。そこで `nagent worker exec` は `SIGTERM` を `SIGINT` と同じ取り消しとして受ける。`descendants` は `SIGKILL` のときの備えとして残す。M2 は了承待ち。
+- **測った結果**（2026-11-30、[記録](work/measurements-phase3-step2.ja.md)）：M1 は設計のとおり（AC 電源のみ）。M3 で、`-p` は `SIGTERM` に手当てが無くすぐ終わり、シェルのコマンドが残ることが分かった（`SIGINT` なら何も残らない）。そこで `nagent worker exec` は `SIGTERM` を `SIGINT` と同じ取り消しとして受ける。`descendants` は `SIGKILL` のときの備えとして残す。M2 は利用者の了承を得て、実機の確かめと一緒に測った：子の連なり（worker → `nagent worker exec` → read レーンのシェル）の許可は `nagent` の識別子に付く（許可が既に付いていた状態から測った）。
 
 ### 11.15 試験の設計
 
