@@ -143,8 +143,14 @@ type UseRef struct {
 // Replaced counts the leading messages the summary stands in for, so a
 // loader can reproduce the compaction instead of re-inflating history.
 type Compaction struct {
-	Replaced int         `json:"replaced"`
-	Message  llm.Message `json:"message"`
+	Replaced int `json:"replaced"`
+	// Before is the history length the compaction saw (lagent 8c9ad65,
+	// design B-session-04). A loader checks the history it rebuilt has
+	// exactly this many messages, on top of gem-agent's refusal when any
+	// line before the record was unreadable: both checks hold. Zero in
+	// gem-agent's records, which then get gem-agent's check alone.
+	Before  int         `json:"before,omitempty"`
+	Message llm.Message `json:"message"`
 }
 
 // Meta describes one session file without loading its conversation.
@@ -512,6 +518,10 @@ func Load(path string) ([]llm.Message, Header, int, error) {
 			var c Compaction
 			if err := json.Unmarshal(rec.Data, &c); err != nil {
 				return false, fmt.Errorf("%s: unreadable compaction record: %w", path, err)
+			}
+			if c.Before > 0 && len(history) != c.Before {
+				return false, fmt.Errorf("%s: a compaction record expects %d messages before it and %d were read — resume refused rather than replaying the wrong messages",
+					filepath.Base(path), c.Before, len(history))
 			}
 			if c.Replaced < 0 || c.Replaced > len(history) {
 				return false, fmt.Errorf("%s: compaction record replaces %d of %d messages", path, c.Replaced, len(history))

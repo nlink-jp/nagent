@@ -160,7 +160,7 @@ func (a *Agent) applyCompaction(ctx context.Context, cut int, text string) (Comp
 	msg := SummaryMessage(summary)
 	a.history = append([]llm.Message{msg}, a.history[cut:]...)
 	a.compactedAt = len(a.history)
-	a.logRecord(session.KindCompaction, session.Compaction{Replaced: cut, Message: msg})
+	a.logRecord(session.KindCompaction, session.Compaction{Replaced: cut, Before: before, Message: msg})
 	// The audit event rides here so BOTH paths — /compact and the
 	// automatic one between rounds — record it; the automatic path was
 	// invisible in the audit stream (review round 3).

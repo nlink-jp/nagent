@@ -20,7 +20,12 @@ resumes only in the directory it was recorded in — however its path is
 spelled this time, gem-agent ADR-0101 — and only under the model that produced it (the replayed reasoning tokens are model-bound).
 Each message names what to do instead. A session that was compacted
 resumes compacted, rather than re-inflating to the size it was shrunk
-from.
+from. The `compaction` record says how many messages it replaced and how
+many there were (`before`); resume is refused, rather than replaying the
+wrong messages, when the history it rebuilt has another length, and when
+any line before the record could not be read (design B-session-04: both
+checks hold; gem-agent's records, which have no `before`, get the second
+alone).
 
 A resumed session is told when it was resumed and when its conversation
 began — `Resumed: 2026-10-05 (Monday, JST); the conversation above began

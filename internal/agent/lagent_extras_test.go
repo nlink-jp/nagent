@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"github.com/nlink-jp/nagent/internal/session"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,4 +160,34 @@ func TestTheRoundCapHoldsAgainstAnOperatorWhoAlwaysContinues(t *testing.T) {
 	if cap := 2 * roundCapMultiplier; b.calls != cap {
 		t.Errorf("backend tool rounds = %d, want the cap %d", b.calls, cap)
 	}
+}
+
+// The compaction record names the history length it replaced part of
+// (design B-session-04), so a resume can check the frame.
+func TestTheCompactionRecordNamesTheLengthItSaw(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{{Content: "SUMMARY TEXT"}}}
+	a, _ := newAgent(t, mb, &approveAll{}, 5)
+	log := &capturingCompactionLog{}
+	a.log = log
+	a.SetHistory([]llm.Message{
+		user("first"), assistant("a1"), user("second"), toolCall("read_file"),
+		toolResult("read_file", "file body"), assistant("a2"), user("third"),
+		assistant("a3"), user("fourth"), assistant("a4"),
+	})
+	res, err := a.Compact(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(log.got) != 1 || log.got[0].Before != 10 || log.got[0].Replaced != res.Replaced {
+		t.Errorf("compaction records = %+v, want one with Before 10", log.got)
+	}
+}
+
+type capturingCompactionLog struct{ got []session.Compaction }
+
+func (l *capturingCompactionLog) Log(kind string, data any) error {
+	if c, ok := data.(session.Compaction); ok && kind == session.KindCompaction {
+		l.got = append(l.got, c)
+	}
+	return nil
 }

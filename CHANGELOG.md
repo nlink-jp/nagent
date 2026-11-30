@@ -116,6 +116,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A resume checks a compaction record against the history it rebuilt: the
+  record now names how many messages there were (`before`), and a
+  different count refuses the resume, on top of the refusal when a line
+  before the record could not be read (design B-session-04 decided both;
+  only the second was in). Found by the coverage-table test.
+
 - A call the runtime refuses before the tool runs (an unknown or unloaded
   name, a call that names no lane, the read-only ceiling) is no longer
   counted as a run: such a refusal between two identical failures of a

@@ -184,3 +184,39 @@ func TestSchemaOneFileStillLoads(t *testing.T) {
 		t.Errorf("schema-1 load: history=%d header=%+v err=%v", len(history), header, err)
 	}
 }
+
+// design B-session-04: both checks hold. A compaction record naming the
+// history length it saw (lagent's Before) is refused when the history
+// rebuilt has another length; one that matches loads; and gem-agent's
+// refusal after unreadable lines stands even when Before matches.
+func TestCompactionRecordChecksItsFrameAndTheSkippedLines(t *testing.T) {
+	write := func(t *testing.T, before int, corrupt bool) string {
+		t.Helper()
+		dir := t.TempDir()
+		lg := openWithHeader(t, dir)
+		id, path := lg.ID(), lg.Path()
+		for i := 0; i < 4; i++ {
+			_ = lg.Log(KindMessage, llm.Message{Role: llm.RoleUser, Content: "m"})
+		}
+		_ = lg.Close()
+		if corrupt {
+			f, _ := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+			_, _ = f.WriteString("corrupt\n")
+			_ = f.Close()
+		}
+		lg2, _ := Reopen(dir, "/p", id)
+		_ = lg2.Log(KindCompaction, Compaction{Replaced: 2, Before: before, Message: llm.Message{Role: llm.RoleUser, Content: "summary"}})
+		_ = lg2.Close()
+		return path
+	}
+	if _, _, _, err := Load(write(t, 3, false)); err == nil || !strings.Contains(err.Error(), "expects 3 messages before it and 4 were read") {
+		t.Errorf("a frame of the wrong length: %v", err)
+	}
+	h, _, _, err := Load(write(t, 4, false))
+	if err != nil || len(h) != 3 || h[0].Content != "summary" {
+		t.Errorf("a matching frame: %d messages, err %v", len(h), err)
+	}
+	if _, _, _, err := Load(write(t, 4, true)); err == nil || !strings.Contains(err.Error(), "unreadable lines precede a compaction") {
+		t.Errorf("unreadable lines with a matching frame must still refuse: %v", err)
+	}
+}
