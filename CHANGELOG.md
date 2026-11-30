@@ -112,10 +112,10 @@ All notable changes to this project are documented here. The format follows
   and an over-long MCP tool description is cut on a rune boundary rather
   than inside a multi-byte character (gem-agent 09d0ee3 and 3d4819d, found
   with lagent#3).
-- `/settings` names where `agent.auto_compact` comes from after the
-  runtime switched it off: the row read "default" while the value it showed
-  was the runtime's (inherited from gem-agent 97eb24f; found while
-  reconciling lagent's tests).
+- `/settings` names the session as the source of `agent.auto_compact` after
+  the runtime switched it off: the row credited `config.toml` or the
+  default with a `false` neither of them had (inherited from gem-agent
+  97eb24f; found while reconciling lagent's tests).
 - The `--allow` help and the `/tools` marker say that credential reads, like
   blocked commands, still ask (lagent 8c9ad65's wording).
 - An MCP tool's description is folded to one line before it joins the
