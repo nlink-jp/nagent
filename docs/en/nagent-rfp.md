@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30)
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) is a draft awaiting approval
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -58,7 +58,7 @@ Its users are the operators of gem-agent and lagent: the maintainer, and a third
   - State triggers: for example, run the "idle runbook" when the LLM goes idle, or start a task session when the ledger reaches a given state.
   - Discovery triggers: run the discovery runbook periodically.
   - Which trigger starts what is declared inside the runbook set.
-- **The runbook set**: dedicated Markdown files in one directory, holding the discovery runbook, the idle runbook and one runbook per kind of task. Each runbook declares, at its head, its trigger, the tools it allows, its budget, its completion criteria and its stop conditions. The runtime enforces those declarations. The discovery sources are whatever the discovery runbook defines.
+- **The runbook set** (addendum A adds creating and managing it from the TUI): dedicated Markdown files in one directory, holding the discovery runbook, the idle runbook and one runbook per kind of task. Each runbook declares, at its head, its trigger, the tools it allows, its budget, its completion criteria and its stop conditions. The runtime enforces those declarations. The discovery sources are whatever the discovery runbook defines.
 - **Sessions**: each task runs in a new session of its own, with no context carried over from the previous task. Discovery runs read-only.
 - **Multi-view risk evaluation at intake**:
   - What a discovered task says is screened by several evaluators with different viewpoints before it enters the ledger.
@@ -109,7 +109,7 @@ Its users are the operators of gem-agent and lagent: the maintainer, and a third
 - **Backend profiles**: defined as `[backend.<name>]`, of kind `vertex` or `openai` (OpenAI-compatible). The main model, risk evaluation, summarisation and the tool librarian each name the profile they use. One left unset follows gem-agent's assignment rule (risk evaluation and summarisation use the same as the main model, the tool librarian the same as risk evaluation; corrected in the 2026-11-30 design to match gem-agent's actual rule). nagent never switches silently to another backend. Which use runs on which backend is shown at startup and in `/settings`.
 - The built-in web tools (`web_search`, `web_fetch`) are available only on a Vertex profile. On an OpenAI-compatible profile they are supplied through MCP (brave-search, web-fetch), as with lagent today.
 - A project's AGENTS.md, CLAUDE.md, `.mcp.json` and skills are read in Claude Code's formats as they are.
-- The location of the runbook set is given in the fully autonomous mode's startup configuration.
+- The location of the runbook set is given in the fully autonomous mode's startup configuration (addendum A: it defaults to `~/.config/nagent/runbooks`, and the configuration names it only to change it).
 - `[telemetry]` decides which destinations are enabled, along with the local log's size cap and retention period.
 
 ### External Dependencies
@@ -170,10 +170,11 @@ Its users are the operators of gem-agent and lagent: the maintainer, and a third
 
 ### Phase 3: Features (the digital worker)
 
-Four steps. Each step begins by adding its detailed design and getting it approved, and each step's release is preceded by an independent pass.
+Four steps (five, with addendum A's step 2b). Each step begins by adding its detailed design and getting it approved, and each step's release is preceded by an independent pass.
 
 1. **Resident process, scheduler and triggers**: the step begins by measuring on real hardware how launchd, sleep, TCC and the keychain behave (§7).
 2. **The runbook set and the ledger**: fix the format of a runbook's head declarations, and have the runtime enforce them. Build the ledger and the mechanism that starts a new session for each task.
+2b. **Creating and managing runbooks from the TUI** (addendum A): a runbook is drafted in conversation and written only on the operator's approval; the ledger and the worker are operated from the TUI.
 3. **Multi-view intake evaluation**: build the per-viewpoint evaluators and how they combine. Build a test corpus of attack examples, and choose the evaluators' model by measurement. Small no-thinking models are not candidates (measured in gem-agent: one approved a write outside the project made through MCP).
 4. **Budget, circuit breaker and notifications**
 
@@ -236,6 +237,60 @@ Reason: until it reaches parity, it grows without the stability contract the run
 
 ---
 
+## Addendum A: creating and managing runbooks from the TUI (2026-11-30, draft)
+
+> Status: draft, awaiting the user's approval. The decisions to ask are A-Q1 to A-Q5
+> Trigger: the user's points after Phase 3 step 2 (v0.3.1), 2026-11-30
+
+### A.1 Problem Statement
+
+In step 2 the operator writes runbooks as Markdown files by hand, and the head declaration lists the tools allowed by name, such as `read_file` or `mcp__<server>__<function>`. This has two problems.
+
+- **It is hard**: it cannot be written without the exact names of the tools and of the MCP functions, and one mistake makes the whole runbook set unusable.
+- **The words do not fit the instruction**: it makes the operator write instructions to a digital worker like a program — "allow this tool" rather than "do this work".
+
+The declaration is, at the same time, the only place that bounds what a child can do in an unattended run (nagent ADR-0003), and the runbook is the child's only instruction. So the answer is neither dropping the declaration nor letting a model write runbooks: **the operator asks for the work in conversation, the runtime checks the draft and shows it plainly, and only what the operator approves becomes a runbook**.
+
+### A.2 Functional Specification
+
+- **Create and change runbooks in conversation** (in an interactive TUI session):
+  - The operator asks for the work in words (for example: "every morning, look at new GitHub issues and suggest labels").
+  - The model puts forward a **draft** of the runbook, structured, through a dedicated tool. No tool that writes the runbook set is given to the model.
+  - The runtime runs the draft through the same checks as step 2's loading of runbooks, and shows it plainly: when it runs, in which project, **what it can and cannot do** (in words for what it can do, not tool names), the per-run and daily limits, and the completion criteria. A fault is said, and the model is asked to fix it.
+  - Changing an existing runbook shows the difference from the previous version.
+  - **Only the operator's approval writes**: the approval is a question only the operator can answer — no auto-approval, standing allowlist or approval ladder (the rule tier or the model tier) passes it. On approval the runtime itself writes the runbook set and has the running worker read it again.
+  - What the model read in the conversation (a web page, an issue, a file) can be material for a draft, but never stands in for the approval.
+- **Words for what a runbook can do**: besides tool names, a runbook can declare from a list nagent defines of "what it can do", which the runtime turns into tool names. For example: "read inside the project", "change files inside the project", "run read-only commands in the project", "search the web". An MCP function's meaning is something the runtime cannot know (a server's description is not to be trusted), so MCP functions are chosen from the list of the connected servers' functions (the model suggests, and the operator confirms in the approval).
+- **Management in the TUI**: listing runbooks, showing one, setting one aside (not used), resuming it and removing it; reviewing the ledger (approve, reject with a reason), cancelling and retrying; the worker's status, pause and resume — from a TUI screen (a list like `/settings`) and slash commands.
+- **The default location**: the runbook set's location defaults to `~/.config/nagent/runbooks`; `[worker].runbooks` in the configuration is written only to change it. Step 2's checks on the location (not where a child can write; owner and mode) stay as they are.
+- **Hand-written runbooks stay**: what the TUI writes is a file in step 2's format, treated the same as one written by hand (A-Q2).
+- **Records**: creating, changing, removing and approving a runbook go to telemetry (the runbook's name, its version's hash, the kind of operation — not its body). A set number of earlier versions are kept on the machine (A-Q5).
+
+### A.3 Design Decisions
+
+- **The model only drafts**: no tool that writes runbooks is given to the model, so a model steered by text the conversation read cannot plant a runbook with wide permissions in the unattended runs. The runbook set stays, as in step 2, where neither the model's file tools nor a child can write.
+- **Only the operator approves**: the question that writes is treated as today's questions only the operator can answer. `-p` and the worker's children have neither the drafting tool nor the approval (interactive sessions only).
+- **The worker does not change its own runbooks**: no path lets the worker or its children create or change runbooks (no self-modification).
+- **Out of scope**: a GUI, management from another machine, a web interface.
+
+### A.4 Development Plan
+
+- Phase 3 gains "step 2b: creating and managing runbooks from the TUI", before step 3 (intake evaluation; A-Q3). Steps 3 and 4 keep their numbers (many documents refer to them).
+- The step begins by adding its detailed design (§12), one independent pass and approval before implementation; two independent passes before the release.
+- Completion criteria:
+  - Tests show that a runbook made in conversation is written to the runbook set only on approval, and that no auto-approval, allowlist or the ladder passes the approval.
+  - Tests show that turning "what it can do" into tool names gives the same result as step 2's checks of the declaration.
+  - The ledger's review and runbook management work from the TUI.
+  - Step 2's hand-written runbooks run unchanged.
+
+### A.5 Decisions to ask the user
+
+- **A-Q1 Whether the model helps draft**: it helps (recommended: the operator asks in words and only approves a checked draft), or only a form that asks questions, with no model (simpler with no model involved, but the operator has to put together what to ask for).
+- **A-Q2 Whether hand-written runbooks stay**: they stay (recommended: useful for version control and experienced operators, with one format), or the TUI only.
+- **A-Q3 When**: before step 3 (recommended: adding evaluators' viewpoints can use the same screen), or after step 4.
+- **A-Q4 Who defines the list of "what it can do"**: a fixed list nagent defines (recommended: clear meaning, checkable), or sets the operator can define.
+- **A-Q5 How many earlier versions to keep**: the last 10 (recommended), or none (left to operators who use git).
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -258,3 +313,4 @@ Reason: until it reaches parity, it grows without the stability contract the run
     - Driving gem-agent's `-p --auto` from outside: residence and triggers are essential to a digital worker.
     - Enforcing local-only: as in §3.
     - A Linux version: declined in gem-agent ADR-0115; not to be proposed again.
+16. **Creating and managing runbooks from the TUI (addendum A, 2026-11-30)**: after step 2 shipped, the user asked whether writing runbooks into the configuration spoils generality, and whether building, defining and managing tasks could be done from a TUI session: making configuration files by hand is hard, and instructing a digital worker in a programming-like way is not a good interface. I recommended keeping the declaration, since it is the only bound on an unattended run, but sparing the operator from writing it by hand, and having the model only draft while only the operator's approval writes. The user asked for this addendum to be written.
