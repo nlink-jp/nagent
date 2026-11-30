@@ -2605,6 +2605,7 @@ use runs on it, and with more, `[model.main].backend` picks main's.
 | `provider` | `lmstudio` | The kind of OpenAI-compatible server (`openai`): `lmstudio`, `mlxserve`, `ollama` or `openai`. It decides only where the context window is asked. A plain `openai` server has nowhere to ask, so `[model.main].context_window` is required with it |
 | `base_url` | `http://localhost:1234/v1` | The server's API root (`openai`). A base without `/v1` is completed |
 | `api_key` | (none) | Sent to the server as a bearer token (`openai`). Local servers need none. A key written here can be read by a `read` lane command such as `cat`: give a secret one with `NAGENT_API_KEY` instead ([15.11](#1511-settings-from-the-environment)) |
+| `api_key_file` | (none) | A file holding that key (`openai`), for the worker, which has no `NAGENT_API_KEY` ([15.13](#1513-worker--the-resident-worker)). It must be yours, mode 0600, under `~/.config/nagent/keys/`. Not together with `api_key`; `NAGENT_API_KEY` still wins |
 | `trace` | (none) | A directory that receives every request and the raw reply as files (`openai`; directory 0700, files 0600). They hold the whole conversation as sent; it is for reading what a server actually answered |
 
 A key that belongs to the other kind is an error at startup.
@@ -2829,6 +2830,75 @@ auto-approve, read-only, automatic compaction and the thinking depth. For the
 model, where to connect and the like, edit the configuration file and restart.
 A row that cannot be changed shows the reason.
 
+### 15.13 [worker] — the resident worker
+
+The worker is nagent running on its own, in the background, while you are
+logged in. launchd (macOS's service manager) keeps it running; the worker
+keeps its own schedule and will start runbooks on their triggers. In this
+release the worker runs, keeps its schedule and answers the commands below,
+but **there are no runbooks yet, so it starts nothing**. Runbooks arrive in a
+later release.
+
+| Command | What it does |
+|---|---|
+| `nagent worker install` | Register the worker with launchd and start it |
+| `nagent worker status` | What it is doing, recent events, and what to type next |
+| `nagent worker pause` | Start nothing new; work already running finishes |
+| `nagent worker resume` | Start things again; starts the worker if it is not running |
+| `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
+| `nagent worker uninstall` | Remove it from launchd. Its state is kept |
+| `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now |
+
+These work from any state: when the worker is not running, not responding,
+or not registered, each says what happened and what to type next. `stop`
+waits up to 35 seconds and then ends it by force; the worker then stays
+ended until `resume`, including after your next login.
+
+**What `install` does.**
+
+- It writes `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`, naming
+  the stable path of nagent (`/opt/homebrew/bin/nagent` for Homebrew), so
+  `brew upgrade` does not break it: the worker finishes what it is doing and
+  restarts on the new version by itself.
+- launchd gives a program almost no environment (no `/opt/homebrew/bin` in
+  `PATH`, no `LANG`), so `install` reads `PATH`, `LANG`, `LC_ALL`,
+  `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY` from your
+  login shell, shows them, and writes them into that file. `[worker.env]` in
+  the configuration file replaces any of them. No other name is accepted: the
+  file is readable by anyone, so it never holds a secret.
+- It lists the directories the worker will use (the `[directories]` roots in
+  this release) under launchd. If macOS asks whether nagent may open your
+  Documents, Desktop or another protected folder, **answer then**: a question
+  nobody answers stops the worker where it is, for as long as it stays
+  unanswered (measured: still waiting after almost 4 minutes). `install`
+  waits 2 minutes, then says where it stopped.
+
+**Things to know.**
+
+- **It runs only while you are logged in**, and stops while the Mac sleeps.
+  Times missed while asleep, stopped or logged out are recorded with the
+  reason, and one catch-up runs when it is back; nothing starts in the first
+  60 seconds after waking.
+- **A key for an OpenAI-compatible server**: under launchd, `NAGENT_API_KEY`
+  does not exist. Put the key in a file under `~/.config/nagent/keys/`, make it
+  `chmod 600`, and name it with `api_key_file` in the profile
+  ([15.2](#152-backendname--where-to-connect)). Commands in the `read` lane
+  cannot read that directory.
+- **When nagent itself is gone** (`brew uninstall nagent` before
+  `nagent worker uninstall`), launchd keeps trying to start a program that
+  is not there. Remove it by hand:
+
+```bash
+launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker
+```
+
+```bash
+rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
+```
+
+- An answer given to an access dialog stays with macOS after `uninstall`;
+  macOS has no command to remove it for one program.
+
 ## 16. Audit logs
 
 nagent keeps a record of what was run — "when, which tool, and on whose
@@ -2852,6 +2922,8 @@ What is recorded is a **summary** of each event.
 | `compaction`, `media.upload`, `integration.reload` | Compaction, a file upload, a reload of MCP or skills |
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
+| `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
+| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on, or missed and why (asleep, stopped, not running, the previous run still going) |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the
@@ -3072,6 +3144,7 @@ how you use it.
 | `nagent sessions [--all]` | List the sessions that can be resumed. `--all` for every project |
 | `nagent trust [--accept]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
 | `nagent workdirs` | List this project's work directories of past sessions |
+| `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight` | The resident worker ([15.13](#1513-worker--the-resident-worker)) |
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
 | `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
 | `nagent import --project [gem-agent\|lagent]` | Copy this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` |
@@ -3215,6 +3288,7 @@ are added as well ([12.5](#125-when-there-are-many-tools)).
 | `risk-rules.md` | Risk rules |
 | `AGENTS.md` and so on | Instruction files that apply to every project |
 | `skills/<name>/` | Skills |
+| `keys/` | Key files for the worker (`api_key_file`); `read` lane commands cannot read them |
 
 ### Records and state (`~/.local/state/nagent/`)
 
@@ -3226,6 +3300,7 @@ are added as well ([12.5](#125-when-there-are-many-tools)).
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
 | `risk-rules/projects/<per-project name>/rules.md` | The project's risk rules |
 | `telemetry/YYYY-MM-DD.jsonl` | The audit log, one file a day, readable by you alone ([16.2](#162-the-local-log)) |
+| `worker/` | The worker's state: the desired state and its history, the schedule's state, the heartbeat, its lock, its output ([15.13](#1513-worker--the-resident-worker)) |
 
 The "per-project name" is the project's path with `/` replaced by `-`.
 

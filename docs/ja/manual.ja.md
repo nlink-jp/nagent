@@ -2508,6 +2508,7 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 | `provider` | `lmstudio` | OpenAI 互換のサーバの種類（`openai`）。`lmstudio`、`mlxserve`、`ollama`、`openai` のどれかです。決めるのは、文脈の窓をどこに聞くかだけです。ただの `openai` のサーバには聞く先が無いので、`[model.main].context_window` を書く必要があります |
 | `base_url` | `http://localhost:1234/v1` | サーバの API の根元（`openai`）。`/v1` が無ければ補います |
 | `api_key` | （なし） | サーバに bearer トークンとして送ります（`openai`）。ローカルのサーバには要りません。ここに書いたキーは、`read` レーンのコマンド（`cat` など）から読めます。秘密にしたいキーは `NAGENT_API_KEY` で渡してください（[15.11](#1511-環境変数で設定する)） |
+| `api_key_file` | （なし） | そのキーを入れたファイル（`openai`）。`NAGENT_API_KEY` の無い worker のためのもの（[15.13](#1513-worker--常駐の-worker)）。持ち主はあなたで、権限は 0600、置き場所は `~/.config/nagent/keys/` の下。`api_key` と一緒には書けません。`NAGENT_API_KEY` があれば、そちらを使います |
 | `trace` | （なし） | 要求と、サーバの生の応答を、ファイルにして書くディレクトリ（`openai`。ディレクトリは 0700、ファイルは 0600）。送った会話がそのまま入ります。サーバが実際に何を返したかを読むためのものです |
 
 もう一方の kind の項目を書くと、起動時のエラーになります。
@@ -2728,6 +2729,73 @@ UV_CACHE_DIR  = "uv"
 設定ファイルを直して起動し直します。変えられない行には、その理由が
 表示されます。
 
+### 15.13 [worker] — 常駐の worker
+
+worker は、ログインしているあいだ、裏で自分で動く nagent です。macOS の
+サービスの管理役（launchd）が動かし続けます。worker は予定を自分で持ち、
+決まったきっかけで手順書を始めます。この版の worker は、動き、予定を持ち、
+下のコマンドに答えますが、**手順書がまだ無いので、何も始めません**。手順書は
+後の版で入ります。
+
+| コマンド | すること |
+|---|---|
+| `nagent worker install` | worker を launchd に登録して起動する |
+| `nagent worker status` | いま何をしているか、最近の出来事、次に打つコマンド |
+| `nagent worker pause` | 新しいことを始めない。動いている仕事は最後まで動く |
+| `nagent worker resume` | また始める。worker が動いていなければ起動する |
+| `nagent worker stop` | worker を止め、止めたままにする。応答しなくても止める |
+| `nagent worker uninstall` | launchd から外す。worker の状態は残す |
+| `nagent worker preflight` | worker が使うディレクトリを一覧し、macOS の許可の確認をいま出す |
+
+どのコマンドも、どの状態からでも効きます。worker が動いていない・応答しない・
+登録されていない、のどれでも、何が起きたかと、次に打つコマンドを言います。
+`stop` は 35 秒まで待ち、それでも終わらなければ強制的に止めます。止めた
+worker は、`resume` するまで、次のログインのあとも止まったままです。
+
+**`install` がすること。**
+
+- `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist` を書きます。そこに書く
+  nagent のパスは、変わらないもの（Homebrew なら `/opt/homebrew/bin/nagent`）
+  です。`brew upgrade` しても壊れず、worker は仕事を終えてから、新しい版で
+  自分から起動し直します。
+- launchd は、起こすプログラムに環境変数をほとんど渡しません（`PATH` に
+  `/opt/homebrew/bin` が無く、`LANG` も無い）。そこで `install` は、ログイン
+  シェルから `PATH`・`LANG`・`LC_ALL`・`GOOGLE_APPLICATION_CREDENTIALS`・
+  `CLOUDSDK_CONFIG`・`NO_PROXY` を読み、表示してから、そのファイルに書きます。
+  設定ファイルの `[worker.env]` に書いたものは、そちらを使います。ほかの名前は
+  受け付けません。このファイルは誰でも読めるので、秘密を書かないためです。
+- worker が使うディレクトリ（この版では `[directories]` の根）を、launchd の
+  下で一覧します。macOS が「nagent が書類・デスクトップなどの保護された
+  フォルダを開いてよいか」を尋ねてきたら、**その場で答えてください**。誰も
+  答えない確認は、答えが出るまで worker をそこで止めます（実測で、4 分近く
+  たっても待ち続けました）。`install` は 2 分待ち、それでも終わらなければ、
+  どこで止まったかを言います。
+
+**知っておくこと。**
+
+- **動くのはログインしているあいだだけ**で、Mac がスリープしているあいだも
+  止まります。眠っていた・止めていた・ログアウトしていたあいだに逃した予定は、
+  理由と一緒に記録し、戻ったときに 1 回だけ取り戻します。起きてから 60 秒の
+  あいだは、何も始めません。
+- **OpenAI 互換のサーバのキー**：launchd の下には `NAGENT_API_KEY` がありません。
+  キーを `~/.config/nagent/keys/` の下のファイルに置き、`chmod 600` にして、
+  プロファイルの `api_key_file` で名指してください（[15.2](#152-backendname--接続先)）。
+  このディレクトリは、`read` レーンのコマンドから読めません。
+- **nagent そのものが無くなったとき**（`nagent worker uninstall` の前に
+  `brew uninstall nagent` した）：launchd は、無いプログラムを起動しようとし
+  続けます。手で外してください。
+
+```bash
+launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker
+```
+
+```bash
+rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
+```
+
+- 許可の確認に答えた内容は、`uninstall` のあとも macOS に残ります。macOS には、
+  1 つのプログラムの分だけを消すコマンドがありません。
+
 ## 16. 監査ログ
 
 nagent は、何が実行されたか（いつ、どのツールが、だれの承認で）の記録を残し、
@@ -2750,6 +2818,8 @@ Cloud Logging や OpenTelemetry のコレクタにも送れます。送り先は
 | `compaction`、`media.upload`、`integration.reload` | 圧縮、ファイルのアップロード、MCP やスキルの読み直し |
 | `telemetry.dropped` | このセッションで、ローカルのログに書けなかった出来事の数。終わりに 1 回 |
 | `import.done` | `nagent import` が写したものと写さなかったものの数 |
+| `worker.state` | worker が起動した・一時停止した・再開した・止まった・終わったことと、その理由（[15.13](#1513-worker--常駐の-worker)） |
+| `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた） |
 
 **依頼の文、モデルの答え、読んだファイルの中身、モデルの思考は記録しません。**
 全文は、手元のセッションの記録にだけ残ります。
@@ -2954,6 +3024,7 @@ nagent は起動しません。黙ってサンドボックスなしで動くこ�
 | `nagent sessions [--all]` | 再開できるセッションの一覧。`--all` ですべてのプロジェクト |
 | `nagent trust [--accept]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
 | `nagent workdirs` | このプロジェクトの、過去のセッションの作業ディレクトリの一覧 |
+| `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight` | 常駐の worker（[15.13](#1513-worker--常駐の-worker)） |
 | `nagent workdirs clean [ID…] [--yes]` | 作業ディレクトリを、確かめてから消す。ID は先頭の 4 文字以上でもよい。`--yes` で確かめずに消す |
 | `nagent import gem-agent\|lagent [--dry-run]` | gem-agent か lagent の設定と状態を、nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない（[付録 H](#付録-h-gem-agentlagent-から移るとき)） |
 | `nagent import --project [gem-agent\|lagent]` | このプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す |
@@ -3096,6 +3167,7 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 | `risk-rules.md` | リスクルール |
 | `AGENTS.md` など | すべてのプロジェクトに効く指示ファイル |
 | `skills/<名前>/` | スキル |
+| `keys/` | worker のためのキーのファイル（`api_key_file`）。`read` レーンのコマンドからは読めません |
 
 ### 記録と状態（`~/.local/state/nagent/`）
 
@@ -3107,6 +3179,7 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 | `<プロジェクトごとの名前>/` の下のその他のファイル | 次のセッションに影響するファイルの控え（`persistent.json` など）、`write`・`operator` レーンのコマンドが使うビルド用のキャッシュ |
 | `risk-rules/projects/<プロジェクトごとの名前>/rules.md` | プロジェクトのリスクルール |
 | `telemetry/YYYY-MM-DD.jsonl` | 監査ログ。1 日 1 ファイルで、あなただけが読める（[16.2](#162-ローカルのログ)） |
+| `worker/` | worker の状態：望む状態とその記録、予定の状態、心拍、ロック、出力（[15.13](#1513-worker--常駐の-worker)） |
 
 「プロジェクトごとの名前」は、プロジェクトのパスの `/` を `-` に置き換えた
 ものです。

@@ -18,6 +18,14 @@ kind=openai のプロファイルでは、`web_search` と `web_fetch` は登録
 
 nagent は既定で、この機械に監査ログを書く。出来事（セッション、ツールの呼び出しとその結果、承認の判定、トークンの使用）ごとに 1 行の JSON を、`~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl` に書く。依頼の文、答え、ファイルの中身、思考は書かないが、**ツールの呼び出しの詳細と申告された目的は 300 文字まで書く。シェルコマンドなら、そのコマンド行が残る。** ディレクトリは本人だけが読める（0700、ファイルは 0600）。30 日より古いファイルは起動のときに消す。`[telemetry.local]` の `enabled = false` で止まる。`[telemetry.otlp]` と `[telemetry.cloud_logging]` で、同じ出来事を外にも送れる。[操作の手引きの 16 章](docs/ja/manual.ja.md#16-監査ログ)を参照。
 
+## 常駐の worker
+
+```bash
+nagent worker install
+```
+
+で nagent を launchd に登録すると、ログインしているあいだ、裏で動き続ける。`nagent worker status`・`pause`・`resume`・`stop` で、どの状態からでも操作でき、`uninstall` で外す。worker は予定を自分で持ち、眠っていたあいだや止めていたあいだに逃したものを記録する。**この版には手順書がまだ無いので、worker は何も始めない**。手順書は後の版で入る。誰も答えない許可の確認は worker を止めてしまうので、`install` は、worker が使うディレクトリへの許可を、あなたがいるあいだに macOS に尋ねる。launchd の下には `NAGENT_API_KEY` が無い。OpenAI 互換のサーバのキーは、`~/.config/nagent/keys/` の下の 0600 のファイルに置き、`api_key_file` で名指す。[操作の手引きの 15.13](docs/ja/manual.ja.md#1513-worker--常駐の-worker) を参照。
+
 ## gem-agent か lagent から移る
 
 ```bash

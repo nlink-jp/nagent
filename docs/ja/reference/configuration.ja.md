@@ -530,7 +530,9 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 `backend_kind` を持つ）・`compaction`・`media.upload`・
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`
 がツール面を変えた — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`
-（`nagent import` がしたことを、項目の種類ごとの数で）—
+（`nagent import` がしたことを、項目の種類ごとの数で）・worker の `worker.state`
+（前・後・理由・版）・`trigger.fired`（種類・予定・手順書・予定の時刻・発火の時刻・
+遅れの秒数・結果）・`trigger.missed`（種類・予定・回数・期間・理由。詳細設計 §10.10）—
 サービス/セッション/プロジェクト/ホストのリソース属性と main のプロファイル付き。
 Cloud Logging のエントリは `project_id` をラベルにした `global`
 モニタードリソースを持ちます。これは検出ではなく宣言で、クライアント
@@ -622,7 +624,13 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 ADR-0076）。そのため、`config.toml` に書いた `api_key` は、`cat` のような
 read レーンのシェルのコマンドから読めます。それを求めたモデルからも読めます。
 秘密にしたいキーは `NAGENT_API_KEY` で渡してください。これはランタイム自身の
-変数で、子プロセスの環境からはすべて外します（gem-agent ADR-0087）。
+変数で、子プロセスの環境からはすべて外します（gem-agent ADR-0087）。worker は
+launchd の下で動き、そこにはこの変数がありません。worker のためには、
+`api_key_file` でキーのファイルを名指してください（詳細設計 §10.6）。持ち主は
+あなたで、権限は 0600 かそれより狭く、サンドボックスがすでに読み取りを拒む場所
+（資格情報のディレクトリである `~/.config/nagent/keys/`）に置きます。そうすれば
+read レーンから読めません。`api_key` と `api_key_file` を両方書くとエラーです。
+`NAGENT_API_KEY` があれば、ファイルよりそちらを使います。
 
 **トレース。** `trace`（または `NAGENT_LLM_TRACE`）を設定すると、1 回の
 試行ごとに `<時刻>-<番号>-request.json` と `<時刻>-<番号>-response.sse` を

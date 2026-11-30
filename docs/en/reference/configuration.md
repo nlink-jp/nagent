@@ -556,8 +556,11 @@ setting, to what, by whom), `turn.end`, `model.usage` (with the `purpose`,
 `backend` and `backend_kind` it was spent on), `compaction`,
 `media.upload`, `integration.reload` (an in-session `/mcp reload` or
 `/skills reload` changed the tool surface — gem-agent ADR-0039),
-`telemetry.dropped`, and `import.done` (what `nagent import` did, as counts
-per kind of item) — with service/session/project/host resource attributes
+`telemetry.dropped`, `import.done` (what `nagent import` did, as counts
+per kind of item), and the worker's `worker.state` (from, to, reason,
+version), `trigger.fired` (kind, schedule, runbook, when due, when fired,
+seconds late, outcome) and `trigger.missed` (kind, schedule, count, span,
+reason) — design §10.10 — with service/session/project/host resource attributes
 and main's profile. Cloud Logging entries carry the `global` monitored
 resource labelled with your `project_id`, declared rather than detected:
 creating the client contacts no network, so enabling it adds nothing to
@@ -650,7 +653,13 @@ where it happens:
 read by a read-lane shell command such as `cat` — and by the model that
 asked for it. Give a key that must stay secret with `NAGENT_API_KEY`
 instead: it is one of the runtime's own variables, which are removed
-from every child's environment (gem-agent ADR-0087).
+from every child's environment (gem-agent ADR-0087). The worker runs
+under launchd, where that variable does not exist; for it, name a key
+file with `api_key_file` (design §10.6). The file must be yours, mode
+0600 or stricter, and sit where the sandbox already denies reads —
+`~/.config/nagent/keys/`, a credential directory — so the read lane
+cannot reach it. Writing both `api_key` and `api_key_file` is an error;
+`NAGENT_API_KEY` still wins over the file.
 
 **The trace.** With `trace` (or `NAGENT_LLM_TRACE`) set, every attempt
 writes `<time>-<n>-request.json` and `<time>-<n>-response.sse` into that

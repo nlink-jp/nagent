@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The resident worker, Phase 3 step 1 (design §10, nagent ADR-0002):
+  `nagent worker install` registers nagent with launchd and starts it;
+  `status`, `pause`, `resume` and `stop` control it from every state, a
+  worker that does not respond included; `uninstall` removes it;
+  `preflight` asks macOS for access to the worker's directories while the
+  operator is there. The worker keeps its own schedule on the wall clock,
+  records what it missed while asleep, stopped or not running and why,
+  catches up once, starts nothing in the first 60 s after waking, and
+  restarts itself on a new version after `brew upgrade`. There are no
+  runbooks yet, so it starts nothing.
+- `[backend.<name>].api_key_file`: a kind=openai profile's key from a 0600
+  file under `~/.config/nagent/keys/`, which read-lane commands cannot read
+  (for the worker, where `NAGENT_API_KEY` does not exist).
+- `[worker.env]`: replaces the variables `install` copies from the login
+  shell (`PATH`, `LANG`, `LC_ALL`, `GOOGLE_APPLICATION_CREDENTIALS`,
+  `CLOUDSDK_CONFIG`, `NO_PROXY`); no other name.
+- Telemetry: `worker.state`, `trigger.fired`, `trigger.missed`.
+- `make workerprobe` builds `tools/workerprobe`, which measured launchd,
+  sleep, the screen lock, TCC and the keychain on the machine.
+
 ## [0.1.4] - 2026-11-30
 
 ### Fixed

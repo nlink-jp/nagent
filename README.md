@@ -18,6 +18,14 @@ On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP s
 
 nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
 
+## The resident worker
+
+```bash
+nagent worker install
+```
+
+registers nagent with launchd, which keeps it running in the background while you are logged in; `nagent worker status`, `pause`, `resume` and `stop` control it from any state, and `uninstall` removes it. The worker keeps its own schedule and records what it missed while asleep or stopped. **This release has no runbooks yet, so the worker starts nothing**; they arrive in a later release. `install` asks macOS for access to the worker's directories while you are there, because an access dialog nobody answers stops it. Under launchd there is no `NAGENT_API_KEY`: a key for an OpenAI-compatible server goes in a 0600 file under `~/.config/nagent/keys/`, named with `api_key_file`. See [the manual, 15.13](docs/en/manual.md#1513-worker--the-resident-worker).
+
 ## Coming from gem-agent or lagent
 
 ```bash
