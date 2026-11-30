@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The model's notes on the write lane name every file it denies inside the
+  project, `.gem-agent.toml`, `AGENT.md` and `GEMINI.md` included.
 - Server and model text cannot add lines where the runtime writes one
   per item: a parameter name in the librarian catalogue, and a command
   with newlines in the round question's recent calls, are folded to one
