@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/mermaid-render/raster"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/termimg"
-	"github.com/nlink-jp/mermaid-render/raster"
 )
 
 // The diagram font is read only where pictures can be drawn, a setting

@@ -183,10 +183,10 @@ func TestAutoCompactFiresAtTheThresholdAndIsRecorded(t *testing.T) {
 	log := &capturingLog{}
 	mb := &mockBackend{responses: []*llm.Response{
 		// The window is 100k, not a toy size: a summary is expected to add
-	// about 2,000 tokens (summaryAllowance) and the tool definitions
-	// several thousand more, and a window whose threshold is below that
-	// declines every compaction as unable to help (design B-agent-28).
-	// Round 0 reports 90% occupancy and asks for a tool; the
+		// about 2,000 tokens (summaryAllowance) and the tool definitions
+		// several thousand more, and a window whose threshold is below that
+		// declines every compaction as unable to help (design B-agent-28).
+		// Round 0 reports 90% occupancy and asks for a tool; the
 		// compaction lands between rounds, before the next request.
 		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 90_000},
 		{Content: "SUMMARY"},

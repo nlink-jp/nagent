@@ -3,10 +3,10 @@ package cmd
 import (
 	"fmt"
 
+	"github.com/nlink-jp/mermaid-render/raster"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/diagram"
 	"github.com/nlink-jp/nagent/internal/termimg"
-	"github.com/nlink-jp/mermaid-render/raster"
 )
 
 // fontLoaders are the two ways a diagram font is read, injected for tests.
