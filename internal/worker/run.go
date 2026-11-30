@@ -193,6 +193,9 @@ func (r *Runner) Run(ctx context.Context) int {
 			// review).
 			fires, missed, save = sched.Tick(wall, time.Since(start), paused)
 		}
+		if upgrading {
+			hbNotices = append(hbNotices, "a new version of nagent is installed; the worker restarts on it once running work ends")
+		}
 		if sched.Behind > 0 {
 			hbNotices = append(hbNotices, fmt.Sprintf("the clock is %s behind the time the schedules last reached; they wait for it, so nothing fires twice", sched.Behind.Round(time.Minute)))
 		}

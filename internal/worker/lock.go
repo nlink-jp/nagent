@@ -33,12 +33,27 @@ type Lock struct{ f *os.File }
 // process does not exist. A variable so tests replace it.
 var ProcStart = func(pid int) string {
 	cmd := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	cmd.Env = sandbox.ChildEnv(os.Environ())
+	// Fixed locale and zone: ps prints the start time in both, and the
+	// worker and a control run from another shell must print the same
+	// (pre-release review).
+	cmd.Env = append(withoutLocale(sandbox.ChildEnv(os.Environ())), "LC_ALL=C", "TZ=UTC")
 	out, _, err := bounded.CombinedOutput(cmd, 256)
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func withoutLocale(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "LANG" || k == "TZ" || strings.HasPrefix(k, "LC_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 // AcquireLock takes worker/lock without waiting. When another process
@@ -76,6 +91,8 @@ func AcquireLock(dir string) (*Lock, Holder, error) {
 // Release lets the lock go.
 func (l *Lock) Release() {
 	if l != nil && l.f != nil {
+		// The holder is cleared first: Held reads the file, not the lock.
+		_ = l.f.Truncate(0)
 		_ = syscall.Flock(int(l.f.Fd()), syscall.LOCK_UN)
 		_ = l.f.Close()
 	}
@@ -94,19 +111,12 @@ func ReadHolder(dir string) (Holder, error) {
 	return h, nil
 }
 
-// Held reports whether worker/lock is held by a live process: the lock
-// is taken (flock) and the holder's pid still has the start time it
-// wrote. Only then is it safe to signal that pid.
+// Held reports whether worker/lock is held by a live process: the
+// holder's pid still has the start time it wrote, which a reused pid
+// cannot. Only then is it safe to signal that pid. It does not touch the
+// lock itself: taking it, even for an instant, made a worker starting
+// at that moment find it held (pre-release review).
 func Held(dir string) (Holder, bool) {
-	f, err := os.OpenFile(dir+"/"+lockFile, os.O_RDWR, 0)
-	if err != nil {
-		return Holder{}, false
-	}
-	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
-		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
-		return Holder{}, false // nobody holds it
-	}
 	h, err := ReadHolder(dir)
 	if err != nil || h.PID <= 0 || h.Start == "" || ProcStart(h.PID) != h.Start {
 		return h, false

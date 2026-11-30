@@ -12,13 +12,14 @@ import (
 
 // fakeLaunchd stands in for launchctl (design §10.11).
 type fakeLaunchd struct {
-	svc   Service
-	calls []string
+	svc      Service
+	printErr error
+	calls    []string
 	// onKill decides what a signal does to the job.
 	onKill func(sig string)
 }
 
-func (f *fakeLaunchd) Print() (Service, error) { return f.svc, nil }
+func (f *fakeLaunchd) Print() (Service, error) { return f.svc, f.printErr }
 func (f *fakeLaunchd) Bootstrap(string) error  { f.calls = append(f.calls, "bootstrap"); return nil }
 func (f *fakeLaunchd) Bootout() error {
 	f.calls = append(f.calls, "bootout")
@@ -311,6 +312,19 @@ func (e *recEvents) WorkerState(from, to, reason, version string) {
 func (e *recEvents) TriggerFired(f Fire)    { e.fired = append(e.fired, f.Schedule+":"+f.Outcome) }
 func (e *recEvents) TriggerMissed(m Missed) { e.missed = append(e.missed, m.Schedule+":"+m.Reason) }
 
+// waitFor polls cond until it holds or the time runs out, instead of a
+// fixed sleep (pre-release review: those flaked on a loaded machine).
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not reached in 5 s")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func runFor(t *testing.T, r *Runner, steps func(ticks chan<- time.Time, sig chan<- os.Signal)) int {
 	t.Helper()
 	sig := make(chan os.Signal, 1)
@@ -408,13 +422,12 @@ func TestRunnerExitCodes(t *testing.T) {
 		_ = os.Symlink(v1, link)
 		ev := &recEvents{}
 		code := runFor(t, &Runner{Dir: dir, Binary: link, Events: ev}, func(_ chan<- time.Time, _ chan<- os.Signal) {
-			time.Sleep(30 * time.Millisecond)
+			waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
 			_ = os.Remove(link) // mid-repoint: missing
-			time.Sleep(50 * time.Millisecond)
-			hb, _ := ReadHeartbeat(dir)
-			if len(hb.Notices) == 0 || !strings.Contains(hb.Notices[0], "missing") {
-				t.Errorf("no notice for the missing binary: %+v", hb)
-			}
+			waitFor(t, func() bool {
+				hb, _ := ReadHeartbeat(dir)
+				return len(hb.Notices) > 0 && strings.Contains(hb.Notices[0], "missing")
+			})
 			_ = os.Symlink(v2, link)
 		})
 		if code != ExitRestart || !strings.Contains(strings.Join(ev.states, " "), ":binary_missing") || !strings.Contains(strings.Join(ev.states, " "), ">exited:upgrade") {
@@ -426,15 +439,135 @@ func TestRunnerExitCodes(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(dir, desiredFile), []byte("garbage"), 0o600)
 		ev := &recEvents{}
 		code := runFor(t, &Runner{Dir: dir, Events: ev}, func(_ chan<- time.Time, sig chan<- os.Signal) {
-			time.Sleep(30 * time.Millisecond)
-			hb, _ := ReadHeartbeat(dir)
-			if hb.Desired != Paused || len(hb.Notices) == 0 {
-				t.Errorf("heartbeat %+v", hb)
-			}
+			waitFor(t, func() bool {
+				hb, _ := ReadHeartbeat(dir)
+				return hb.Desired == Paused && len(hb.Notices) > 0
+			})
 			sig <- syscall.SIGTERM
 		})
 		if code != ExitRestart || !strings.Contains(strings.Join(ev.states, " "), "desired_unreadable") {
 			t.Errorf("code %d events %v", code, ev.states)
 		}
 	})
+}
+
+// busyKids is a Dispatcher whose children are always at work.
+type busyKids struct{ Recorder }
+
+func (busyKids) Busy() bool            { return true }
+func (busyKids) Names() []string       { return []string{"task"} }
+func (busyKids) StopAll(time.Duration) {}
+
+// The table's "waiting to change versions" row (design §10.3, §10.9):
+// the heartbeat says so, and a stop then ends with 0, not 75.
+func TestUpgradeWaitRow(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	bin := t.TempDir()
+	v1, v2, link := filepath.Join(bin, "v1"), filepath.Join(bin, "v2"), filepath.Join(bin, "nagent")
+	_ = os.WriteFile(v1, []byte("x"), 0o755)
+	_ = os.WriteFile(v2, []byte("x"), 0o755)
+	_ = os.Symlink(v1, link)
+	code := runFor(t, &Runner{Dir: dir, Binary: link, Dispatch: busyKids{}}, func(_ chan<- time.Time, _ chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
+		_ = os.Remove(link)
+		_ = os.Symlink(v2, link)
+		waitFor(t, func() bool {
+			hb, _ := ReadHeartbeat(dir)
+			return strings.Contains(strings.Join(hb.Notices, " "), "new version")
+		})
+		_ = WriteDesired(dir, Stopped, time.Now())
+	})
+	if code != ExitStopped {
+		t.Errorf("stop during the upgrade wait ended with %d, want 0", code)
+	}
+}
+
+// status shows only the running process's heartbeat; an earlier one's
+// next times are not shown as current (pre-release review).
+func TestStatusIgnoresAnEarlierHeartbeat(t *testing.T) {
+	tc := setup(t, "stopped")
+	_ = WriteHeartbeat(tc.dir, Heartbeat{PID: 777, At: tc.now.Add(-time.Hour), Version: "v0.2.0", Next: map[string]time.Time{"h": tc.now.Add(time.Hour)}})
+	r := tc.c.Status()
+	if has(r, "next:") || !has(r, "last ran: version v0.2.0") {
+		t.Error(r)
+	}
+}
+
+// When launchctl cannot be asked, the controls say so instead of
+// treating the worker as not registered (pre-release review).
+func TestControlsWhenLaunchdCannotBeAsked(t *testing.T) {
+	tc := setup(t, "stopped")
+	tc.l.printErr = os.ErrDeadlineExceeded
+	if r := tc.c.Status(); !has(r, "could not be asked") || has(r, "not registered") {
+		t.Error(r)
+	}
+	if _, err := tc.c.Resume(); err == nil || !strings.Contains(err.Error(), "could not be asked") {
+		t.Errorf("resume: %v", err)
+	}
+	if tc.called("kickstart") {
+		t.Error("kickstarted on a guess")
+	}
+	if _, err := tc.c.Stop(); err == nil || tc.desired() != Stopped {
+		t.Errorf("stop: %v, desired %s", err, tc.desired())
+	}
+}
+
+func TestResumeWhenNotResponding(t *testing.T) {
+	tc := setup(t, "not responding")
+	r, err := tc.c.Resume()
+	if err != nil || !has(r, "not responding") {
+		t.Errorf("%v %v", r, err)
+	}
+}
+
+// A worker run by hand: stop's SIGTERM ends it (the success path), and it
+// is signalled even when worker/desired cannot be written.
+func TestStopByHand(t *testing.T) {
+	old := ProcStart
+	t.Cleanup(func() { ProcStart = old })
+	ProcStart = func(pid int) string {
+		if pid == os.Getpid() {
+			return "start-of-test"
+		}
+		return ""
+	}
+	dir := t.TempDir()
+	l, _, err := AcquireLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent []syscall.Signal
+	c := &Controller{Dir: dir, Launchd: &fakeLaunchd{}, Sleep: func(time.Duration) {},
+		Signal: func(pid int, sig syscall.Signal) error {
+			sent = append(sent, sig)
+			if sig == syscall.SIGTERM {
+				l.Release() // the worker ends on SIGTERM
+			}
+			return nil
+		}}
+	r, err := c.Stop()
+	if err != nil || !has(r, "stopped (pid") || len(sent) != 1 || sent[0] != syscall.SIGTERM {
+		t.Fatalf("%v %v %v", r, err, sent)
+	}
+
+	dir2 := t.TempDir()
+	l2, _, _ := AcquireLock(dir2)
+	defer l2.Release()
+	if err := os.Chmod(dir2, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir2, 0o700) })
+	sent = nil
+	c.Dir = dir2
+	if r, err := c.Stop(); err != nil || len(sent) != 1 || sent[0] != syscall.SIGTERM || !has(r, "could not be written") {
+		t.Errorf("unwritable desired: %v %v %v", r, err, sent)
+	}
+}
+
+func TestProcStartIgnoresLocale(t *testing.T) {
+	got := withoutLocale([]string{"PATH=/bin", "LANG=ja_JP.UTF-8", "LC_ALL=ja_JP.UTF-8", "LC_TIME=x", "TZ=Asia/Tokyo", "HOME=/h"})
+	if strings.Join(got, " ") != "PATH=/bin HOME=/h" {
+		t.Errorf("%v", got)
+	}
 }

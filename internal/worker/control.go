@@ -76,14 +76,22 @@ func (c *Controller) look() situation {
 	return s
 }
 
+// current reports whether the heartbeat is the running worker's own:
+// one left by an earlier process is not (design §10.3).
+func (s situation) current() bool {
+	if s.hbErr != nil {
+		return false
+	}
+	if s.byHand {
+		return s.hb.Current(s.holder)
+	}
+	return s.svc.PID > 0 && s.hb.PID == s.svc.PID
+}
+
 // responding reports whether the running worker's heartbeat is its own
 // and recent.
 func (c *Controller) responding(s situation) bool {
-	pid := s.svc.PID
-	if s.byHand {
-		pid = s.holder.PID
-	}
-	return s.hbErr == nil && s.hb.PID == pid && pid > 0 && c.now().Sub(s.hb.At) <= heartbeatFresh
+	return s.current() && c.now().Sub(s.hb.At) <= heartbeatFresh
 }
 
 // Status reports the worker's state.
@@ -91,9 +99,10 @@ func (c *Controller) Status() Report {
 	var r Report
 	s := c.look()
 	if s.svcErr != nil {
-		r.say("launchd: %v", s.svcErr)
+		r.say("launchd could not be asked about the worker: %v — run `nagent worker status` again", s.svcErr)
 	}
 	switch {
+	case s.svcErr != nil && !s.byHand:
 	case s.byHand:
 		r.say("worker: running by hand (pid %d), not registered with launchd", s.holder.PID)
 	case !s.svc.Registered:
@@ -112,7 +121,8 @@ func (c *Controller) Status() Report {
 	} else {
 		r.say("desired: unreadable, behaving as paused — %s", s.desired.Problem)
 	}
-	if s.hbErr == nil {
+	switch {
+	case s.current():
 		r.say("version: %s", s.hb.Version)
 		for _, name := range SortedNames(s.hb.Next) {
 			r.say("next: %s at %s", name, s.hb.Next[name].Local().Format("2006-01-02 15:04"))
@@ -120,6 +130,9 @@ func (c *Controller) Status() Report {
 		for _, n := range s.hb.Notices {
 			r.say("notice: %s", n)
 		}
+	case s.hbErr == nil:
+		// An earlier process's heartbeat: only what it last ran.
+		r.say("last ran: version %s, %s", s.hb.Version, s.hb.At.Local().Format("2006-01-02 15:04"))
 	}
 	r.say("the worker runs only while you are logged in")
 	return r
@@ -147,6 +160,8 @@ func (c *Controller) Pause() (Report, error) {
 	}
 	s := c.look()
 	switch {
+	case s.svcErr != nil && !s.byHand:
+		return r, fmt.Errorf("desired set to paused, but launchd could not be asked about the worker (%v); it reads worker/desired within a second if it runs — check with `nagent worker status`", s.svcErr)
 	case s.byHand:
 		c.poke(s, &r)
 		r.say("paused (pid %d, run by hand)", s.holder.PID)
@@ -175,6 +190,8 @@ func (c *Controller) Resume() (Report, error) {
 	}
 	s := c.look()
 	switch {
+	case s.svcErr != nil && !s.byHand:
+		return r, fmt.Errorf("desired set to running, but launchd could not be asked about the worker (%v) — run `nagent worker resume` again", s.svcErr)
 	case s.byHand:
 		c.poke(s, &r)
 		r.say("resumed (pid %d, run by hand)", s.holder.PID)
@@ -184,7 +201,11 @@ func (c *Controller) Resume() (Report, error) {
 		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
 			r.say("could not notify the worker (%v); it reads worker/desired within a second", err)
 		}
-		r.say("running")
+		if c.responding(s) {
+			r.say("running")
+		} else {
+			r.say("desired set to running; the worker is not responding — `nagent worker stop` ends it")
+		}
 	default:
 		if err := c.Launchd.Kickstart(); err != nil {
 			return r, err
@@ -212,6 +233,16 @@ func (c *Controller) Stop() (Report, error) {
 	var r Report
 	werr := WriteDesired(c.Dir, Stopped, c.now())
 	s := c.look()
+	if werr != nil && s.byHand && c.Signal != nil {
+		// Run by hand there is no launchd to restart it: a SIGTERM to the
+		// checked pid ends it whatever worker/desired says.
+		_ = c.Signal(s.holder.PID, syscall.SIGTERM)
+		r.say("worker/desired could not be written (%v); sent SIGTERM to the worker run by hand (pid %d)", werr, s.holder.PID)
+		return r, nil
+	}
+	if werr == nil && s.svcErr != nil && !s.byHand {
+		return r, fmt.Errorf("desired set to stopped, but launchd could not be asked about the worker (%v); if it runs it ends within a second — check with `nagent worker status`", s.svcErr)
+	}
 	if werr != nil {
 		if s.svc.Registered {
 			if err := c.Launchd.Bootout(); err != nil {
