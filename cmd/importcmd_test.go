@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"bytes"
+	"github.com/nlink-jp/nagent/internal/session"
+	"github.com/nlink-jp/nagent/internal/telemetry"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,5 +86,23 @@ func TestImportProjectCommand(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, ".nagent.toml")); err != nil {
 		t.Fatalf("no .nagent.toml:\n%s", out)
+	}
+}
+
+// model.usage reaches the audit stream for the calls only the transcript
+// recorded — a risk review here — and not again for the main loop's,
+// which are events of their own (design §6.3).
+func TestSideCallUsageIsAnAuditEvent(t *testing.T) {
+	sink, rec := telemetry.NewRecording()
+	sess := &liveSession{sink: sink}
+	sess.usageEvent(session.UsageRecord{Source: session.UsageRisk, Purpose: "risk", Backend: "local", BackendKind: "openai", Total: 9})
+	sess.usageEvent(session.UsageRecord{Source: session.UsageMain, Purpose: "main", Backend: "gemini", BackendKind: "vertex", Total: 3})
+	ev := rec.Events()
+	if len(ev) != 1 || ev[0].Name != "model.usage" || ev[0].Attrs["purpose"] != "risk" || ev[0].Attrs["backend"] != "local" || ev[0].Attrs["total_tokens"] != "9" {
+		t.Errorf("events = %+v", ev)
+	}
+	src := cmdSource(t)
+	if n := strings.Count(src["startup.go"]+src["live.go"], "sessionUses(sess.cfg.Uses), sess.usageEvent)"); n != 2 {
+		t.Errorf("%d of the two transcripts (start, /clear) send their usage records", n)
 	}
 }

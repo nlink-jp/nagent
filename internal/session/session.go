@@ -203,6 +203,18 @@ type Logger struct {
 	// uses maps a purpose to its profile, so a usage record names the
 	// profile its purpose ran on (SetUses).
 	uses map[string]UseRef
+	// onUsage sees every usage record as written, profile included
+	// (SetUsageHook).
+	onUsage func(UsageRecord)
+}
+
+// SetUsageHook hands every usage record the logger writes to fn, after
+// the profile is added and outside the logger's lock: the audit stream's
+// model.usage for the calls only the transcript records (design §6.3).
+func (l *Logger) SetUsageHook(fn func(UsageRecord)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.onUsage = fn
 }
 
 // SetUses gives the logger the session's assignment: from then on a
@@ -377,11 +389,22 @@ func (l *Logger) ID() string { return l.id }
 // treat them as non-fatal — a broken log must not kill a working session.
 func (l *Logger) Log(kind string, data any) error {
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if u, ok := data.(UsageRecord); ok && u.Purpose != "" && u.Backend == "" {
-		if ref, ok := l.uses[u.Purpose]; ok {
-			u.Backend, u.BackendKind = ref.Backend, ref.BackendKind
-			data = u
+	var notify func()
+	defer func() {
+		l.mu.Unlock()
+		if notify != nil {
+			notify()
+		}
+	}()
+	if u, ok := data.(UsageRecord); ok {
+		if u.Purpose != "" && u.Backend == "" {
+			if ref, ok := l.uses[u.Purpose]; ok {
+				u.Backend, u.BackendKind = ref.Backend, ref.BackendKind
+				data = u
+			}
+		}
+		if fn := l.onUsage; fn != nil && kind == KindUsage {
+			notify = func() { fn(u) }
 		}
 	}
 	line, err := json.Marshal(Record{Time: time.Now(), Kind: kind, Data: data})

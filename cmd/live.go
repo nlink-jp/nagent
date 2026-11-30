@@ -465,7 +465,7 @@ func (sess *liveSession) clear() string {
 		sess.sessionStartHooks("clear")
 		return render()
 	}
-	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses))
+	newLog, err := openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionUses(sess.cfg.Uses), sess.usageEvent)
 	if err != nil {
 		sess.ag.Reset()
 		sess.dates = sessionDates{Start: time.Now()}
@@ -595,4 +595,17 @@ func (sess *liveSession) slash(input string, ld loaded, md models, as assembled)
 		},
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)
+}
+
+// usageEvent is model.usage for a call the transcript records and the
+// audit stream would otherwise not see (design §6.3): risk and progress
+// reviews, compaction, the side calls. The main loop's rounds and the
+// file-search child's are already events of their own, per round, so
+// their records are not sent again.
+func (sess *liveSession) usageEvent(u session.UsageRecord) {
+	switch u.Source {
+	case session.UsageMain, session.UsageFileSearch:
+		return
+	}
+	sess.sink.Usage(u.Purpose, u.Backend, u.BackendKind, u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
 }

@@ -60,3 +60,25 @@ func TestTheLoggerAddsTheProfileToAUsageRecord(t *testing.T) {
 		t.Errorf("a record naming its backend was overwritten: %+v", got[2])
 	}
 }
+
+// The usage hook sees each usage record with its profile added, and runs
+// outside the logger's lock: a hook that writes to the logger does not
+// deadlock.
+func TestTheUsageHookSeesTheRecordAsWritten(t *testing.T) {
+	lg, err := Open(t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lg.Close() }()
+	lg.SetUses([]UseRef{{Purpose: "risk", Backend: "local", BackendKind: "openai"}})
+	var got []UsageRecord
+	lg.SetUsageHook(func(u UsageRecord) {
+		got = append(got, u)
+		_ = lg.Log("notice", map[string]any{"from": "hook"})
+	})
+	_ = lg.Log(KindUsage, UsageRecord{Source: UsageRisk, Purpose: "risk", Total: 1})
+	_ = lg.Log("message", map[string]any{"role": "user"})
+	if len(got) != 1 || got[0].Backend != "local" || got[0].BackendKind != "openai" {
+		t.Errorf("hook saw %+v", got)
+	}
+}

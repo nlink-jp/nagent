@@ -121,6 +121,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `model.usage` reaches the audit stream for every model call, not only
+  the main loop's: risk and progress reviews, compaction and the side
+  calls carry their use and profile.
 - An audit destination that cannot be built (an OTLP `headers_file` that
   others can read, Cloud Logging without credentials) is off for the
   session with one warning; the others — the local log included — carry

@@ -160,13 +160,16 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 //
 // uses is the session's assignment: the header records it, and the logger
 // adds each use's profile to the usage records that name it (design §6.3).
-func openSessionLog(dir, resumeID, projectDir, model, location, version string, uses []session.UseRef) (*session.Logger, error) {
+//
+// onUsage, when set, sees every usage record the logger writes.
+func openSessionLog(dir, resumeID, projectDir, model, location, version string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
 	if resumeID != "" {
 		lg, err := session.Reopen(dir, projectDir, resumeID)
 		if err != nil {
 			return nil, err
 		}
 		lg.SetUses(uses)
+		lg.SetUsageHook(onUsage)
 		// Best-effort marker: a transcript that shows where a resume
 		// happened is far easier to read back than one that does not.
 		_ = lg.Log(session.KindResumed, map[string]string{"version": version})
@@ -177,6 +180,7 @@ func openSessionLog(dir, resumeID, projectDir, model, location, version string, 
 		return nil, err
 	}
 	lg.SetUses(uses)
+	lg.SetUsageHook(onUsage)
 	if err := lg.Log(session.KindHeader, session.Header{
 		Schema:   session.SchemaVersion,
 		Version:  version,
