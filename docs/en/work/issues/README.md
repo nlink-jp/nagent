@@ -65,5 +65,7 @@ The other finding from the same review (putting the reason for a reference that 
 | [lagent-own-places-writable.md](lagent-own-places-writable.md) | not filed | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
 | [gem-agent-write-after-swap.md](gem-agent-write-after-swap.md) | not filed | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
 | [lagent-write-after-swap.md](lagent-write-after-swap.md) | not filed | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
+| [gem-agent-link-name-judged-by-target.md](gem-agent-link-name-judged-by-target.md) | not filed | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
+| [lagent-link-name-judged-by-target.md](lagent-link-name-judged-by-target.md) | not filed | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
 
 The text is in English, because the repositories are public and third-party users read them too. The drafts here are the filed originals; their Japanese translations are listed at [../../../ja/work/issues/README.ja.md](../../../ja/work/issues/README.ja.md).

@@ -63,5 +63,7 @@
 | [lagent-own-places-writable.md](lagent-own-places-writable.ja.md) | 未提出 | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
 | [gem-agent-write-after-swap.md](gem-agent-write-after-swap.ja.md) | 未提出 | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
 | [lagent-write-after-swap.md](lagent-write-after-swap.ja.md) | 未提出 | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
+| [gem-agent-link-name-judged-by-target.md](gem-agent-link-name-judged-by-target.ja.md) | 未提出 | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
+| [lagent-link-name-judged-by-target.md](lagent-link-name-judged-by-target.ja.md) | 未提出 | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
 
 文面は英語にした。公開リポで、第三者の利用者も読むためである。提出した英語の文面が原本で、[英語版の一覧](../../../en/work/issues/README.md)から開ける。ここからリンクしている各文案は、その日本語訳。
