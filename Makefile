@@ -118,7 +118,7 @@ labels: build
 	@mkdir -p $(DIST_DIR)
 	@go run ./tools/labels > $(DIST_DIR)/labels.md
 	@echo "" >> $(DIST_DIR)/labels.md; echo "## --help pages" >> $(DIST_DIR)/labels.md
-	@for c in "" sessions trust workdirs "workdirs clean"; do \
+	@for c in "" sessions trust workdirs "workdirs clean" import; do \
 		echo "" >> $(DIST_DIR)/labels.md; echo '```' >> $(DIST_DIR)/labels.md; \
 		echo "$$ nagent $$c --help" >> $(DIST_DIR)/labels.md; \
 		$(DIST_DIR)/$(BINARY) $$c --help >> $(DIST_DIR)/labels.md 2>&1; \
