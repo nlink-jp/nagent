@@ -312,8 +312,14 @@ Other symptoms are in [Appendix F](#appendix-f-troubleshooting).
 
 ```sh
 brew upgrade nlink-jp/tap/nagent     # update
+nagent worker uninstall              # first, if you installed the worker
 brew uninstall nagent                # uninstall
 ```
+
+If you installed the worker ([15.13](#1513-worker--the-resident-worker)), run
+`nagent worker uninstall` before `brew uninstall`. Otherwise its launchd entry,
+`~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`, stays, and launchd keeps
+trying to start a program that is gone.
 
 After uninstalling, the following two directories remain. Delete them yourself
 if you do not need them.
@@ -569,7 +575,7 @@ nagent runs in three ways. Which one you get depends on how you start it.
 | Way of running | How to start it | When it fits |
 |---|---|---|
 | Interactive (with the screen) | `nagent` in a terminal | Everyday work. This is the screen described in this chapter |
-| Interactive (line by line) | `nagent` with its input connected to a pipe | Feeding in prepared input. There is no screen decoration, and it reads one line at a time |
+| Interactive (line by line) | `nagent` with its input or its output connected to a pipe or a file (`nagent < requests.txt`, `nagent | tee log.txt`) | Feeding in prepared input, or keeping a copy of the output. There is no screen decoration, and it reads one line at a time |
 | One-shot run | `nagent -p "request"` | Getting one answer and exiting. For scripts and pipelines ([chapter 10](#10-one-shot-runs-and-pipelines)) |
 
 If you pass the request as an argument, as in `nagent "run the tests"`, it
@@ -650,10 +656,11 @@ for several minutes. That is normal.
   connection to Vertex AI was lost — send a message to continue from here" and
   ends the turn. The work so far is kept, so send anything and it resumes from
   there.
-- **When a local server goes quiet.** On an `openai` profile, the status line
-  says `no data for 90s — the stream may be stalled` when nothing has arrived
-  for that long. A local model can be slow to start answering a long
-  conversation; Esc stops the turn if it never does.
+- **When a local server goes quiet.** On an `openai` profile, the progress line
+  above the input box says `no data for 90s — the stream may be stalled` when
+  nothing has arrived for that long. A local model can be slow to start
+  answering a long conversation; Ctrl+C stops the turn if it never does (Esc
+  does not stop a turn).
 
 **Typing while it works.** If you type and press Enter while the model is
 working, what you typed is **queued as the next message**. It is sent when the
@@ -683,7 +690,7 @@ drawn as a diagram on the spot.
 
 | Terminal | How it is drawn |
 |---|---|
-| iTerm2, kitty | Drawn as a picture. Flowchart, sequence, ER diagram, pie chart, state diagram, Gantt chart, mind map. Japanese labels are drawn too |
+| iTerm2, kitty, Ghostty | Drawn as a picture. Flowchart, sequence, ER diagram, pie chart, state diagram, Gantt chart, mind map. Japanese labels are drawn too |
 | Others (Terminal.app and so on) | Drawn with box-drawing lines. Flowchart, sequence, ER diagram. Other kinds are shown in the original notation |
 
 A diagram that cannot be drawn correctly is shown in the original notation,
@@ -716,11 +723,11 @@ window, you notice that nagent is waiting for you.
 
 | Key | Where | What it does |
 |---|---|---|
-| Enter | Input box | Send. While the model is working, queue as the next message |
+| Enter | Input box | Send. While the model is working, queue as the next message; several sends while it works are joined into one queued message |
 | Ctrl+J | Input box | Newline |
-| ↑ / ↓ | Input box | Input history |
+| ↑ / ↓ | Input box | Input history while the draft is one line; in a draft of several lines they move the cursor |
 | Tab | Input box | Completion |
-| Shift+Tab | Input box, while working | Toggle auto-approve mode. While a dialog is up, it moves between the choices |
+| Shift+Tab | Input box, idle or while working | Toggle auto-approve mode. While a dialog is up, it moves to the previous choice |
 | Ctrl+C | While working | Stop the turn |
 | Ctrl+C | Input box | Clear the content. Exit if it is empty |
 | Ctrl+D | Input box (when empty) | Exit |
@@ -728,8 +735,12 @@ window, you notice that nagent is waiting for you.
 | Enter | Dialog | Confirm the selected answer |
 | `y` `n` `N` `a` `p` | Approval dialog | Confirm that answer ([6.3](#63-the-five-answers)) |
 | 1–9 | Question dialog | Confirm the choice with that number |
+| ↑ / ↓ | Question dialog | Move between the choices |
 | Esc / Ctrl+C | Dialog | Deny, or decline to answer. While a dialog is up, Ctrl+C means this rather than stopping the turn |
 | ↑↓ PgUp PgDn Home End | Approval dialog | Scroll long content |
+
+Keys pressed in the first 0.3 seconds after a dialog appears are ignored, so a
+key you were typing when it came up does not answer it.
 
 ### 4.8 Slash commands
 
@@ -777,7 +788,9 @@ there is a command for dealing with it, the line says so.
 
 | Notice | Meaning |
 |---|---|
-| `sandbox: DISABLED`, `sandbox unverified: …`, `read lane disabled: …` | The sandbox is not in effect, or part of it could not be verified ([17.3](#173-checking-the-state-of-the-sandbox)) |
+| `sandbox: DISABLED — …` | The sandbox is not in effect: every command asks you ([17.3](#173-checking-the-state-of-the-sandbox)) |
+| `sandbox: enabled (read lane unverified on this machine — …)`, `sandbox: enabled (read_lane_prompts: …)` | The `read` lane could not be verified, or you asked for its commands to be approved too: every command asks you |
+| `warning: sandbox unverified: …`, `warning: read lane disabled: …` | Which check failed, before one of the lines above |
 | `project trust: …` | The project's files were not loaded, or their content changed after you trusted them ([chapter 11](#11-project-instruction-files-and-trust)) |
 | A line naming an MCP server | A server could not be started ([12.7](#127-when-something-is-wrong)) |
 | `note: changed since your previous session: …` | Instruction files, the git configuration or the like have changed since last time ([17.2](#172-the-layers-of-defence)) |
@@ -811,9 +824,9 @@ together with the request.
 
 - Pointing at a file sends its contents.
 - Pointing at a directory (a trailing `/`) sends a listing of it.
-- The path ends at the first space. For a file whose name has a space in it
-  (a macOS screenshot, for one), rename it, or attach an image with
-  `@clipboard`.
+- The path ends at the first space. Write a space in a name as `\ `
+  (a backslash, then the space): `@~/Desktop/Screenshot\ 2026-12-01.png`.
+  That is the form a file dropped onto the terminal arrives in.
 - The path can be completed with Tab.
 - What can be attached is a file in the project, in the session's work
   directory, or in an added directory
@@ -827,7 +840,9 @@ together with the request.
   with the reason.
 
 Only the input you typed is scanned for `@`. If `@` appears in the model's
-answer or in a tool result, nothing is attached.
+answer or in a tool result, nothing is attached. An image is attached even
+without `@` when you type or drop its absolute or `~` path (5.2); the path of
+any other file without `@` is just text.
 
 ### 5.2 Show an image
 
@@ -838,6 +853,9 @@ You can show screenshots and diagrams to the model as they are.
 | In the project | `@docs/mock.png reproduce this` |
 | Anywhere on the Mac | `@~/Desktop/screenshot.png this part is wrong` |
 | The clipboard | Capture a selected area to the clipboard (Cmd+Ctrl+Shift+4) → `@clipboard fix this display` |
+
+Dropping an image file onto the terminal attaches it too: the drop types its
+path, and an image's absolute or `~` path is attached without `@`.
 
 An image can be up to 8 MB each, and up to 4 per message. Anything over is not
 shrunk and sent: it is not sent, and you are told. The type of an image is
@@ -857,7 +875,9 @@ is refused.
 
 A document can be attached even when it is outside the project, with an
 absolute path or a path that starts with `~`. The old formats (`.doc`, `.xls`,
-`.ppt`) cannot be read.
+`.ppt`) cannot be read. When the conversation runs on an `openai` profile, a
+PDF is refused with the reason; Office documents are still read
+([15.2](#152-backendname--where-to-connect)).
 
 ### 5.4 Audio and video
 
@@ -866,6 +886,9 @@ absolute path or a path that starts with `~`. The old formats (`.doc`, `.xls`,
 > @clip.mp4 explain what is happening in this video
 ```
 
+- Audio and video are read on a `vertex` profile. When the conversation runs
+  on an `openai` profile they are refused with the reason
+  ([15.2](#152-backendname--where-to-connect)).
 - When the configuration has no `[backend.<name>].bucket`, files up to 15 MB are sent as
   they are.
 - When `[backend.<name>].bucket` is set to the name of a Cloud Storage bucket, the file is
@@ -975,7 +998,9 @@ that case choose with ←→ or Tab and confirm with Enter.
 | `a` | Allow this session | Until you exit nagent, calls to **the same tool** do not ask (this survives `/clear`) |
 | `p` | Allow permanently | Written to the settings; calls to **the same tool** do not ask in later sessions either |
 
-Esc is the same as deny (`n`).
+Esc is the same as deny (`n`). Two dialogs offer only `y`, `n` and `N`: the
+question whether to lift read-only, and an MCP tool's call while read-only is
+on ([7.5](#75-read-only-mode)).
 
 When you use `a` and `p`, keep these two points in mind.
 
@@ -1213,8 +1238,9 @@ There are three ways to decide.
 
 - **Answer `p` in the dialog.** That tool becomes `"never"`.
 - **Change it in `/settings`.** Choose the tool under "approval policy" in the
-  list and change the value with ←→. `s` switches between applying it to all
-  projects and applying it to the current project only.
+  list and change the value with ←→. An MCP server's tools are gathered under
+  the server's row; Enter opens and closes it. `s` switches between applying
+  it to all projects and applying it to the current project only.
 - **Write it in the configuration file.** Write it in
   `~/.config/nagent/config.toml`.
 
@@ -1322,15 +1348,19 @@ where it stopped.
 
 | The `⚠` line | Meaning |
 |---|---|
-| `auto-approve blocked by rule (always asks): …` | An operation that, by rule, always asks you |
+| `auto-approve blocked by rule (always asks): …` | An operation the rules stop outright: a dangerous command shape, a write under `.git/`, a write outside the roots |
 | `auto-approve escalated by risk review: …` | The review by a separate model call did not approve it |
-| `auto-approve escalated: …` | It was passed to you without going to review (saving a memory and so on) |
+| `auto-approve escalated: …` | It was passed to you without going to review: everything only you can answer ([6.5](#65-what-only-you-can-answer)) — an `operator` lane command, reading credential material, writing an instruction or configuration file or nagent's own places, `request_directory`, any command while the sandbox is off — and saving a memory |
 
 When auto-approve mode is OFF, the dialog of an operation that always asks
 shows only the rule's reason (for example `⚠ recursive force delete`).
 
 **Things to know.**
 
+- **When the review itself fails** (its backend cannot be reached, or the
+  model name is wrong), a notice says `risk evaluation failed, so the calls it
+  would have judged are asked about …`, once, and those calls ask you. Check
+  `[model.risk]`.
 - **Saving a memory is not left to the review.** Memory affects everything
   from the next session on, so the review never approves it and passes it to
   you ([8.6](#86-memory)). However, after you have answered `a` to
@@ -1419,7 +1449,7 @@ read-only decides "what this session can reach in the first place".
 │ ⚠ this session is capped at the read lane, and the command declared write
 │ Yes lifts read-only for the rest of this session.
 │   allow (y)   ▶ deny (n)     deny with reason (N)
-│ ←→/Tab to choose · Enter to answer · y/n/N · Esc refuses
+│ ←→/Tab to choose · Enter to answer · y/n/N direct · Esc refuses
 ```
 
 This question is not "run this operation?" but "lift the mode?". If you answer
@@ -1430,7 +1460,9 @@ operation is denied and the same question is not repeated during that turn.
 **MCP server tools are not denied.** MCP servers run outside nagent's
 sandbox, so nagent cannot tell whether a given tool only reads or also
 writes. So while read-only is on, an MCP server tool **asks you every time**.
-An `a` answer and a `"never"` policy do not apply during this time. When
+An `a` answer and a `"never"` policy do not apply during this time: the
+dialog offers only `y`, `n` and `N`, starts on deny, and its `⚠` line says that
+no standing answer applies. When
 auto-approve mode is ON as well, the review takes your intent to "change
 nothing" into account in its judgement, and a call it approves runs without
 asking. When you want to be sure of stopping MCP tools that can write, set
@@ -2655,7 +2687,7 @@ few places, each said at startup or where it happens:
 - With `[model.risk]` on an `mlxserve` profile, a model name the server does
   not list stops the start (mlx-serve answers any name with the model it has
   loaded).
-- After 90 seconds with no data, the status line warns that the stream may
+- After 90 seconds with no data, the progress line warns that the stream may
   have stalled.
 
 ### 15.3 [model.<use>] — the models
@@ -3556,7 +3588,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | `retry … (429)` keeps appearing | You have hit a Vertex AI usage limit. Wait a while, or check your Google Cloud quota |
 | It said "the connection to Vertex AI was lost" | Send anything and it resumes from there |
 | `connection refused` from a local server | The server is not running, or `[backend.<name>].base_url` names another port. Start it and load the model |
-| `no data for 90s — the stream may be stalled` (a local server) | The model is still reading a long conversation, or the server stopped. Wait, or press Esc and check the server |
+| `no data for 90s — the stream may be stalled` (a local server) | The model is still reading a long conversation, or the server stopped. Wait, or press Ctrl+C and check the server |
 | It said "the provider's content filter blocked the response" | Vertex AI's content filter acted. It retries by itself, once only. The filter's verdict is not the same every time, so a retry often gets through. If it keeps happening, narrow the request, or drop a large document from the conversation with `/clear`. Some kinds of filter can be relaxed with `[backend.<name>].safety`, but some cannot |
 | It said "the response was cut off mid-generation" | The answer was too long. Ask for "the rest", or split the request |
 | The model is not found (404) | Check the combination of `[model.main].name` and `[backend.<name>].location` ([15.2](#152-backendname--where-to-connect)) |
@@ -3748,7 +3780,7 @@ How each configuration key is converted is in the
 | PDF, audio, video | Read by the model | Refused with the reason (images and Office documents can be read) |
 | Media through a GCS bucket | With `bucket` | No |
 | The context window | Assumed 1M unless written | Asked of the server; unknown until it answers, unless written |
-| A lost connection | Named after about 46 seconds | The status line warns after 90 seconds of silence |
+| A lost connection | Named after about 46 seconds | The progress line warns after 90 seconds of silence |
 | Thinking depth | `minimal` to `xhigh` | The same, and `none` |
 
 ### For a gem-agent operator
