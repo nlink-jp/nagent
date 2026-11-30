@@ -31,7 +31,21 @@ type ToolCall struct {
 	// shape in the next request or the API fails with 400 (gem-agent ADR-0009
 	// pattern, ported from shell-agent-v2).
 	ThoughtSignature []byte `json:"thought_signature,omitempty"`
+	// ArgsError is set when the model's arguments were not a JSON
+	// object: the raw text could not be parsed, so Args is nil and the
+	// executor returns this error to the model instead of running the
+	// tool (design §3.2; from lagent 8c9ad65 internal/llm/types.go). Only
+	// the kind=openai backend sets it: Gemini sends arguments already
+	// parsed.
+	ArgsError string `json:"args_error,omitempty"`
 }
+
+// ArgsNotBegun is the ArgsError of a last call that a response cut by
+// the output limit (finish_reason "length") stopped after its name and
+// before any argument text: parsing it as "{}" would run the tool on its
+// defaults. The executor keys its route on this exact text (lagent
+// fc8d528).
+const ArgsNotBegun = "arguments are not a JSON object: the output ended before the arguments began"
 
 // Attachment is file or directory content pulled in by an @-reference.
 // It is stored apart from Content because it is untrusted data: the
@@ -171,6 +185,33 @@ func (r *Response) Usage() Usage {
 	return Usage{Prompt: r.PromptTokens, Output: r.OutputTokens,
 		Thoughts: r.ThoughtTokens, Cached: r.CachedTokens,
 		ToolPrompt: r.ToolPromptTokens, Total: r.TotalTokens}
+}
+
+// Truncated reports a kind=openai turn cut by the output budget
+// (finish_reason "length"; from lagent 8c9ad65, design §3.1): Content
+// and ToolCalls are what arrived before it ran out, and the last call
+// may be cut. Gemini's MAX_TOKENS is not this: its function calls arrive
+// whole, so no call of its can be cut.
+func (r *Response) Truncated() bool { return r != nil && r.FinishReason == "length" }
+
+// EndedEarly is why a response ended other than normally, in the
+// backend's own word, or "" when it ended normally (gem-agent ADR-0021
+// §8: anything but a normal end is said). The two vocabularies do not
+// overlap, so one method serves both backends (design B-llm-05): Gemini
+// ends normally on STOP, an OpenAI-compatible server on stop or
+// tool_calls; a content-filter block reason wins over either.
+func (r *Response) EndedEarly() string {
+	if r == nil {
+		return ""
+	}
+	if r.BlockReason != "" {
+		return r.BlockReason
+	}
+	switch r.FinishReason {
+	case "", "STOP", "stop", "tool_calls":
+		return ""
+	}
+	return r.FinishReason
 }
 
 // Backend is one LLM provider. onText receives streamed text deltas as

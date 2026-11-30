@@ -244,7 +244,16 @@ func TestReadsAreBounded(t *testing.T) {
 		}
 		kept = append(kept, c)
 	}
-	report(t, kept, map[string]string{})
+	report(t, kept, map[string]string{
+		// The OpenAI-compatible client bounds its own reads: error
+		// bodies and the context probe through io.LimitReader, the SSE
+		// stream through a scanner with a fixed 16 MiB buffer (a whole
+		// write_file argument rides one line). internal/bounded is for
+		// files and processes; a network body is bounded here. From
+		// lagent 8c9ad65 internal/archtest/arch_test.go:245.
+		"internal/llm OpenAI.stream":  "SSE body: LimitReader on errors, a capped scanner buffer on the stream",
+		"internal/llm OpenAI.getJSON": "provider probe body through io.LimitReader",
+	})
 }
 
 // TestOneDecisionPoint: the rule tier is consulted in exactly one
