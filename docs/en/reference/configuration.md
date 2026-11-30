@@ -33,12 +33,12 @@ cp mcp.example.json    ~/.config/nagent/mcp.json   # optional, MCP servers
 `~/.config/nagent/config.toml`:
 
 ```toml
-[backend.gemini]          # a profile; the name is yours (design §2.1)
+[backend.gemini]          # a profile; the name is yours (manual 15.2)
 kind     = "vertex"        # vertex | openai
 project  = "your-project-id"
 location = "global"        # default; Gemini 3 and 4: "global", "us", or "eu" only
 # safety = "default"       # default | relaxed | off (see Content filters)
-# bucket = "your-bucket"   # optional; routes audio/video through GCS (gem-agent ADR-0027)
+# bucket = "your-bucket"   # optional; routes audio/video through GCS (manual 5.4)
 
 # [backend.local]           # an OpenAI-compatible server (see OpenAI-compatible profiles)
 # kind     = "openai"
@@ -53,36 +53,38 @@ name = "<gemini model id>"
 # context_window = 1048576  # optional; exact window for the footer and compaction
 # thinking = "high"         # optional; thinking level: minimal|low|medium|high|xhigh
 #                           # (none too on an openai profile; unset = model default; supported
-#                           #  levels are model-dependent — e.g. Gemini 4 Hydrogen takes xhigh,
-#                           #  gem-agent ADR-0118; /thinking changes it for the session —
-#                           #  gem-agent ADR-0098)
+#                           #  levels are model-dependent — e.g. Gemini 4 Hydrogen takes xhigh;
+#                           #  /thinking changes it for the session — manual 15.3)
 
 # [model.risk], [model.summary], [model.librarian] take the same keys (backend, name,
 # thinking). Nothing written = the same as main (the librarian: the same as risk); anything
 # written = a slot of its own, whose unwritten backend and name are main's and whose unwritten
-# thinking is the model's default (gem-agent ADR-0082, ADR-0083; design §2.2).
+# thinking is the model's default (manual 15.3).
 # [model.risk]              # the model tier — auto mode's risk evaluation, the progress
-# name = "<judge model>"    # review, the read-only watcher (gem-agent ADR-0082). A cheaper
-# thinking = "low"          # judge is not a safer one: run the model-tier bench (CHANGELOG,
-#                           # gem-agent ADR-0082) before pointing risk at a model it has not seen
-# [model.summary]           # summarize_file / web_fetch digests (gem-agent ADR-0014)
-# name = "<light model>"
+# name = "<judge model>"    # review, the read-only watcher (manual 7.3). A cheaper
+# thinking = "low"          # judge is not a safer one (manual 15.3)
+# [model.summary]           # summarize_file / web_fetch digests and
+# name = "<light model>"    # the /riskbook learn draft
+# thinking = "low"
 # [model.librarian]         # the find_tools librarian under [mcp].advertise = "on-request"
-# name = "<judge model>"    # (gem-agent ADR-0083)
+# name = "<judge model>"    # (manual 12.5)
+# thinking = "minimal"
+# The rest runs on main, at main's level (/thinking included): agentic_file_search's
+# sub-agent, web_search and compaction have no table of their own.
 
 [sandbox]
-enabled = true             # default; off = no read lane, every shell_exec asks (gem-agent ADR-0073)
+enabled = true             # default; off = no read lane, every shell_exec asks (manual 7.6)
 # read_lane_deny_exec = ["docker"]   # programs the read lane may not launch, added to the built-in list
 # read_lane_prompts = false  # true keeps the approval prompt for read-lane commands (the cage still applies)
-# [sandbox.scratch_caches]   # toolchain caches pointed at session directories (gem-agent ADR-0084, gem-agent ADR-0109); default GOCACHE = "go-build"
+# [sandbox.scratch_caches]   # toolchain caches pointed at session directories (manual 8.7); default GOCACHE = "go-build"
 # PIP_CACHE_DIR = "pip"      # variable = one directory name; "" removes a row; loader variables are refused
 
-[directories]              # directories outside the project to work in (gem-agent ADR-0099); global file only
+[directories]              # directories outside the project to work in (manual 9); global file only
 # write = ["~/notes"]        # written like the project by the file tools and the write/operator lanes
 # read = ["/Volumes/Archive/reference"]   # read like the project, written by nothing
 
 [agent]
-max_turns = 50             # default; an intervention checkpoint, extensions up to 3× (gem-agent ADR-0040)
+max_turns = 50             # default; an intervention checkpoint, extensions up to 3× (manual 6.8)
 shell_timeout_sec = 120    # default
 auto_approve = false       # default; start sessions in auto-approve mode
 auto_compact = true        # default; summarise older history near the window
@@ -103,17 +105,17 @@ startup_timeout_sec = 30   # default; how long a server may take to say hello
 # advertise = "all"        # default; "on-request" declares an MCP tool only once loaded —
 #                          # by the model (find_tools asks the librarian, mcp_load names a
 #                          # server) or by you (preload, --allow mcp__<server>__*, /mcp load)
-#                          # (gem-agent ADR-0083). An opt-in: unset, every tool is declared as before
+#                          # (manual 12.5). An opt-in: unset, every tool is declared as before
 # preload = ["tor-exit-lookup", "asn-lookup"]   # servers advertised from the start under on-request
 
 [tui]
 theme = "auto"             # auto | dark | light | plain
-language = "auto"          # auto | ja | en (gem-agent ADR-0029 — see interface.md)
-show_thoughts = true       # live thought summaries in the TUI (gem-agent ADR-0033)
-images = "auto"            # inline images: auto | off | iterm | kitty (gem-agent ADR-0089)
-notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | off (gem-agent ADR-0104)
+language = "auto"          # auto | ja | en (manual 4.10, interface.md)
+show_thoughts = true       # live thought summaries in the TUI (manual 4.4)
+images = "auto"            # inline images: auto | off | iterm | kitty (manual 5.2)
+notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | off (manual 4.6)
 
-[tui.diagram]              # the font mermaid pictures are drawn in (gem-agent ADR-0092); read at start,
+[tui.diagram]              # the font mermaid pictures are drawn in (manual 4.5); read at start,
                            # only where images draw. A setting that does not load is one
                            # banner warning and the default font, never a refusal to start
 # font = "/path/Font.ttc"      # body text; default: Hiragino Sans W3
@@ -121,7 +123,7 @@ notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | o
 # bold_font = "/path/Font.ttc" # entity names, frame titles; default: the body face
 # bold_font_name = "Font-Bold"
 
-[telemetry.local]          # audit log on this machine (design §6) — see below
+[telemetry.local]          # audit log on this machine (manual 16) — see below
 enabled = true
 max_file_bytes = 16777216  # one day's file
 retain_days = 30
@@ -137,7 +139,7 @@ enabled = false
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # full project trust — see the warning below
-pin_trusted_files = true   # default; false = a trusted directory stays trusted whatever its files contain (gem-agent ADR-0074)
+pin_trusted_files = true   # default; false = a trusted directory stays trusted whatever its files contain (manual 11.3)
 [approval.tools]
 # "mcp__tor-exit-lookup__*" = "never"   # per-tool policy — see approval.md
 ```

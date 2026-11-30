@@ -2631,11 +2631,19 @@ few places, each said at startup or where it happens:
 
 ### 15.3 [model.<use>] — the models
 
-Four uses each name their model: `[model.main]` (the model you talk to),
-`[model.risk]` (the auto-approve review, the assessment when a turn runs long,
-and the read-only watcher), `[model.summary]` (summarising files and fetching
-web pages) and `[model.librarian]` (picking tools for `find_tools` —
-[12.5](#125-when-there-are-many-tools)). Each table takes the same keys:
+Four uses each name their model, and every piece of work that calls a model
+runs on one of them:
+
+| Table | The work that runs on it |
+|---|---|
+| `[model.main]` | The conversation itself; the sub-agent of `agentic_file_search`; `web_search`; compacting the history |
+| `[model.risk]` | The auto-approve review; the assessment when a turn runs long; the read-only watcher |
+| `[model.summary]` | Summarising files (`summarize_file`); fetching web pages (`web_fetch`); drafting project rules (`/riskbook learn`) |
+| `[model.librarian]` | Picking tools for `find_tools` ([12.5](#125-when-there-are-many-tools)) |
+
+Work with no table of its own (the file search, web search, compaction) uses
+main's model at main's thinking depth, and follows `/thinking`. Each table
+takes the same keys:
 
 | Key | Default | What it is |
 |---|---|---|
@@ -2650,7 +2658,8 @@ any key gives the use a slot of its own: the keys left out are main's, except
 `thinking`, which becomes that model's default. `/settings` shows what each
 use resolved to, and the banner at startup lists them.
 
-**Changing the thinking depth on the spot.** `--thinking <value>` changes it
+**Changing the thinking depth on the spot.** These change main's depth, and
+with it that of the uses and the work riding main. `--thinking <value>` changes it
 for that start only. Partway through a session, `/thinking <value>` changes it
 (it takes effect from the next model call). `/thinking default` goes back to
 the model's default, and `/thinking` with no argument tells you the current

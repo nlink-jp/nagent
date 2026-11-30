@@ -32,12 +32,12 @@ cp mcp.example.json    ~/.config/nagent/mcp.json   # 任意: MCP サーバー
 `~/.config/nagent/config.toml`:
 
 ```toml
-[backend.gemini]          # プロファイル。名前は自分で付ける（設計 §2.1）
+[backend.gemini]          # プロファイル。名前は自分で付ける（マニュアル 15.2）
 kind     = "vertex"        # vertex | openai
 project  = "your-project-id"
 location = "global"        # デフォルト; Gemini 3・4 系は "global" / "us" / "eu" のみ
 # safety = "default"       # default | relaxed | off（コンテンツフィルタ参照）
-# bucket = "your-bucket"   # 任意; 音声/動画を GCS 経由にする（gem-agent ADR-0027）
+# bucket = "your-bucket"   # 任意; 音声/動画を GCS 経由にする（マニュアル 5.4）
 
 # [backend.local]           # OpenAI 互換のサーバ（「OpenAI 互換のプロファイル」参照）
 # kind     = "openai"
@@ -52,35 +52,38 @@ name = "<gemini model id>"
 # context_window = 1048576  # 任意; フッター表示と圧縮判定に使う厳密値
 # thinking = "high"         # 任意; 思考レベル: minimal|low|medium|high|xhigh
 #                           # (openai のプロファイルでは none も。未設定 = モデル既定。対応レベルは
-#                           #  モデル依存 — たとえば Gemini 4 Hydrogen は xhigh を受け付ける、
-#                           #  gem-agent ADR-0118。/thinking でセッション中に変えられる — gem-agent ADR-0098)
+#                           #  モデル依存 — たとえば Gemini 4 Hydrogen は xhigh を受け付ける。
+#                           #  /thinking でセッション中に変えられる — マニュアル 15.3)
 
 # [model.risk]・[model.summary]・[model.librarian] も同じ項目（backend・name・thinking）を取る。
 # 何も書かなければ main と同じもの（librarian は risk と同じもの）。何か書けば専用の枠になり、
 # 書かなかった backend と name は main の値、書かなかった thinking はそのモデルの既定になる
-# （gem-agent ADR-0082・ADR-0083、設計 §2.2）。
+# （マニュアル 15.3）。
 # [model.risk]              # モデル層 — auto モードのリスク評価・進捗レビュー・read-only
-# name = "<judge model>"    # ウォッチャー（gem-agent ADR-0082）。安い判定器は安全な判定器ではない:
-# thinking = "low"          # 見たことのないモデルに risk を向ける前にモデル層ベンチ
-#                           # （CHANGELOG・gem-agent ADR-0082）を回すこと
-# [model.summary]           # summarize_file / web_fetch 要約用（gem-agent ADR-0014）
-# name = "<light model>"
+# name = "<judge model>"    # ウォッチャー（マニュアル 7.3）。安い判定器は安全な判定器ではない
+# thinking = "low"          # （マニュアル 15.3）
+# [model.summary]           # summarize_file / web_fetch 要約用と
+# name = "<light model>"    # /riskbook learn の下書き
+# thinking = "low"
 # [model.librarian]         # [mcp].advertise = "on-request" の find_tools 司書
-# name = "<judge model>"    # （gem-agent ADR-0083）
+# name = "<judge model>"    # （マニュアル 12.5）
+# thinking = "minimal"
+# 残りは main の上で、main の思考レベル（/thinking を含む）で動く: agentic_file_search の
+# サブエージェント・web_search・履歴の圧縮は、自分の表を持たない。
 
 [sandbox]
-enabled = true             # デフォルト。無効なら read レーンが無く全 shell_exec が確認（gem-agent ADR-0073）
+enabled = true             # デフォルト。無効なら read レーンが無く全 shell_exec が確認（マニュアル 7.6）
 # read_lane_deny_exec = ["docker"]   # read レーンが起動できないプログラムを組み込み一覧に追加
 # read_lane_prompts = false  # true で read レーンのコマンドも確認する（檻はそのまま）
-# [sandbox.scratch_caches]   # セッションのディレクトリに向けるツールチェインのキャッシュ（gem-agent ADR-0084、gem-agent ADR-0109）。既定は GOCACHE = "go-build"
+# [sandbox.scratch_caches]   # セッションのディレクトリに向けるツールチェインのキャッシュ（マニュアル 8.7）。既定は GOCACHE = "go-build"
 # PIP_CACHE_DIR = "pip"      # 変数 = ディレクトリ名 1 つ。"" で行を削除。ローダー変数は拒否
 
-[directories]              # プロジェクト外で作業するディレクトリ（gem-agent ADR-0099）。グローバルのファイルだけ
+[directories]              # プロジェクト外で作業するディレクトリ（マニュアル 9）。グローバルのファイルだけ
 # write = ["~/notes"]        # ファイルツールと write/operator レーンがプロジェクトと同じく書く
 # read = ["/Volumes/Archive/reference"]   # プロジェクトと同じく読み、何も書かない
 
 [agent]
-max_turns = 50             # デフォルト。介入チェックポイントで、延長は 3 倍まで（gem-agent ADR-0040）
+max_turns = 50             # デフォルト。介入チェックポイントで、延長は 3 倍まで（マニュアル 6.8）
 shell_timeout_sec = 120    # デフォルト
 auto_approve = false       # デフォルト; 起動時から自動承認モードにする
 auto_compact = true        # デフォルト; ウィンドウ接近時に古い履歴を要約
@@ -99,18 +102,18 @@ startup_timeout_sec = 30   # デフォルト; サーバーが挨拶を返すま�
 # exclude = ["chrome-pilot", "obsidian/patch_vault_file"]   # 下記参照
 # advertise = "all"        # デフォルト; "on-request" は MCP ツールをロードされてから宣言する —
 #                          # モデルが（find_tools で司書に尋ねる / mcp_load でサーバーを名指す）か、
-#                          # あなたが（preload・--allow mcp__<server>__*・/mcp load）（gem-agent ADR-0083）。
+#                          # あなたが（preload・--allow mcp__<server>__*・/mcp load）（マニュアル 12.5）。
 #                          # opt-in: 未設定なら従来どおり全ツールが宣言される
 # preload = ["tor-exit-lookup", "asn-lookup"]   # on-request で最初から広告するサーバー
 
 [tui]
 theme = "auto"             # auto | dark | light | plain
-language = "auto"          # auto | ja | en（gem-agent ADR-0029 — interface.ja.md 参照）
-show_thoughts = true       # TUI に思考サマリをライブ表示（gem-agent ADR-0033）
-images = "auto"            # インライン画像: auto | off | iterm | kitty（gem-agent ADR-0089）
-notify = "bell"            # 6 秒キー入力の無い対話を知らせる: bell | osc9 | off（gem-agent ADR-0104）
+language = "auto"          # auto | ja | en（マニュアル 4.10・interface.ja.md 参照）
+show_thoughts = true       # TUI に思考サマリをライブ表示（マニュアル 4.4）
+images = "auto"            # インライン画像: auto | off | iterm | kitty（マニュアル 5.2）
+notify = "bell"            # 6 秒キー入力の無い対話を知らせる: bell | osc9 | off（マニュアル 4.6）
 
-[tui.diagram]              # mermaid の絵を描くフォント（gem-agent ADR-0092）。画像を描ける端末でだけ起動時に
+[tui.diagram]              # mermaid の絵を描くフォント（マニュアル 4.5）。画像を描ける端末でだけ起動時に
                            # 読む。読めない設定はバナーの警告 1 行と既定のフォントになり、
                            # 起動は止まらない
 # font = "/path/Font.ttc"      # 本文。既定はヒラギノ角ゴシック W3
@@ -118,7 +121,7 @@ notify = "bell"            # 6 秒キー入力の無い対話を知らせる: be
 # bold_font = "/path/Font.ttc" # 実体名・枠の見出し。既定は本文の書体
 # bold_font_name = "Font-Bold"
 
-[telemetry.local]          # この機械の監査ログ（詳細設計 §6）— 後述
+[telemetry.local]          # この機械の監査ログ（マニュアル 16）— 後述
 enabled = true
 max_file_bytes = 16777216  # 1 日のファイルの上限
 retain_days = 30
@@ -134,7 +137,7 @@ enabled = false
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # プロジェクト全体の信頼 — 下の注意を参照
-pin_trusted_files = true   # デフォルト。false = 信頼したディレクトリは中身が何であれ信頼されたまま（gem-agent ADR-0074）
+pin_trusted_files = true   # デフォルト。false = 信頼したディレクトリは中身が何であれ信頼されたまま（マニュアル 11.3）
 [approval.tools]
 # "mcp__tor-exit-lookup__*" = "never"   # ツール別ポリシー — approval.ja.md 参照
 ```

@@ -290,7 +290,9 @@ turn and asking IS the free-text channel.
 ## `agent_info` (gem-agent ADR-0030)
 
 The model's view of its own runtime — version, platform, the model it
-runs as, thinking level, context occupancy, cumulative token usage
+runs as and its thinking level — and the model and level of each use
+with a slot of its own (summary, risk, and the librarian under
+on-request; a use without one rides another's) — context occupancy, cumulative token usage
 (the `/usage` numbers — one accounting source), limits,
 approval/sandbox state, project trust, and connected MCP servers (as
 last connected — startup or the most recent `/mcp reload`) and skills.

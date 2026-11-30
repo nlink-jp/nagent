@@ -1,7 +1,7 @@
 # nagent project policy — copy to <project>/.nagent.toml
 #
-# This file carries the per-tool approval policy (gem-agent ADR-0008) and the MCP
-# exclusions of gem-agent ADR-0077, and nothing else. Model, credentials, and the
+# This file carries the per-tool approval policy (manual 7.2) and the MCP
+# exclusions (manual 12.4), and nothing else (manual 11.5). Model, credentials, and the
 # sandbox switch stay in your own ~/.config/nagent/config.toml, where
 # a checked-out repository cannot reach them; an unknown key here is an
 # error, not an ignored line.
@@ -22,7 +22,7 @@
 #"mcp__tor-exit-lookup__*" = "never"
 
 [mcp]
-# Tools this project does not get (gem-agent ADR-0077): a server, or one function
+# Tools this project does not get: a server, or one function
 # of one server. A project file may only ADD to the exclusions your own
 # config and the settings panel already carry — it can never bring back
 # something they removed, which is why it needs no trust condition.

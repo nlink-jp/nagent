@@ -6,7 +6,7 @@
 # loudly at startup instead of being silently ignored.
 
 # ---------------------------------------------------------------------
-# Backend profiles (design §2.1). A [backend.<name>] table names a server:
+# Backend profiles (manual 15.2). A [backend.<name>] table names a server:
 # kind = "vertex" for Vertex AI (Gemini), or kind = "openai" for an
 # OpenAI-compatible server. The name is yours. With exactly one profile,
 # every use runs on it; with more, [model.main].backend picks main's.
@@ -42,7 +42,7 @@ location = "global"
 # filters cannot be turned off at any setting.
 #safety = "default"
 
-# GCS bucket for audio/video attachments (gem-agent ADR-0027). When set,
+# GCS bucket for audio/video attachments (manual 5.4). When set,
 # attached media ALWAYS routes through this bucket as gs:// URIs (Vertex
 # reads them natively) — inline media bytes would be re-sent with every
 # round's history replay, so one upload beats many resends. Uploads are
@@ -51,8 +51,8 @@ location = "global"
 # unset, media attaches inline up to 15MB. Main's profile's bucket is used.
 #bucket = "your-bucket-name"
 
-# An OpenAI-compatible server: LM Studio, mlx-serve, Ollama, or another
-# (lagent's [llm]). Uncomment to add one; with two profiles,
+# An OpenAI-compatible server: LM Studio, mlx-serve, Ollama, or another.
+# Uncomment to add one; with two profiles,
 # [model.main].backend says which main runs on. On this kind, web_search
 # and web_fetch are not registered, a PDF, audio or video cannot be given
 # to the model, and a context window the server does not report is left
@@ -66,7 +66,7 @@ location = "global"
 # The API root; default http://localhost:1234/v1. NAGENT_BASE_URL.
 #base_url = "http://localhost:1234/v1"
 # Sent as a bearer token; local servers need none. This file stays
-# readable to read-lane shell commands (gem-agent ADR-0076), so give a
+# readable to read-lane shell commands, so give a
 # secret key with NAGENT_API_KEY instead: nagent never passes that
 # variable to a child process.
 #api_key = ""
@@ -75,12 +75,11 @@ location = "global"
 #trace = ""
 
 # ---------------------------------------------------------------------
-# Uses (design §2.2). [model.main] is the model you talk to. [model.risk]
+# Uses (manual 15.3). [model.main] is the model you talk to. [model.risk]
 # (the model tier: risk evaluation behind auto mode, the progress review
-# and the read-only watcher — gem-agent ADR-0082), [model.summary]
-# (summarize_file and web_fetch's digest — gem-agent ADR-0014) and
-# [model.librarian] (find_tools under [mcp].advertise = "on-request" —
-# gem-agent ADR-0083) are optional:
+# and the read-only watcher), [model.summary] (summarize_file, web_fetch's
+# digest and the /riskbook learn draft) and [model.librarian] (find_tools
+# under [mcp].advertise = "on-request") are optional:
 #
 #   nothing written  — the same as main (backend, model and thinking);
 #                      the librarian is the same as risk
@@ -89,7 +88,10 @@ location = "global"
 #                      default (a slot never inherits main's level)
 #
 # A use whose backend is a profile of another kind than main's must name
-# its model. /settings shows what each use resolved to.
+# its model. Each takes thinking like main's. The rest runs on main at
+# main's level, /thinking included: agentic_file_search's sub-agent,
+# web_search and compaction have no table of their own. /settings shows
+# what each use resolved to.
 # ---------------------------------------------------------------------
 
 [model.main]
@@ -101,7 +103,7 @@ name = "gemini-3.8-flash"
 # Profile main runs on. Optional with one profile; required with more.
 #backend = "gemini"
 
-# Thinking level for main-model calls (gem-agent ADR-0025, gem-agent ADR-0118):
+# Thinking level for main-model calls:
 #   minimal | low | medium | high | xhigh   (kind = "openai" also: none)
 # Unset means the model's own default. Thought tokens are billed and
 # shown in the footer and /usage; lower levels answer faster and
@@ -115,7 +117,8 @@ name = "gemini-3.8-flash"
 # high); all three reject "minimal", and Carbon and Argon reject
 # "xhigh", with the same 400 (measured 2026-11-16).
 # The --thinking flag and /thinking move this level per run ('default'
-# puts it back to the model's own).
+# puts it back to the model's own), and with it the level of everything
+# riding main.
 #thinking = "high"
 
 # Context window shown in the status line. Optional — Vertex does not
@@ -140,6 +143,7 @@ name = "gemini-3.8-flash"
 # Prefer a GA model over a preview here: a fallback tool's parts should
 # not disappear on a preview's schedule.
 #name = "gemini-3.5-flash-lite"
+#thinking = "low"
 
 [model.librarian]
 # A judgment over server-authored text, like the model tier's; the lite
@@ -149,7 +153,7 @@ name = "gemini-3.8-flash"
 #thinking = "low"
 
 [sandbox]
-# Wrap shell_exec in macOS sandbox-exec (gem-agent ADR-0001, gem-agent ADR-0073): the lane
+# Wrap shell_exec in macOS sandbox-exec (manual 6.4, 17.2): the lane
 # the model declares — read, write or operator — is enforced by the
 # kernel. Leave enabled unless you are debugging the sandbox itself;
 # with it off every shell_exec is yours to approve — no policy or auto
@@ -163,10 +167,10 @@ enabled = true
 # still applies; only "runs unasked" is given up).
 #read_lane_prompts = false
 # Toolchain caches every shell_exec points at session directories
-# (gem-agent ADR-0084): environment variable = directory name. The read lane's
+# (manual 8.7): environment variable = directory name. The read lane's
 # caches are in the session scratch; the approved lanes' are the same
 # names in a separate directory beside the work directory, removed by
-# `nagent workdirs clean` (gem-agent ADR-0109). Go's build
+# `nagent workdirs clean`. Go's build
 # cache is the shipped row, which is why go vet / go test run in the
 # read lane; add your toolchain's cache variable, or set a row to ""
 # to remove it. Regenerable caches only — never a module or registry
@@ -179,7 +183,7 @@ enabled = true
 
 [directories]
 # Directories outside the project to work in, under the same lanes
-# (gem-agent ADR-0099). "write": the file tools and the write and operator lanes
+# (manual 9). "write": the file tools and the write and operator lanes
 # write it like the project, its AGENTS.md / CLAUDE.md / .mcp.json and
 # .git hooks protected the same way. "read": read like the project,
 # written by nothing — the read lane reads it even on an external
@@ -191,14 +195,14 @@ enabled = true
 # synced folder: a provider's account folder in ~/Library/CloudStorage
 # or below it, or iCloud Drive) or the config file in use. The same path given twice is one root.
 # A path here that does not fit this session (it holds the project, is
-# already covered, or is not mounted now) is skipped with a note (gem-agent ADR-0114).
+# already covered, or is not mounted now) is skipped with a note.
 # --add-dir / --read-dir add more.
 #write = ["~/notes"]
 #read = ["/Volumes/Archive/reference"]
 
 [agent]
 # Round budget for one turn. Reaching it is an intervention, not a
-# guillotine (gem-agent ADR-0040): a progress review runs, the operator is asked
+# guillotine (manual 6.8): a progress review runs, the operator is asked
 # (auto-approve mode continues by itself on a confident "progressing"
 # verdict), and extensions are granted up to a hard cap of 3× this
 # value that no verdict can lift. A loop detector escalates three
@@ -209,12 +213,12 @@ max_turns = 50
 # Per-command timeout for shell_exec, in seconds.
 shell_timeout_sec = 120
 
-# Start sessions with auto-approve on (gem-agent ADR-0004). Off by default:
+# Start sessions with auto-approve on (manual 7.3). Off by default:
 # weakening the approval gate should be a deliberate choice. Toggle at
 # runtime with shift+tab or /auto regardless of this setting.
 auto_approve = false
 
-# The session's lane ceiling (gem-agent ADR-0080), an axis of its own: auto-approve
+# The session's lane ceiling (manual 7.5), an axis of its own: auto-approve
 # decides who answers the gate, this decides what the session may reach.
 # true caps the session at the read lane — nothing outside the session
 # scratch may change. Override per run with --read-only / --writable,
@@ -231,21 +235,21 @@ read_only = false
 read_only_auto = false
 
 # Summarise the older part of the conversation when the context window
-# fills, instead of failing the turn (gem-agent ADR-0006). On by default: this
+# fills, instead of failing the turn (manual 8.4). On by default: this
 # weakens no defense, and a session that dies at the window is not much
 # of a fallback. /compact does it by hand at any time.
 auto_compact = true
 
 # Share of the model's input window at which compaction fires. The
-# window comes from [model].context_window, or the family estimate.
+# window comes from [model.main].context_window, or the family estimate.
 compact_at_pct = 80
 
 [approval]
-# Trust is given to content (gem-agent ADR-0074): a trusted project's agent-facing
+# Trust is given to content (manual 11.3): a trusted project's agent-facing
 # files are pinned by digest, and a changed one asks again before it is
 # loaded. false restores directory-only trust.
 #pin_trusted_files = true
-# Per-tool approval policy (gem-agent ADR-0008). Two values:
+# Per-tool approval policy (manual 7.2). Two values:
 #   "always" — always ask, in every mode (an operator-set floor that
 #              auto-approve cannot lift)
 #   "never"  — never ask, in every mode. For a tool whose effect varies
@@ -272,7 +276,7 @@ compact_at_pct = 80
 # Ignored entries are reported at startup.
 #trusted_projects = ["/Users/you/works/your-repo"]
 
-# Operator pre-tool hooks (gem-agent ADR-0044). Each entry runs `command` via
+# Operator pre-tool hooks (manual 14.2). Each entry runs `command` via
 # sh -c before every model tool call whose name `matcher` covers
 # (exact, "a|b", or "*"; Claude Code names like "Bash" also match
 # their nagent equivalents). The command receives Claude Code's
@@ -291,7 +295,7 @@ compact_at_pct = 80
 #command = "python3 /Users/you/.claude/hooks/guard-recursive-write.py"
 #timeout_sec = 10
 
-# Context hooks (gem-agent ADR-0069) — the same contract as Claude Code's
+# Context hooks (manual 14.3) — the same contract as Claude Code's
 # SessionStart and UserPromptSubmit hooks, measured. A session_start
 # hook runs when a session starts (source "startup" or "resume") and on
 # /clear (source "clear"); `matcher` is optional and selects the source.
@@ -314,7 +318,7 @@ compact_at_pct = 80
 #timeout_sec = 10
 # A session_end hook runs when the session ends (reason "exit") and when
 # /clear closes the old session (reason "clear"); it cannot block and its
-# output is ignored (gem-agent ADR-0071).
+# output is ignored (manual 14.4).
 #[[hooks.session_end]]
 #command = "/Users/you/hooks/session-end.sh"
 #timeout_sec = 10
@@ -323,11 +327,11 @@ compact_at_pct = 80
 # Connect MCP servers declared in ~/.config/nagent/mcp.json (global)
 # and <project>/.mcp.json (project; wins name collisions). The project
 # file is read only in a trusted project — an untrusted one contributes
-# no servers at all (gem-agent ADR-0023). Both files
+# no servers at all (manual 11.2). Both files
 # use the Claude Code format — see mcp.example.json. The --mcp flag
 # overrides this per run (on|off — "off" skips every server spawn,
 # what a -p pipeline usually wants); /mcp reload reconnects servers
-# mid-session (gem-agent ADR-0039).
+# mid-session (manual 12.2).
 enabled = true
 
 # Per-call timeout for MCP tools, in seconds. On timeout the server
@@ -344,7 +348,7 @@ call_timeout_sec = 60
 # Servers are started in parallel, so this bounds the slowest, not their sum.
 startup_timeout_sec = 30
 
-# What this session does not have (gem-agent ADR-0077). An entry is a server, or
+# What this session does not have (manual 12.4). An entry is a server, or
 # one function of one server; everything not named here is declared, so
 # leaving this empty is today's behaviour and .mcp.json keeps the
 # meaning it has. An excluded server is never started — no process, no
@@ -362,7 +366,7 @@ startup_timeout_sec = 30
 #  "obsidian/search_and_replace",
 #]
 
-# What of the connected servers the model is shown (gem-agent ADR-0083). "all"
+# What of the connected servers the model is shown (manual 12.5). "all"
 # (the default) declares every registered tool on every request —
 # today's behaviour. "on-request" declares an MCP tool only once it is
 # loaded: by the model, through find_tools (a librarian side call reads
@@ -396,25 +400,25 @@ theme = "auto"
 language = "auto"
 
 # Stream the model's thought summaries into the live area while it
-# thinks (gem-agent ADR-0033). Display-only: thoughts are never written to the
+# thinks (manual 4.4). Display-only: thoughts are never written to the
 # transcript. false restores the quiet spinner; the stream heartbeat
 # and retry visibility stay either way.
 show_thoughts = true
 
-# Inline images, when the terminal can draw them (gem-agent ADR-0089). "auto" asks
+# Inline images, when the terminal can draw them (manual 5.2). "auto" asks
 # the terminal once, before the UI starts — it cannot be asked later,
 # because once the UI owns the keyboard a terminal's reply arrives as if
 # it had been typed. "off" never draws. "iterm" and "kitty" force a
 # protocol when the question is answered wrongly for your terminal.
 # Inside tmux or screen, "auto" resolves to off. What is drawn is a picture
 # the model shows you with show_image, or one you ask for with /show
-# (gem-agent ADR-0091): PNG or JPEG, up to 2 MiB. An image an MCP tool returns is for
+# PNG or JPEG, up to 2 MiB. An image an MCP tool returns is for
 # the model, and is not drawn.
 images = "auto"
 
 # When a dialog — an approval, the read-only ceiling's questions, ask_user,
 # the round-limit intervention, the /riskbook learn confirmation — has gone
-# six seconds without a keystroke, tell the terminal once (gem-agent ADR-0104).
+# six seconds without a keystroke, tell the terminal once (manual 4.6).
 # "bell" writes a BEL: a terminal in the background marks it, and tmux
 # passes it on. "osc9" also writes an OSC 9 desktop notification
 # ("nagent needs your answer"; iTerm2 and others show it, Terminal.app
@@ -424,7 +428,7 @@ images = "auto"
 notify = "bell"
 
 # [tui.diagram]
-# The font mermaid diagrams are drawn in where images draw (gem-agent ADR-0092): a
+# The font mermaid diagrams are drawn in where images draw (manual 4.5): a
 # fence in a reply becomes a picture on iTerm2 and kitty. Read once at start,
 # and only when images draw. A setting that does not load is one banner
 # warning and the default font (Hiragino Sans W3 / W6), never a refusal to
@@ -434,7 +438,7 @@ notify = "bell"
 # bold_font = "/path/Font.ttc"
 # bold_font_name = "Font-Bold"
 
-# Audit logging (gem-agent ADR-0035, design §6). Every destination gets the
+# Audit logging (manual 16). Every destination gets the
 # same events — sessions, tool calls with outcomes, approval decisions,
 # token usage — and METADATA only: prompts, responses, file contents and
 # thoughts are never written. A tool call's detail (for a shell command,

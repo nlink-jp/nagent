@@ -6,7 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `agent_info` named the summary use by model only — and only when its name
+  differed from main's — and did not name the librarian at all. It now names
+  every use with a slot of its own with its model and thinking level, as
+  `/settings` and the startup `uses` lines do; the librarian only under
+  `[mcp].advertise = "on-request"`, where it runs.
+- `config.example.toml` said `[model].context_window`, a key nagent does not
+  have; it is `[model.main].context_window`.
+
 ### Changed
+
+- The configuration samples (`config.example.toml`,
+  `nagent.example.project.toml` and the one in the configuration reference)
+  point at the manual's sections instead of gem-agent's ADRs and nagent's
+  design, and no longer send the operator to a model-tier bench nagent does
+  not ship. `[model.summary]` and `[model.librarian]` show their `thinking`
+  key, and the samples and manual 15.3 say which work runs on which use: the
+  file search's sub-agent, `web_search` and compaction run on main at main's
+  level, `/thinking` included, and `/riskbook learn` on summary.
 
 - The manual no longer reads as if nagent ran on Gemini alone: what the
   model is, where the conversation goes and what it costs, the requirements,
