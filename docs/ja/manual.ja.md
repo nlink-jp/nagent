@@ -3524,12 +3524,84 @@ nagent import gem-agent
 nagent import lagent                # 2 回目はプロファイルを並べて足す
 ```
 
-設定（`[gcp]` と `[model]`、または `[llm]` を、プロファイルと用途の形に変換する）、
-`mcp.json`、指示ファイル、スキル、リスクの規則、`policy.toml`、メモリー、永続ファイルの
-控えを写します。旧いディレクトリは読むだけで、nagent の側にあるものは置き換えません。
-プロジェクトの `.gem-agent.toml`・`.lagent.toml` は読まないので、起動時に知らせます。
-`nagent import --project` がそれを `.nagent.toml` に写します。transcript は写さず、
-旧いランタイムのセッションは再開しません。詳しくは
+まず `--dry-run` を付けて走らせます。写すものの一覧を出し、何も書きません。
+`--dry-run` を外してもう一度走らせると写します。同じ一覧を出し、一覧のとおりに書きます。
+旧いランタイムのディレクトリは読むだけで、nagent がすでに持っているものは置き換えません。
+
+**写すもの。** gem-agent の `~/.config/gem-agent/` と `~/.local/state/gem-agent/`
+（`GEMAGENT_STATE_DIR` で動かしていればその場所）から写します。lagent は `lagent` の名前で
+同じです。
+
+| 何を | どこから | どこへ | nagent にすでにあるとき |
+|---|---|---|---|
+| 設定 | `config.toml` | `~/.config/nagent/config.toml`。プロファイルと用途の形に変換する | ランタイムのサーバーを、それ専用のプロファイル（`[backend.gemini]` か `[backend.local]`）として末尾に足す。ほかは変えない |
+| MCP サーバー | `mcp.json` | `~/.config/nagent/mcp.json` | 写さない |
+| すべてのプロジェクトに効く指示ファイル | `AGENTS.md`・`AGENT.md`・`CLAUDE.md`・`GEMINI.md` | `~/.config/nagent/` | そのファイルは写さない |
+| スキル | `skills/<名前>/` の 1 つずつ | `~/.config/nagent/skills/<名前>/`（リンクではなく写しを作る） | そのスキルは写さない |
+| リスクの規則 | `risk-rules.md`。gem-agent は、状態のディレクトリにあるプロジェクトごとの層も | nagent の側の同じ場所 | 写さない |
+| 承認の方針と信用 | `policy.toml` | `~/.config/nagent/policy.toml`（`.gem-agent.toml`・`.lagent.toml` の信用の pin は外す。nagent は `.nagent.toml` を読むため） | 写さない |
+| グローバルのメモリー | 状態のディレクトリの `memory/global/*.md` | `~/.local/state/nagent/memory/global/` | そのメモリーは写さない |
+| プロジェクトごとのメモリー | 状態のディレクトリの `memory/projects/<プロジェクト>/*.md` | `~/.local/state/nagent/memory/projects/<プロジェクト>/` | そのメモリーは写さない |
+| 永続ファイルの控え | 状態のディレクトリの `<プロジェクト>/persistent.json` と `added-persistent.json` | nagent の状態のディレクトリ | 写さない |
+
+永続ファイルの控えは、プロジェクトごとに、以後のセッションが信じるファイル（`AGENTS.md`・
+`.mcp.json`・フック）を旧いランタイムが記録したものです。これがあると、nagent がその
+プロジェクトで初めて起動したときに、そうしたファイルをすべて新しいものとして知らせずに済みます。
+
+**メモリー。** メモリーは 1 つが 1 つの `.md` ファイルです。グローバルのメモリーは
+すべてのプロジェクトに、プロジェクトのメモリーはそのプロジェクトだけに効きます。これまでと
+同じです。プロジェクトのメモリーのディレクトリは、旧いランタイムがそこに書いた `.project`
+ファイルで、どのプロジェクトのものかを知ります。次のものは写さず、一覧にそれぞれ理由を付けて
+示します。
+
+- nagent に同じ名前のメモリーがすでにあるもの（nagent の側はそのまま残す）
+- 64 KiB を超えるファイル
+- `.project` ファイルの無いプロジェクトのメモリーのディレクトリ（初期の版が書いたもの）。
+  どのプロジェクトのものか分からないため
+
+名前が `.md` で終わらないファイルと、`.` で始まるファイルは対象にしません。同じ名前の
+メモリーを取り込みたいときは、nagent の側のものの名前を変えるか消してから、もう一度
+取り込みます。
+
+**写さないもの。** transcript（nagent は旧いランタイムのセッションを再開しません）、
+作業ディレクトリ、使用量の記録、キャッシュ。プロジェクトの `.gem-agent.toml`・
+`.lagent.toml` は nagent が読まないので、起動時にそう知らせます。そのプロジェクトで
+`nagent import --project` を走らせると、`.nagent.toml` に写します。
+
+**一覧の読み方。** `--dry-run` の出力の例です（パスは短くし、一部の行は省いています）。
+
+```text
+nagent import gem-agent — dry run, nothing written
+note     from ~/.config/gem-agent and ~/.local/state/gem-agent
+note     to ~/.config/nagent and ~/.local/state/nagent
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+         [gcp].project → [backend.gemini].project = "my-project"
+         [model].name → [model.main].name = "gemini-…"
+copy     ~/.config/gem-agent/mcp.json → ~/.config/nagent/mcp.json
+copy     ~/.config/gem-agent/skills/alpha → ~/.config/nagent/skills/alpha
+copy     ~/.config/gem-agent/policy.toml → ~/.config/nagent/policy.toml
+         the trust pin on .gem-agent.toml left out in 1 project(s): nagent reads .nagent.toml instead
+skip     memories (global): 0 file(s) → ~/.local/state/nagent/memory/global
+         not copied, big.md: too large (over 65536 bytes)
+         not copied, tone.md: nagent has a memory by that name
+copy     memories of project /work/proj: 1 file(s) → ~/.local/state/nagent/memory/projects/-work-proj
+copy     persistent-file snapshots: 1 project(s) → ~/.local/state/nagent
+note     not imported: transcripts, work directories, usage records, caches
+```
+
+先頭の語が、その項目をどうするかを示します。`convert`（nagent の形に書き直す）、
+`copy`（写す）、`add`（nagent の `config.toml` にプロファイルを足す）、`skip`（写さない。
+理由が続く）、`note`（知らせ）です。項目の下の行は、何を移したか、何を外したかです。
+写さない項目があっても終了の状態は 0 で、書き込みに失敗したときだけ 0 以外になります。
+
+**両方から取り込む。** 片方を取り込んでから、もう片方を取り込みます。2 回目は nagent の
+`config.toml` を見つけ、そのサーバーを 2 つ目のプロファイルとして足します。ほかは nagent に
+まだ無いものだけを写すので、両方に同じ名前のメモリーやスキルがあると、1 回目のものが残り、
+2 回目のものは「写さない」と示されます。両方残したいときは、nagent の側の写しの名前を変えて
+（たとえば `tone.md` を `tone-gem-agent.md` に）、2 回目をもう一度走らせます。取り込みは
+何度走らせても安全です。すでにあるものは飛ばします。
+
+設定のキーがそれぞれどう変換されるかは、
 [設定リファレンス](reference/configuration.ja.md#gem-agent-か-lagent-から取り込む)にあります。
 
 ### 種類で決まること

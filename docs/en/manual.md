@@ -3655,14 +3655,88 @@ nagent import gem-agent
 nagent import lagent                # a second import adds its profile beside the first
 ```
 
-It copies the configuration (converted: `[gcp]` and `[model]`, or `[llm]`,
-become profiles and uses), `mcp.json`, the instruction files, the skills, the
-risk rules, `policy.toml`, the memories and the persistent-file snapshots. The
-older directories are only read and nothing nagent has is replaced. nagent does
-not read a project's `.gem-agent.toml` or `.lagent.toml`; the start says so, and
-`nagent import --project` copies it to `.nagent.toml`. Transcripts are not
-imported, and nagent does not resume the older runtimes' sessions. The details
-are in the [configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
+Run it with `--dry-run` first: it prints the list of what it would copy and
+writes nothing. Run it again without `--dry-run` to copy; it prints the same
+list, and what the list says is what is written. The older runtime's
+directories are only read, and nothing nagent already has is replaced.
+
+**What is copied.** From gem-agent's `~/.config/gem-agent/` and
+`~/.local/state/gem-agent/` (or where `GEMAGENT_STATE_DIR` puts it); lagent's
+are the same under `lagent`.
+
+| What | From | To | If nagent already has it |
+|---|---|---|---|
+| Configuration | `config.toml` | `~/.config/nagent/config.toml`, converted to profiles and uses | The runtime's server is added at the end as a profile of its own (`[backend.gemini]` or `[backend.local]`); nothing else in it changes |
+| MCP servers | `mcp.json` | `~/.config/nagent/mcp.json` | Not copied |
+| Instruction files for every project | `AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md` | `~/.config/nagent/` | That file is not copied |
+| Skills | `skills/<name>/`, each one | `~/.config/nagent/skills/<name>/` (copied, not linked) | That skill is not copied |
+| Risk rules | `risk-rules.md`; for gem-agent also each project's own layer in its state directory | The same places under nagent's | Not copied |
+| Approval policy and trust | `policy.toml` | `~/.config/nagent/policy.toml` (the trust pin on `.gem-agent.toml` or `.lagent.toml` is left out: nagent reads `.nagent.toml`) | Not copied |
+| Global memories | `memory/global/*.md` in the state directory | `~/.local/state/nagent/memory/global/` | That memory is not copied |
+| Each project's memories | `memory/projects/<project>/*.md` in the state directory | `~/.local/state/nagent/memory/projects/<project>/` | That memory is not copied |
+| Persistent-file snapshots | `<project>/persistent.json` and `added-persistent.json` in the state directory | nagent's state directory | Not copied |
+
+The persistent-file snapshots are the runtime's record of the files later
+sessions trust in each project (`AGENTS.md`, `.mcp.json`, hooks): with them,
+nagent's first start in a project does not report every such file as new.
+
+**Memories.** Each memory is one `.md` file. A global memory reaches every
+project, a project's memory only that project, as before. A project's memory
+directory is matched to its project by the `.project` file the older runtime
+wrote in it. These are not copied, and the list names each with the reason:
+
+- a memory nagent already has by the same name (it is left as it is);
+- a file over 64 KiB;
+- a project's memory directory with no `.project` file (written by an early
+  version), since it names no project.
+
+Files whose names do not end in `.md`, or that start with `.`, are passed
+over. To import a memory nagent has by the same name, rename or remove
+nagent's and import again.
+
+**Not copied.** Transcripts (nagent does not resume the older runtimes'
+sessions), work directories, usage records and caches. A project's
+`.gem-agent.toml` or `.lagent.toml` is not read by nagent; the start says so,
+and `nagent import --project`, run in that project, copies it to `.nagent.toml`.
+
+**Reading the list.** An example from a `--dry-run` (paths shortened, some
+lines left out):
+
+```text
+nagent import gem-agent — dry run, nothing written
+note     from ~/.config/gem-agent and ~/.local/state/gem-agent
+note     to ~/.config/nagent and ~/.local/state/nagent
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+         [gcp].project → [backend.gemini].project = "my-project"
+         [model].name → [model.main].name = "gemini-…"
+copy     ~/.config/gem-agent/mcp.json → ~/.config/nagent/mcp.json
+copy     ~/.config/gem-agent/skills/alpha → ~/.config/nagent/skills/alpha
+copy     ~/.config/gem-agent/policy.toml → ~/.config/nagent/policy.toml
+         the trust pin on .gem-agent.toml left out in 1 project(s): nagent reads .nagent.toml instead
+skip     memories (global): 0 file(s) → ~/.local/state/nagent/memory/global
+         not copied, big.md: too large (over 65536 bytes)
+         not copied, tone.md: nagent has a memory by that name
+copy     memories of project /work/proj: 1 file(s) → ~/.local/state/nagent/memory/projects/-work-proj
+copy     persistent-file snapshots: 1 project(s) → ~/.local/state/nagent
+note     not imported: transcripts, work directories, usage records, caches
+```
+
+The first word says what happens: `convert` (written in nagent's shape),
+`copy`, `add` (a profile appended to the `config.toml` nagent has), `skip`
+(not copied, with the reason) and `note`. The lines under an item say what it
+moved or left out. The command ends with status 0 even when items are
+skipped, and non-zero only when a write fails.
+
+**From both runtimes.** Import one, then the other. The second finds
+nagent's `config.toml` and adds its server as a second profile; it copies
+only what nagent does not have yet, so a memory or skill with the same name in
+both is kept from the first import and listed as not copied by the second. To
+keep both, rename nagent's copy (for example `tone.md` to
+`tone-gem-agent.md`) and run the second import again. Running an import again
+is safe: what is already there is skipped.
+
+How each configuration key is converted is in the
+[configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
 
 ### What follows the kind
 

@@ -468,7 +468,7 @@ standard output; `--dry-run` prints it and writes nothing.
 | skills | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`, copied, not linked (gem-agent ADR-0076); a skill reached through a link is copied from where it points, a link inside a skill is not followed |
 | risk rules | `~/.config/gem-agent/risk-rules.md`; gem-agent's per-project layer under its state root | the same places under nagent's |
 | approval policy and trust | `~/.config/gem-agent/policy.toml` | `~/.config/nagent/policy.toml`; the trust pin on `.gem-agent.toml` (or `.lagent.toml`) is left out, since nagent reads `.nagent.toml` |
-| memories | `<state>/memory/` | nagent's state root |
+| memories | `<state>/memory/global/*.md` and `<state>/memory/projects/<project>/*.md` | the same places under nagent's state root; a project's directory is matched to its project by its `.project` file, and one without it is listed as not copied; a file over 64 KiB, or one nagent has by the same name, is listed as not copied |
 | persistent-file snapshots | `<state>/<project>/persistent.json`, `added-persistent.json` | nagent's state root, so the first start does not report every persistent file as new |
 
 Not imported: transcripts, work directories, usage records and caches. The

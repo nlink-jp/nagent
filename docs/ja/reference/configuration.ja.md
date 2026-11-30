@@ -453,7 +453,7 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 | スキル | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`。リンクにせず複写する（gem-agent ADR-0076）。リンクで置かれたスキルはリンク先から写し、スキルの中のリンクはたどらない |
 | リスクの規則 | `~/.config/gem-agent/risk-rules.md`、gem-agent の状態ディレクトリにあるプロジェクトの層 | nagent の同じ場所 |
 | 承認の方針と信頼 | `~/.config/gem-agent/policy.toml` | `~/.config/nagent/policy.toml`。`.gem-agent.toml`（`.lagent.toml`）の信頼の固定は外す。nagent が読むのは `.nagent.toml` だから |
-| メモリー | `<state>/memory/` | nagent の状態ディレクトリ |
+| メモリー | `<state>/memory/global/*.md` と `<state>/memory/projects/<プロジェクト>/*.md` | nagent の状態ディレクトリの同じ場所。プロジェクトのディレクトリは `.project` ファイルでプロジェクトを知り、それが無いものは写さないと示す。64 KiB を超えるファイルと、nagent に同じ名前のあるものも、写さないと示す |
 | 永続ファイルの写し | `<state>/<project>/persistent.json`・`added-persistent.json` | nagent の状態ディレクトリ。初めての起動で、永続ファイルのすべてが「新しい」と出ないようにする |
 
 写さないもの: transcript、作業ディレクトリ、使用記録、キャッシュ。旧い状態ディレクトリは
