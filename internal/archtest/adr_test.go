@@ -134,8 +134,9 @@ func TestADRCitationsResolve(t *testing.T) {
 		if d.IsDir() {
 			// Issue drafts are written to another repository, about its
 			// own records: a bare number there is that repository's,
-			// which is how its readers read it (docs/work/issues/).
-			if p == filepath.Join(root, "docs", "work", "issues") {
+			// which is how its readers read it (docs/en/work/issues/, and
+			// its Japanese in docs/ja/work/issues/).
+			if p == filepath.Join(root, "docs", "en", "work", "issues") || p == filepath.Join(root, "docs", "ja", "work", "issues") {
 				return filepath.SkipDir
 			}
 			return nil

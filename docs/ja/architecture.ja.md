@@ -4,7 +4,7 @@
 > Status: 承認済み（2026-11-30）
 > 上位文書: [nagent-rfp.ja.md](nagent-rfp.ja.md)（承認済み 2026-11-30）
 > 下位文書: [design.ja.md](design.ja.md)、[development-plan.ja.md](development-plan.ja.md)
-> 付録（作業資料。英語版は作らない）: [機能の対応表](../work/appendix/coverage-table.ja.md)、[裁定表 agent・session・llm](../work/appendix/settlement-agent-session-llm.ja.md)、[裁定表 tools・config・画面・cmd](../work/appendix/settlement-tools-config-ui.ja.md)、[agentkit の検証の所見](../work/appendix/verification-agentkit-2026-11-29.ja.md)、[設計の検証の所見と扱い](../work/appendix/verification-design-2026-11-30.ja.md)
+> 付録（作業資料）: [機能の対応表](work/appendix/coverage-table.ja.md)、[裁定表 agent・session・llm](work/appendix/settlement-agent-session-llm.ja.md)、[裁定表 tools・config・画面・cmd](work/appendix/settlement-tools-config-ui.ja.md)、[agentkit の検証の所見](work/appendix/verification-agentkit-2026-11-29.ja.md)、[設計の検証の所見と扱い](work/appendix/verification-design-2026-11-30.ja.md)
 > 測った版: gem-agent 97eb24f（v0.110.1）、lagent 8c9ad65
 
 ## 1. 置き場と全体の形

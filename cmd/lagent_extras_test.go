@@ -23,7 +23,7 @@ import (
 
 // What lagent 8c9ad65's cmd tests checked and nagent's same-named or
 // missing tests did not (development plan step 7;
-// docs/work/test-reconciliation.ja.md), on nagent's own wiring.
+// docs/en/work/test-reconciliation.md), on nagent's own wiring.
 
 // From lagent's TestSettingsCompactionRows: a runtime switch-off — the
 // give-up after failures — moves the row's provenance off config.toml.

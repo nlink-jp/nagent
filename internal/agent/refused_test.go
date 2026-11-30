@@ -8,7 +8,7 @@ import (
 )
 
 // From gem-agent 34c7b8f, 544949f and 6557a46, after the pinned 97eb24f
-// (docs/work/upstream-fixes.ja.md).
+// (docs/en/work/upstream-fixes.md).
 
 // A call the runtime answers before Run is not a run of the tool: it
 // leaves a remote tool's fault streak alone (lagent's release review —

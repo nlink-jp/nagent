@@ -7,7 +7,12 @@
 - [Detailed design](design.md) — configuration and backends, import, the settlement table, telemetry, tests
 - [Development plan](development-plan.md) — the steps and their completion criteria
 
-Working material in Japanese only (the coverage table, the settlement tables, verification records, issue drafts) is in [`../work/`](../work/appendix/coverage-table.ja.md) and is not part of this mirror.
+Working material (translated from the Japanese record; the issue drafts are the English as filed):
+
+- [Coverage table](work/appendix/coverage-table.md), [settlement table: agent, session, llm](work/appendix/settlement-agent-session-llm.md), [settlement table: tools, config, screen, cmd](work/appendix/settlement-tools-config-ui.md)
+- [Test reconciliation](work/test-reconciliation.md), [upstream fixes taken in](work/upstream-fixes.md)
+- Verification records: [agentkit](work/appendix/verification-agentkit-2026-11-29.md), [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md)
+- [Issue drafts](work/issues/README.md)
 
 ## User manual
 

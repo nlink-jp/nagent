@@ -20,7 +20,7 @@ dist/
 *.swp
 *.swo
 
-# Outputs of the comparison scripts in docs/work/appendix/tools
-docs/work/appendix/tools/settle-agent/tool/normalise
-docs/work/appendix/tools/settle-tools/declcmp/declcmp
-docs/work/appendix/tools/coverage/raw/
+# Outputs of the comparison scripts in tools/work
+tools/work/settle-agent/tool/normalise
+tools/work/settle-tools/declcmp/declcmp
+tools/work/coverage/raw/

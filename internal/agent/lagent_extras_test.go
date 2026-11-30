@@ -13,7 +13,7 @@ import (
 
 // What lagent 8c9ad65's tests checked and nagent's same-named or missing
 // tests did not (development plan step 7; the record is
-// docs/work/test-reconciliation.ja.md). Each is lagent's check, kept under
+// docs/en/work/test-reconciliation.md). Each is lagent's check, kept under
 // a name of its own, on nagent's settled behaviour.
 
 // From lagent TestAStuckSessionIsRescuedOnceTheOperatorWritesAgain: a

@@ -25,7 +25,7 @@ nagent is a new repository and one Go module. gem-agent and lagent are **startin
 - The sources are pinned to the commits the design measured: gem-agent **97eb24f** (v0.110.1) and lagent **8c9ad65**.
 - gem-agent is the base. Where the two behave differently, gem-agent's behaviour is kept (the operator's decision, 2026-11-29 and 2026-11-30), with the exceptions the design names: features only lagent has, lagent's measured improvements to the text the model sees, the defects found while comparing them, and what the backends themselves require (design §5).
 - A package brought over records, in its doc comment, the repository and commit it came from. A reference to an ADR of another repository names that repository ("gem-agent ADR-0073"); the archtest that lagent carries for this (TestADRCitationsResolve) comes over with it (design §7 item 8).
-- Nothing here follows later changes in gem-agent or lagent automatically. Safety fixes made in them while nagent is being built are tracked in `docs/work/upstream-fixes.ja.md`, each marked as taken in or not (development plan, "Dependencies").
+- Nothing here follows later changes in gem-agent or lagent automatically. Safety fixes made in them while nagent is being built are tracked in `docs/en/work/upstream-fixes.md`, each marked as taken in or not (development plan, "Dependencies").
 
 ## Consequences
 

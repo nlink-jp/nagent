@@ -25,7 +25,7 @@ nagent は新しいリポジトリで、1 つの Go モジュールである。g
 - 出典は、設計が測ったコミットに固定する。gem-agent は **97eb24f**（v0.110.1）、lagent は **8c9ad65**。
 - 土台は gem-agent である。2 つの挙動が違うところは、gem-agent の挙動を残す（利用者の判断、2026-11-29・2026-11-30）。例外は設計が名指したものに限る。lagent にしか無い機能、lagent が実測で足したモデルに見せる文の改善、読み比べで見つかった不具合、バックエンドそのものが求めるもの、である（詳細設計 §5）。
 - 持ってきたパッケージは、doc コメントに出典のリポとコミットを書く。他のリポの ADR は、リポの名前を付けて参照する（「gem-agent ADR-0073」）。これを強制する lagent の archtest（TestADRCitationsResolve）も一緒に持ってくる（詳細設計 §7 の 8）。
-- gem-agent と lagent のその後の変更を、自動では追わない。nagent を作っているあいだに両者で直された安全の修正は、`docs/work/upstream-fixes.ja.md` で、入れたか入れなかったかを 1 件ずつ記録する（開発計画「依存」）。
+- gem-agent と lagent のその後の変更を、自動では追わない。nagent を作っているあいだに両者で直された安全の修正は、`docs/ja/work/upstream-fixes.ja.md` で、入れたか入れなかったかを 1 件ずつ記録する（開発計画「依存」）。
 
 ## Consequences
 

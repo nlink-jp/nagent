@@ -16,7 +16,8 @@ Project-specific rules for AI agents. Org rules: nlink-jp/.github CONVENTIONS.md
   comment. Where they differ, the settlement in design §5 decides — never
   re-decide a difference while moving code.
 - Never change gem-agent, lagent or any other repository from here (ADR-025).
-  A defect found in them goes into an issue draft in `docs/work/issues/`,
+  A defect found in them goes into an issue draft in `docs/en/work/issues/`
+  (its Japanese in `docs/ja/work/issues/`),
   filed only after the operator has checked the wording.
 
 ## Build & test
@@ -47,7 +48,11 @@ Project-specific rules for AI agents. Org rules: nlink-jp/.github CONVENTIONS.md
 
 - README.md / README.ja.md and docs/{en,ja} stay in sync in the same commit.
 - English docs carry no language suffix; Japanese docs use `.ja.md`.
-- `docs/work/` is Japanese-only working material (coverage table, settlement
-  tables, verification records, issue drafts) and is outside the mirror.
+- The working material (coverage table, settlement tables, test
+  reconciliation, verification records, issue drafts, upstream fixes) is in
+  `docs/{en,ja}/work/` and is a mirror pair like every other document. The
+  Japanese is the record — the issue drafts excepted, whose English is the
+  text as filed — and the other language is updated in the same commit.
+  The scripts that built the tables are in `tools/work/`.
 - `make docs-check` enforces the mirror, the ADR index, and identifier parity
   across each en/ja pair.

@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The working records — the coverage table, the settlement tables, the test
+  reconciliation, the verification records, the upstream intake and the issue
+  drafts — are now an English/Japanese pair in `docs/{en,ja}/work/`, like
+  every other document, instead of Japanese only in `docs/work/`. The
+  Japanese stays the record (the issue drafts: the English, as filed). The
+  scripts that built the tables moved to `tools/work/`.
+
 ## [0.1.2] - 2026-11-30
 
 ### Fixed

@@ -4,7 +4,7 @@
 > Status: Approved (2026-11-30)
 > Parent: [nagent-rfp.md](nagent-rfp.md) (approved 2026-11-30)
 > Children: [design.md](design.md), [development-plan.md](development-plan.md)
-> Appendices (working material, Japanese only): [coverage table](../work/appendix/coverage-table.ja.md), [settlement table: agent, session, llm](../work/appendix/settlement-agent-session-llm.ja.md), [settlement table: tools, config, screen, cmd](../work/appendix/settlement-tools-config-ui.ja.md), [agentkit verification findings](../work/appendix/verification-agentkit-2026-11-29.ja.md), [design verification findings and their handling](../work/appendix/verification-design-2026-11-30.ja.md)
+> Appendices (working material): [coverage table](work/appendix/coverage-table.md), [settlement table: agent, session, llm](work/appendix/settlement-agent-session-llm.md), [settlement table: tools, config, screen, cmd](work/appendix/settlement-tools-config-ui.md), [agentkit verification findings](work/appendix/verification-agentkit-2026-11-29.md), [design verification findings and their handling](work/appendix/verification-design-2026-11-30.md)
 > Measured at: gem-agent 97eb24f (v0.110.1), lagent 8c9ad65
 
 ## 1. Where it lives and its overall shape

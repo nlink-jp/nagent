@@ -1,4 +1,4 @@
-// The extractor of the coverage table (docs/work/appendix/tools/coverage/
+// The extractor of the coverage table (tools/work/coverage/
 // extract, design §7.3), moved into the test so it runs on nagent's own
 // tree: go/ast over the operator-facing surface, one TSV line per item,
 // the last column file:line. _test.go, tools/, bench/, testdata/, docs/

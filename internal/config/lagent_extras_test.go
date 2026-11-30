@@ -6,7 +6,7 @@ import (
 )
 
 // What lagent 8c9ad65's config tests checked and nagent's did not
-// (development plan step 7; docs/work/test-reconciliation.ja.md).
+// (development plan step 7; docs/en/work/test-reconciliation.md).
 
 // From lagent TestContextHooksLoadAndValidate: a session_end hook with a
 // negative timeout is a startup error naming the entry.

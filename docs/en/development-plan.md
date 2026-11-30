@@ -14,7 +14,7 @@ Every step of this plan completes inside the nagent repository (ADR-025). Other 
    - Its questions are limited to: "Is anything missing or inconsistent against the RFP? Are the detailed design's claims right against the appendix tables and the code? Does anything go against the organization's recorded lessons?"
    - Findings are triaged here, never applied automatically. A second pass runs only if findings changed the design, and only over what changed.
    - Completion: every finding has a decision to take it or not, with the reason.
-3. Put the three issue drafts (design §8) in `docs/work/issues/`.
+3. Put the three issue drafts (design §8) in `docs/en/work/issues/`.
    - Completion: the drafts exist (they are filed only after the operator has checked the wording).
 4. Get the operator's approval.
    - Completion: the four design documents are approved.
@@ -118,4 +118,4 @@ Under ADR-025, the following are not done as nagent's work.
 | gem-usage-lens, agent-report | reading nagent's transcripts and usage records (the fields in design §6.3); the state-directory variable becoming `NAGENT_STATE_DIR` (gem-usage-lens reads `GEMAGENT_STATE_DIR` today) | after Phase 2's v0.1.0 |
 | `.github` | whether the organization keeps its own record (an ADR) | the operator's decision |
 
-Safety fixes made in the older runtimes during development are tracked in `docs/work/upstream-fixes.ja.md`, recording whether nagent has taken each one in. The base commits are gem-agent 97eb24f and lagent 8c9ad65.
+Safety fixes made in the older runtimes during development are tracked in `docs/en/work/upstream-fixes.md`, recording whether nagent has taken each one in. The base commits are gem-agent 97eb24f and lagent 8c9ad65.

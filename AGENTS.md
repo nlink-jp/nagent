@@ -51,8 +51,11 @@ the whole in one place.
 
 ```
 docs/en, docs/ja     RFP, design documents, manual, reference, ADRs (an en/ja mirror)
-docs/work/           Japanese-only working material: coverage table, settlement
-                     tables, verification records, issue drafts, upstream fixes
+docs/{en,ja}/work/   working material, in the mirror like the rest: coverage
+                     table, settlement tables, test reconciliation, verification
+                     records, issue drafts, upstream fixes. The Japanese is the
+                     record (the issue drafts: the English, as filed)
+tools/work/          the scripts that built the working tables (own go.mod each)
 config.example.toml  shipped config template (pinned by a loader test)
 nagent.example.project.toml  shipped <project>/.nagent.toml template
 mcp.example.json     shipped MCP server template (pinned by a loader test)
@@ -220,15 +223,17 @@ a new hook) is an architecture change and takes the same rows as a
   gem-agent's one-table `[telemetry]` is converted to the destination
   table it chose (`convert.go` `telemetry`).
 - Behaviour differences between gem-agent and lagent are already settled in
-  design §5 and the tables in `docs/work/appendix/`. Do not re-decide one
+  design §5 and the tables in `docs/ja/work/appendix/` (English in `docs/en/work/appendix/`). Do not re-decide one
   while moving code; if a case is not covered, it is a design question.
-- `docs/work/appendix/tools/` holds the comparison scripts used to build the
+- `tools/work/` holds the comparison scripts used to build the
   tables. Each has its own `go.mod`, so `go test ./...` here does not build
   them.
 - Fixes that landed in gem-agent or lagent after the pinned commits are taken
   in deliberately and recorded, one row each, in
-  `docs/work/upstream-fixes.ja.md` (`git log 97eb24f..` in gem-agent,
+  `docs/ja/work/upstream-fixes.ja.md` (`git log 97eb24f..` in gem-agent,
   `git log 8c9ad65..` in lagent). A row says the nagent commit or why not.
+  The working records are a mirror pair like every document: a row added in
+  Japanese is added to `docs/en/work/` in the same commit.
 - **What a kind=openai main cannot do is decided by kind, at one place
   each** (design §3.3, J-tools-2): `webClients` (cmd/web.go) leaves
   `web_search`/`web_fetch` out unless their use is on kind=vertex;
@@ -260,7 +265,8 @@ a new hook) is an architecture change and takes the same rows as a
   tool's failure streak. A gate or pre-tool hook denial keeps `floorRan` and
   is kept out of `ran` by its own `denied`/`hookDenied` flag.
 - Changing gem-agent, lagent or any other repository from this one is out of
-  bounds (ADR-025); write an issue draft in `docs/work/issues/` instead.
+  bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
+  `docs/ja/work/issues/`) instead.
 
 ### Carried over from gem-agent 97eb24f
 
@@ -634,7 +640,7 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   §7.3): the table's go/ast extractor, moved into the test, runs on this
   tree, and `testdata/coverage.tsv` says per row what must be there (or
   must not). The TSV is generated — `python3 -I
-  docs/work/appendix/tools/coverage/expect.py > …/testdata/coverage.tsv` —
+  tools/work/coverage/expect.py > …/testdata/coverage.tsv` —
   and a settled rename or removal goes into expect.py's OVERRIDE with the
   design section, never into the TSV by hand. A removed operator-facing
   name fails it; that is the point.

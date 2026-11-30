@@ -8,7 +8,7 @@ import (
 )
 
 // The two tests below come from lagent fc8d528, the fix after the pinned
-// 8c9ad65 (docs/work/upstream-fixes.ja.md).
+// 8c9ad65 (docs/en/work/upstream-fixes.md).
 
 // A call the output limit stopped after its name and before any
 // arguments is refused, not run as "{}" on its defaults; an empty

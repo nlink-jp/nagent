@@ -15,7 +15,7 @@ import (
 
 // The tests in this file come from lagent internal/agent/argserror_test.go
 // at 30686f6 (the fixes d0660e7, 20d4bae, fc8d528 and f27c61f after the
-// pinned 8c9ad65; design §3.2, docs/work/upstream-fixes.ja.md). The two
+// pinned 8c9ad65; design §3.2, docs/en/work/upstream-fixes.md). The two
 // refusal tests of that file are refused_test.go's, from gem-agent.
 
 // TestArgsErrorIsReturnedNotRun pins the contract llm.ToolCall.ArgsError

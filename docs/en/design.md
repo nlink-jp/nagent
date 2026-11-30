@@ -381,7 +381,7 @@ project = ""
 
 ## 8. Issue drafts for the older runtimes
 
-By the operator's decision, the older runtimes' defects get issues only, filed after the operator has checked the wording. The drafts are in [issues/](../work/issues/README.ja.md) (written in English, since the repositories are public and third parties read them).
+By the operator's decision, the older runtimes' defects get issues only, filed after the operator has checked the wording. The drafts are in [issues/](work/issues/README.md) (written in English, since the repositories are public and third parties read them).
 
 1. **lagent**: "ArgsError is set by the OpenAI client but never read, so a tool runs with nil arguments"
    - Evidence: the promise in the comment at `internal/llm/types.go:34-39`, and that it is set only at `internal/llm/openai.go:636`.

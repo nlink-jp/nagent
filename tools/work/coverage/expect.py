@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """対応表（coverage-table.ja.md）の各行を、nagent のコードで確かめる形に直す（詳細設計 §7.3、開発計画の段 10）。
 
-    python3 -I expect.py > ../../../../../internal/archtest/coverage/testdata/coverage.tsv
+    python3 -I expect.py > ../../../internal/archtest/coverage/testdata/coverage.tsv
 
 出力は 1 行 1 項目の TSV：番号・節・項目・確かめ方・決めた所。確かめ方は「;」で区切った条件の並びで、
 すべてが成り立てば行は「nagent での扱い」のとおり。条件の形（internal/archtest/coverage が読む）：
@@ -26,7 +26,7 @@ import re
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-TABLE = os.path.join(here, "..", "..", "coverage-table.ja.md")
+TABLE = os.path.join(here, "..", "..", "..", "docs", "ja", "work", "appendix", "coverage-table.ja.md")
 GEN = os.path.join(here, "generate.py")
 
 
@@ -261,7 +261,7 @@ def main():
                 c, basis = check(sec, cells[0], cells)
             n += 1
             out.append(f"{n}\t{sec}\t{item}\t{c}\t{basis}")
-    sys.stdout.write("# 対応表の各行と、nagent で確かめる形（docs/work/appendix/tools/coverage/expect.py が作る。手で直さない）\n")
+    sys.stdout.write("# 対応表の各行と、nagent で確かめる形（tools/work/coverage/expect.py が作る。手で直さない）\n")
     sys.stdout.write("\n".join(out) + "\n")
     print(f"{n} rows", file=sys.stderr)
 

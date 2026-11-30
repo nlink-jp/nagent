@@ -1,4 +1,4 @@
-# 対応表の各行と、nagent で確かめる形（docs/work/appendix/tools/coverage/expect.py が作る。手で直さない）
+# 対応表の各行と、nagent で確かめる形（tools/work/coverage/expect.py が作る。手で直さない）
 1	1	（ルート） --config	flag:rootCmd --config	同名で持つ
 2	1	（ルート） --model	flag:rootCmd --model;re:cfg\.Model\.Main\.Name = ov\.Model	詳細設計 §2.4（main の name）
 3	1	（ルート） --thinking	flag:rootCmd --thinking;re:cfg\.Model\.Main\.Thinking = ov\.Thinking	詳細設計 §2.3・§2.4（main の thinking）

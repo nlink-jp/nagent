@@ -381,7 +381,7 @@ project = ""
 
 ## 8. 旧 2 本への issue の文案
 
-利用者の判断で、旧 2 本の不具合は issue だけを出す。出すのは、利用者が文面を確かめてからにする。文案は [issues/](../work/issues/README.ja.md) に置いた（英語の文面。公開リポで第三者も読むため）。
+利用者の判断で、旧 2 本の不具合は issue だけを出す。出すのは、利用者が文面を確かめてからにする。文案は [issues/](work/issues/README.ja.md) に置いた（英語の文面。公開リポで第三者も読むため）。
 
 1. **lagent**：「ArgsError が実行側で読まれず、引数が空のままツールが動く」
    - 根拠：`internal/llm/types.go:34-39` のコメントの約束と、`internal/llm/openai.go:636` でだけ立っていること。

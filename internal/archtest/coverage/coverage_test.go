@@ -15,7 +15,7 @@ import (
 // operator-facing item gem-agent 97eb24f or lagent 8c9ad65 had is in
 // nagent as the table's "nagent での扱い" — the same name, the settled
 // new form, or deliberately absent. testdata/coverage.tsv is written by
-// docs/work/appendix/tools/coverage/expect.py from the table; a row that
+// tools/work/coverage/expect.py from the table; a row that
 // fails names the item and how it was looked for.
 
 var (

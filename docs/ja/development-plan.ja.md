@@ -14,7 +14,7 @@
    - 問いは「RFP に照らして欠けや食い違いがあるか。付録の表とコードに照らして、詳細設計の主張は正しいか。記録された組織の教訓に反するところはあるか」に限る。
    - 所見はこちらで分類し、自動では採らない。2 回目は、所見で設計を変えたときだけ、変えた箇所に限って行う。
    - 完了の条件：所見のすべてに、採る・採らないとその理由がある。
-3. issue の文案 3 件（詳細設計 §8）を `docs/work/issues/` に置く。
+3. issue の文案 3 件（詳細設計 §8）を `docs/ja/work/issues/` に置く。
    - 完了の条件：文案がある（出すのは利用者が文面を確かめてから）。
 4. 利用者の承認をもらう。
    - 完了の条件：設計の 4 文書の承認がある。
@@ -118,4 +118,4 @@ ADR-025 により、次のものは nagent の作業ではしない。
 | gem-usage-lens・agent-report | nagent の transcript と使用記録を読めるようにすること（詳細設計 §6.3 の項目）。状態ディレクトリの環境変数が `NAGENT_STATE_DIR` に変わること（gem-usage-lens はいま `GEMAGENT_STATE_DIR` を読む） | Phase 2 の v0.1.0 のあと |
 | `.github` | 組織としての記録（ADR）を作るか | 利用者の判断 |
 
-開発のあいだに旧 2 本で直された安全の修正は、nagent にも入れたかを `docs/work/upstream-fixes.ja.md` の一覧で追う。基準のコミットは、gem-agent 97eb24f と lagent 8c9ad65 である。
+開発のあいだに旧 2 本で直された安全の修正は、nagent にも入れたかを `docs/ja/work/upstream-fixes.ja.md` の一覧で追う。基準のコミットは、gem-agent 97eb24f と lagent 8c9ad65 である。
