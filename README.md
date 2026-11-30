@@ -24,7 +24,16 @@ nagent writes an audit log on this machine by default: one JSON line per event �
 nagent worker install
 ```
 
-registers nagent with launchd, which keeps it running in the background while you are logged in; `nagent worker status`, `pause`, `resume` and `stop` control it from any state, and `uninstall` removes it. The worker keeps its own schedule and records what it missed while asleep or stopped. **This release has no runbooks yet, so the worker starts nothing**; they arrive in a later release. `install` asks macOS for access to the worker's directories while you are there, because an access dialog nobody answers stops it. Under launchd there is no `NAGENT_API_KEY`: a key for an OpenAI-compatible server goes in a 0600 file under `~/.config/nagent/keys/`, named with `api_key_file`. See [the manual, 15.13](docs/en/manual.md#1513-worker--the-resident-worker).
+registers nagent with launchd, which keeps it running in the background while you are logged in; `nagent worker status`, `pause`, `resume` and `stop` control it from any state, and `uninstall` removes it. The worker keeps its own schedule and records what it missed while asleep or stopped. It runs the runbooks of the set `[worker].runbooks` names — discovery runbooks on the clock, idle runbooks when there is nothing else to do, and task runbooks for the tasks in its ledger — one child at a time, each task in a new process. A runbook declares its tools, and a child has no others; every write and every MCP call still goes through the approval ladder, and with nobody there what would ask is refused. In this release you review what a discovery finds before it runs (`nagent worker ledger approve`). `install` asks macOS for access to the worker's directories while you are there, because an access dialog nobody answers stops it. Under launchd there is no `NAGENT_API_KEY`: a key for an OpenAI-compatible server goes in a 0600 file under `~/.config/nagent/keys/`, named with `api_key_file`. See [the manual, 15.13](docs/en/manual.md#1513-worker--the-resident-worker) and [15.14](docs/en/manual.md#1514-the-runbook-set-and-the-ledger).
+
+### The permissions each runbook needs
+
+What a worker's child can do through MCP is what the credentials of its MCP servers allow: nagent cannot narrow it further. Give each runbook only what its work needs.
+
+- **One token per kind of work.** A runbook that labels issues needs a token that reads and writes that repository's issues, and nothing else.
+- **Separate servers for reading and writing.** Register the same MCP server twice with different credentials — say `github-read` with a read-only token and `github-write` with the labelling token — and name only `mcp__github-read__…` functions in a discovery runbook and `mcp__github-write__…` functions in the task runbook. A discovery runbook runs read-only, but an MCP call is outside the sandbox, so the token is what keeps it from writing.
+- **Name functions, not whole servers,** where you can: `mcp__<server>__*` gives a runbook everything the server offers (a discovery runbook may not use it).
+- **Never** give an MCP server credentials that can write the runbook set's directory or nagent's configuration: the runbooks are the worker's only instructions.
 
 ## Coming from gem-agent or lagent
 

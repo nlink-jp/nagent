@@ -205,7 +205,15 @@ enabled = true
 #write = ["~/notes"]
 #read = ["/Volumes/Archive/reference"]
 
-# The resident worker (nagent worker install; manual 15.13). install reads
+# The resident worker (nagent worker install; manual 15.13, 15.14).
+# runbooks names the runbook set's directory: set.toml (the daily limits)
+# and one Markdown runbook per file. Without it the worker runs and
+# starts nothing. Keep it outside every runbook's project, where no child
+# can write it; `nagent worker runbooks` checks it.
+#[worker]
+#runbooks = "~/worker/runbooks"
+#
+# install reads
 # PATH, LANG, LC_ALL, GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG and
 # NO_PROXY from your login shell into the launchd job; [worker].env
 # replaces any of them. No other name is accepted: the job file is

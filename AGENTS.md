@@ -124,7 +124,14 @@ internal/workdir/  per-session work directory (gem-agent ADR-0058): layout under
 cmd/workdirs.go    `workdirs` list + `clean` (gem-agent ADR-0059): the remedy the startup note points at
 internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps itself (cron and
                    intervals on the wall clock, misses recorded with a reason, nagent
-                   ADR-0002), the desired state, the controls, the launchd registration
+                   ADR-0002), the desired state, the controls, the launchd registration.
+                   Step 2 (design §11): RunbookDispatcher (one child at a time, the ledger,
+                   state triggers, cleanup at start, caps), ExecLauncher (worker exec +
+                   caffeinate), the run's files (spec.go)
+cmd/workerexec.go  the hidden `worker exec`: the -p session narrowed to a runbook (ADR-0003) —
+                   tool set = the declaration, no inherited never, no turn extension, no
+                   [directories], SIGTERM = cancel (M3); report_result / submit_task
+cmd/workerledger.go `worker runbooks`, `reload`, `ledger` (show/approve/reject/cancel/retry)
 internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set (set.toml + *.md
                    with a TOML head between +++ lines) and refuses the whole set on any fault;
                    tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root)
@@ -223,6 +230,21 @@ a new hook) is an architecture change and takes the same rows as a
 ## Gotchas
 
 ### nagent
+
+- **A worker's child is a -p session with `fl.worker` set** (design §11.5,
+  ADR-0003). Its narrowing lives in four places, each pinned by a test in
+  `cmd/workerexec_test.go`: `workerChild.adjust` (config before anything is
+  built), the `keep` filter in `admitProject` (no `never`, judged by
+  `policy.Parse`), `connectMCPServers`'s `only` (unnamed servers never
+  start), and `workerChild.restrict` (after `registerTools`, before the
+  agent caches its declarations). A new tool registered later than
+  `restrict` would escape the declaration.
+- **Worker commands write to the terminal through the inert streams**
+  (`workerCmd.PersistentPreRun`, gem-agent ADR-0093): the ledger holds
+  outside text. Tests that touch launchd replace `workerLaunchd`; none may
+  reach the worker installed on the machine.
+- **Mutation checks treat a build failure as not caught**: an unrelated
+  uncommitted file that breaks the build makes every mutation "fail".
 
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name

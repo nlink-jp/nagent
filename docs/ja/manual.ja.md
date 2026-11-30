@@ -2733,9 +2733,10 @@ UV_CACHE_DIR  = "uv"
 
 worker は、ログインしているあいだ、裏で自分で動く nagent です。macOS の
 サービスの管理役（launchd）が動かし続けます。worker は予定を自分で持ち、
-決まったきっかけで手順書を始めます。この版の worker は、動き、予定を持ち、
-下のコマンドに答えますが、**手順書がまだ無いので、何も始めません**。手順書は
-後の版で入ります。
+決まったきっかけで手順書を始めます。動かすのは、設定の `[worker].runbooks` が
+名指す手順書セットの手順書で、子のプロセスで 1 つずつ動かします
+（[15.14](#1514-手順書セットと台帳)）。`[worker].runbooks` が無いときや、
+手順書セットに誤りがあるときは、動き続けますが何も始めず、`status` でそう言います。
 
 | コマンド | すること |
 |---|---|
@@ -2746,6 +2747,9 @@ worker は、ログインしているあいだ、裏で自分で動く nagent �
 | `nagent worker stop` | worker を止め、止めたままにする。応答しなくても止める |
 | `nagent worker uninstall` | launchd から外す。worker の状態は残す |
 | `nagent worker preflight` | worker が使うディレクトリを一覧し、macOS の許可の確認をいま出す |
+| `nagent worker runbooks` | 手順書セットを確かめ、手順書ごとのきっかけ・道具・上限を出す |
+| `nagent worker reload` | worker に手順書セットを読み直させる |
+| `nagent worker ledger` | 台帳（[15.14](#1514-手順書セットと台帳)）：一覧、`show`・`approve`・`reject`・`cancel`・`retry` |
 
 どのコマンドも、どの状態からでも効きます。worker が動いていない・応答しない・
 登録されていない、のどれでも、何が起きたかと、次に打つコマンドを言います。
@@ -2766,7 +2770,8 @@ worker は、`resume` するまで、次のログインのあとも止まった�
   `CLOUDSDK_CONFIG`・`NO_PROXY` を読み、表示してから、そのファイルに書きます。
   設定ファイルの `[worker.env]` に書いたものは、そちらを使います。ほかの名前は
   受け付けません。このファイルは誰でも読めるので、秘密を書かないためです。
-- worker が使うディレクトリ（この版では `[directories]` の根）を、launchd の
+- worker が使うディレクトリ（`[directories]` の根、手順書セットのディレクトリ、
+  各手順書の `project`・`add_dirs`・`read_dirs`）を、launchd の
   下で一覧します。macOS が「nagent が書類・デスクトップなどの保護された
   フォルダを開いてよいか」を尋ねてきたら、**その場で答えてください**。誰も
   答えない確認は、答えが出るまで worker をそこで止めます（実測で、4 分近く
@@ -2809,6 +2814,126 @@ rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
   すべてのアプリの答えが消え、次の preflight でもう一度尋ねられます。
 - 許可の確認に答えた内容は、`uninstall` のあとも macOS に残ります。macOS には、
   1 つのプログラムの分だけを消すコマンドがありません。
+
+### 15.14 手順書セットと台帳
+
+worker が何をするかは、**手順書セット**で決めます。手順書セットは 1 つの
+ディレクトリで、`set.toml`（1 日の上限）と、手順書 1 本ごとの Markdown の
+ファイルを置きます。設定ファイルでその場所を名指します。
+
+```toml
+[worker]
+runbooks = "~/worker/runbooks"
+```
+
+`set.toml` には、1 日の上限を書きます。どちらも必須で、無ければ worker は
+何も始めません。
+
+```toml
+[budget]
+daily_tokens = 2000000   # 1 日に使うトークン（数えて止めるのは後の版から）
+daily_runs = 50          # 1 日に起こす子の数（この版から効く）
+```
+
+手順書は、`+++` の行で挟んだ先頭の宣言と、その後ろの本文（手順）でできて
+います。ファイルの名前（`.md` を除いたもの）が手順書の名前で、英小文字・
+数字・`-` だけを使えます。
+
+```markdown
++++
+kind = "task"
+description = "GitHub の issue を 1 件、ラベル付けまでする"
+project = "~/works/example"
+tools = ["read_file", "mcp__github-write__add_labels"]
+
+[limits]
+max_awake = "20m"     # 起きている時間で、1 回の上限（必須）
+max_turns = 30        # 省略すると [agent].max_turns
+max_attempts = 2      # 失敗したときに試す回数の合計
+
+[budget]
+tokens_per_run = 200000
+
+[done]
+criteria = "ラベルを付け、根拠を 1 行のコメントで残したら完了"
++++
+issue を読み、内容に合うラベルを 1 つ選んで付ける。
+```
+
+| `kind` | 何が起こすか | 書くこと |
+|---|---|---|
+| `discovery` | 時刻（`[trigger]` の `cron` か `every`） | `feeds`（見つけたタスクを入れてよい task の手順書の名前）。`max_tasks`（1 回で受け付ける数。既定 20） |
+| `idle` | ほかに何もしていない時間が `[trigger].idle_after` 続いたとき（1 回の暇な時間に 1 回） | — |
+| `task` | 台帳に待ちのタスクがあるとき。`cron`・`every` を書けば、その時刻にも本文だけのタスクを台帳に入れる | `[done].criteria` |
+
+どの手順書にも `description`・`project`・`tools`・`[limits].max_awake`・
+`[budget].tokens_per_run` が要ります。宣言に誤りが 1 つでもあると、手順書
+セット全体を使いません。`nagent worker runbooks` が、どこが悪いかを言います。
+
+**手順書がどう動くか。**
+
+- 子のプロセスは 1 つずつ動きます。タスクは 1 件ごとに新しいプロセスで動き、
+  前のタスクの会話を持ち込みません。
+- 子が使える道具は、`tools` に書いたものだけです。書いていない道具はモデルに
+  見えず、呼んでも「無い」になります。宣言に書かなくても、タスクとアイドルの
+  手順書には結果を報告する `report_result` が、発見の手順書には見つけたタスクを
+  報告する `submit_task` が付きます。
+- 書いた道具でも、状態を変える呼び出しと MCP の呼び出しは、毎回承認の梯子で
+  判定します。人に尋ねる段まで上がったものは、誰もいないので断ります。設定や
+  `/settings` で `never`（聞かない）にした道具も、worker の子では梯子を通ります。
+- 発見の手順書は読み取り専用で動きます。ただし MCP の呼び出しはサンドボックスの
+  外で動くので、読み取り専用の天井では止まりません。発見の手順書では、MCP の
+  関数を 1 つずつ書いてください（`mcp__<server>__*` は断ります）。
+- 発見したタスクの文章は、子にデータとして渡します。指示として扱うのは手順書の
+  本文だけです。
+- 起きている時間で `max_awake` を越えた子は止めます（macOS の許可の確認で
+  止まっている場合もあります）。`max_turns` で止め、延長はしません。
+- 子は `[directories]` を使いません。書けるのは手順書の `project` と
+  `add_dirs` だけです。プロジェクトの AGENTS.md・`.mcp.json`・スキルは、
+  そのプロジェクトを信頼しているとき（`nagent trust`）だけ読みます。
+
+**台帳。** 発見したタスクは、まず「審査中」（`review`）として台帳に入ります。
+この版では、審査するのはあなたです（観点ごとの評価器は後の版で入ります）。
+
+| コマンド | すること |
+|---|---|
+| `nagent worker ledger` | 状態ごとの数と、終わっていないタスクの一覧 |
+| `nagent worker ledger show <id>` | 1 件の全部（タスクの文章、移り変わり、最後の結果） |
+| `nagent worker ledger approve <id>` | 審査中のタスクを承認する。待ち（`queued`）になり、空いたときに動く |
+| `nagent worker ledger reject <id> --reason <文>` | 審査中のタスクを却下する |
+| `nagent worker ledger cancel <id>` | 止める。待っていればすぐ、動いていれば worker がその子を止める |
+| `nagent worker ledger retry <id>` | 失敗し終えたタスクを、もう 1 回だけ待ちに戻す |
+
+承認は、その時の手順書に対してのものです。承認のあとで手順書を書き換えると、
+そのタスクは動く前に審査中に戻ります。手順書を消すと、その手順書の待ちの
+タスクは失敗（`runbook_missing`）になります。
+
+**手順書セットを置く場所。**
+
+- 自分のファイルにし、グループと他人が書けないようにします。手順書をリンクに
+  しないでください。
+- どの手順書の `project`・`add_dirs` の中にも置かないでください。タスクが
+  自分の指示を書き換えられるからです。`/tmp` のように誰でも書ける場所にも
+  置けません。
+- 手順書を変えたら、`nagent worker runbooks` で確かめてから
+  `nagent worker reload` を打ちます。読み直しに失敗したときは、前の手順書
+  セットのまま動き続けます。手順書のディレクトリやプロジェクトを足したら、
+  `nagent worker preflight` も打ってください。
+
+**MCP に渡す資格情報。** worker の子が MCP で何ができるかは、MCP サーバーに
+渡した資格情報で決まります。手順書が要らない権限を持たせないでください。
+
+- 手順書がする仕事に要る権限だけのトークンを渡します。たとえば、issue に
+  ラベルを付ける手順書には、そのリポジトリの issue の読み書きだけのトークン。
+- 発見とタスクで要る権限が違うときは、MCP サーバーを 2 つ登録します（たとえば
+  読むだけの `github-read` と、書ける `github-write`）。発見の手順書には前者の
+  関数だけを、タスクの手順書には後者の関数を書きます。
+- 手順書セットのディレクトリや nagent の設定を書ける資格情報を、MCP サーバーに
+  渡さないでください。
+
+**記録。** `nagent worker status` が、手順書セット、台帳、最近の実行を出します。
+1 回の実行の記録（子の出力、結果）は状態ディレクトリの `worker/runs/<id>/` に
+30 日、台帳の終わったタスクは 90 日残ります。
 
 ## 16. 監査ログ
 
@@ -3039,6 +3164,7 @@ nagent は起動しません。黙ってサンドボックスなしで動くこ�
 | `nagent trust [--accept]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
 | `nagent workdirs` | このプロジェクトの、過去のセッションの作業ディレクトリの一覧 |
 | `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight` | 常駐の worker（[15.13](#1513-worker--常駐の-worker)） |
+| `nagent worker runbooks`、`reload`、`ledger`（`show`・`approve`・`reject`・`cancel`・`retry`） | 手順書セットと台帳（[15.14](#1514-手順書セットと台帳)） |
 | `nagent workdirs clean [ID…] [--yes]` | 作業ディレクトリを、確かめてから消す。ID は先頭の 4 文字以上でもよい。`--yes` で確かめずに消す |
 | `nagent import gem-agent\|lagent [--dry-run]` | gem-agent か lagent の設定と状態を、nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない（[付録 H](#付録-h-gem-agentlagent-から移るとき)） |
 | `nagent import --project [gem-agent\|lagent]` | このプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す |
@@ -3193,7 +3319,7 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 | `<プロジェクトごとの名前>/` の下のその他のファイル | 次のセッションに影響するファイルの控え（`persistent.json` など）、`write`・`operator` レーンのコマンドが使うビルド用のキャッシュ |
 | `risk-rules/projects/<プロジェクトごとの名前>/rules.md` | プロジェクトのリスクルール |
 | `telemetry/YYYY-MM-DD.jsonl` | 監査ログ。1 日 1 ファイルで、あなただけが読める（[16.2](#162-ローカルのログ)） |
-| `worker/` | worker の状態：望む状態とその記録、予定の状態、心拍、ロック、出力（[15.13](#1513-worker--常駐の-worker)） |
+| `worker/` | worker の状態：望む状態とその記録、予定の状態、心拍、ロック、出力（[15.13](#1513-worker--常駐の-worker)）。`ledger/`（台帳）、`runs/<id>/`（1 回の実行の記録）、`children`（動いている子）、`runs-today.json`（その日に起こした数）（[15.14](#1514-手順書セットと台帳)） |
 
 「プロジェクトごとの名前」は、プロジェクトのパスの `/` を `-` に置き換えた
 ものです。

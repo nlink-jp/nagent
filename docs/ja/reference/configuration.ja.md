@@ -435,7 +435,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトや資格情報の置き場所を含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないものは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
 | `sessions` | 再開可能なセッション一覧 |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
-| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker run` は launchd が起こすもの |
+| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`・`reject`・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003） |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（gem-agent ADR-0074） |
 | `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
 
@@ -531,8 +531,12 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`
 がツール面を変えた — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`
 （`nagent import` がしたことを、項目の種類ごとの数で）・worker の `worker.state`
-（前・後・理由・版）・`trigger.fired`（種類・予定・手順書・予定の時刻・発火の時刻・
-遅れの秒数・結果）・`trigger.missed`（種類・予定・回数・期間・理由。詳細設計 §10.10）—
+（前・後・理由・版）・`trigger.fired`（種類・予定・手順書・状態のトリガーならそのきっかけ・
+予定の時刻・発火の時刻・遅れの秒数・結果）・`trigger.missed`（種類・予定・回数・期間・理由。
+詳細設計 §10.10）・`discovery.result`（報告・受け付け・重複・落とした数）・`ledger.state`
+（項目の id・手順書・前・後・理由のコード・試行の回数）・`run.start` と `run.end`（子の
+手順書・種類・実行と項目の id・試行。結果・理由のコード・起きていた秒数・無かった道具の数）
+（詳細設計 §11.13。手順書の本文・タスクの文章・要約は書かない）—
 サービス/セッション/プロジェクト/ホストのリソース属性と main のプロファイル付き。
 Cloud Logging のエントリは `project_id` をラベルにした `global`
 モニタードリソースを持ちます。これは検出ではなく宣言で、クライアント

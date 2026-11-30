@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The runbook set and the ledger, Phase 3 step 2 (design §11, nagent
+  ADR-0003). `[worker].runbooks` names a directory of Markdown runbooks,
+  each opening with a TOML head between `+++` lines (kind, trigger, tools,
+  limits, budget, completion criteria), and a `set.toml` with the daily
+  budget; a set with any fault starts nothing. The worker starts discovery
+  runbooks on the clock, idle runbooks once per idle spell, and task
+  runbooks for queued ledger entries — one child at a time, each task in a
+  new process (`nagent worker exec`, the `-p` session narrowed to the
+  runbook). A child's tools are exactly those declared; writes and MCP calls
+  still go through the approval ladder, a `never` in the configuration is
+  not inherited, `max_turns` is a hard cap, and `max_awake` stops a child,
+  and what it started, by time awake. Discovered tasks wait for the
+  operator's review (`nagent worker ledger approve|reject`); `cancel` and
+  `retry` act on one entry. `[budget].daily_runs` caps the children started
+  a day. `nagent worker runbooks` checks the set, `reload` has the worker
+  read it again, and `status` shows the set and the ledger.
+- Telemetry: `discovery.result`, `ledger.state`, `run.start`, `run.end`,
+  and a `cause` on `trigger.fired` for state triggers (design §11.13).
+
+### Changed
+
+- `worker preflight` also lists the runbook set's directory and each
+  runbook's directories.
+- The worker commands write to a terminal through the inert streams, as a
+  session does.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added

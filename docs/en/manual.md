@@ -2834,10 +2834,10 @@ A row that cannot be changed shows the reason.
 
 The worker is nagent running on its own, in the background, while you are
 logged in. launchd (macOS's service manager) keeps it running; the worker
-keeps its own schedule and will start runbooks on their triggers. In this
-release the worker runs, keeps its schedule and answers the commands below,
-but **there are no runbooks yet, so it starts nothing**. Runbooks arrive in a
-later release.
+keeps its own schedule and starts runbooks on their triggers: the runbooks of
+the set `[worker].runbooks` names, one at a time in a child process
+([15.14](#1514-the-runbook-set-and-the-ledger)). With no `[worker].runbooks`,
+or a set with a fault, it keeps running, starts nothing, and `status` says so.
 
 | Command | What it does |
 |---|---|
@@ -2848,6 +2848,9 @@ later release.
 | `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
 | `nagent worker uninstall` | Remove it from launchd. Its state is kept |
 | `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now |
+| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools and limits |
+| `nagent worker reload` | Have the worker read the runbook set again |
+| `nagent worker ledger` | The ledger ([15.14](#1514-the-runbook-set-and-the-ledger)): the list, `show`, `approve`, `reject`, `cancel`, `retry` |
 
 These work from any state: when the worker is not running, not responding,
 or not registered, each says what happened and what to type next. `stop`
@@ -2868,8 +2871,9 @@ ended until `resume`, including after your next login.
   login shell, shows them, and writes them into that file. `[worker.env]` in
   the configuration file replaces any of them. No other name is accepted: the
   file is readable by anyone, so it never holds a secret.
-- It lists the directories the worker will use (the `[directories]` roots in
-  this release) under launchd. If macOS asks whether nagent may open your
+- It lists the directories the worker will use (the `[directories]` roots,
+  the runbook set's directory, and each runbook's `project`, `add_dirs` and
+  `read_dirs`) under launchd. If macOS asks whether nagent may open your
   Documents, Desktop or another protected folder, **answer then**: a question
   nobody answers stops the worker where it is, for as long as it stays
   unanswered (measured: still waiting after almost 4 minutes). `install`
@@ -2912,6 +2916,132 @@ rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
   folder's answers for every app, and the next preflight asks again.
 - An answer given to an access dialog stays with macOS after `uninstall`;
   macOS has no command to remove it for one program.
+
+### 15.14 The runbook set and the ledger
+
+What the worker does is set by the **runbook set**: one directory holding
+`set.toml` (the daily limits) and one Markdown file per runbook. The
+configuration file names where it is.
+
+```toml
+[worker]
+runbooks = "~/worker/runbooks"
+```
+
+`set.toml` holds the daily limits. Both are required; without them the
+worker starts nothing.
+
+```toml
+[budget]
+daily_tokens = 2000000   # tokens a day (counted and enforced from a later release)
+daily_runs = 50          # children started a day (enforced from this release)
+```
+
+A runbook is a head declaration between `+++` lines, then the body (the
+procedure). The file's name without `.md` is the runbook's name, and may
+hold only lowercase letters, digits and `-`.
+
+```markdown
++++
+kind = "task"
+description = "Label one GitHub issue"
+project = "~/works/example"
+tools = ["read_file", "mcp__github-write__add_labels"]
+
+[limits]
+max_awake = "20m"     # one run's cap, in time awake (required)
+max_turns = 30        # default [agent].max_turns
+max_attempts = 2      # total tries when it fails
+
+[budget]
+tokens_per_run = 200000
+
+[done]
+criteria = "Done once a label is set and a one-line comment gives the reason"
++++
+Read the issue, choose the one label that fits it, and set it.
+```
+
+| `kind` | What starts it | What it also declares |
+|---|---|---|
+| `discovery` | The clock (`cron` or `every` under `[trigger]`) | `feeds` (the task runbooks its findings may go into); `max_tasks` (how many one run may report; default 20) |
+| `idle` | Nothing else to do for `[trigger].idle_after` (once per idle spell) | — |
+| `task` | Waiting tasks in the ledger. With `cron` or `every`, it also puts a body-only task into the ledger at those times | `[done].criteria` |
+
+Every runbook needs `description`, `project`, `tools`, `[limits].max_awake`
+and `[budget].tokens_per_run`. A single fault in any declaration keeps the
+whole set out of use; `nagent worker runbooks` says where.
+
+**How a runbook runs.**
+
+- Children run one at a time. Each task runs in a new process and brings in
+  nothing of the task before it.
+- A child can use only the tools in `tools`. Others are not shown to the
+  model, and calling one gets "no such tool". Without being declared, task
+  and idle runbooks get `report_result` to report how they ended, and
+  discovery runbooks get `submit_task` to report what they found.
+- Even a declared tool goes through the approval ladder on every call that
+  changes state and every MCP call. One that rises to the step that would
+  ask a person is refused, since nobody is there. A tool set to `never`
+  (do not ask) in the configuration or `/settings` still goes through the
+  ladder in a worker's child.
+- Discovery runbooks run read-only. MCP calls, though, run outside the
+  sandbox, so the read-only ceiling does not stop them: in a discovery
+  runbook, name MCP functions one by one (`mcp__<server>__*` is refused).
+- The text of a discovered task is given to the child as data. Only the
+  runbook's body is taken as instructions.
+- A child past `max_awake` in time awake is stopped (it may be waiting on a
+  macOS access dialog). `max_turns` stops it, with no extension.
+- Children do not use `[directories]`: they write only the runbook's
+  `project` and `add_dirs`. A project's AGENTS.md, `.mcp.json` and skills
+  load only when the project is trusted (`nagent trust`).
+
+**The ledger.** A discovered task enters the ledger under review
+(`review`). In this release, you are the reviewer (evaluators for each
+point of view arrive in a later release).
+
+| Command | What it does |
+|---|---|
+| `nagent worker ledger` | Counts per state, and the tasks not finished |
+| `nagent worker ledger show <id>` | One task in full: its text, its history, the last result |
+| `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free |
+| `nagent worker ledger reject <id> --reason <text>` | Reject a task under review |
+| `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
+| `nagent worker ledger retry <id>` | Queue a task that has failed for good once more |
+
+An approval is for the runbook as it is then. Edit the runbook afterwards
+and the task goes back to review before it runs. Remove a runbook and its
+waiting tasks fail (`runbook_missing`).
+
+**Where the runbook set lives.**
+
+- Your own files, not writable by group or others. Do not make a runbook a
+  link.
+- Not inside any runbook's `project` or `add_dirs`: a task could rewrite its
+  own instructions. Nor where anyone may write, such as `/tmp`.
+- After changing runbooks, check with `nagent worker runbooks`, then type
+  `nagent worker reload`. If the reload fails, the worker keeps the set it
+  had. After adding a runbook directory or project, type
+  `nagent worker preflight` too.
+
+**The credentials you give MCP.** What a worker's child can do through MCP
+is set by the credentials its MCP servers hold. Give them no permission a
+runbook does not need.
+
+- A token with only what the runbook's work needs: for a runbook that labels
+  issues, a token that can read and write that repository's issues and
+  nothing else.
+- When discovery and tasks need different permissions, register two MCP
+  servers (say `github-read`, which only reads, and `github-write`). Name
+  only the first's functions in the discovery runbook, and the second's in
+  the task runbook.
+- Do not give an MCP server credentials that can write the runbook set's
+  directory or nagent's configuration.
+
+**Records.** `nagent worker status` shows the runbook set, the ledger and
+recent runs. A run's record (the child's output, its result) stays 30 days
+in `worker/runs/<id>/` under the state directory; finished tasks stay 90
+days in the ledger.
 
 ## 16. Audit logs
 
@@ -3159,6 +3289,7 @@ how you use it.
 | `nagent trust [--accept]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
 | `nagent workdirs` | List this project's work directories of past sessions |
 | `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight` | The resident worker ([15.13](#1513-worker--the-resident-worker)) |
+| `nagent worker runbooks`, `reload`, `ledger` (`show`, `approve`, `reject`, `cancel`, `retry`) | The runbook set and the ledger ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
 | `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
 | `nagent import --project [gem-agent\|lagent]` | Copy this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` |
@@ -3314,7 +3445,7 @@ are added as well ([12.5](#125-when-there-are-many-tools)).
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
 | `risk-rules/projects/<per-project name>/rules.md` | The project's risk rules |
 | `telemetry/YYYY-MM-DD.jsonl` | The audit log, one file a day, readable by you alone ([16.2](#162-the-local-log)) |
-| `worker/` | The worker's state: the desired state and its history, the schedule's state, the heartbeat, its lock, its output ([15.13](#1513-worker--the-resident-worker)) |
+| `worker/` | The worker's state: the desired state and its history, the schedule's state, the heartbeat, its lock, its output ([15.13](#1513-worker--the-resident-worker)); `ledger/` (the ledger), `runs/<id>/` (one run's record), `children` (the running child), `runs-today.json` (the day's count of starts) ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 
 The "per-project name" is the project's path with `/` replaced by `-`.
 

@@ -450,7 +450,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `--read-dir <path>` | add a directory as a `read` root (repeatable; joins `[directories].read`): the file tools and the read lane read it, even on an external volume or under `~/Library`; no lane writes it, the operator lane included. A path that is `/`, your home, holds the project or a credential location, lies in or holds a shared temporary directory or `/dev`, is `/Volumes` or `/Network` themselves (a directory inside them is fine; gem-agent ADR-0114), or (for `--add-dir`) lies under `~/Library` — other than a synced folder (a provider's account folder in `~/Library/CloudStorage` or below it, or iCloud Drive) — or holds the config file in use is refused, and the start stops with the reason; a path in `[directories]` that holds the project, is already covered or is not there now is skipped with a note instead (gem-agent ADR-0114); the same path given twice is one root |
 | `sessions` | list resumable sessions |
 | `workdirs` | list this project's session work directories; `workdirs clean [session-id]...` deletes them after asking (gem-agent ADR-0058, see [sessions](sessions.md)) |
-| `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker run` is what launchd starts |
+| `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker runbooks` checks the runbook set `[worker].runbooks` names, `worker reload` has the worker read it again, `worker ledger` lists the ledger and `show`, `approve`, `reject`, `cancel` and `retry` act on one entry (design §11); `worker run` is what launchd starts, and `worker exec` is what the worker starts for each child (the `-p` session narrowed to a runbook, ADR-0003) |
 | `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (gem-agent ADR-0074) |
 | `import gem-agent\|lagent` | copy the older runtime's configuration and state into nagent's; `--dry-run` lists and writes nothing; `--project` copies this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` (see [below](#importing-from-gem-agent-or-lagent)) |
 
@@ -558,9 +558,14 @@ setting, to what, by whom), `turn.end`, `model.usage` (with the `purpose`,
 `/skills reload` changed the tool surface — gem-agent ADR-0039),
 `telemetry.dropped`, `import.done` (what `nagent import` did, as counts
 per kind of item), and the worker's `worker.state` (from, to, reason,
-version), `trigger.fired` (kind, schedule, runbook, when due, when fired,
-seconds late, outcome) and `trigger.missed` (kind, schedule, count, span,
-reason) — design §10.10 — with service/session/project/host resource attributes
+version), `trigger.fired` (kind, schedule, runbook, for a state trigger
+its cause, when due, when fired, seconds late, outcome), `trigger.missed`
+(kind, schedule, count, span, reason) — design §10.10 — and
+`discovery.result` (counts reported, accepted, duplicate, dropped),
+`ledger.state` (an entry's id, runbook, from, to, reason code, attempts),
+`run.start` and `run.end` (a child's runbook, kind, run and entry ids,
+attempt; the outcome, reason code, seconds awake and missing tools) —
+design §11.13, never a runbook's body, a task's text or a summary — with service/session/project/host resource attributes
 and main's profile. Cloud Logging entries carry the `global` monitored
 resource labelled with your `project_id`, declared rather than detected:
 creating the client contacts no network, so enabling it adds nothing to
