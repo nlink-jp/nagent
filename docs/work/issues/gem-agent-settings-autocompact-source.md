@@ -1,10 +1,10 @@
 **Title:** /settings credits the configuration for auto_compact after the runtime switched it off
 
-**Repository:** nlink-jp/gem-agent (found at 97eb24f; the code is the same at 0b5de93)
+**Repository:** nlink-jp/gem-agent (found at 97eb24f; still there at 0b5de93, which the line numbers below refer to)
 
 ## What happens
 
-After repeated compaction failures the runtime switches automatic compaction off (`giveUpAutoCompact`, `internal/agent/compact.go:262`). The `agent.auto_compact` row of `/settings` then shows `false`, but its source column still names where the configured value came from, `config.toml` or `default` (`cmd/settings.go:247-248`). The row reads as if the configuration said `false`, while the file says `true` or says nothing.
+After repeated compaction failures the runtime switches automatic compaction off (`giveUpAutoCompact`, `internal/agent/compact.go:262`). The `agent.auto_compact` row of `/settings` then shows `false`, but its source column still names where the configured value came from, such as `config.toml` or `default` (`cmd/settings.go:247-248`). The row reads as if the configuration said `false`, while the file says `true` or says nothing.
 
 The row takes its source from `settingSource`, which knows only the panel's own edits (`sessionEdits`). The rows for `agent.auto_approve`, `agent.read_only` and `agent.read_only_auto` use `liveSource` instead (`cmd/settings.go:245`, `256`, `259`). `liveSource` compares the live value with the one the panel read at startup (`startValues`) and answers `session` when the two differ.
 
