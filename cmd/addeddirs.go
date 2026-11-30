@@ -90,16 +90,24 @@ func indexOfRoot(roots []addedDir, dir string) int {
 // at startup and for every mid-session grant.
 func rootBaseContext(cfgPath string) sandbox.RootContext {
 	ctx := sandbox.RootContext{ConfigFile: realOrSelf(cfgPath)}
+	// The places are built from the names as nagent reads them, before
+	// any link is resolved: PlaceSpellings walks the links and protects
+	// each entry on the way. Built from the resolved names, a state
+	// directory or a --config file that is itself a link had the link
+	// left writable (pre-release pass 2, #1, measured).
+	raw := sandbox.RootContext{ConfigFile: cfgPath}
 	if home, err := os.UserHomeDir(); err == nil {
 		ctx.Home = realOrSelf(home)
 	}
 	if p, err := config.DefaultPath(); err == nil {
-		ctx.ConfigHome = realOrSelf(filepath.Dir(p))
+		raw.ConfigHome = filepath.Dir(p)
+		ctx.ConfigHome = realOrSelf(raw.ConfigHome)
 	}
 	if d, err := statedir.Root(); err == nil {
+		raw.StateDir = d
 		ctx.StateDir = realOrSelf(d)
 	}
-	ctx.Protected = protectedPlaces(ctx, cfgPath)
+	ctx.Protected = protectedPlaces(raw, cfgPath)
 	return ctx
 }
 

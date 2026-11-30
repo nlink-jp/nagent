@@ -182,3 +182,66 @@ func TestProtectedPlacesOfARelativeConfig(t *testing.T) {
 		}
 	}
 }
+
+// The places are built from the names nagent reads, so a state
+// directory or a --config file that is itself a link has the link's
+// entry protected, and a config home's own entries kept as links
+// elsewhere (a dotfiles manager's per-file links) are places of their
+// own (pre-release pass 2, #1 and #6, measured: each link could be
+// replaced from the write lane).
+func TestRootBaseContextProtectsLinksAsNamed(t *testing.T) {
+	home := underHome(t, "home")
+	t.Setenv("HOME", home)
+	dot := underHome(t, "dot")
+	mk := func(p string) {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(to, at string) {
+		mk(filepath.Dir(at))
+		if err := os.Symlink(to, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk(filepath.Join(dot, "state"))
+	link(filepath.Join(dot, "state"), filepath.Join(home, ".local", "state", "nagent"))
+	t.Setenv(statedir.EnvRoot, filepath.Join(home, ".local", "state", "nagent"))
+	if err := os.WriteFile(filepath.Join(dot, "n.toml"), []byte(""), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(home, "cfg", "nagent.toml")
+	link(filepath.Join(dot, "n.toml"), cfgPath)
+	def, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk(filepath.Join(dot, "skills"))
+	mk(filepath.Dir(def))
+	link(filepath.Join(dot, "skills"), filepath.Join(filepath.Dir(def), "skills"))
+
+	places := rootBaseContext(cfgPath).Protected
+	entry := func(p string) string {
+		parent, err := sandbox.CanonicalDir(filepath.Dir(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return filepath.Join(parent, filepath.Base(p))
+	}
+	for _, want := range []string{
+		entry(filepath.Join(home, ".local", "state", "nagent")),
+		entry(cfgPath),
+		entry(filepath.Join(filepath.Dir(def), "skills")),
+		sandbox.ResolvePlace(filepath.Join(dot, "skills")),
+		sandbox.ResolvePlace(filepath.Join(dot, "state")),
+		sandbox.ResolvePlace(filepath.Join(dot, "n.toml")),
+	} {
+		found := false
+		for _, pl := range places {
+			found = found || pathid.Same(pl, want)
+		}
+		if !found {
+			t.Errorf("the places %v lack %s", places, want)
+		}
+	}
+}

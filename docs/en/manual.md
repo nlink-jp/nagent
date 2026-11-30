@@ -1039,8 +1039,11 @@ Some things that are useful to know:
   directory (`~/.local/state/nagent`, or where `NAGENT_STATE_DIR` puts it),
   the configuration file in use and the `policy.toml` and `risk-rules.md`
   beside it, and the runbook sets (`[worker].runbooks` of the default
-  configuration and of `--config`) — the link itself too, when one is reached
-  through a link — cannot be written from the `read`
+  configuration and of `--config`) — the link itself too, when one of them is
+  a link or is reached through one, and an entry directly inside the
+  configuration or state directory or a runbook set that is a link elsewhere
+  (a dotfiles manager's per-file links), with what it leads to — cannot be
+  written from the `read`
   or `write` lane even when the project contains them (nagent run in
   `~/.config`, or in a repository holding the runbook set), and a tool that
   writes files asks you every time, even under auto-approval. The next session, the worker and its
@@ -1049,7 +1052,8 @@ Some things that are useful to know:
   does not exist yet, the directories on the way to it cannot be created from
   the `write` lane either; git operations that touch them (checkout, pull) in
   the repository holding the set go in the `operator` lane.
-- **A tool that writes files writes where it was judged.** A write is judged
+- **A tool that writes files does not land in a protected file it was not
+  judged for.** A write is judged
   on its path as it is when the call is made. If a directory on the way is
   replaced by a link before the write lands — by a program an earlier command
   left running, say — and the write would now land in one of the files above

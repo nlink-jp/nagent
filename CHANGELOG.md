@@ -23,8 +23,11 @@ All notable changes to this project are documented here. The format follows
   session's own work directory is written
   as before; a write root may no longer lie inside or contain the runbook
   set. The `policy.toml` and `risk-rules.md` beside a `--config` file are
-  protected too, and a place reached through a symbolic link has the link
-  itself protected (a configuration home kept in a dotfiles tree). A
+  protected too, and a place that is a symbolic link or is reached through
+  one has the link itself protected (a configuration home, state directory
+  or `--config` file kept in a dotfiles tree), as has an entry directly
+  inside the configuration or state directory or a runbook set that is a
+  link elsewhere, with what it leads to (one level). A
   `[directories].write` entry that holds a place is now passed over with a
   note; an `--add-dir` that holds one stops the start; `nagent worker
   runbooks` refuses a runbook whose `add_dirs` lies in one. While the

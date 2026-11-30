@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"os"
 	"path/filepath"
 
 	"github.com/nlink-jp/nagent/internal/config"
@@ -19,7 +20,8 @@ import (
 // them, so the model writes none of them from any project.
 func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 	var places []string
-	add := func(p string) {
+	var add func(p string, entries bool)
+	add = func(p string, entries bool) {
 		if p == "" {
 			return
 		}
@@ -31,23 +33,61 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 			if !dup {
 				places = append(places, r)
 			}
+			if entries {
+				// A place's own entries kept as links elsewhere — the
+				// per-file links a dotfiles manager makes, config.toml or
+				// skills in ~/.config/nagent — lead out of the place's
+				// subpath; each is a place of its own (pre-release pass 2,
+				// #6, measured). One level: a link deeper down is not
+				// followed.
+				for _, e := range linkEntries(r) {
+					add(e, false)
+				}
+			}
 		}
 	}
-	add(ctx.ConfigHome)
-	add(ctx.StateDir)
-	add(ctx.ConfigFile)
+	add(ctx.ConfigHome, true)
+	add(ctx.StateDir, true)
+	add(ctx.ConfigFile, false)
 	// What nagent loads beside the configuration file in effect, which
 	// --config may put outside the configuration home (pre-release
 	// review, #2): the approval policy and the risk rules.
 	if cfgPath != "" {
 		// A relative --config is made absolute by PlaceSpellings.
-		add(config.PolicyPath(cfgPath))
-		add(riskbook.BasePath(cfgPath))
+		add(config.PolicyPath(cfgPath), false)
+		add(riskbook.BasePath(cfgPath), false)
 	}
 	for _, p := range runbookDirsOf(cfgPath) {
-		add(p)
+		add(p, true)
 	}
 	return places
+}
+
+// maxLinkEntries bounds how many entries of one place are read for links:
+// the state directory grows with the projects it has seen.
+const maxLinkEntries = 4096
+
+// linkEntries returns the entries of the directory dir that are symbolic
+// links, by their path in dir. A dir that is not a directory, or cannot
+// be read, has none.
+func linkEntries(dir string) []string {
+	st, err := os.Lstat(dir)
+	if err != nil || !st.IsDir() {
+		return nil
+	}
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	ents, _ := f.ReadDir(maxLinkEntries)
+	var out []string
+	for _, e := range ents {
+		if e.Type()&os.ModeSymlink != 0 {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
+	}
+	return out
 }
 
 // runbookDirsOf returns the runbook sets named by the default
