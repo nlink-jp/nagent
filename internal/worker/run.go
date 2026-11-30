@@ -210,10 +210,12 @@ func (r *Runner) Run(ctx context.Context) int {
 func (r *Runner) finish(current, reason string) int {
 	r.stopChildren()
 	d := ReadDesired(r.Dir)
-	r.event(current, "exited", reason)
 	if d.Readable && d.State == Stopped {
+		// The SIGTERM came from stop, which wrote desired first.
+		r.event(current, "exited", "stop")
 		return ExitStopped
 	}
+	r.event(current, "exited", reason)
 	return ExitRestart
 }
 

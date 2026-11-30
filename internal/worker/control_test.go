@@ -372,6 +372,19 @@ func TestRunnerExitCodes(t *testing.T) {
 		if code != ExitStopped {
 			t.Errorf("SIGTERM after stop: %d, want 0", code)
 		}
+		ev := &recEvents{}
+		dir = t.TempDir()
+		_ = WriteDesired(dir, Running, time.Now())
+		runFor(t, &Runner{Dir: dir, Events: ev}, func(_ chan<- time.Time, sig chan<- os.Signal) {
+			time.Sleep(30 * time.Millisecond)
+			_ = WriteDesired(dir, Stopped, time.Now())
+			sig <- syscall.SIGTERM
+		})
+		// Whether the tick or the signal sees stopped first, the worker
+		// ends for the stop, not for an unexplained signal.
+		if last := ev.states[len(ev.states)-1]; !strings.HasSuffix(last, ">exited:stop") {
+			t.Errorf("the stop's SIGTERM was recorded as %q", last)
+		}
 	})
 	t.Run("desired stopped while running ends with 0", func(t *testing.T) {
 		dir := t.TempDir()
