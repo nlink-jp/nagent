@@ -35,7 +35,7 @@ func TestMemoryToolsRoundtrip(t *testing.T) {
 		t.Fatal("save_memory not registered")
 	}
 	if !save.Mutating {
-		t.Error("save_memory must be Mutating — the write is the approval boundary (ADR-0020)")
+		t.Error("save_memory must be Mutating — the write is the approval boundary (gem-agent ADR-0020)")
 	}
 	out, err := save.Run(context.Background(), map[string]any{
 		"scope": "project", "name": "staging-host", "content": "The staging host is quokka-7.",

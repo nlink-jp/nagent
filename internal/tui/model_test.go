@@ -857,7 +857,7 @@ func TestOnlyTheFirstSizeReportClears(t *testing.T) {
 	next, cmd = m.Update(tea.WindowSizeMsg{Width: 50, Height: 40})
 	m = next.(Model)
 	if clearsScreen(cmd) {
-		t.Error("a shrink must not clear the screen (ADR-0094)")
+		t.Error("a shrink must not clear the screen (gem-agent ADR-0094)")
 	}
 	if m.hold.printed != 7 {
 		t.Errorf("with nothing erased the counter must stand, got %d", m.hold.printed)

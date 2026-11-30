@@ -642,7 +642,7 @@ func checkCharacterization(t *testing.T, name, got string) {
 		_ = os.MkdirAll(dir, 0o755)
 		gotPath := filepath.Join(dir, name+".got.txt")
 		_ = os.WriteFile(gotPath, []byte(got), 0o644)
-		t.Fatalf("the session no longer does what %s records (ADR-0124: a refactor changes nothing observable).\ncompare: diff %s %s", ref, ref, gotPath)
+		t.Fatalf("the session no longer does what %s records (gem-agent ADR-0124: a refactor changes nothing observable).\ncompare: diff %s %s", ref, ref, gotPath)
 	}
 }
 
@@ -680,7 +680,7 @@ func checkExitSequence(t *testing.T, got, want []string) {
 		norm[i] = strings.ReplaceAll(w, " ", "_")
 	}
 	if strings.Join(got, "\n") != strings.Join(norm, "\n") {
-		t.Fatalf("the exit sequence changed (ADR-0124 §2.5)\ngot:\n  %s\nwant:\n  %s",
+		t.Fatalf("the exit sequence changed (gem-agent ADR-0124 §2.5)\ngot:\n  %s\nwant:\n  %s",
 			strings.Join(got, "\n  "), strings.Join(norm, "\n  "))
 	}
 }

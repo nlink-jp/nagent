@@ -1129,8 +1129,8 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		// observed in the field). Report it instead of recording it.
 		// On a re-asking profile whitespace is nothing too: LM Studio
 		// passes on the blank lines a model writes after its thinking,
-		// and one lagent run's whole final answer was "\n\n" (lagent
-		// ADR-0031). gem-agent records whitespace as content.
+		// and one lagent run's whole final answer was "\n\n"
+		// (lagent ADR-0031). gem-agent records whitespace as content.
 		empty := resp.Content == ""
 		if a.emptyReasks > 0 {
 			empty = strings.TrimSpace(resp.Content) == ""

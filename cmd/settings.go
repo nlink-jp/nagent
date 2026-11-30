@@ -701,7 +701,7 @@ func writeSettingsTable(out io.Writer, d tui.SettingsData) {
 }
 
 // useBackendLabel, useModelLabel and useThinkingLabel render a use other
-// than main as what it means (gem-agent ADR-0082 §2, ADR-0083 §2; design
+// than main as what it means (gem-agent ADR-0082 §2, gem-agent ADR-0083 §2; design
 // §2.2): a use with nothing written is the same as the use it rides, and a
 // slot's unset level is the slot model's own default.
 func useBackendLabel(u backend.Use) string {

@@ -366,13 +366,13 @@ func TestEveryOptionsCallbackIsAccountedFor(t *testing.T) {
 		"StartTurn": "returns nothing", "Shell": "returns nothing", "Compact": "returns nothing",
 		"Riskbook": "returns nothing", "ToggleAuto": "returns a bool", "AutoState": "returns a bool",
 		"ReadOnlyState": "returns a ceiling value", "CellSize": "returns numbers",
-		"Printer": "the terminal's side, not a source", "Notify": "returns nothing; writes the runtime's own fixed bytes (ADR-0104)", "Picture": "returns pixels and a refusal reason that becomes a note, rendered through the held renderer",
+		"Printer": "the terminal's side, not a source", "Notify": "returns nothing; writes the runtime's own fixed bytes (gem-agent ADR-0104)", "Picture": "returns pixels and a refusal reason that becomes a note, rendered through the held renderer",
 	}
 	typ := reflect.TypeOf(Options{})
 	strs := map[string]string{
 		"ModelName": "wrapped", "ProjectDir": "wrapped", "Banner": "wrapped",
 		"Theme":        "a keyword the runtime matches, never printed",
-		"InitialInput": "the operator's argv, the keyboard's trust (ADR-0064)",
+		"InitialInput": "the operator's argv, the keyboard's trust (gem-agent ADR-0064)",
 	}
 	for i := range typ.NumField() {
 		f := typ.Field(i)

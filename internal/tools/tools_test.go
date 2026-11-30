@@ -389,7 +389,7 @@ func TestShellExecTimeoutReturnsDespitePipeHoldingChild(t *testing.T) {
 			t.Errorf("expected timeout report, got %q", out)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("shell_exec hung after timeout — the pipe-holding child deadlock (ADR-0034)")
+		t.Fatal("shell_exec hung after timeout — the pipe-holding child deadlock (gem-agent ADR-0034)")
 	}
 }
 
@@ -411,7 +411,7 @@ func TestShellExecCancelReturnsDespitePipeHoldingChild(t *testing.T) {
 	case <-done:
 		// returned — content doesn't matter, promptness does
 	case <-time.After(5 * time.Second):
-		t.Fatal("shell_exec hung after cancel — the Ctrl+C deadlock (ADR-0034)")
+		t.Fatal("shell_exec hung after cancel — the Ctrl+C deadlock (gem-agent ADR-0034)")
 	}
 }
 

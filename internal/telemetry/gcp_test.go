@@ -54,7 +54,7 @@ func TestGCPLoggerNeverProbesTheMetadataServer(t *testing.T) {
 
 	newGCPLogger(client, "example-project", "v", "s", "/p")
 	if n := hits.Load(); n != 0 {
-		t.Fatalf("building the logger contacted the metadata server %d time(s); the resource must be declared, not detected (ADR-0068)", n)
+		t.Fatalf("building the logger contacted the metadata server %d time(s); the resource must be declared, not detected (gem-agent ADR-0068)", n)
 	}
 
 	// Control: the library's default path DOES probe — this is the

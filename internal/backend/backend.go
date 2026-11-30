@@ -3,7 +3,7 @@
 // summary model and the tool librarian (design §2.1–§2.3).
 //
 // The assignment rule is gem-agent 97eb24f's (cmd/startup.go:716-755,
-// gem-agent ADR-0082 and ADR-0083), carried over as it is: a use with
+// gem-agent ADR-0082 and gem-agent ADR-0083), carried over as it is: a use with
 // nothing written rides the main model — its backend, model and thinking
 // dial — and the librarian rides whatever risk evaluation resolves to. A
 // use with anything written becomes a slot of its own, whose unwritten

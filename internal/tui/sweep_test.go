@@ -289,7 +289,7 @@ func TestRealRendererFlushesBeginWithCursorUp(t *testing.T) {
 		}
 		f, _ := w.Stats()
 		t.Fatalf("the renderer made %d recognisable flushes, want %d: its flushes no longer begin with a cursor-up, "+
-			"and the shrink sweep depends on that (ADR-0094). writes: %q", f, atLeast, term.all())
+			"and the shrink sweep depends on that (gem-agent ADR-0094). writes: %q", f, atLeast, term.all())
 	}
 
 	prog.Send(tea.WindowSizeMsg{Width: 100, Height: 30})

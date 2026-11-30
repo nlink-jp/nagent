@@ -44,7 +44,7 @@ func TestOnlyTheIngressesMakeTextInert(t *testing.T) {
 			}
 			if !ok {
 				t.Errorf("%s: imports internal/inert outside the ingresses — make text "+
-					"inert where it enters, not where it is shown (ADR-0093 §2)", fset.Position(imp.Pos()))
+					"inert where it enters, not where it is shown (gem-agent ADR-0093 §2)", fset.Position(imp.Pos()))
 			}
 		}
 	})
@@ -105,7 +105,7 @@ func TestThePlainStreamsAreMadeInertFirst(t *testing.T) {
 			found = true
 			if wired < 0 {
 				t.Errorf("%s: runREPL never calls inertStreams — the plain REPL and -p "+
-					"write outside text to a terminal as it came (ADR-0093 §3)", fset.Position(fn.Pos()))
+					"write outside text to a terminal as it came (gem-agent ADR-0093 §3)", fset.Position(fn.Pos()))
 			} else if firstUse >= 0 && firstUse < wired {
 				t.Errorf("%s: runREPL reads its streams at statement %d, before "+
 					"inertStreams at %d", fset.Position(fn.Pos()), firstUse, wired)

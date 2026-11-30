@@ -41,8 +41,8 @@ const (
 )
 
 // Size estimation for the bounds below and for a predicting profile's
-// trigger (from lagent 8c9ad65 internal/agent/compact.go, lagent
-// ADR-0033 §3): bytes per token measured over recorded sessions, 3.5 at
+// trigger (from lagent 8c9ad65 internal/agent/compact.go,
+// lagent ADR-0033 §3): bytes per token measured over recorded sessions, 3.5 at
 // the median and 2.25 at the 10th percentile. Three overcounts English a
 // little, which only compacts a little early.
 const (
@@ -434,8 +434,8 @@ func (a *Agent) estimateRequest() int {
 	return a.estimateFixed() + sizeTokens(a.history)
 }
 
-// projectedPrompt is the size of the request about to be sent (lagent
-// ADR-0033 §2): the server's count for the last measured request plus
+// projectedPrompt is the size of the request about to be sent
+// (lagent ADR-0033 §2): the server's count for the last measured request plus
 // the estimated change since. Without a measurement it is the estimate
 // alone.
 func (a *Agent) projectedPrompt() int {

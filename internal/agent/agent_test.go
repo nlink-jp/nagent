@@ -427,7 +427,7 @@ func TestToolResultsNonceWrapped(t *testing.T) {
 	// makes reuse sound). Stability is pinned by
 	// TestIsolationTagIsStableAcrossRoundsAndTurns.
 	if mb.systems[0] != mb.systems[1] {
-		t.Error("main-loop tag must be session-scoped (ADR-0018)")
+		t.Error("main-loop tag must be session-scoped (gem-agent ADR-0018)")
 	}
 }
 

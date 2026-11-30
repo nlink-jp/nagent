@@ -149,7 +149,7 @@ func TestSystemPromptSaysNothingAboutDiagrams(t *testing.T) {
 	sys := strings.ToLower(buildSystemPrompt("/proj", "/work", "", sessionDates{}))
 	for _, banned := range []string{"mermaid", "diagram", "ascii art", "box art"} {
 		if strings.Contains(sys, banned) {
-			t.Errorf("system prompt mentions %q — ADR-0063 keeps diagrams out of the prompt", banned)
+			t.Errorf("system prompt mentions %q — gem-agent ADR-0063 keeps diagrams out of the prompt", banned)
 		}
 	}
 }

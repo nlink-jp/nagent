@@ -76,7 +76,7 @@ func TestEverySpawnSiteAppliesTheChildEnvRule(t *testing.T) {
 			}
 			if !bodyNames(body, applies) {
 				t.Errorf("%s: this spawn site does not apply the child-environment rule — "+
-					"set cmd.Env from sandbox.ChildEnv (ADR-0087 §2). Every child this "+
+					"set cmd.Env from sandbox.ChildEnv (gem-agent ADR-0087 §2). Every child this "+
 					"runtime starts is covered, probes and one-shot helpers included",
 					fset.Position(n.Pos()))
 			}

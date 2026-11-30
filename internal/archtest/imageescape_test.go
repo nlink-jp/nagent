@@ -76,7 +76,7 @@ func TestOnlyTheViewLayerEmitsAnImageEscape(t *testing.T) {
 			if !strings.Contains(filepath.ToSlash(path), allowed+"/") {
 				t.Errorf("%s: termimg.Payload is called outside %s — an image escape "+
 					"written anywhere else bypasses the declared-row accounting "+
-					"(ADR-0089 §6)", fset.Position(call.Pos()), allowed)
+					"(gem-agent ADR-0089 §6)", fset.Position(call.Pos()), allowed)
 			}
 			return true
 		})
@@ -112,7 +112,7 @@ func TestTheImageSinkIsWiredInProduction(t *testing.T) {
 			if lit, ok := call.Args[0].(*ast.Ident); ok && lit.Name == "nil" {
 				t.Errorf("%s: the screen is wired with nil in production code — "+
 					"show_image would answer 'no screen' for ever and nothing "+
-					"else would notice (ADR-0091 §2)", fset.Position(call.Pos()))
+					"else would notice (gem-agent ADR-0091 §2)", fset.Position(call.Pos()))
 				return true
 			}
 			wired++
@@ -121,6 +121,6 @@ func TestTheImageSinkIsWiredInProduction(t *testing.T) {
 	})
 	if wired == 0 {
 		t.Fatal("no production call to SetShowImage — the model's route to the " +
-			"operator's screen is not connected (ADR-0091 §2)")
+			"operator's screen is not connected (gem-agent ADR-0091 §2)")
 	}
 }

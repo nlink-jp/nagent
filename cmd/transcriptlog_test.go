@@ -30,7 +30,7 @@ func TestNilLoggerMethodValuePanics(t *testing.T) {
 	var none *session.Logger
 	defer func() {
 		if recover() == nil {
-			t.Fatal("a nil *session.Logger's Log no longer panics — transcript.log's guard may be obsolete; revisit ADR-0124's note")
+			t.Fatal("a nil *session.Logger's Log no longer panics — transcript.log's guard may be obsolete; revisit gem-agent ADR-0124's note")
 		}
 	}()
 	_ = none.Log("persistent_changes", nil)

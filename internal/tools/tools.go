@@ -1907,7 +1907,7 @@ func ShellLane(args map[string]any) sandbox.Lane {
 // when the session has request_directory, so a model refused there has
 // a next step instead of ending in prose (design B-tools-11, B-agent-17;
 // from lagent 8c9ad65 internal/tools/tools.go:344, lagent ADR-0008 and
-// ADR-0046).
+// lagent ADR-0046).
 func (r *Registry) OutsideRootsRoute() string {
 	if _, ok := r.Get("request_directory"); !ok {
 		return ""

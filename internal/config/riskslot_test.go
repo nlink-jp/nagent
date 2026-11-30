@@ -91,8 +91,8 @@ func TestRiskSlotLoadsAndValidates(t *testing.T) {
 	}
 }
 
-// --model moves the main name, and an unset slot follows it (gem-agent
-// ADR-0082 §2): the tier keeps judging on the model the operator chose for
+// --model moves the main name, and an unset slot follows it
+// (gem-agent ADR-0082 §2): the tier keeps judging on the model the operator chose for
 // the run, without a second flag.
 func TestRiskModelFollowsModelOverride(t *testing.T) {
 	dir := t.TempDir()

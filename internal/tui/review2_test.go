@@ -71,7 +71,7 @@ func TestRunningViewShowsTheInputBox(t *testing.T) {
 	}
 	m.ta.SetValue("typed while running")
 	if !strings.Contains(m.View(), "typed while running") {
-		t.Error("text typed during a turn is not visible in the running view (ADR-0007 §1)")
+		t.Error("text typed during a turn is not visible in the running view (gem-agent ADR-0007 §1)")
 	}
 }
 

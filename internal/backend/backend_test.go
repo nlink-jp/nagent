@@ -47,8 +47,8 @@ func TestUnwrittenUsesRideMainAndLibrarianRidesRisk(t *testing.T) {
 	}
 }
 
-// TestAWrittenItemMakesASlotWithTheModelDefaultThinking pins gem-agent
-// ADR-0082 §2: a slot never inherits main's dial, and either key makes one.
+// TestAWrittenItemMakesASlotWithTheModelDefaultThinking pins
+// gem-agent ADR-0082 §2: a slot never inherits main's dial, and either key makes one.
 func TestAWrittenItemMakesASlotWithTheModelDefaultThinking(t *testing.T) {
 	for _, tc := range []struct {
 		name         string

@@ -96,7 +96,7 @@ func TestCountingTypedVersusAllowlist(t *testing.T) {
 	}
 }
 
-// Unsourced records (pre-ADR-0048 builds) read as allowlist — the
+// Unsourced records (pre-gem-agent ADR-0048 builds) read as allowlist — the
 // conservative direction.
 func TestUnsourcedRecordsAreNotTyped(t *testing.T) {
 	dir, proj := t.TempDir(), "/work/proj"

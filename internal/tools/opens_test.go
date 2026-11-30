@@ -35,11 +35,11 @@ var openCalls = map[string]bool{"Open": true, "OpenFile": true, "OpenRoot": true
 // opensThatCannotWait lists, by file and function, the opens that are
 // none of the shapes above, each with why it cannot wait.
 var opensThatCannotWait = map[string]string{
-	"tools.go:New":         "a session root: os.OpenRoot of the resolved project directory, once (ADR-0123 §4)",
-	"tools.go:AddDirs":     "a session root: os.OpenRoot of a directory the operator added, once (ADR-0123 §4)",
-	"tools.go:UseWorkDir":  "a session root: os.OpenRoot of the session's work directory, once (ADR-0123 §4)",
+	"tools.go:New":         "a session root: os.OpenRoot of the resolved project directory, once (gem-agent ADR-0123 §4)",
+	"tools.go:AddDirs":     "a session root: os.OpenRoot of a directory the operator added, once (gem-agent ADR-0123 §4)",
+	"tools.go:UseWorkDir":  "a session root: os.OpenRoot of the session's work directory, once (gem-agent ADR-0123 §4)",
 	"tools.go:readDirOf":   "opens \".\" of a directory already held as a root: the directory itself",
-	"tools.go:openDirRoot": "OpenRoot of name+\"/.\": resolved as a directory, anything else refused at once (ADR-0125 §1)",
+	"tools.go:openDirRoot": "OpenRoot of name+\"/.\": resolved as a directory, anything else refused at once (gem-agent ADR-0125 §1)",
 }
 
 func TestFileToolOpensDoNotWait(t *testing.T) {

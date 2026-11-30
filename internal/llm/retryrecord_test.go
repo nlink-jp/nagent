@@ -181,7 +181,7 @@ func TestSlotRetryReachesTheSameRecorderUnderItsOwnModel(t *testing.T) {
 		t.Fatalf("recorder got %+v, want one 429 event for model judge", got)
 	}
 	if n := seen.Load(); n != 0 {
-		t.Errorf("the slot's stream sent %d events to the main observer — a side call has no audience (ADR-0033 §3)", n)
+		t.Errorf("the slot's stream sent %d events to the main observer — a side call has no audience (gem-agent ADR-0033 §3)", n)
 	}
 }
 

@@ -492,7 +492,7 @@ func ladderStep(n int) string {
 }
 
 // runTurn runs fn under a SIGINT-cancellable context with no ladder:
-// extra presses do nothing, which is the pre-ADR-0065 behaviour the
+// extra presses do nothing, which is the pre-gem-agent ADR-0065 behaviour the
 // tests pin.
 func runTurn(parent context.Context, fn func(ctx context.Context) error) error {
 	return runTurnWith(parent, nil, fn)
