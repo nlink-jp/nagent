@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nlink-jp/nagent/internal/pathid"
 )
 
 func TestResolvePlace(t *testing.T) {
@@ -420,5 +422,43 @@ func TestPlaceSpellingsFollowsChainsAndLoops(t *testing.T) {
 	got = PlaceSpellings("real/x")
 	if len(got) != 1 || got[0] != filepath.Join(real, "x") {
 		t.Errorf("PlaceSpellings(relative) = %v", got)
+	}
+}
+
+// `..` is applied where the walk physically is, never lexically: with
+// a -> d/e, `a/../x` is d/x, not x beside a (automated review of
+// b7da7ee). The answer is checked against the kernel's own resolution.
+func TestPlaceSpellingsResolvesDotDotPhysically(t *testing.T) {
+	dir, err := ResolveWriteDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "d/e"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "d/x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("d/e", filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	// a link whose target itself climbs: b -> a/../x  (= d/x)
+	if err := os.Symlink("a/../x", filepath.Join(dir, "b")); err != nil {
+		t.Fatal(err)
+	}
+	for _, place := range []string{dir + "/a/../x", dir + "/b"} {
+		got := PlaceSpellings(place)
+		f, err := os.Open(place)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kernel, err := DescriptorPath(f)
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if last := got[len(got)-1]; !pathid.Same(last, kernel) {
+			t.Errorf("PlaceSpellings(%s) ends at %s; the kernel opens %s", place, last, kernel)
+		}
 	}
 }

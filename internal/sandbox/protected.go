@@ -70,18 +70,20 @@ func PlaceSpellings(place string) []string {
 	if place == "" {
 		return nil
 	}
-	p := filepath.Clean(place)
+	// Never cleaned lexically: `a/../b` where a is a link is not b's
+	// sibling of a but the parent of a's target, as the kernel walks it
+	// (automated review of b7da7ee). The walk applies each `..` to the
+	// physical path it has reached.
+	p := place
 	if !filepath.IsAbs(p) {
 		// A relative --config: the place is where this process finds it.
-		a, err := filepath.Abs(p)
+		wd, err := filepath.Abs(".")
 		if err != nil {
-			return []string{p}
+			return []string{filepath.Clean(p)}
 		}
-		p = a
+		p = wd + string(filepath.Separator) + p
 	}
-	split := func(s string) []string {
-		return strings.Split(strings.TrimPrefix(filepath.Clean(s), string(filepath.Separator)), string(filepath.Separator))
-	}
+	split := func(s string) []string { return strings.Split(s, string(filepath.Separator)) }
 	var out []string
 	cur := string(filepath.Separator)
 	rest := split(p)
@@ -120,11 +122,12 @@ func PlaceSpellings(place string) []string {
 			cur = filepath.Join(append([]string{next}, rest...)...)
 			break
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(cur, target)
+		// A relative target continues from the link's directory, cur; an
+		// absolute one from the root.
+		if filepath.IsAbs(target) {
+			cur = string(filepath.Separator)
 		}
 		rest = append(split(target), rest...)
-		cur = string(filepath.Separator)
 	}
 	out = append(out, ResolvePlace(cur))
 	var uniq []string
