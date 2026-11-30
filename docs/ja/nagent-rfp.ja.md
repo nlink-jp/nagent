@@ -206,7 +206,7 @@ ADR-025 により、nagent の作業は他のリポジトリを変えない。�
 |---|---|---|
 | Vertex AI の Gemini | `roles/aiplatform.user` | Vertex のプロファイルを使うとき |
 | 監査ログを Cloud Logging へ送る | `roles/logging.logWriter` | 有効にしたときだけ |
-| 添付を GCS で中継する | バケットへのオブジェクトの書き込みと読み取り（ロールは設計で確定する） | `[gcp] bucket` を設定したときだけ |
+| 添付を GCS で中継する | バケットに `roles/storage.objectCreator` と `roles/storage.objectViewer`（nagent が使うのは `storage.objects.create` と `storage.objects.get`）。プロジェクトに `roles/serviceusage.serviceUsageConsumer`（ストレージの呼び出しが、設定のプロジェクトを課金先に名指すため）。オブジェクトは Vertex が自分のサービスエージェントで読み、同じプロジェクトのバケットなら追加の権限は要らない（2026-11-30 に実測。別のプロジェクトのバケットは測っていない） | `[backend.<name>].bucket` を設定したときだけ |
 | OpenAI 互換のサーバ | なし（必要ならサーバの API キー） | ローカルのプロファイルを使うとき |
 | MCP サーバ | 各サーバの資格情報。nagent は持たない | — |
 

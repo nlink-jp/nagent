@@ -82,6 +82,21 @@ Uploads run under the turn's context, so Ctrl+C reaches them.
 Verified live: an inline voice memo transcribed exactly, and a
 bucket-routed video answered from both its audio track and its frames.
 
+**The roles.** The upload checks whether the object exists
+(`storage.objects.get`) and then writes it (`storage.objects.create`); it
+never deletes or overwrites. On the bucket, `roles/storage.objectCreator`
+and `roles/storage.objectViewer` give exactly these. On the project, the
+identity also needs `roles/serviceusage.serviceUsageConsumer`: the storage
+client names the configured project as the quota project, and without the
+role the upload is refused with `serviceusage.services.use`. Vertex reads
+the `gs://` object with its own service agent, not with the caller's
+credentials: a caller with no access to the bucket still had its object
+read. For a bucket in the same project that needs nothing more. Measured on
+2026-11-30 with a service account that held `roles/aiplatform.user` and
+these three and nothing else, removing each in turn: without
+`objectViewer` the existence check is refused, without `objectCreator` the
+write is. A bucket in another project was not measured.
+
 One retention consequence: a transcript that references a `gs://`
 object replays it on every turn. If your lifecycle rule deletes the
 object, the turn error says so and names the way out (`/clear`, or

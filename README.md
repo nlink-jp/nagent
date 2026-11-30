@@ -10,6 +10,8 @@ A `[backend.<name>]` profile in `~/.config/nagent/config.toml` names a server: `
 
 On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP servers can stand in), a PDF, audio or video cannot be given to the model, and a context window the server does not report is left unknown.
 
+**Audio and video through a GCS bucket.** With `bucket` set in a vertex profile, the identity nagent runs as needs, on the bucket, `roles/storage.objectCreator` and `roles/storage.objectViewer` (it creates an object and checks whether one exists; it never deletes or overwrites), and on the project `roles/serviceusage.serviceUsageConsumer` beside `roles/aiplatform.user`, because the storage calls name the configured project for quota. Vertex reads the object with its own service agent, which needs nothing more when the bucket is in the same project. Measured with a service account holding only these roles; a bucket in another project was not measured.
+
 **An API key in the config file is readable from the read lane.** The configuration directory stays readable to sandboxed read-lane commands, so a `[backend.<name>].api_key` written there can be read with `cat`. Pass a secret key with `NAGENT_API_KEY` instead: nagent reads it and never hands it to a child process.
 
 ## Coming from gem-agent or lagent

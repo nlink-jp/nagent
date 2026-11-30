@@ -850,7 +850,8 @@ absolute path or a path that starts with `~`. The old formats (`.doc`, `.xls`,
   placed in the bucket and only its location is given to the model. This suits
   large files, and going back and forth about the same file many times.
   nagent does not delete the files it places in the bucket. Set the bucket
-  itself to delete old files (a lifecycle rule).
+  itself to delete old files (a lifecycle rule). The roles this needs are in
+  the [attachments reference](reference/attachments.md).
 
 ### 5.5 Show the output of a command
 

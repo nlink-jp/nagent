@@ -206,7 +206,7 @@ Under ADR-025, nagent's work changes no other repository. The following go ahead
 |---|---|---|
 | Gemini on Vertex AI | `roles/aiplatform.user` | a Vertex profile is used |
 | Audit logs to Cloud Logging | `roles/logging.logWriter` | only when enabled |
-| Relaying attachments through GCS | writing and reading objects in the bucket (the role is fixed in the design) | only when `[gcp] bucket` is set |
+| Relaying attachments through GCS | on the bucket: `roles/storage.objectCreator` and `roles/storage.objectViewer` (nagent uses `storage.objects.create` and `storage.objects.get`); on the project: `roles/serviceusage.serviceUsageConsumer`, since the storage calls name the configured project for quota. Vertex reads the object with its own service agent, which needs nothing more for a bucket in the same project (measured 2026-11-30; a bucket in another project was not measured) | only when `[backend.<name>].bucket` is set |
 | OpenAI-compatible servers | none (the server's API key if it needs one) | a local profile is used |
 | MCP servers | each server's own credentials, which nagent does not hold | — |
 

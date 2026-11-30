@@ -10,6 +10,8 @@ macOS で動くエージェントランタイム。Vertex AI Gemini と、OpenAI
 
 kind=openai のプロファイルでは、`web_search` と `web_fetch` は登録しない（MCP サーバで補える）。PDF・音声・動画はモデルに渡せない。サーバが文脈の窓を答えなければ、窓は不明のままにする。
 
+**音声と動画を GCS のバケットで中継するとき。** vertex のプロファイルに `bucket` を書いたら、nagent を動かす資格情報に、バケットへの `roles/storage.objectCreator` と `roles/storage.objectViewer`（オブジェクトを作り、あるかを確かめる。消すことも上書きすることもしない）、プロジェクトへの `roles/serviceusage.serviceUsageConsumer` を、`roles/aiplatform.user` と並べて付ける。ストレージの呼び出しが、設定のプロジェクトを課金先に名指すためである。オブジェクトは Vertex が自分のサービスエージェントで読むので、同じプロジェクトのバケットなら追加は要らない。これらのロールだけを持つサービスアカウントで実測した。別のプロジェクトのバケットは測っていない。
+
 **設定ファイルに書いた API キーは、read レーンから読める。** 設定のディレクトリは、サンドボックスの read レーンのコマンドから読めるままなので、そこに書いた `[backend.<name>].api_key` は `cat` で読める。秘密にしたいキーは `NAGENT_API_KEY` で渡すこと。nagent はこれを読むが、子プロセスには渡さない。
 
 ## gem-agent か lagent から移る

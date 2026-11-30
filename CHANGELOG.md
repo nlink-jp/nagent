@@ -91,6 +91,11 @@ All notable changes to this project are documented here. The format follows
   first's. `nagent import --project` copies a project's `.gem-agent.toml`
   or `.lagent.toml` to `.nagent.toml`, and the start names such a file
   when `.nagent.toml` is missing (design §4).
+- The README, the attachments reference and the RFP name the roles the GCS
+  relay of audio and video needs, measured with a service account holding
+  only them: `roles/storage.objectCreator` and `roles/storage.objectViewer`
+  on the bucket, `roles/serviceusage.serviceUsageConsumer` on the project.
+  Vertex reads the object with its own service agent.
 
 ### Security
 
