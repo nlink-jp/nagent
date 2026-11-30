@@ -59,3 +59,13 @@ Docs: the manual's "they write only `project` and `add_dirs`" said too much (the
 The points on tests (no test for A2's stop at the end, the orphan test passing under the old rule, a test relying on a fixed wait, the child's side of `child.json`, initialising under the lock) were filled too. The outdated design text (§11.4, §11.5, §10.10) was fixed, and §11.17 sums up what changed.
 
 Verification ends with the second pass (a third needs the maintainer's consent).
+
+## The v0.3.1 fix (the review gate)
+
+After v0.3.0 was released, an automated security review found that an entry failed under review because its runbook vanished went back to the queue on `ledger retry` and ran without passing review. It was fixed (d95f061), and the fix diff had one independent pass: nothing high or medium, three low findings, all fixed.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| D1 | Low | Retry chooses where the entry goes from a copy read outside the lock (harmless: the check before a start stops it) | Fixed. Decided from the entry reread under the lock. The race cannot be made in a test; checked by the code's shape |
+| D2 | Low | Design §11.10's table lacks queued → review, review → failed and queued → failed | Fixed |
+| D3 | Low | No test retries an approved entry, an entry whose approval was cleared, or retries from the command | Added |

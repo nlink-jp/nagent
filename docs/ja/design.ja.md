@@ -721,8 +721,8 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 
 | 状態 | 意味 | 次 |
 |---|---|---|
-| `review`（審査中） | 発見から入った。評価を待つ | 評価器がすべて承認 → `queued`、1 つでも拒否 → `rejected`、操作者の取り消し → `stopped` |
-| `queued`（待ち） | 実行を待つ | 子を起こす → `running`、取り消し → `stopped` |
+| `review`（審査中） | 発見から入った。評価を待つ | 評価器がすべて承認 → `queued`、1 つでも拒否 → `rejected`、操作者の取り消し → `stopped`、手順書が消えた → `failed` |
+| `queued`（待ち） | 実行を待つ | 子を起こす → `running`、取り消し → `stopped`、手順書が変わった・審査を通っていない → `review`、手順書が消えた → `failed` |
 | `running`（実行中） | 子プロセスが動いている | `done`、`failed`、取り消し → `stopped` |
 | `done`（完了） | `report_result` が `done` | 終わり |
 | `failed`（失敗） | 理由つき。試行が残っていれば `queued` に戻す | `queued`（自動、または `retry`。審査を通っていなければ `review`）／終わり |

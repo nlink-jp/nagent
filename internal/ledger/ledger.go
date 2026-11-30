@@ -564,18 +564,31 @@ func (s *Store) Cancel(id string) (Entry, error) {
 // review if it never did — a discovered task failed before review (its
 // runbook was removed) must not reach the queue by a retry.
 func (s *Store) Retry(id string) (Entry, error) {
-	e, err := s.Get(id)
+	if !ValidID(id) {
+		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+	}
+	unlock, err := s.lock()
 	if err != nil {
-		return e, err
+		return Entry{}, err
+	}
+	defer unlock()
+	// Decided from the entry as read under the lock, not a copy read
+	// before it: another writer may have moved it in between (D1).
+	e, err := s.read(id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if e.State != Failed {
+		return e, fmt.Errorf("%w: %s is %s", ErrState, id, e.State)
 	}
 	to := Queued
 	if !e.Reviewed() {
 		to = Review
 	}
-	return s.Move(id, []string{Failed}, to, ReasonRetry, func(e *Entry) {
-		e.MaxAttempts = e.Attempts + 1
-		e.Finished = time.Time{}
-	})
+	e.MaxAttempts = e.Attempts + 1
+	e.Finished = time.Time{}
+	s.transition(&e, to, ReasonRetry)
+	return e, s.write(e)
 }
 
 // Reviewed reports whether the entry may run without review: a time

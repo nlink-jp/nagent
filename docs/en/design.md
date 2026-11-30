@@ -721,8 +721,8 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 
 | State | Meaning | Next |
 |---|---|---|
-| `review` | came from a discovery; waiting for evaluation | every evaluator approves → `queued`; any rejects → `rejected`; the operator cancels → `stopped` |
-| `queued` | waiting to run | a child starts → `running`; cancel → `stopped` |
+| `review` | came from a discovery; waiting for evaluation | every evaluator approves → `queued`; any rejects → `rejected`; the operator cancels → `stopped`; runbook gone → `failed` |
+| `queued` | waiting to run | a child starts → `running`; cancel → `stopped`; runbook changed, or never reviewed → `review`; runbook gone → `failed` |
 | `running` | a child is running | `done`, `failed`; cancel → `stopped` |
 | `done` | `report_result` said `done` | end |
 | `failed` | with a reason; back to `queued` while attempts remain | `queued` (automatic, or `retry`; `review` if it never passed review) / end |

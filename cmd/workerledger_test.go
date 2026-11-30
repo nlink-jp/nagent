@@ -92,6 +92,12 @@ func TestLedgerCommands(t *testing.T) {
 	if out, err := runCmd(t, "worker", "ledger", "retry", f.ID); err != nil || !strings.Contains(out, "queued (attempt 2 of 2)") {
 		t.Fatalf("%v\n%s", err, out)
 	}
+	// A task that never passed review goes back to review on retry.
+	n, _ := s.Add(ledger.New{Runbook: "label", Key: "n", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	_, _ = s.Move(n.ID, []string{ledger.Review}, ledger.Failed, ledger.ReasonRunbookMissing, func(e *ledger.Entry) { e.MaxAttempts = e.Attempts })
+	if out, err := runCmd(t, "worker", "ledger", "retry", n.ID); err != nil || !strings.Contains(out, "is review") {
+		t.Fatalf("%v\n%s", err, out)
+	}
 	if _, err := runCmd(t, "worker", "ledger", "show", "../x"); err == nil {
 		t.Fatal("a path was taken for an id")
 	}
