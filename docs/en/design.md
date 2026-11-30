@@ -564,3 +564,211 @@ After the pre-release independent pass ([record](work/verification-phase3-step1-
 - **`status`**: only the running worker's heartbeat is shown as current; an earlier process's is shown only as the version that last ran. When launchd cannot be asked, it says so instead of taking the worker as not registered.
 - **`preflight`** (§10.7): typed by hand it also runs as launchd's one-shot job (listed from a terminal, the answer would be the terminal's). The job and its plist are always removed, on an interrupt or an error too. A directory where "Don't Allow" was pressed gets the way back.
 - **`install`**: checks the config by loading it without `NAGENT_*` and `GOOGLE_CLOUD_*`, as the worker will. Reading the login shell is bounded so that something it leaves running cannot hang it.
+
+## 11. Phase 3 step 2 supplement: the runbook set and the ledger
+
+> Status: draft (2026-11-30), not yet approved; one independent pass to follow. The decisions to ask are Q1–Q6. Every claim says whether it was measured, documented or inferred; what was confirmed by reading the code says "confirmed in the code".
+
+### 11.1 What this step builds and does not build
+
+- **Builds**:
+  - Loading the runbook set and checking each runbook's head declaration (a set with a missing or contradictory declaration starts no child at all).
+  - The ledger (tasks with their state, attempts and reasons) and the operator's way to see and move it (`nagent worker ledger`).
+  - Starting and cleaning up the discovery, idle and task children (the replacement of step 1's `Dispatcher`).
+  - The state triggers (when idle, and when the ledger has queued work; decision P4).
+  - What step 1 left for this step: `caffeinate` started with each child, the per-run cap counted in awake time (decision P3), the children registry (`worker/children`) and its cleanup at start, adding the runbook set and the projects to preflight, and checking TCC attribution along the child chain.
+  - This step's telemetry events.
+- **Does not build** (step 3 and later): the model evaluators (the multi-view intake evaluation is step 3); counting budget use, the cutoff and notification (step 4). This step checks only that a budget is declared and well formed.
+- **Only the evaluator interface is built** (§9). Until step 3 brings its evaluators, there is one evaluator: the operator (Q2).
+
+### 11.2 Where the runbook set lives and its shape
+
+- Its location is `[worker].runbooks` in the config (a directory path, `~` resolved; RFP §2 Configuration). Without it, the worker keeps running but starts no child, and says "no runbook set" in the heartbeat and `status` (Q6).
+- The directory holds:
+  - `set.toml`: the declaration for the whole set — the daily budget (§11.6). Step 3's extra views and step 4's notification go here too.
+  - `*.md`: one file per runbook. The name without the extension is the runbook's name; only lowercase letters, digits and `-` are accepted.
+  - Any other file and every subdirectory is not read (`status` shows only how many were skipped).
+- **Bounds**: at most 64 runbooks, 64 KiB each; `set.toml` at most 16 KiB. Past a bound the whole set is invalid (reading part of it would run with part of the declarations missing).
+- **Against tampering**: a runbook is the only instruction a task child gets, so it must sit where neither a child nor anyone else can rewrite it.
+  - The directory, `set.toml` and each runbook are owned by the user and not writable by group or others (`mode & 022 == 0`). Runbooks are opened without following links (`O_NOFOLLOW`) and refused unless they are regular files.
+  - The runbook set's directory lies inside no runbook's writable directories (`project`, `add_dirs`), compared through pathid. Inside one, a task could rewrite its own instructions.
+  - What remains: MCP servers run outside the sandbox, so a runbook that allows an MCP tool that writes files could rewrite them that way. The README's guide to the permissions each runbook needs (RFP §5) says not to give an MCP server credentials that can write the runbook set.
+- **When it is read**: at the worker's start and on `nagent worker reload` (`SIGHUP`) only. The worker keeps what it read (the body and its hash) and gives the child that copy (§11.5); a runbook rewritten during a run does not affect that run. A reload that finds the set invalid keeps the previous set running and says so.
+
+### 11.3 The runbook's head declaration
+
+The head is TOML between `+++` lines, and what follows is the body (the instructions; Q1). The TOML is read strictly with the organization's `nlink-jp/toml`; an unknown key is an error.
+
+```toml
++++
+kind = "task"                 # discovery | idle | task
+description = "Label one GitHub issue"
+project = "~/works/example"   # the child's working directory (the project)
+add_dirs = []                 # like --add-dir (optional)
+read_dirs = []                # like --read-dir (optional)
+tools = ["read_file", "list_tree", "mcp__github__issue_read"]
+
+[trigger]                     # what may be written depends on kind (table below)
+cron = "*/30 * * * *"         # or every = "6h"; not for task (it comes from the ledger)
+catch_up = true               # the one catch-up after a miss (decision P2; default true)
+
+[limits]                      # the stop conditions; the runtime enforces them
+max_turns = 30                # default [agent].max_turns
+max_awake = "20m"             # the per-run cap in awake time (decision P3); required
+max_attempts = 2              # task only: total attempts when it fails; default 1
+
+[budget]                      # required; counting and the cutoff are step 4
+tokens_per_run = 200000
+
+[done]                        # the completion criteria (task only; see 11.7)
+criteria = "Done once the label is set and a one-line comment gives the reason"
++++
+(the body starts here: the procedure, given to the child as instructions)
+```
+
+| kind | started by | triggers it may write | ceiling | may report discoveries |
+|---|---|---|---|---|
+| `discovery` | time | `cron` or `every` (exactly one, required) | read-only (`--read-only`) | yes (only into the tasks in `feeds`) |
+| `idle` | becoming idle | `idle_after` (required, e.g. `"15m"`) | writable | no |
+| `task` | queued work in the ledger; with `cron` or `every`, also puts a body-only entry into the ledger at that time | none, or `cron` / `every` | writable | no |
+
+- A `discovery` runbook must have `feeds = ["<task name>", …]`. A discovered task can go only into a task runbook listed there; if a discovery could choose its runbook, ingested text could choose the most powerful one. A name the set does not have makes the set invalid. `max_tasks` (how many one discovery run may report; default 20, at most 100) may also be written.
+- **Checks** (any hit makes the whole set invalid, naming the runbook and the key):
+  - A required key is missing (`kind`, `description`, `tools`, `[limits].max_awake`, `[budget]`, the kind's trigger, `feeds` for `discovery`).
+  - A value is out of range (`max_awake` 1 minute to 4 hours, `max_attempts` 1 to 5, `max_turns` positive, `tokens_per_run` positive, `every` at least 1 minute, a cron that step 1's `ParseCron` accepts).
+  - A `tools` name is neither a built-in tool's name, `mcp__<server>__<function>`, nor `mcp__<server>__*` (all of that server's). A bare `*` or an empty list is an error, and so is a misspelt built-in (the reasoning of gem-agent ADR-0037). An MCP name is checked for its shape only, since what a server offers is known only once it starts (§11.5 records what was missing).
+  - `project`, `add_dirs` and `read_dirs` exist, are directories, and are not the home directory itself or `/` (the checks `--add-dir` makes today).
+  - The tampering checks of §11.2.
+- The runbook's name is the name of its step 1 schedule (the key in `worker/schedule.json`).
+
+### 11.4 Enforcing the declared tools (revises design §9)
+
+- **This revises §9's "the tools a runbook allows go into the same policy layer as `--allow`"** (Q5). Confirmed in the code: `--allow` enters the approval policy as `never` (do not ask), and a call to that tool does not go through the approval ladder (`gated` in `internal/agent/agent.go`; only a call that hits the floor still asks). That breaks RFP §2's "every call during a run is evaluated one by one by the approval ladder".
+- Instead, the declaration becomes **the child's tool set itself**:
+  - Built-in tools: everything not declared is removed from the child's registry (`Registry.Remove`). It appears neither in the declarations given to the model nor in call dispatch; calling an undeclared name gets "no such tool".
+  - MCP: a server none of whose names is declared is not started (a per-server exclusion, effective at the same two points as gem-agent ADR-0077's `mcpfilter`: the declarations to the model and call dispatch). A server that is named is started, and its undeclared functions are removed.
+  - The tool librarian picks from the registry, so a removed tool cannot be picked (confirmed in the code: the librarian's catalogue reads the registry).
+  - Under `[mcp].on_request` (gem-agent ADR-0083: MCP tools shown on request), the declared tools are shown from the start. Today's `-p` shows the names given to `--allow` from the start (confirmed in the code: `newMCPAdvertiser` receives `--allow`); a child that does not use `--allow` passes the declaration instead. The declaration is already narrow, so there is nothing to gain by hiding it.
+- Approval: every call is evaluated one by one by the `--auto` ladder (the rule tier and the model tier), and one that escalates is denied because nobody is there (gem-agent ADR-0053). `--allow` is not used. The model tier sees the `-p` text (the runbook's body) as the instruction, so it judges against the runbook's intent (gem-agent ADR-0038/0054).
+- Tools that wait for a person, such as `ask_user` and `request_directory`, cannot be used in a child even if declared (an error at load).
+- A declared tool missing after start (an MCP server that did not start, a function it does not offer) is recorded, as a count of names, in the run's record and `run.end`. Fewer tools than declared narrows the run's power, so the run is not stopped.
+
+### 11.5 Starting a child
+
+- **The form**: a child is started with the hidden subcommand `nagent worker exec --spec <file>`. It calls the same path as `-p` (the same startup, sandbox, approval ladder, unattended-deny gate, and piped stdin wrapped as data) through an options struct. The "narrow the tool set" and "report discoveries" options are not added to `-p`'s public flags, so that an interface only the worker uses does not grow the operator's surface. Design §9's "use the `-p` path" is kept in this form.
+- **Where a run's records live**: `worker/runs/<run-id>/` (0700). `run-id` is a time and a random part (for example `20261130T101500Z-1a2b3c4d`).
+  - `spec.json` (0600): written by the worker — the runbook's name, kind, a copy of its body and its hash, the tools, the project, `add_dirs`, `read_dirs`, `max_turns`, the ledger entry's id, and where to write the result. The child accepts only a spec owned by the user, mode 0600, under `worker/runs/`.
+  - `stdout` and `stderr`: the child's output (at most 1 MiB and 256 KiB; what is past the cap is only counted).
+  - `result.json`: the result the child writes (§11.7). `tasks.jsonl`: what a discovery reported (§11.8).
+- **What is passed**: the runbook's body as the `-p` text (the instruction), and the ingested task text on stdin (wrapped as data with a nonce; gem-agent ADR-0055). The working directory is `project`. The environment is the worker's (the plist's allowlist), passed under the `sandbox.ChildEnv` rule (§10.6). The ceiling is read-only for `discovery` and writable otherwise. `--auto` always.
+- **A new process per task**: each task runs in a new child process. Neither `-c` nor `--resume` is passed, and no earlier task's session is continued (RFP §2).
+- **How many at once**: one child at a time across the whole set (Q4). When the slot frees, the order is: a `discovery` or time-started `task` that fired and waited → queued ledger entries (oldest ingest first) → `idle`. At most one waiting fire per runbook; more are recorded as `trigger.missed` (reason `previous_running`), as step 1 decided.
+- **Process handling** (building what §10.5 decided):
+  - The child gets its own process group (`Setpgid`). Stopping sends `SIGTERM` to the group, then `SIGKILL` after a set time.
+  - `/usr/bin/caffeinate -i -w <child pid>` is started with the child.
+  - Each start writes the pids, start times and `run-id` of the child and its `caffeinate` to `worker/children` (temporary file and rename), removed when they end. At start, the worker checks each leftover's start time (`ps -o lstart=`, `LC_ALL=C`, `TZ=UTC`): if it matches, the group is stopped and the run marked `failed` (reason `worker_restarted`); if not, the pid was reused and nothing is done.
+- **The per-run cap**: past `max_awake` in awake time (Go's monotonic clock), `SIGTERM` to the group, `SIGKILL` after 10 seconds. The reason is `awake_cap`, and `status` and the ledger say it may have been waiting on a permission dialog (§10.7). Turns are stopped by the child at `max_turns` (reason `max_turns`).
+- **`stop`, `pause` and an upgrade**: as step 1's table says. `stop` stops the child (waiting up to 30 seconds) and ends. A stopped task becomes `failed` (reason `interrupted`) and goes back to `queued` if attempts remain. `pause` starts no new child and lets a running one finish.
+
+### 11.6 Declaring the budget (enforced in step 4)
+
+- `[budget].daily_tokens` in `set.toml` (the day's total, a positive integer) and each runbook's `[budget].tokens_per_run` are required. The unit is tokens (input, output, and side calls such as the ladder and summaries; Q3). A set where either is missing or not positive starts no child (RFP §2 "a runbook set without a budget does not start the worker", read as Q6 says).
+- Counting and the cutoff when the budget is passed are step 4. This step checks only that usage records are kept per child (found by `run-id`), so step 4 can count them.
+- Not chosen: a budget in money. nagent has no price table (confirmed in the code), local models have no price, and prices change. Converting to money belongs to a reader such as gem-usage-lens.
+
+### 11.7 The completion criteria and the result
+
+- Task and `idle` children get a result tool, `report_result` (`status` is `done` or `failed`; `summary` at most 2 KiB). It is present without being declared and can write only to the result path in `spec.json`. It changes no state, so it is not subject to approval (it works under the read-only ceiling too).
+- The runtime puts a fixed frame before the body: "when the completion criteria (`[done].criteria`) are met, call `report_result` with `done`; when you find they cannot be met, with `failed`". The criteria are part of the runbook (written by the operator), so they are passed as instructions.
+- The runtime enforces only what can be judged mechanically: ending without calling `report_result` is `failed` (reason `no_result`); a child that exits non-zero is `failed` (reason `exit_<code>`); the caps give `awake_cap` and `max_turns`. Whether the criteria were really met rests on the model's report (stated as a limit, not an inference).
+- `summary` is model output and can be steered by ingested text. The ledger keeps it as data, shown with terminal control characters removed (`inert`). It is not written to telemetry.
+
+### 11.8 What a discovery reports
+
+- A `discovery` child gets a tool to report a discovery, `submit_task` (present without being declared; it can write only to `tasks.jsonl`; it changes no state, so it works under the read-only ceiling). Its arguments:
+  - `runbook`: a task's name listed in `feeds`.
+  - `key`: the name that is unique at the source (for example the issue's URL), at most 256 bytes, used to find duplicates.
+  - `title`: at most 200 characters. `body`: at most 16 KiB. `source`: the source's name (at most 256 bytes).
+- Past the count (`max_tasks`), a runbook not in `feeds`, an oversized value, or text that is not UTF-8: the tool returns an error at once, and only the count is kept.
+- After the child ends, the worker reads `tasks.jsonl` (bounded) and puts each one into the ledger:
+  - Not if the ledger has an entry with the same runbook and `key` (`duplicate`). Entries are kept until their retention ends (§11.9), so duplicates are found only within that period.
+  - An entry starts in `review` (§11.10).
+  - Control characters are removed from `title`, `source` and `key` on ingest. `body` is kept as it is (it is passed as data).
+- If the discovery child fails, what it already wrote to `tasks.jsonl` is still ingested (each line stands alone).
+
+### 11.9 The ledger
+
+- Location: `worker/ledger/` in the state directory (0700), with a directory per entry, `worker/ledger/<id>/`.
+  - `entry.json` (0600): §9's fields (id, runbook name, discovery source, ingest time, state, attempts, evaluation-record reference, last reason), plus `key`, `title`, the list of `run_id`s, and the state history (time, from, to, reason; at most 100). Written by temporary file and rename.
+  - `body` (0600): the task's text.
+  - `eval.jsonl` (0600): the evaluation record. In this step, the operator's decisions (who, when, approved or rejected, reason); step 3 adds each evaluator's verdict and reason here.
+- **Writers**: both the worker and `nagent worker ledger` write, so each transition takes the `flock` of `worker/ledger/lock` (for a short section only). It works while the worker is not running.
+- **id**: the ingest time and a random part (the same shape as `run-id`), so ids sort by time.
+- **Bounds**: at most 1,000 entries not yet finished (`review`, `queued`, `running`). A discovery past that is not ingested and is counted as `dropped` (reason `ledger_full`).
+- **Retention**: finished entries (`done`, `rejected`, `stopped`, and `failed` with no attempts left) for 90 days, and run records in `worker/runs/` for 30 days; the worker removes them (values chosen by inference, to revisit with use).
+- Not chosen: one append-only log (JSONL) — knowing the state means rereading all of it, and growth needs a compaction scheme. SQLite needs a community driver or cgo (the organization does not use them).
+
+### 11.10 Ledger states and transitions
+
+| State | Meaning | Next |
+|---|---|---|
+| `review` | came from a discovery; waiting for evaluation | every evaluator approves → `queued`; any rejects → `rejected`; the operator cancels → `stopped` |
+| `queued` | waiting to run | a child starts → `running`; cancel → `stopped` |
+| `running` | a child is running | `done`, `failed`; cancel → `stopped` |
+| `done` | `report_result` said `done` | end |
+| `failed` | with a reason; back to `queued` while attempts remain | `queued` (automatic, or `retry`) / end |
+| `rejected` | rejected by evaluation | end |
+| `stopped` | cancelled by the operator | end |
+
+- A time-started `task` (a body-only entry) has no ingested text, so it starts in `queued` without `review`.
+- **Evaluation until step 3 (Q2)**: the only evaluator is the operator, and a `review` entry waits until the operator runs `nagent worker ledger approve <id>` or `reject <id>`. `status` shows how many await review. The evaluator interface (§9) is the same as step 3's, so step 3 only adds evaluators.
+- **When the worker dies**: an entry left `running` becomes `failed` (reason `worker_restarted`) in the cleanup at start (§11.5).
+
+### 11.11 State triggers
+
+- **Idle**: when no child is running and the ledger has nothing `queued`, continuously for `idle_after` in awake time (the monotonic clock), the `idle` runbook starts. Time asleep does not count. The count restarts when the `idle` run ends. Several `idle` runbooks run one at a time in name order.
+- **Ledger**: when something is `queued` and the child slot is free, the oldest one starts (the order in §11.5).
+- Neither starts anything while paused (recorded as `trigger.fired` with `outcome = paused`). Idle is a state, so it is not counted through a pause; it is counted again from `resume`.
+
+### 11.12 The controls (added)
+
+- `nagent worker runbooks`: loads and checks the runbook set and shows each runbook's name, kind, trigger, tools and next fire; when the set is invalid, says what is wrong (checkable without running the worker).
+- `nagent worker reload`: has the worker read the runbook set again (`SIGHUP`, addressed as in §10.3).
+- `nagent worker ledger`: the list (counts per state and the entries not finished). `ledger show <id>`: one entry in full (the body shown with control characters removed). `ledger approve <id>` and `ledger reject <id> [--reason <text>]`: `review` entries only. `ledger cancel <id>`: `review` and `queued` go to `stopped`; `running` has the worker stop the child, then goes to `stopped`. `ledger retry <id>`: a `failed` entry back to `queued` (with one more attempt).
+- `status` adds: where the runbook set is and whether it is valid, the ledger's counts per state, the running child (runbook, entry id, awake time and its cap), and the last discovery's result.
+- `preflight` adds the runbook set's directory and each runbook's `project`, `add_dirs` and `read_dirs` (§10.7).
+
+### 11.13 Telemetry (step 2's part)
+
+- `trigger.fired`: `kind` gains `discovery` and `state`; `state` carries `cause` (`idle`, `ledger`). The runbook's name is included.
+- `discovery.result`: the runbook's name, `run_id`, and counts (`reported`, `accepted`, `duplicate`, `dropped`).
+- `ledger.state`: the entry's id, the runbook's name, `from` and `to`, the reason code, and the attempt count.
+- `run.start` and `run.end`: one per child — the runbook's name, kind, `run_id`, the entry's id (for a task), the attempt count; `run.end` adds the result (`done`, `failed`) and reason code, the seconds awake, and how many declared tools were missing.
+- All are metadata only; the runbook's body, the task's text, `title` and `summary` are not written (RFP §2 Telemetry).
+
+### 11.14 What to measure at the start of implementation (ADR-023)
+
+- **M1** `caffeinate -i -w <pid>`: an assertion preventing idle sleep appears in `pmset -g assertions` and goes away when the child ends, on mains power and on battery (and in DarkWake as far as it can be measured).
+- **M2** TCC along the child chain: when the launchd worker → `nagent worker exec` → a read-lane shell reads a protected folder, which identifier the dialog and the answer attach to. **This leaves a TCC record for the `nagent` identifier that `tccutil` cannot remove (T4), so the user's consent comes first.**
+- **M3** How long a child on the `-p` path takes to end after `SIGTERM`, and whether its transcript and usage record are closed (the grounds for `stop`'s 30 seconds and `awake_cap`'s 10).
+- If a result disagrees with this design, the design is fixed and reported before implementation.
+
+### 11.15 Test design
+
+- **Loading runbooks**: each check of §11.3 (a missing required key, ranges, kind and trigger pairs, `feeds` names, tool spelling, permissions and links, the set inside a writable directory, size and count bounds, unknown keys). A set without a budget starts no child.
+- **Tool enforcement**: through the child's start path with a fake model, the declarations the model receives are exactly the runbook's `tools` plus `report_result` or `submit_task`. Calling an undeclared built-in or MCP function gets "no such tool". An MCP server that is not named does not start. Every call goes through the ladder (`--allow` is not used).
+- **A new process per task**: with a fake starter, two tasks run in separate processes (different pids and sessions), and the second gets none of the first's context. Ingested text arrives on stdin as data and never in the `-p` text.
+- **The ledger**: each row of the transition table, refusal of transitions not in it, duplicates, bounds, retention, concurrent operations under the `flock`, and the cleanup after the worker dies.
+- **Discovery**: `submit_task`'s bounds (count, sizes, names not in `feeds`, non-UTF-8), control characters, a body holding the nonce's closing tag, and ingesting what was written even when the child fails.
+- **State triggers**: with a fake monotonic clock, the idle judgement (time asleep not counted, recounted after `pause`), the ledger's order, the order when the slot frees, at most one waiting fire.
+- **Cleanup**: the cleanup at start from `worker/children` (nothing done when the start time differs), `awake_cap`, and `stop` stopping the child and giving `interrupted`.
+- **On the machine**: with a free local model (a paid model needs the call count and cost estimated and told first), under launchd: a time-started `task`, discovery → operator approval → task, idle, `awake_cap`, the cleanup after the worker is killed and restarted, and `pmset -g assertions`, cleaning up afterwards. M2 only after consent.
+
+### 11.16 Decisions to ask the user
+
+- **Q1 The head declaration's format**: TOML between `+++` lines (recommended: read by the organization's strict TOML, and nested tables such as `[limits]` are plain to write), or YAML between `---` lines as skills use (it would look like Claude Code's files, but today's hand-written reader cannot read nested lists, and a YAML library would be community-made).
+- **Q2 Intake until step 3**: hold discovered tasks in `review` and have the operator approve them (recommended: step 2 can be checked end to end on its own, and the evaluator interface is step 3's), or do not run `discovery` until step 3. Putting tasks into the ledger without review is against the RFP and is not offered.
+- **Q3 The budget's unit**: tokens (recommended: countable on both backends, and today's usage records suffice), or money (a price table would be needed, and local models count as zero).
+- **Q4 How many children at once**: one across the whole set (recommended: the budget, sleep, TCC dialogs and cleanup stay simple; a discovery and a task that coincide wait), or one per kind.
+- **Q5 Declared tools and approval**: the declaration only narrows the tool set and every call is evaluated by the ladder (recommended: keeps the RFP's "one by one"; revises §9), or keep §9 and put them in `--allow` (declared tools skip the ladder).
+- **Q6 Reading "a runbook set without a budget does not start the worker"**: the worker keeps running, starts no child, and says so in `status` (recommended: if it exited, launchd would keep restarting it, or with 0 it would stay down with `desired = running`; the same handling as step 1's missing binary), or the worker's start ends with an error.
