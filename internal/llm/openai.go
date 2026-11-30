@@ -604,7 +604,16 @@ func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string)) (
 	}
 	sc := bufio.NewScanner(bodyReader)
 	sc.Buffer(make([]byte, 0, 64<<10), 16<<20) // a whole write_file argument can ride one line
+	read := 0
 	for sc.Scan() {
+		// Every byte of the stream counts against the cap, before the
+		// line is folded: text, names, arguments and reasoning alike, and
+		// the lines and chunks that carry none of them (lagent d8fda5c).
+		// Counting only what is kept let a server streaming reasoning,
+		// or chunks opening ever-new empty tool-call indexes, run on.
+		if read += len(sc.Bytes()); read > responseCap {
+			return nil, consumed, fmt.Errorf("the server's response passed %d MiB without ending — stopped reading it", responseCap>>20)
+		}
 		line := sc.Text()
 		if !strings.HasPrefix(line, "data:") {
 			continue
@@ -622,12 +631,6 @@ func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string)) (
 		}
 		if acc.fold(ch, onText, o.thoughtSink()) {
 			consumed = true
-		}
-		if acc.size > responseCap {
-			// A server that never stops would grow the response until the
-			// operator stopped it: the server's output is untrusted, and
-			// no answer a turn can use is this large (pre-release review).
-			return nil, consumed, fmt.Errorf("the server's response passed %d MiB without ending — stopped reading it", responseCap>>20)
 		}
 	}
 	if err := sc.Err(); err != nil {
@@ -656,14 +659,16 @@ type accumulator struct {
 	byIdx  map[int]*partialCall
 	finish string
 	usage  *wireUsage
-	// size is the bytes of text and arguments held so far.
-	size int
 }
 
-// responseCap bounds what one response may hold — its text and every
-// tool call's arguments together. One line of the stream is already
-// capped at 16 MiB; this caps the lines summed.
-const responseCap = 64 << 20
+// responseCap bounds the stream one response is read from. One line is
+// already capped at 16 MiB; this caps the lines summed. A server that
+// never stops would otherwise grow the response until the operator
+// stopped it: its output is untrusted, and no answer a turn can use is
+// this large (pre-release review). It counts the stream, not what is
+// kept, so reasoning and chunks that add nothing are bounded too. A
+// variable so a test can lower it.
+var responseCap = 64 << 20
 
 type partialCall struct {
 	id   string
@@ -691,7 +696,6 @@ func (a *accumulator) fold(ch streamChunk, onText, onThought func(string)) bool 
 		if c.Delta.Content != "" {
 			content = true
 			a.text.WriteString(c.Delta.Content)
-			a.size += len(c.Delta.Content)
 			if onText != nil {
 				onText(c.Delta.Content)
 			}
@@ -711,7 +715,6 @@ func (a *accumulator) fold(ch streamChunk, onText, onThought func(string)) bool 
 				pc.name += d.Function.Name
 			}
 			pc.args.WriteString(d.Function.Arguments)
-			a.size += len(d.Function.Arguments) + len(d.Function.Name)
 		}
 	}
 	return content
