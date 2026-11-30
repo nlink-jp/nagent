@@ -128,6 +128,8 @@ internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps i
 internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set (set.toml + *.md
                    with a TOML head between +++ lines) and refuses the whole set on any fault;
                    tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root)
+internal/proctree/ the process table (sysctl kern.proc.all): descendants of a child, and kills
+                   checked against each process's start time (design §11.5, F4)
 internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per task; every
                    transition under ledger/lock rereads the entry and checks the table (F10);
                    cancel_requested, retry, count and age caps (Prune deletes by file name)
