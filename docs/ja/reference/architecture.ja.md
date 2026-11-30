@@ -44,7 +44,7 @@ gem-agent ADR-0078）、`internal/mcpfilter`（`[mcp] exclude`
 `internal/telemetry`（監査イベントのエクスポート）、`internal/hooks`（Claude Code の
 実測契約に沿う操作者フック — gem-agent ADR-0044/0069/0071）、`internal/workdir`（state ルート
 配下のセッション別作業ディレクトリ — gem-agent ADR-0058）、`internal/worker`（Phase 3 の常駐の監督役：
-自分で持つ予定、望む状態、操作の口、launchd への登録 — 詳細設計 §10、nagent ADR-0002）、`internal/runbook`（手順書セット：各手順書の TOML の先頭を検査し、1 つでも誤りがあればセット全体を断る — 詳細設計 §11）、`internal/importer`（`nagent import`:
+自分で持つ予定、望む状態、操作の口、launchd への登録 — 詳細設計 §10、nagent ADR-0002）、`internal/runbook`（手順書セット：各手順書の TOML の先頭を検査し、1 つでも誤りがあればセット全体を断る — 詳細設計 §11）、`internal/ledger`（台帳：1 件 1 ディレクトリ、移り変わりはロックの中で確かめる — 詳細設計 §11.9〜§11.10）、`internal/importer`（`nagent import`:
 gem-agent と lagent の設定の変換とファイルの複写。nagent の側のものは置き換えない — 詳細設計 §4）、`internal/trustpin`
 （エージェント向けファイルの内容ピンと永続ファイル snapshot — gem-agent ADR-0074）、
 `internal/bounded`（他の全パッケージが使う上限付き読取/列挙/取得の原始関数 —
