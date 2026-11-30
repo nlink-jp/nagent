@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // api_key_file (design §10.6, decision P5): read only from the user's
@@ -58,12 +60,12 @@ func TestAPIKeyFile(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(dotHome, ".config", "nagent"), 0o700)
 	_ = os.Symlink(filepath.Join(dotHome, "dotfiles", "keys"), filepath.Join(dotHome, ".config", "nagent", "keys"))
 	for _, c := range []struct{ extra, want string }{
-		{`api_key_file = "` + sshElsewhere + `"`, "readable by read-lane commands"},
-		{`api_key_file = "` + escape + `"`, "readable by read-lane commands"},
+		{`api_key_file = "` + sshElsewhere + `"`, "which read-lane commands can read"},
+		{`api_key_file = "` + escape + `"`, "which read-lane commands can read"},
 		{`api_key_file = "~/.config/nagent/keys/loose.key"`, "chmod 600"},
-		{`api_key_file = "~/notes/k.txt"`, "readable by read-lane commands"},
+		{`api_key_file = "~/notes/k.txt"`, "which read-lane commands can read"},
 		{`api_key_file = "~/.config/nagent/keys/empty.key"`, "is empty"},
-		{`api_key_file = "~/.config/nagent/keys/link.key"`, "readable by read-lane commands"},
+		{`api_key_file = "~/.config/nagent/keys/link.key"`, "which read-lane commands can read"},
 		{`api_key_file = "relative.key"`, "absolute path"},
 		{"api_key = \"sk\"\napi_key_file = \"~/.config/nagent/keys/local.key\"", "not both"},
 	} {
@@ -73,10 +75,35 @@ func TestAPIKeyFile(t *testing.T) {
 		}
 	}
 	t.Setenv("HOME", dotHome)
-	if _, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/k"`)), Overrides{}); err == nil || !strings.Contains(err.Error(), "not reached through a link") {
+	if _, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/k"`)), Overrides{}); err == nil || !strings.Contains(err.Error(), "which read-lane commands can read") {
 		t.Errorf("a keys directory linked into dotfiles was accepted: %v", err)
 	}
 	t.Setenv("HOME", home)
+	// A hard link from a readable place, and a FIFO (second review).
+	readable := filepath.Join(home, "notes", "hard.txt")
+	_ = os.WriteFile(readable, []byte("sk"), 0o600)
+	if err := os.Link(readable, filepath.Join(keys, "hard.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/hard.key"`)), Overrides{}); err == nil || !strings.Contains(err.Error(), "hard links") {
+		t.Errorf("a hard link was accepted: %v", err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(keys, "fifo.key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/fifo.key"`)), Overrides{})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("a FIFO: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a FIFO hung the config load")
+	}
 	vertex := "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\napi_key_file = \"~/.config/nagent/keys/local.key\"\n[model.main]\nname = \"m\"\n"
 	if _, err := LoadWithOverrides(writeCfg(t, vertex), Overrides{}); err == nil || !strings.Contains(err.Error(), "api_key_file does not apply") {
 		t.Errorf("a vertex profile took api_key_file: %v", err)

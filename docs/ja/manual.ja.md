@@ -2782,10 +2782,10 @@ worker は、`resume` するまで、次のログインのあとも止まった�
 - **OpenAI 互換のサーバのキー**：launchd の下には `NAGENT_API_KEY` がありません。
   キーを `~/.config/nagent/keys/` の下のファイルに置き、`chmod 600` にして、
   プロファイルの `api_key_file` で名指してください（[15.2](#152-backendname--接続先)）。
-  このディレクトリは、`read` レーンのコマンドから読めません。ファイルそのものを
-  そこに置いてください。そこから別の場所へのリンクや、keys ディレクトリ自体が
-  リンクになっているものは断ります。`read` レーンが本当のファイルを読めてしまう
-  からです。
+  このディレクトリは、`read` レーンのコマンドから読めません。本当のファイルを
+  そこに置いてください。`read` レーンが読める場所に行き着くリンク（たとえば
+  keys ディレクトリがドットファイルの置き場所へのリンクになっているもの）は断り、
+  別の名前を持つファイル（ハードリンク）も断ります。
 - **nagent そのものが無くなったとき**（`nagent worker uninstall` の前に
   `brew uninstall nagent` した）：launchd は、無いプログラムを起動しようとし
   続けます。手で外してください。
@@ -2805,7 +2805,7 @@ rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
   そう言います。システム設定の「プライバシーとセキュリティ」→「ファイルと
   フォルダ」に nagent が出ていれば、そこで許可してから `nagent worker preflight`
   を打ってください。出ていなければ、`tccutil reset SystemPolicyDocumentsFolder`
-  （または `…DesktopFolder`・`…DownloadsFolder`）で、そのフォルダについての
+  （または `…DesktopFolder`・`…DownloadsFolder`、外付けの装置なら `…RemovableVolumes`）で、そのフォルダについての
   すべてのアプリの答えが消え、次の preflight でもう一度尋ねられます。
 - 許可の確認に答えた内容は、`uninstall` のあとも macOS に残ります。macOS には、
   1 つのプログラムの分だけを消すコマンドがありません。

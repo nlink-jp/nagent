@@ -105,11 +105,21 @@ func (r *Runner) Run(ctx context.Context) int {
 		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
 		st = &State{}
 	}
-	sched := &Scheduler{Schedules: r.Schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
+	// A schedule the scheduler cannot keep is left out and named, not
+	// skipped in silence (second review).
+	var schedules []Schedule
+	for _, sc := range r.Schedules {
+		if err := sc.Validate(); err != nil {
+			notices = append(notices, "not kept: "+err.Error())
+			continue
+		}
+		schedules = append(schedules, sc)
+	}
+	sched := &Scheduler{Schedules: schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
 		GateAtStart: r.WokeRecently != nil && r.WokeRecently(),
 		MissReason: func(from, to time.Time) string {
 			// Read afresh: a control may have written it since start.
-			if ReadDesiredHistory(r.Dir).StoppedDuring(from, to) {
+			if ReadDesiredHistory(r.Dir).MostlyStopped(from, to) {
 				return ReasonStopped
 			}
 			if r.Slept != nil && r.Slept(from, to) {

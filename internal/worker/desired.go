@@ -121,19 +121,35 @@ func ReadDesiredHistory(dir string) DesiredHistory {
 	return h
 }
 
-// StoppedDuring reports whether the desired state was stopped at any
-// time in [from, to] (pre-release review: a span that began
-// not_running and was then stopped was named by its start alone).
-func (h DesiredHistory) StoppedDuring(from, to time.Time) bool {
-	if s, ok := h.StateAt(from); ok && s == Stopped {
-		return true
+// MostlyStopped reports whether the desired state was stopped for at
+// least half of [from, to]: a missed span is one record, and it is named
+// stopped when stopping is what kept most of it from firing (second
+// review — any stop at all named a three-day logout stopped). A span of
+// one instant is stopped if it was stopped then.
+func (h DesiredHistory) MostlyStopped(from, to time.Time) bool {
+	if !to.After(from) {
+		s, ok := h.StateAt(from)
+		return ok && s == Stopped
 	}
+	state, _ := h.StateAt(from)
+	cur := from
+	var stopped time.Duration
 	for _, c := range h {
-		if c.at.After(from) && !c.at.After(to) && c.state == Stopped {
-			return true
+		if !c.at.After(from) {
+			continue
 		}
+		if c.at.After(to) {
+			break
+		}
+		if state == Stopped {
+			stopped += c.at.Sub(cur)
+		}
+		state, cur = c.state, c.at
 	}
-	return false
+	if state == Stopped {
+		stopped += to.Sub(cur)
+	}
+	return stopped*2 >= to.Sub(from)
 }
 
 // StateAt is the desired state in effect at t, and whether the history

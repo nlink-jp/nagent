@@ -2885,9 +2885,10 @@ ended until `resume`, including after your next login.
   does not exist. Put the key in a file under `~/.config/nagent/keys/`, make it
   `chmod 600`, and name it with `api_key_file` in the profile
   ([15.2](#152-backendname--where-to-connect)). Commands in the `read` lane
-  cannot read that directory. The file itself must be there: a link from there
-  to somewhere else, or a keys directory that is itself a link, is refused,
-  because the `read` lane could read the real file.
+  cannot read that directory. The real file must be there: a link that leads to
+  a place the `read` lane can read (a keys directory that is a link into a
+  dotfiles folder, say) is refused, and so is a file with a second name (a
+  hard link).
 - **When nagent itself is gone** (`brew uninstall nagent` before
   `nagent worker uninstall`), launchd keeps trying to start a program that
   is not there. Remove it by hand:
@@ -2907,8 +2908,8 @@ rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
   it in System Settings > Privacy & Security > Files and Folders if nagent is
   listed there, then run `nagent worker preflight`. If it is not listed,
   `tccutil reset SystemPolicyDocumentsFolder` (or `…DesktopFolder`,
-  `…DownloadsFolder`) clears that folder's answers for every app, and the
-  next preflight asks again.
+  `…DownloadsFolder`, `…RemovableVolumes` for an external drive) clears that
+  folder's answers for every app, and the next preflight asks again.
 - An answer given to an access dialog stays with macOS after `uninstall`;
   macOS has no command to remove it for one program.
 

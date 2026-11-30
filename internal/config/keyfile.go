@@ -46,9 +46,11 @@ func readAPIKeyFile(path string) (string, error) {
 		return "", err
 	}
 	if !sandbox.UnderHomeCredentialDir(realHome, resolved) {
-		return "", fmt.Errorf("%s (really %s) is readable by read-lane commands; put the key under %s, not reached through a link", path, resolved, KeysDir)
+		return "", fmt.Errorf("%s is really %s, which read-lane commands can read; put the key file itself under %s", path, resolved, KeysDir)
 	}
-	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	// O_NONBLOCK: a FIFO must not hang the load (second review); the
+	// type is checked on what was opened.
+	f, err := os.OpenFile(resolved, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", err
 	}
@@ -60,8 +62,15 @@ func readAPIKeyFile(path string) (string, error) {
 	if !fi.Mode().IsRegular() {
 		return "", fmt.Errorf("%s is not a regular file", path)
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) != os.Getuid() {
-		return "", fmt.Errorf("%s is not owned by you", path)
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		if int(st.Uid) != os.Getuid() {
+			return "", fmt.Errorf("%s is not owned by you", path)
+		}
+		// Another name for the same file can sit where the read lane
+		// reads (second review: a hard link from ~/notes).
+		if st.Nlink != 1 {
+			return "", fmt.Errorf("%s has %d names (hard links); keep one copy, under %s", path, st.Nlink, KeysDir)
+		}
 	}
 	if fi.Mode().Perm()&0o077 != 0 {
 		return "", fmt.Errorf("%s is mode %#o; make it 0600 (chmod 600 %s)", path, fi.Mode().Perm(), path)

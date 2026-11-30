@@ -89,3 +89,16 @@ func TestDeniedHint(t *testing.T) {
 		t.Errorf("a reset was suggested for an unknown folder: %s", h)
 	}
 }
+
+// The hint finds the folder through a symlinked home too (second review).
+func TestDeniedHintThroughALinkedHome(t *testing.T) {
+	real := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(real, "Desktop", "x"), 0o700)
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if h := DeniedHint(filepath.Join(link, "Desktop", "x"), link); !strings.Contains(h, "SystemPolicyDesktopFolder") {
+		t.Errorf("%s", h)
+	}
+}

@@ -11,7 +11,7 @@
 
 - [機能の対応表](work/appendix/coverage-table.ja.md)、[裁定表 agent・session・llm](work/appendix/settlement-agent-session-llm.ja.md)、[裁定表 tools・config・画面・cmd](work/appendix/settlement-tools-config-ui.ja.md)
 - [テストの照合](work/test-reconciliation.ja.md)、[旧 2 本の修正の取り込み](work/upstream-fixes.ja.md)
-- 検証の記録: [agentkit](work/appendix/verification-agentkit-2026-11-29.ja.md)、[設計](work/appendix/verification-design-2026-11-30.ja.md)、[実装](work/verification-implementation-2026-11-30.ja.md)、[Phase 3 段 1 の設計](work/verification-phase3-step1-design-2026-11-30.ja.md)
+- 検証の記録: [agentkit](work/appendix/verification-agentkit-2026-11-29.ja.md)、[設計](work/appendix/verification-design-2026-11-30.ja.md)、[実装](work/verification-implementation-2026-11-30.ja.md)、[Phase 3 段 1 の設計](work/verification-phase3-step1-design-2026-11-30.ja.md)、[Phase 3 段 1 の実装](work/verification-phase3-step1-implementation-2026-11-30.ja.md)
 - [Phase 3 段 1 の実機の測定](work/measurements-phase3-step1.ja.md)
 - [issue の文案](work/issues/README.ja.md)
 

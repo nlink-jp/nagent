@@ -408,6 +408,9 @@ func (s *Scheduler) Next(wall time.Time) map[string]time.Time {
 		loc = time.Local
 	}
 	for _, sc := range s.Schedules {
+		if sc.Validate() != nil {
+			continue
+		}
 		st := s.State.Schedules[sc.Name]
 		switch {
 		case sc.Cron != nil:

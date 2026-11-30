@@ -71,6 +71,11 @@ func (c *Controller) look() situation {
 	if s.byHand && s.svc.Registered && s.svc.PID == s.holder.PID {
 		s.byHand = false // the lock holder is launchd's job
 	}
+	if s.svcErr != nil {
+		// Without launchd's answer a held lock may be launchd's own job:
+		// it is not taken for a worker run by hand (second review).
+		s.byHand = false
+	}
 	s.desired = ReadDesired(c.Dir)
 	s.hb, s.hbErr = ReadHeartbeat(c.Dir)
 	return s
@@ -102,7 +107,8 @@ func (c *Controller) Status() Report {
 		r.say("launchd could not be asked about the worker: %v — run `nagent worker status` again", s.svcErr)
 	}
 	switch {
-	case s.svcErr != nil && !s.byHand:
+	case s.svcErr != nil:
+		r.say("worker: state unknown (pid %d holds the lock)", s.holder.PID)
 	case s.byHand:
 		r.say("worker: running by hand (pid %d), not registered with launchd", s.holder.PID)
 	case !s.svc.Registered:

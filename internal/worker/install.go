@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/bounded"
+	"github.com/nlink-jp/nagent/internal/pathid"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 )
 
@@ -99,13 +101,19 @@ func MergeEnv(login, configured map[string]string) (map[string]string, error) {
 // open a directory: where the answer can be changed, and the reset that
 // clears that folder's answers for every app (T3, T4).
 func DeniedHint(dir, home string) string {
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	service := ""
 	for name, sub := range map[string]string{"SystemPolicyDocumentsFolder": "Documents", "SystemPolicyDesktopFolder": "Desktop", "SystemPolicyDownloadsFolder": "Downloads"} {
-		if p := home + "/" + sub; dir == p || strings.HasPrefix(dir, p+"/") {
+		if pathid.Within(filepath.Join(home, sub), dir) {
 			service = name
 		}
 	}
-	if strings.HasPrefix(dir, "/Volumes/") {
+	if pathid.Within("/Volumes", dir) && !pathid.Same("/Volumes", dir) {
 		service = "SystemPolicyRemovableVolumes"
 	}
 	hint := "macOS was told not to let nagent open " + dir + ". Allow it in System Settings > Privacy & Security > Files and Folders if nagent is listed there, then run `nagent worker preflight`"

@@ -1,6 +1,9 @@
 package worker
 
 import (
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -26,12 +29,13 @@ func TestCronNextStopsAtTheFirst(t *testing.T) {
 	if n, ok := mustCron(t, "* * * * *").Next(at, time.UTC); !ok || !n.Equal(time.Date(2026, 12, 1, 10, 1, 0, 0, time.UTC)) {
 		t.Errorf("Next = %v %v", n, ok)
 	}
-	if n, ok := mustCron(t, "0 0 29 2 *").Next(at, time.UTC); !ok || n.Year() != 2028 {
-		// Feb 29 is more than a year away from Dec 2026 only via 2028:
-		// within 366 days there is none.
-		if ok {
-			t.Errorf("Next = %v", n)
-		}
+	if n, ok := mustCron(t, "0 0 29 2 *").Next(at, time.UTC); ok {
+		t.Errorf("Feb 29 is more than a year from Dec 2026, yet Next = %v", n)
+	}
+	// The cost the review measured: Next must not build a year of times.
+	c := mustCron(t, "* * * * *")
+	if a := testing.AllocsPerRun(20, func() { c.Next(at, time.UTC) }); a > 20 {
+		t.Errorf("Next allocates %.0f times per call", a)
 	}
 }
 
@@ -170,8 +174,15 @@ func TestStoppedDuringAndNext(t *testing.T) {
 	_ = WriteDesired(dir, Running, t0)
 	_ = WriteDesired(dir, Stopped, t0.Add(2*time.Hour))
 	h := ReadDesiredHistory(dir)
-	if !h.StoppedDuring(t0.Add(time.Hour), t0.Add(3*time.Hour)) || h.StoppedDuring(t0, t0.Add(time.Hour)) {
-		t.Error("StoppedDuring does not see a stop inside the span")
+	// Stopped from +2 h: [+1 h, +3 h] is half stopped; [+1 h, +5 h]
+	// mostly; [+0, +2 h] not; a three-day span with a stop only at its
+	// end is not (second review).
+	if !h.MostlyStopped(t0.Add(time.Hour), t0.Add(3*time.Hour)) || !h.MostlyStopped(t0.Add(time.Hour), t0.Add(5*time.Hour)) || h.MostlyStopped(t0, t0.Add(2*time.Hour)) {
+		t.Error("MostlyStopped misjudges a span")
+	}
+	_ = WriteDesired(dir, Running, t0.Add(73*time.Hour))
+	if ReadDesiredHistory(dir).MostlyStopped(t0.Add(-72*time.Hour+2*time.Hour), t0.Add(2*time.Hour+time.Minute)) {
+		t.Error("a long span with a stop only at its end was named stopped")
 	}
 	s, _ := newSched(Schedule{Name: "h", Cron: mustCron(t, "0 * * * *")}, Schedule{Name: "i", Every: 6 * time.Hour})
 	c := start()
@@ -180,4 +191,22 @@ func TestStoppedDuringAndNext(t *testing.T) {
 	if !n["h"].Equal(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)) || !n["i"].Equal(c.wall.Add(6*time.Hour)) {
 		t.Errorf("Next = %v", n)
 	}
+}
+
+// A schedule the scheduler cannot keep is named in the heartbeat, and
+// has no next time (second review).
+func TestInvalidScheduleIsNamed(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	code := runFor(t, &Runner{Dir: dir, Schedules: []Schedule{{Name: "fast", Every: 30 * time.Second}}}, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool {
+			hb, _ := ReadHeartbeat(dir)
+			return strings.Contains(strings.Join(hb.Notices, " "), "not kept: schedule fast")
+		})
+		if hb, _ := ReadHeartbeat(dir); len(hb.Next) != 0 {
+			t.Errorf("an invalid schedule has a next time: %v", hb.Next)
+		}
+		sig <- syscall.SIGTERM
+	})
+	_ = code
 }

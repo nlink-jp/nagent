@@ -571,3 +571,22 @@ func TestProcStartIgnoresLocale(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// With launchd unreachable, a held lock is not taken for a worker run by
+// hand: status says the state is unknown, and stop with an unwritable
+// desired returns an error instead of signalling (second review).
+func TestLaunchdUnreachableWhileTheLockIsHeld(t *testing.T) {
+	tc := setup(t, "by hand")
+	tc.l.printErr = os.ErrDeadlineExceeded
+	r := tc.c.Status()
+	if has(r, "by hand") || !has(r, "state unknown") {
+		t.Error(r)
+	}
+	if err := os.Chmod(tc.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(tc.dir, 0o700) })
+	if _, err := tc.c.Stop(); err == nil || len(tc.sent) != 0 {
+		t.Errorf("stop: err %v, sent %v", err, tc.sent)
+	}
+}

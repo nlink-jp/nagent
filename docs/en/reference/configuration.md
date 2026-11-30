@@ -660,8 +660,10 @@ file with `api_key_file` (design §10.6). The file must be yours, mode
 `~/.config/nagent/keys/`, a credential directory — so the read lane
 cannot reach it. Every link and `..` in the path is resolved first, and
 the real file must lie in a credential directory under the real home; a
-link from there to elsewhere, or a keys directory that is a link, is
-refused. Writing both `api_key` and `api_key_file` is an error;
+link that leads anywhere the read lane can read is refused, and so is a
+file with more than one name (a hard link). The file is opened without
+following a link and without blocking (a FIFO is refused, not waited
+on). Writing both `api_key` and `api_key_file` is an error;
 `NAGENT_API_KEY` still wins over the file.
 
 **The trace.** With `trace` (or `NAGENT_LLM_TRACE`) set, every attempt
