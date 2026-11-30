@@ -82,9 +82,10 @@ Each step begins by adding its detailed design, running one independent pass ove
      - The runtime enforces a runbook's head declarations: undeclared tools cannot be used, and a runbook set without a budget does not start.
      - A test confirms that each task runs in a new child process.
      - The state triggers (when it goes idle, when the ledger reaches a state) are added to step 1's scheduler (design §10.1, decision P4).
-2b. **Creating and managing runbooks from the TUI** (RFP addendum A)
+2b. **Creating and managing runbooks from the TUI** (RFP addendum A, design §12)
+   - First, as v0.3.2, fix and release §12.7's "protected places" (refusing the model's writes to the runbook set, configuration and state directories) (decision Q12-5; a defect already in step 2). Completion: tests and the real sandbox show that when the project holds them, the file tools become `OperatorOnly` and a write-lane shell cannot write there.
    - Completion criteria:
-     - Tests show that a runbook made in conversation is written to the runbook set only on the operator's approval, and that the approval cannot be answered by auto-approval, a standing allowlist or a policy.
+     - Tests show that a runbook made in conversation is written to the runbook set only on the operator's approval, and that the approval question cannot be answered by auto-approval, a standing allowlist or a policy.
      - Tests show that turning "what it can do" into tool names gives the same result as step 2's checks of the declaration.
      - The ledger's review and runbook management work from the TUI.
      - Step 2's hand-written runbooks run unchanged.

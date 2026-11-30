@@ -807,13 +807,13 @@ On the pre-release independent verification ([record](work/verification-phase3-s
 
 ## 12. Phase 3 step 2b supplement: creating and managing runbooks from the TUI
 
-> Status: draft (2026-11-30). One independent pass has been run and its findings G1 to G13 applied ([record](work/verification-phase3-step2b-design-2026-11-30.md)); each fix carries its finding's number. Not yet approved. The decisions to ask are Q12-1 to Q12-5 in §12.12. Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
+> Status: draft (2026-11-30). One independent pass has been run and its findings G1 to G13 applied ([record](work/verification-phase3-step2b-design-2026-11-30.md)); each fix carries its finding's number. The user has decided Q12-1 to Q12-5 (§12.12). Not yet approved. Grounds: RFP addendum A (approved) and decisions A-Q1 to A-Q5. What was confirmed by reading the code says "confirmed in the code".
 
 ### 12.1 What this step builds and does not build
 
 - **Builds**:
-  - Two tools, only for sessions interactive at a terminal, with which the model drafts a runbook in conversation (`runbook_options`, `propose_runbook`).
-  - Checking a draft, showing it plainly, and writing it to the runbook set only on the operator's approval, keeping the last 10 earlier versions.
+  - Three tools, only for sessions interactive at a terminal, with which the model drafts a runbook in conversation and asks for it to be saved (`runbook_options`, `propose_runbook`, `save_runbook`).
+  - Checking a draft, showing it plainly, and writing it to the runbook set only when the operator answers "save" to a question only the operator can answer (decision Q12-1), keeping the last 10 earlier versions.
   - "What it can do" in a runbook's declaration (`can`).
   - The "runbook fingerprint" that approvals bind to (G9).
   - The `/runbook` and `/ledger` slash commands in the TUI and the plain REPL, and the TUI's `/worker` screen.
@@ -869,17 +869,26 @@ On the pre-release independent verification ([record](work/verification-phase3-s
   - On an error, it returns the error for the model to fix. On success, it gives the draft a number (`#1`, `#2`, …), keeps it in the session, and replies that "the operator can save it with `/runbook save #2`". A draft cannot change afterwards (fixing one makes a new number). A draft holds the bytes it built and the fingerprint of the version then on disk ("none" when there is none) (G6).
   - Changing an existing runbook rewrites the whole file in the TUI's form. Anything lost, such as comments in a hand-written head, shows in the diff.
   - At most 20 drafts per session, each at most step 2's runbook limit (64 KiB).
-- The tools' descriptions say: when the operator asks to automate a job, look at the material with `runbook_options`, then call `propose_runbook`; put in `can` and the MCP functions only what the job needs.
+- **`save_runbook`** (its argument is a draft's number; decision Q12-1): asks the operator whether to save (§12.4). Only the operator's "save" writes; the tool call itself decides nothing.
+  - It is not approval-gated. The tool raises a question only the operator can answer, so a gate on it would be "a question whether to ask a question" (handled like `ask_user`; confirmed in the code: `registerAskTool` in `cmd/ask.go` has `Mutating: false` and `WaitsOnOperator: true`). Whatever auto-approval, a standing allowlist, a policy or the ladder decides at the gate, none of it reaches the question.
+  - **At most one question per message from the operator**. After the operator answers "do not save" (or closes the question unanswered), `save_runbook` refuses without asking until the operator types something next. This stops the model from redrafting and asking again and again to wear the operator into a "yes".
+  - The model gets only a short result: "saved (the fingerprint's head)", "the operator did not save", or "could not save (the reason)". The rendering is not returned.
+- The tools' descriptions say: when the operator asks to automate a job, look at the material with `runbook_options`, then call `propose_runbook`; put in `can` and the MCP functions only what the job needs; call `save_runbook` when the operator wants it saved.
 
 ### 12.4 Approving and writing
 
-- **Only `/runbook save #<number>` writes**: a slash command the operator types, not a call of a model's tool. It has the shape of `/riskbook learn` (confirmed in the code: `cmd/riskbook.go`).
+- **Only the operator's "save", answered to a question only the operator can answer, writes** (decision Q12-1). Two entry points raise the question, and both go through the same steps:
+  - The model's `save_runbook #<number>` (§12.3): the conversation flows on to the save.
+  - `/runbook save #<number>`, typed by the operator: the shape of `/riskbook learn` (confirmed in the code: `cmd/riskbook.go`). Also usable when the operator declined once and then changed their mind.
+  
+  Either way it ends in a yes/no question. The content is checked not inside the question but in the full text rendered into the terminal's scrollback before the question (it has no length limit, and can be scrolled back in the terminal while the question is open). The question holds only the two options.
   1. Render draft `#n` plainly (§12.5), straight into the screen's flow (the flow has no length limit).
   2. Ask the operator "Save this runbook and have the worker reload?" (`askOperator`: a question asked directly from code, not a model's tool call; confirmed in the code: `ask` in `cmd/surface.go`). **"Do not save" is the first option, the default** (G2; the dialog opens with the first option selected, confirmed in the code: `internal/tui/model.go`; in the plain REPL an empty answer means "do not save").
   3. On "save", take the lock (§12.6), check that the fingerprint of the version on disk is the one rendered (G6), and check the whole set after the change once more (another runbook may have changed since the draft was made). If any of these fails, write nothing and say why. Otherwise write (§12.6).
 - **How it runs in the TUI (G7)**: slash commands run synchronously inside `Update` (confirmed in the code: `m.slash` in `internal/tui/model.go`), and asking from there freezes the screen while it waits (`surface.ask` calls `p.Send` and waits for the answer). Today `/riskbook learn` runs as a turn through an exact-string match. Every `/runbook` and `/ledger` subcommand that asks, writes or loads the set runs as a turn, matched **by prefix** (they take arguments).
 - **When not at a terminal (G8)**: if standard input or output is not a terminal, the writing `/runbook` operations and the `/ledger` operations are refused (piped text could type both a slash command and the answer to its question).
-- The model cannot type slash commands. If the model says "please type `/runbook save #3`", what is rendered is `#3` itself, and the operator decides on that.
+- The model can neither type slash commands nor answer the question. Whether the model calls `save_runbook` or says "please type `/runbook save #3`", what is rendered is `#3` itself, and the operator decides on that.
+- `save_runbook`'s question is raised inside the tool's run (on the agent's side), so it does not freeze the TUI's `Update` (G7's routing is not needed for it).
 - What is rendered is what is saved (fixed by number and unchangeable; what is rendered is the bytes to be saved, as loaded. G11).
 
 ### 12.5 Rendering a draft plainly
@@ -989,7 +998,8 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
   - The earlier version is copied before the new version is placed, with no moment without the runbook. The 11th version removes the oldest, and files not in the TUI's name shape are not removed (G6, G12).
   - Creating `set.toml`. The last runbook can be removed (G12).
   - The request to reload after writing (launchd replaced, step 2's `workerLaunchd`). When the worker's fingerprint does not change (stopped, a reload error, a worker of another version), it says "not in effect yet" (G10).
-  - The earlier draft's test "it asks even with `--auto` and `never` set" shows nothing, because `askOperator` does not pass through the approval gate (G13). Instead, the test checks that a save cannot be started by a model's tool call (the registry has no saving tool).
+  - The earlier draft's test "it asks even with `--auto` and `never` set" shows nothing, because `askOperator` does not pass through the approval gate (G13). Instead, the tests check that calling `save_runbook` writes nothing unless the operator answers "save", and that the question appears even with `--auto` and a standing allowlist (it is raised without passing the gate's judgment).
+  - `save_runbook` asks at most once per message from the operator, and after a decline refuses without asking until the operator types next. The result returned to the model does not contain the rendering (decision Q12-1).
 - Protected places (G1): when the project is the configuration directory, its parent, or a git repository holding the set, `write_file` and `edit_file` on the set, configuration and state directories become `OperatorOnly`, and a write-lane shell cannot write there (in the real sandbox). `RefuseRoot` refuses roots inside and containing the set.
 - Disabling (G5): a disabled runbook stays a `feeds` target and the set stays valid. A submission to it is dropped as `runbook_disabled`. Held entries are not started, do not stop idle, and cannot be approved. Enable → disable → enable returns the bytes and the fingerprint (G11).
 - `LoadWith`: an overlay of overwrite, add and remove gives the same result as writing to disk and loading.
@@ -999,10 +1009,10 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 - Step 2's hand-written sample runbooks load unchanged at the default location (G13).
 - On the real machine: in the TUI, draft a runbook in conversation, approve and save it, and see the worker (the development build, under launchd) run it. Also see writes to the protected places stopped by the real sandbox. Use the local-model configuration for cost (if a paid model is used, estimate the cost and say so before running).
 
-### 12.12 Decisions to ask the user
+### 12.12 Decisions asked and made (2026-11-30, decided by the user)
 
-- **Q12-1 The form of approval**: the operator types `/runbook save #n` (recommended: like `/riskbook learn`, the question is detached from any tool call, so neither the model, auto-approval nor policy can reach it, whatever they do), or a question only the operator can answer appears when the model calls a saving tool (like `request_directory`: a natural flow, but the dialog holds 20 lines at most, "always allow" and the like must be reliably removed, and the model can raise the question again and again).
-- **Q12-2 Whether to build the `/worker` screen in this step**: build it (recommended; RFP addendum A.2 asks for it), or only slash commands in this step and the screen later.
-- **Q12-3 Where "disabled" is recorded**: `enabled = false` in the runbook's head (recommended: it is versioned with the runbook, the same for people writing by hand, and a one-line add and remove returns the fingerprint too), or separately in the worker's state directory.
-- **Q12-4 How differences are shown**: a line diff of the file (recommended: changes to the body and the declaration show as they are), or a diff per item (easier to read for the declaration, but the body needs its own diff).
-- **Q12-5 When to fix G1 (protected places)**: it is a defect already in step 2 (v0.3.x), so fix and release it as v0.3.2 before step 2b (recommended: it closes a defect in a released version without waiting for step 2b's design and implementation; the fix covers only §12.7's "protected places"), or fix it within step 2b's implementation and release them together.
+- **Q12-1 The form of approval → the model's `save_runbook` raises a question only the operator can answer; `/runbook save #n`, typed by the operator, is kept too**. Revised on the user's question: "how is the content of what gets saved checked? Doesn't it end up at a confirmation dialog raised by the model's action after all?" Either way it ends in a yes/no question, and the content is rendered in full into the scrollback before the question. The only difference is who raises the question; and since it is the operator-only question (`askOperator`), not the approval gate's dialog, the drawbacks the first draft named (a dialog of at most 20 lines; removing "always allow") did not apply. The drawback of the model asking again and again is held by "at most once per message from the operator" (§12.3). The first recommendation (only `/runbook save #n`) was not taken.
+- **Q12-2 The `/worker` screen → build it in this step** (as recommended).
+- **Q12-3 Where "disabled" is recorded → `enabled = false` in the runbook's head** (as recommended).
+- **Q12-4 How differences are shown → a line diff of the file** (as recommended).
+- **Q12-5 G1 (protected places) → fix and release it as v0.3.2 before step 2b** (as recommended). The fix covers only §12.7's "protected places". Two passes before the release (the whole diff, then the fix diff).
