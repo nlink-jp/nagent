@@ -74,11 +74,18 @@ type gateRecord struct {
 	Decision string `json:"decision"`
 	Key      string `json:"key"`
 	Detail   string `json:"detail"`
-	// Source is "operator" or "allowlist". Records from before the
-	// distinction existed are read as allowlist — the conservative
-	// direction (an unknown must not count as a typed decision).
+	// Source is "operator", "allowlist" or "unattended". Records from
+	// before the distinction existed are read as allowlist — the
+	// conservative direction (an unknown must not count as a typed
+	// decision).
 	Source string `json:"source"`
 }
+
+// unattended reports a decision nobody made: the one-shot and worker
+// gate denying for no one (design §13.5). It is not the operator's, so
+// it is not counted at all — not as typed, not as a session, not as an
+// example.
+func (r gateRecord) unattended() bool { return r.Source == "unattended" }
 
 func (r gateRecord) typed() bool { return r.Source == "operator" }
 
@@ -98,7 +105,14 @@ func Scan(dir, projectDir string) (Report, error) {
 		return rep, err
 	}
 	rep.Partial = more
+	sessions := 0
 	for _, m := range metas {
+		if m.Header.Origin != "" {
+			// A one-shot run or a worker's child had nobody to ask; its
+			// decisions are not the operator's (design §13.5).
+			continue
+		}
+		sessions++
 		if err := rep.scanOne(m.Path); err != nil {
 			// One unreadable transcript is a gap in the evidence, not a
 			// failure of the command: count it, keep going.
@@ -107,7 +121,7 @@ func Scan(dir, projectDir string) (Report, error) {
 		}
 		rep.Scanned++
 	}
-	rep.Sessions = len(metas)
+	rep.Sessions = sessions
 	return rep, nil
 }
 
@@ -118,7 +132,7 @@ func (r *Report) scanOne(path string) error {
 		switch kind {
 		case "gate_decision":
 			var rec gateRecord
-			if json.Unmarshal(data, &rec) != nil || rec.Key == "" {
+			if json.Unmarshal(data, &rec) != nil || rec.Key == "" || rec.unattended() {
 				// An empty key marks a call too complex to name (a
 				// compound or dynamic command); no summary should
 				// generalize from what cannot be named.

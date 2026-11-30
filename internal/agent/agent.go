@@ -1933,8 +1933,14 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 				decision = "approved"
 			}
 			source := "operator"
-			if fromAllowlist {
+			switch {
+			case fromAllowlist:
 				source = "allowlist"
+			case a.unattended:
+				// Nobody answered: the one-shot and worker gate denies
+				// for no one. Recorded as such, so /learn does not read
+				// it as the operator's own decision (design §13.5).
+				source = "unattended"
 			}
 			// A write: an operator-only READ (gem-agent ADR-0085) is not what the
 			// pin hooks are for.
