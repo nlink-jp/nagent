@@ -385,18 +385,24 @@ func TestRetryKeepsTheReviewGate(t *testing.T) {
 	}
 	// An approved one that failed goes back to the queue.
 	approved := add(t, s, Review, 1)
-	_, _ = s.Decide(approved.ID, Decision{Name: "operator", Approved: true}, "h1")
-	_, _ = s.Start(approved.ID, "r2")
-	_, _ = s.Finish(approved.ID, false, "no_result")
+	must := func(_ Entry, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(s.Decide(approved.ID, Decision{Name: "operator", Approved: true}, "h1"))
+	must(s.Start(approved.ID, "r2"))
+	must(s.Finish(approved.ID, false, "no_result"))
 	if got, err := s.Retry(approved.ID); err != nil || got.State != Queued {
 		t.Fatalf("approved: %+v %v", got, err)
 	}
 	// One whose approval was cleared (its runbook changed) and that then
 	// failed goes back to review.
 	cleared := add(t, s, Review, 1)
-	_, _ = s.Decide(cleared.ID, Decision{Name: "operator", Approved: true}, "h1")
-	_, _ = s.Move(cleared.ID, []string{Queued}, Review, ReasonRunbookChanged, func(e *Entry) { e.ApprovedHash = "" })
-	_, _ = s.Move(cleared.ID, []string{Review}, Failed, ReasonRunbookMissing, func(e *Entry) { e.MaxAttempts = e.Attempts })
+	must(s.Decide(cleared.ID, Decision{Name: "operator", Approved: true}, "h1"))
+	must(s.Move(cleared.ID, []string{Queued}, Review, ReasonRunbookChanged, func(e *Entry) { e.ApprovedHash = "" }))
+	must(s.Move(cleared.ID, []string{Review}, Failed, ReasonRunbookMissing, func(e *Entry) { e.MaxAttempts = e.Attempts }))
 	if got, err := s.Retry(cleared.ID); err != nil || got.State != Review {
 		t.Fatalf("cleared: %+v %v", got, err)
 	}

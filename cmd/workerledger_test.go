@@ -94,7 +94,9 @@ func TestLedgerCommands(t *testing.T) {
 	}
 	// A task that never passed review goes back to review on retry.
 	n, _ := s.Add(ledger.New{Runbook: "label", Key: "n", Body: "b", State: ledger.Review, MaxAttempts: 1})
-	_, _ = s.Move(n.ID, []string{ledger.Review}, ledger.Failed, ledger.ReasonRunbookMissing, func(e *ledger.Entry) { e.MaxAttempts = e.Attempts })
+	if _, err := s.Move(n.ID, []string{ledger.Review}, ledger.Failed, ledger.ReasonRunbookMissing, func(e *ledger.Entry) { e.MaxAttempts = e.Attempts }); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := runCmd(t, "worker", "ledger", "retry", n.ID); err != nil || !strings.Contains(out, "is review") {
 		t.Fatalf("%v\n%s", err, out)
 	}

@@ -585,6 +585,9 @@ func (s *Store) Retry(id string) (Entry, error) {
 	if !e.Reviewed() {
 		to = Review
 	}
+	if !allowed[e.State][to] {
+		return e, fmt.Errorf("%w: %s cannot go from %s to %s", ErrState, id, e.State, to)
+	}
 	e.MaxAttempts = e.Attempts + 1
 	e.Finished = time.Time{}
 	s.transition(&e, to, ReasonRetry)

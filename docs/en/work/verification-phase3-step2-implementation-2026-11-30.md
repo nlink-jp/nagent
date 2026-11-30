@@ -69,3 +69,12 @@ After v0.3.0 was released, an automated security review found that an entry fail
 | D1 | Low | Retry chooses where the entry goes from a copy read outside the lock (harmless: the check before a start stops it) | Fixed. Decided from the entry reread under the lock. The race cannot be made in a test; checked by the code's shape |
 | D2 | Low | Design §11.10's table lacks queued → review, review → failed and queued → failed | Fixed |
 | D3 | Low | No test retries an approved entry, an entry whose approval was cleared, or retries from the command | Added |
+
+The fix diff (d95f061 to eb56ee6) had a second pass: nothing high or medium, two low findings, both fixed.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| E1 | Low | The new Retry no longer checks the transition table (`allowed`); the result is the same today | Fixed. It checks the table |
+| E2 | Low | The tests' setup discards errors, so a failed setup could turn a case into another one | Fixed. Setup errors stop the test |
+
+Verification ends with the second pass.
