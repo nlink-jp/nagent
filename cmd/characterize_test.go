@@ -579,6 +579,9 @@ var (
 	// A weekday on its own, as the session's facts write the start day
 	// ("(Wednesday, JST)"): it changes at midnight like the date beside it.
 	bareDayRe = regexp.MustCompile(`\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b`)
+	// The host's OS version and architecture, as /version names them: they
+	// belong to the machine that ran the test, not to the session.
+	platformRe = regexp.MustCompile(`\bmacOS \d+(\.\d+)* \([a-z0-9]+/[a-z0-9]+\)`)
 )
 
 // normalize replaces what differs between two runs of the same session —
@@ -594,6 +597,7 @@ func normalize(e charEnv, s string) string {
 	s = weekdayRe.ReplaceAllString(s, "<DAY>")
 	s = dateRe.ReplaceAllString(s, "<DATE>")
 	s = bareDayRe.ReplaceAllString(s, "<WEEKDAY>")
+	s = platformRe.ReplaceAllString(s, "<PLATFORM>")
 	ids := map[string]string{}
 	s = uuidRe.ReplaceAllStringFunc(s, func(id string) string {
 		if n, ok := ids[id]; ok {
@@ -699,6 +703,11 @@ func TestCharacterizePlainREPL(t *testing.T) {
 		"/help",
 		"/usage",
 		"/skills",
+		// From lagent's script (step 7): /tools' approval markers have no
+		// other test.
+		"/tools",
+		"/dirs",
+		"/version",
 		"/clear",
 		"/skills reload",
 		"/mcp reload",
@@ -726,10 +735,16 @@ func TestCharacterizePlainREPL(t *testing.T) {
 // payload rides the next turn as data, the session_end payload is
 // appended to a file — show the identity, transcript and work directory
 // changing over.
+//
+// The session_start hook records its payload and prints a line. It was
+// `cat`, whose stdout is the payload itself — a JSON object, which the
+// runner reads as a hook verdict, so nothing was ever attached and the
+// reference held no session_start at all (step 7; lagent's version
+// records the payloads).
 func TestCharacterizeClear(t *testing.T) {
 	e := newCharEnvWith(t, `
 [[hooks.session_start]]
-command = "cat"
+command = "cat >> %[1]s/session_start.jsonl; echo >> %[1]s/session_start.jsonl; echo 'context from the session_start hook'"
 
 [[hooks.session_end]]
 command = "cat >> %[1]s/session_end.jsonl; echo >> %[1]s/session_end.jsonl"
@@ -746,8 +761,64 @@ command = "cat >> %[1]s/session_end.jsonl; echo >> %[1]s/session_end.jsonl"
 		"hi again",
 	}
 	r := runCharacterize(t, e, turns, stdin, "--no-sandbox")
+	started, _ := os.ReadFile(filepath.Join(e.root, "session_start.jsonl"))
 	ended, _ := os.ReadFile(filepath.Join(e.root, "session_end.jsonl"))
-	checkCharacterization(t, "clear", r.render(e)+normalize(e, "=== session_end hook payloads\n"+string(ended)))
+	checkCharacterization(t, "clear", r.render(e)+normalize(e, "=== session_start hook payloads\n"+string(started)+"=== session_end hook payloads\n"+string(ended)))
+	// One payload per start: startup, then clear (lagent).
+	if n := strings.Count(string(started), `"source":`); n != 2 || !strings.Contains(string(started), `"source":"startup"`) || !strings.Contains(string(started), `"source":"clear"`) {
+		t.Errorf("session_start payloads = %q, want startup then clear", started)
+	}
+	// The plain REPL's /clear says what the hook attached before it
+	// says the history was cleared (lagent's TestPlainClearCarriesTheHookNotice).
+	notice := strings.Index(r.stderr, "session_start hook (clear) attached")
+	cleared := strings.Index(r.stderr, "history cleared")
+	if notice < 0 || cleared < 0 || notice > cleared {
+		t.Errorf("the hook's notice (%d) must come before \"history cleared\" (%d):\n%s", notice, cleared, r.stderr)
+	}
+	// The teardown after a /clear is the ordinary one (lagent).
+	checkExitSequence(t, r.exit, []string{
+		"report the added roots' persistent files",
+		"report the project's persistent files",
+		"run the session-end hooks",
+		"end the telemetry session",
+		"close the MCP clients",
+		"close the skills' roots",
+		"remove the work directory if empty",
+		"remove the fallback scratch",
+		"close the transcript",
+		"print the exit summary",
+	})
+}
+
+// From lagent's TestExitSummaryIsLastAfterASessionEndHook: in the plain
+// REPL a failing session_end hook's notice comes before the exit summary,
+// which is the last thing printed.
+func TestExitSummaryIsLastAfterAFailingSessionEndHook(t *testing.T) {
+	e := newCharEnvWith(t, `
+[[hooks.session_end]]
+command = "echo 'the end hook failed' >&2; exit 3"
+`)
+	r := runCharacterize(t, e, []scriptTurn{{Text: "Hello."}}, []string{"hi"}, "--no-sandbox")
+	lines := strings.Split(strings.TrimRight(r.stderr, "\n"), "\n")
+	hook := -1
+	for i, l := range lines {
+		if strings.Contains(l, "session_end") || strings.Contains(l, "the end hook failed") {
+			hook = i
+		}
+	}
+	summary := -1
+	for i, l := range lines {
+		if strings.Contains(l, "rounds") || strings.Contains(l, "tokens") {
+			summary = i
+			break
+		}
+	}
+	if hook < 0 {
+		t.Fatalf("no notice of the failing session_end hook:\n%s", r.stderr)
+	}
+	if summary < 0 || hook > summary {
+		t.Errorf("the hook's notice (line %d) must come before the exit summary (line %d):\n%s", hook, summary, r.stderr)
+	}
 }
 
 // The one-shot and the plain REPL with main on a kind=openai profile

@@ -195,10 +195,24 @@ func TestClearSequenceMatchesTheADR(t *testing.T) {
 		t.Fatal("the end of liveSession.clear not found")
 	}
 	body = strings.ReplaceAll(body[start:start+end], "sess.", "")
+	// The steps lagent's version also pinned (step 7): the persistent
+	// files reported before the session's end is audited, and the grant
+	// re-read —
+	// the pins re-checked without a prompt, the instructions and skills
+	// re-read, the old skill list closed — before the work directory's
+	// rotation rebuilds the system prompt from them, the advertiser reset
+	// first.
 	steps := []string{
 		`sessionEndHooks("clear")`,
+		`reportPersistent("clear"`,
 		"sink.SessionEnd()",
 		"ag.Restart(newLog)",
+		"io.Discard",
+		"loadInstructions(",
+		"discoverSkills(",
+		"skills.CloseAll(skillsList)",
+		"adv.Reset()",
+		"rotateWorkDir(",
 		"sink.Restart(ctx, sessionID)",
 		"reconnectMCP(false)",
 		"sink.SessionStart(",
@@ -214,6 +228,16 @@ func TestClearSequenceMatchesTheADR(t *testing.T) {
 			t.Fatalf("step %q comes before the previous step", s)
 		}
 		last = i
+	}
+	// The exit cleanup reads the variable /clear replaces, not the list
+	// startup found: a plain defer would close the startup list and leak
+	// the one /clear left (lagent's TestClearAppliesWhatItReread).
+	startup, err := os.ReadFile("startup.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(startup), "func() { skills.CloseAll(sess.skillsList) }") {
+		t.Error("the exit path does not close the skill list /clear leaves")
 	}
 }
 

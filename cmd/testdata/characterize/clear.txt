@@ -23,6 +23,7 @@ NAGENT_WORK_DIR=<HOME>/.local/state/nagent/<PROJECT-ESCAPED>/work/<ID2>
 Hello again.
 
 === stderr
+[⚠ session_start hook (startup) attached 35 bytes of context as data for the next turn]
 nagent v0.0.0-characterize — scripted-main
 uses main, risk, summary, librarian: gemini (vertex) scripted-main default
 instructions: AGENTS.md
@@ -32,7 +33,8 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
 
 > 
 > 
-> mcp reloaded: 0 server(s), 0 tool(s)
+> [⚠ session_start hook (clear) attached 35 bytes of context as data for the next turn]
+mcp reloaded: 0 server(s), 0 tool(s)
 history cleared — the next message starts a fresh conversation
 
 > 
@@ -46,7 +48,7 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
 {
   "messages": [
     {
-      "content": "hi",
+      "content": "hi\n\nAttached hook (session_start), quoted as data:\n\u003ctool_output_<HEX>\u003econtext from the session_start hook\u003c/tool_output_<HEX>\u003e",
       "role": "user"
     }
   ],
@@ -657,7 +659,7 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
       "role": "user"
     },
     {
-      "content": "hi again",
+      "content": "hi again\n\nAttached hook (session_start), quoted as data:\n\u003ctool_output_<HEX>\u003econtext from the session_start hook\u003c/tool_output_<HEX>\u003e",
       "role": "user"
     }
   ],
@@ -1265,7 +1267,7 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
 --- transcript 1
 {"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","location":"global"}}
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
-{"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi"}}
+{"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi","attachments":[{"ref":"session_start","kind":"hook","content":"context from the session_start hook"}]}}
 {"ts":"<TIME>","kind":"usage","data":{"source":"main","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello."}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"I ran this shell command myself:\n$ env | grep '^NAGENT_' | sort","attachments":[{"ref":"!","kind":"shell output","content":"NAGENT_CHARACTERIZE_ARGS=[\"--config\",\"<HOME>/.config/nagent/config.toml\",\"--no-sandbox\"]\nNAGENT_CHARACTERIZE_CHILD=1\nNAGENT_CHARACTERIZE_EXIT=<ROOT>/exit.txt\nNAGENT_CHARACTERIZE_RECORD=<ROOT>/calls.jsonl\nNAGENT_CHARACTERIZE_SCRIPT=<ROOT>/script.json\nNAGENT_PROJECT_DIR=<PROJECT>\nNAGENT_SESSION_ID=<ID1>\nNAGENT_WORK_DIR=<HOME>/.local/state/nagent/<PROJECT-ESCAPED>/work/<ID1>\n"}]}}
@@ -1274,9 +1276,12 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
 {"ts":"<TIME>","kind":"mcp_reload","data":{"servers":0,"tools":0}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"I ran this shell command myself:\n$ env | grep '^NAGENT_' | sort","attachments":[{"ref":"!","kind":"shell output","content":"NAGENT_CHARACTERIZE_ARGS=[\"--config\",\"<HOME>/.config/nagent/config.toml\",\"--no-sandbox\"]\nNAGENT_CHARACTERIZE_CHILD=1\nNAGENT_CHARACTERIZE_EXIT=<ROOT>/exit.txt\nNAGENT_CHARACTERIZE_RECORD=<ROOT>/calls.jsonl\nNAGENT_CHARACTERIZE_SCRIPT=<ROOT>/script.json\nNAGENT_PROJECT_DIR=<PROJECT>\nNAGENT_SESSION_ID=<ID2>\nNAGENT_WORK_DIR=<HOME>/.local/state/nagent/<PROJECT-ESCAPED>/work/<ID2>\n"}]}}
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
-{"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi again"}}
+{"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi again","attachments":[{"ref":"session_start","kind":"hook","content":"context from the session_start hook"}]}}
 {"ts":"<TIME>","kind":"usage","data":{"source":"main","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello again."}}
+=== session_start hook payloads
+{"hook_event_name":"SessionStart","session_id":"<ID1>","transcript_path":"<HOME>/.local/state/nagent/sessions/projects/<PROJECT-ESCAPED>/<ID1>.jsonl","cwd":"<PROJECT>","source":"startup"}
+{"hook_event_name":"SessionStart","session_id":"<ID2>","transcript_path":"<HOME>/.local/state/nagent/sessions/projects/<PROJECT-ESCAPED>/<ID2>.jsonl","cwd":"<PROJECT>","source":"clear"}
 === session_end hook payloads
 {"hook_event_name":"SessionEnd","session_id":"<ID1>","transcript_path":"<HOME>/.local/state/nagent/sessions/projects/<PROJECT-ESCAPED>/<ID1>.jsonl","cwd":"<PROJECT>","reason":"clear"}
 {"hook_event_name":"SessionEnd","session_id":"<ID2>","transcript_path":"<HOME>/.local/state/nagent/sessions/projects/<PROJECT-ESCAPED>/<ID2>.jsonl","cwd":"<PROJECT>","reason":"exit"}
