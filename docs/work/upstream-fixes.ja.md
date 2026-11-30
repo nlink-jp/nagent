@@ -2,7 +2,7 @@
 
 > 基準のコミット: gem-agent 97eb24f（v0.110.1）、lagent 8c9ad65（ADR-0001）
 > 使い方: 基準のコミットより後に gem-agent か lagent に入った修正を 1 行ずつ書き、nagent に入れたか、入れないならその理由を書く。見つけ方は、両リポの `git log 97eb24f..` と `git log 8c9ad65..` を読む
-> 最後に読んだところ: gem-agent 0b5de93（v0.110.3）、lagent 10237de（v0.34.3）。2026-11-30、段 7 の途中
+> 最後に読んだところ: gem-agent 29b88f9（v0.110.4）、lagent 10237de（v0.34.3）。2026-11-30、段 9 の途中
 
 | 日付 | リポ | コミット | 修正 | nagent での扱い |
 |---|---|---|---|---|
@@ -24,3 +24,5 @@
 | 2026-11-30 | lagent | 7f4d377 | 目録の行のテストに引用符と逆斜線を入れ、`%q` の引用を外すと落ちるようにする | 取り込んだ（8af459b）。TestCatalogLineIsOneQuotedLine。`%q` を素の引用符に替えると落ちることを確かめた |
 | 2026-11-30 | lagent | 0664e9d | サーバのエラー本文を 600 バイトの位置で、文字の途中ではなく rune の境目で切る | 取り込んだ（3dd0fec）。テストは apierror_test.go の TestAPIErrorCutsTheBodyOnARune。バイトで切ると落ちることを確かめた |
 | 2026-11-30 | gem-agent・lagent | 0b5de93・10237de | リリースのコミット | 扱うものは無い |
+| 2026-11-30 | gem-agent | da1c77a | ランタイムが自動圧縮を切ったあと、`/settings` の `agent.auto_compact` の出どころを session にする（gem-agent#7。nagent が出した issue） | nagent が先に同じ形で直した（df58cfb）。gem-agent の直しも `startValues` に入れて `liveSource` を使う同じ形で、取り込むものは無い。テストも同じ 2 点（切れたら session、戻ったら設定の出どころ）を cmd/lagent_extras_test.go の TestSettingsAutoCompactProvenanceFollowsARuntimeSwitchOff で見ている |
+| 2026-11-30 | gem-agent | 29b88f9 | リリースのコミット | 扱うものは無い |
