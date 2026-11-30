@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -242,6 +243,39 @@ func TestRootBaseContextProtectsLinksAsNamed(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("the places %v lack %s", places, want)
+		}
+	}
+}
+
+// Every entry of a place is read for links, however many there are:
+// a cap left the links past it unprotected (automated review of
+// 71ac570).
+func TestLinkEntriesReadsEveryEntry(t *testing.T) {
+	dir := t.TempDir()
+	const entries, links = 12000, 10
+	for i := 0; i < entries; i++ {
+		if err := os.Mkdir(filepath.Join(dir, fmt.Sprintf("p%05d", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Links spread over the names, so some lie past any cap in the
+	// order the volume lists them.
+	var want []string
+	for i := 0; i < links; i++ {
+		at := filepath.Join(dir, fmt.Sprintf("p%05d-link", i*entries/links))
+		if err := os.Symlink(t.TempDir(), at); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, at)
+	}
+	got := linkEntries(dir)
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			found = found || g == w
+		}
+		if !found {
+			t.Errorf("linkEntries missed %s among %d entries", w, entries+links)
 		}
 	}
 }

@@ -63,13 +63,12 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 	return places
 }
 
-// maxLinkEntries bounds how many entries of one place are read for links:
-// the state directory grows with the projects it has seen.
-const maxLinkEntries = 4096
-
 // linkEntries returns the entries of the directory dir that are symbolic
 // links, by their path in dir. A dir that is not a directory, or cannot
-// be read, has none.
+// be read, has none. Every entry is read: a cap left the links past it
+// unprotected, and a place that grows (the state directory, one entry
+// per project) would pass it in time (automated review of 71ac570). One
+// listing at startup costs little even then.
 func linkEntries(dir string) []string {
 	st, err := os.Lstat(dir)
 	if err != nil || !st.IsDir() {
@@ -80,7 +79,7 @@ func linkEntries(dir string) []string {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
-	ents, _ := f.ReadDir(maxLinkEntries)
+	ents, _ := f.ReadDir(-1)
 	var out []string
 	for _, e := range ents {
 		if e.Type()&os.ModeSymlink != 0 {
