@@ -1023,6 +1023,8 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 
 ## 13. v0.3.3 supplement: which session `--continue` resumes
 
+> Status: approved (2026-12-01). One independent pass has been run and its findings applied (F1–F9; F8 rejected with the reason in §13.2); the user decided the worker's transcripts' place and retention and the handling of unattended denials (§13.1).
+
 ### 13.1 The problem
 
 Every start records a transcript in the project's session directory: an
