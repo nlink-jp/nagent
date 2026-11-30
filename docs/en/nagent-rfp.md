@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) is a draft awaiting approval
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30)
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -237,9 +237,9 @@ Reason: until it reaches parity, it grows without the stability contract the run
 
 ---
 
-## Addendum A: creating and managing runbooks from the TUI (2026-11-30, draft)
+## Addendum A: creating and managing runbooks from the TUI (2026-11-30, approved)
 
-> Status: draft. Decisions A-Q1 to A-Q5 were made by the user (2026-11-30; each the recommended option). The addendum awaits approval
+> Status: approved (2026-11-30). Decisions A-Q1 to A-Q5 were made by the user (each the recommended option)
 > Trigger: the user's points after Phase 3 step 2 (v0.3.1), 2026-11-30
 
 ### A.1 Problem Statement
