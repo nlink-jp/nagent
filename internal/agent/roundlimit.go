@@ -68,6 +68,10 @@ type RoundLimitInfo struct {
 	Confidence  float64
 	Reason      string
 	ReviewErr   string
+	// RecentCalls is the turn's activity trace, oldest first, so the
+	// operator reads the evidence the review read (design B-agent-11,
+	// from lagent 8c9ad65 internal/agent/roundlimit.go:60).
+	RecentCalls []string
 }
 
 // progressVerdict is the reviewer's answer.
@@ -161,7 +165,8 @@ func (a *Agent) roundIntervention(ctx context.Context, trigger, detail string, r
 		Trigger: trigger, Detail: detail,
 		Rounds: round, Limit: limit, Cap: cap,
 		Progressing: v.Progressing, Confidence: v.Confidence,
-		Reason: strings.TrimSpace(v.Reason),
+		Reason:      strings.TrimSpace(v.Reason),
+		RecentCalls: append([]string(nil), a.turnCalls...),
 	}
 	if err != nil {
 		info.ReviewErr = err.Error()

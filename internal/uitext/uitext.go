@@ -170,6 +170,7 @@ type Messages struct {
 	// review verdict shown as evidence, and the two answers.
 	RoundLimitAskFmt        string // %d rounds used, %d hard cap, %s verdict
 	RoundLoopAskFmt         string // %s repeated call, %s verdict
+	RoundRecentCallsFmt     string // %s = the turn's recent calls, one per line (from lagent)
 	RoundVerdictProgressFmt string // %s = reviewer's reason
 	RoundVerdictStuckFmt    string // %s = reviewer's reason
 	RoundVerdictErrFmt      string // %s = review error
@@ -312,8 +313,13 @@ type Messages struct {
 	// local model (design B-cmd-22): the gauge and automatic compaction
 	// stay off until the key it names is set (from lagent 8c9ad65).
 	ContextWindowUnknownFmt string
-	HistoryCleared          string
-	NothingToCompact        string
+	// RiskReviewFailedFmt: the model tier's judgment failed; said once a
+	// session, since a server that rejects the judge's model or level
+	// fails every judgment. %v = the error (design B-agent-08, from
+	// lagent 8c9ad65).
+	RiskReviewFailedFmt string
+	HistoryCleared      string
+	NothingToCompact    string
 	// CompactedFmt reports a /compact: messages summarised, kept.
 	CompactedFmt string
 
@@ -512,6 +518,7 @@ var en = Messages{
 	AskHiddenFmt:            "⚠ +%d lines hidden — enlarge the terminal, or Esc to decline (the model can re-ask briefly)",
 	RoundLimitAskFmt:        "round limit reached: %d rounds used (hard cap %d) — %s. Continue?",
 	RoundLoopAskFmt:         "possible loop: the same call keeps repeating (%s) — %s. Continue?",
+	RoundRecentCallsFmt:     "\nrecent calls:\n  %s\n",
 	RoundVerdictProgressFmt: "progress review: progressing (%s)",
 	RoundVerdictStuckFmt:    "progress review: possibly stuck (%s)",
 	RoundVerdictErrFmt:      "progress review unavailable (%s)",
@@ -603,6 +610,7 @@ keys:
 	CeilingRefusedAgainFmt:  "%s refused: read-only is still on. You declined to lift it this turn, so this one was not asked",
 	ArgsRefusedFmt:          "%s was not run: the model's arguments were not a JSON object. The model was told why",
 	ContextWindowUnknownFmt: "context window unknown (%v) — set context_window in [model.main] to show the gauge and compact automatically",
+	RiskReviewFailedFmt:     "risk evaluation failed, so the calls it would have judged are asked about (check [model.risk]: its backend, name and thinking): %v",
 	HistoryCleared:          "history cleared — the next message starts a fresh conversation\n",
 	NothingToCompact:        "nothing to compact yet — the conversation is still short",
 	CompactedFmt:            "compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
@@ -743,6 +751,7 @@ var ja = Messages{
 	AskHiddenFmt:            "⚠ +%d 行が非表示 — 端末を広げるか、Esc で辞退（モデルは短く聞き直せます）",
 	RoundLimitAskFmt:        "ラウンド上限に到達: %d ラウンド消費（絶対上限 %d）— %s。続行しますか？",
 	RoundLoopAskFmt:         "ループの疑い: 同一コールが反復しています（%s）— %s。続行しますか？",
+	RoundRecentCallsFmt:     "\n直近のコール:\n  %s\n",
 	RoundVerdictProgressFmt: "進捗レビュー: 前進中（%s）",
 	RoundVerdictStuckFmt:    "進捗レビュー: 停滞の疑い（%s）",
 	RoundVerdictErrFmt:      "進捗レビュー不能（%s）",
@@ -834,6 +843,7 @@ var ja = Messages{
 	CeilingRefusedAgainFmt:  "%s を拒否: 読み取り専用モードのままです。このターンで解除しないと答えたため、確認は出していません",
 	ArgsRefusedFmt:          "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
 	ContextWindowUnknownFmt: "コンテキスト窓が不明（%v）— [model.main] に context_window を設定すると、ゲージが出て自動の要約も働きます",
+	RiskReviewFailedFmt:     "リスク判定に失敗したため、判定するはずだった呼び出しは確認します（[model.risk] の backend・name・thinking を確認してください）: %v",
 	HistoryCleared:          "履歴をクリアしました — 次のメッセージから新しい会話が始まります\n",
 	NothingToCompact:        "まだ /compact の対象がありません — 会話がまだ短いためです",
 	CompactedFmt:            "古いメッセージ %d 件を要約に畳みました; %d 件はそのまま保持。要約された部分の詳細は伝聞になります",

@@ -49,6 +49,10 @@ All notable changes to this project are documented here. The format follows
   dropped on the terminal (an absolute or `~/` image path with no `@`)
   attaches; and `\ ` in a path is read as a space (design B-agent-18,
   B-mention-03, -04; from lagent).
+- The round-limit question lists the turn's last eight calls beside the
+  progress review's verdict; a failing model-tier judgment is said once a
+  session, naming `[model.risk]`; a call the loop guard stopped is
+  recorded as `tool_skipped` (design B-agent-11, -08, -02; from lagent).
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

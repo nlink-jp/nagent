@@ -209,8 +209,7 @@ func (a *Agent) decideAuto(ctx context.Context, tc llm.ToolCall) AutoDecision {
 	// hold against a model that ignores what it was asked.
 	baseline, err := a.evaluateRisk(ctx, tc, false)
 	if err != nil {
-		return AutoDecision{Tier: v.Tier, ModelConsulted: true,
-			Reason: "risk evaluation failed: " + err.Error()}
+		return a.judgeFailed(ctx, v, err)
 	}
 	if !baseline.Approve || baseline.Confidence < minConfidence {
 		// Context may not rescue this, so there is nothing to ask it.
@@ -218,8 +217,7 @@ func (a *Agent) decideAuto(ctx context.Context, tc llm.ToolCall) AutoDecision {
 	}
 	verdict, err := a.evaluateRisk(ctx, tc, true)
 	if err != nil {
-		return AutoDecision{Tier: v.Tier, ModelConsulted: true,
-			Reason: "risk evaluation failed: " + err.Error()}
+		return a.judgeFailed(ctx, v, err)
 	}
 	if verdict.Approve && verdict.Confidence >= minConfidence {
 		return AutoDecision{Approved: true, Tier: v.Tier, ModelConsulted: true,
@@ -252,6 +250,28 @@ func escalation(v risk.Verdict, got riskVerdict) AutoDecision {
 // both: it is a durable artifact the operator wrote or reviewed
 // (gem-agent ADR-0050), not text from the turn, and the MCP self-description is
 // information about the call rather than context around it.
+// judgeFailed escalates a judgment that produced no verdict, and says so
+// once a session: a server that rejects the judge's model or its
+// thinking level fails every judgment, and without the notice the tier
+// would be silently useless (design B-agent-08; from lagent 8c9ad65
+// internal/agent/riskreview.go:126, lagent ADR-0032). A cancel is the
+// operator's own act, not a misconfiguration: nothing is said and the
+// notice is not spent; the call site's ctx.Err() check keeps the call
+// from the gate.
+func (a *Agent) judgeFailed(ctx context.Context, v risk.Verdict, err error) AutoDecision {
+	if ctx.Err() != nil {
+		return AutoDecision{Tier: v.Tier, ModelConsulted: true, Reason: "risk evaluation interrupted"}
+	}
+	a.mu.Lock()
+	first := !a.riskFailNoticed
+	a.riskFailNoticed = true
+	a.mu.Unlock()
+	if first {
+		a.notify(fmt.Sprintf(a.msgs.RiskReviewFailedFmt, err))
+	}
+	return AutoDecision{Tier: v.Tier, ModelConsulted: true, Reason: "risk evaluation failed: " + err.Error()}
+}
+
 func (a *Agent) evaluateRisk(ctx context.Context, tc llm.ToolCall, withContext bool) (riskVerdict, error) {
 	// The model's own declared purpose is removed before the evaluator
 	// sees the call (gem-agent ADR-0047 §3). Leaving it in would hand the model

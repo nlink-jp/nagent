@@ -151,6 +151,10 @@ type Agent struct {
 	lastPrompt      int  // prompt tokens of the most recent round
 	compactedAt     int  // history length right after the last compaction
 	compactFailures int  // consecutive failures; two disables auto-compaction
+	// riskFailNoticed is set by the first failed judgment of the model
+	// tier, so its notice is said once a session (judgeFailed). Guarded
+	// by mu: the tier runs on the agent goroutine, Restart elsewhere.
+	riskFailNoticed bool
 	warnedNoCut     bool // "nothing safe to compact" is said once, not per round
 
 	// turnInput feeds the risk evaluator's instruction context
@@ -488,6 +492,8 @@ func (a *Agent) Restart(log SessionLog) {
 	a.epoch++
 	a.log = log
 	a.logDead = false
+	// A new session gets its own notice of a failing judge (lagent).
+	a.riskFailNoticed = false
 	// An abandoned call's late note (gem-agent ADR-0065 §2) answers the model's
 	// own "result discarded" — a conversation that never made the
 	// call has nothing to correct; the tool_late_return record and
@@ -1092,6 +1098,10 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			saves := &tools.SaveRecorder{}
 			if stopAfterRound != "" {
 				result = "error: the turn was stopped by the loop guard; not executed"
+				// The transcript says so too (design B-agent-02, from
+				// lagent 8c9ad65): the telemetry event below is opt-in
+				// and off-machine, the record is the local one.
+				a.logRecord("tool_skipped", map[string]any{"name": tc.Name, "detail": clip(callDetail, 200), "purpose": callPurpose})
 				// Shown as proposed, never executed: the audit trail says
 				// so instead of going silent (review round 3).
 				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "skipped", a.laneOf(tc))

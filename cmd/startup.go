@@ -876,6 +876,15 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 			default:
 				verdict = fmt.Sprintf(sess.msgs.RoundVerdictStuckFmt, clipRunes(info.Reason, 100))
 			}
+			// The turn's recent calls beside the review's verdict (design
+			// B-agent-11, B-uitext-02): the evidence the review read, for
+			// the operator to read (lagent 8c9ad65 cmd/startup.go:732).
+			if recent := info.RecentCalls; len(recent) > 0 {
+				if len(recent) > 8 {
+					recent = recent[len(recent)-8:]
+				}
+				verdict += fmt.Sprintf(sess.msgs.RoundRecentCallsFmt, clipRunes(strings.Join(recent, "\n  "), 600))
+			}
 			var q string
 			if info.Trigger == "loop" {
 				q = fmt.Sprintf(sess.msgs.RoundLoopAskFmt, clipRunes(info.Detail, 80), verdict)

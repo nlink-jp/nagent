@@ -175,6 +175,14 @@ A record here says what the **ladder** decided. A call it escalated is
 answered at the gate, which may be the session allowlist rather than
 the operator — `gate_decision` is the record that says which.
 
+When the model tier fails to judge (the judge's server or model
+rejects the request), the call is escalated and the session says so
+once — `risk evaluation failed, so the calls it would have judged are
+asked about` — naming `[model.risk]`; a new session says it again. A
+cancel is not a failure and says nothing (design B-agent-08, from
+lagent). A call the loop guard stopped before it ran is recorded as
+`tool_skipped` with its name, detail and purpose (B-agent-02).
+
 ## Remote faults in the transcript (gem-agent ADR-0075)
 
 When one MCP tool answers three consecutive calls with byte-identical
