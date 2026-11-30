@@ -82,6 +82,12 @@ Each step begins by adding its detailed design, running one independent pass ove
      - The runtime enforces a runbook's head declarations: undeclared tools cannot be used, and a runbook set without a budget does not start.
      - A test confirms that each task runs in a new child process.
      - The state triggers (when it goes idle, when the ledger reaches a state) are added to step 1's scheduler (design §10.1, decision P4).
+2b. **Creating and managing runbooks from the TUI** (RFP addendum A)
+   - Completion criteria:
+     - Tests show that a runbook made in conversation is written to the runbook set only on the operator's approval, and that the approval cannot be answered by auto-approval, a standing allowlist or a policy.
+     - Tests show that turning "what it can do" into tool names gives the same result as step 2's checks of the declaration.
+     - The ledger's review and runbook management work from the TUI.
+     - Step 2's hand-written runbooks run unchanged.
 3. **Multi-view intake evaluation**
    - Build a test corpus of attack examples, and choose the evaluators' model by measurement.
    - The measurement calls paid models repeatedly. Before running it, estimate the number of calls and the cost, tell the operator, and get agreement (the organization's lesson: estimate before running a measurement that calls paid models repeatedly).
