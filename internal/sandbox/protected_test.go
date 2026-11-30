@@ -422,4 +422,3 @@ func TestPlaceSpellingsFollowsChainsAndLoops(t *testing.T) {
 		t.Errorf("PlaceSpellings(relative) = %v", got)
 	}
 }
-

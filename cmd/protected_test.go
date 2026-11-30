@@ -182,4 +182,3 @@ func TestProtectedPlacesOfARelativeConfig(t *testing.T) {
 		}
 	}
 }
-
