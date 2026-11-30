@@ -41,3 +41,27 @@ func TestWorkerRunbooksReadsOnlyThatKey(t *testing.T) {
 		t.Error("a file that is not TOML must say so")
 	}
 }
+
+// A relative [worker].runbooks is refused: the worker under launchd and a
+// session in its project would read it against different directories,
+// and the session would protect a set the worker does not read.
+func TestRelativeRunbooksAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "rel.toml")
+	if err := os.WriteFile(p, []byte("[worker]\nrunbooks = \"ops/runbooks\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WorkerRunbooks(p); err == nil {
+		t.Error("WorkerRunbooks took a relative set")
+	}
+	cfg := defaults()
+	cfg.Worker.Runbooks = "ops/runbooks"
+	if err := cfg.validate(); err == nil {
+		t.Error("validate took a relative set")
+	}
+	for _, ok := range []string{"", "/srv/runbooks", "~/ops/runbooks"} {
+		if err := validateRunbooks(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+}

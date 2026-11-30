@@ -56,10 +56,7 @@ func runbookDirsOf(cfgPath string) []string {
 		if err != nil || d == "" {
 			continue
 		}
-		if abs, err := filepath.Abs(d); err == nil {
-			d = abs
-		}
-		dirs = append(dirs, d)
+		dirs = append(dirs, d) // absolute: a relative one does not load
 	}
 	return dirs
 }

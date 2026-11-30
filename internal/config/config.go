@@ -217,6 +217,20 @@ type WorkerConfig struct {
 // RunbooksDir is Runbooks with a leading ~ resolved.
 func (w WorkerConfig) RunbooksDir() string { return expandHome(w.Runbooks) }
 
+// validateRunbooks refuses a relative [worker].runbooks: it would be
+// read against whatever directory the reader started in — the worker
+// under launchd, a session in its project — so the worker and the
+// places a session protects (design §12.7) could name two directories.
+func validateRunbooks(p string) error {
+	if p == "" {
+		return nil
+	}
+	if d := (WorkerConfig{Runbooks: p}).RunbooksDir(); !filepath.IsAbs(d) {
+		return fmt.Errorf("worker.runbooks must be an absolute path or start with ~/ (got %q)", p)
+	}
+	return nil
+}
+
 // WorkerRunbooks reads only [worker].runbooks from the file at path, with
 // a leading ~ resolved: "" when the file does not exist or names none.
 // It does not validate the rest of the file, so the places nagent
@@ -232,6 +246,9 @@ func WorkerRunbooks(path string) (string, error) {
 		} `toml:"worker"`
 	}
 	if _, err := toml.DecodeFile(path, &only, toml.AllowUnknownKeys()); err != nil {
+		return "", err
+	}
+	if err := validateRunbooks(only.Worker.Runbooks); err != nil {
 		return "", err
 	}
 	return WorkerConfig{Runbooks: only.Worker.Runbooks}.RunbooksDir(), nil
@@ -986,6 +1003,9 @@ var trackedKeys = []string{
 
 func (c *Config) validate() error {
 	if err := validateScratchCaches(c.Sandbox.ScratchCaches); err != nil {
+		return err
+	}
+	if err := validateRunbooks(c.Worker.Runbooks); err != nil {
 		return err
 	}
 	for i, h := range c.Hooks.PreToolUse {

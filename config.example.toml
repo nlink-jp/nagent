@@ -209,7 +209,8 @@ enabled = true
 # runbooks names the runbook set's directory: set.toml (the daily limits)
 # and one Markdown runbook per file. Without it the worker runs and
 # starts nothing. Keep it outside every runbook's project, where no child
-# can write it; `nagent worker runbooks` checks it.
+# can write it; `nagent worker runbooks` checks it. An absolute path or one
+# starting with ~/ (a relative one is refused).
 #[worker]
 #runbooks = "~/worker/runbooks"
 #

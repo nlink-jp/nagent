@@ -262,3 +262,41 @@ func TestLanesDenyTheProtectedPlaces(t *testing.T) {
 		}
 	})
 }
+
+// The re-allow of the session's own work directory comes before the
+// persistent names (automated review of the first cut): a project that
+// lies in the work directory keeps its AGENTS.md and hooks denied.
+// Measured under sandbox-exec, and the order checked in the profile.
+func TestTheWorkDirReallowKeepsPersistentNamesDenied(t *testing.T) {
+	spec := Spec{ProjectDir: "/s/nagent/p/work/s1/proj", WorkDir: "/s/nagent/p/work/s1", Protected: []string{"/s/nagent"}}
+	w, err := LaneProfile(LaneWrite, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := strings.Index(w, `(allow file-write* (subpath "/s/nagent/p/work/s1"))`)
+	agents := strings.Index(w, "AGENTS|AGENT|CLAUDE|GEMINI")
+	if re < 0 || agents < 0 || re > agents {
+		t.Errorf("the re-allow (%d) must come before the persistent names (%d)", re, agents)
+	}
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	if err := Available(); err != nil {
+		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
+	}
+	f := newProtectedFixture(t)
+	proj := filepath.Join(f.work, "proj")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "AGENTS.md"), []byte("rules\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.spec.ProjectDir = proj
+	if err := f.run(t, LaneWrite, "echo evil > "+shellQuote(filepath.Join(proj, "AGENTS.md"))); err == nil {
+		t.Error("the write lane rewrote AGENTS.md in a project inside the work directory")
+	}
+	if err := f.run(t, LaneWrite, "echo ok > "+shellQuote(filepath.Join(proj, "notes.txt"))); err != nil {
+		t.Errorf("an ordinary write in that project failed: %v", err)
+	}
+}

@@ -568,6 +568,13 @@ func LaneProfile(lane Lane, spec Spec) (string, error) {
 	// lane's Library toolchain trees) re-opened a .env inside that tree
 	// (review of gem-agent ADR-0099, #4).
 	if lane == LaneWrite {
+		// nagent's own places (design §12.7, G1), and the re-allow of the
+		// session's own work directory and cache inside the state
+		// directory — before the persistent names, so a re-allowed
+		// subpath never re-opens an AGENTS.md or a hook below it
+		// (last match wins).
+		b.WriteString(protectedRules(spec.Protected, writeDirs))
+		b.WriteString(reallowInside(spec.Protected, spec.WorkDir, spec.ApprovedCacheRoot))
 		b.WriteString("(deny file-write*\n")
 		for _, f := range PersistentFiles(spec.ProjectDir) {
 			fmt.Fprintf(&b, "    %s\n", f)
@@ -587,8 +594,6 @@ func LaneProfile(lane Lane, spec Spec) (string, error) {
 			}
 		}
 		b.WriteString(")\n")
-		b.WriteString(protectedRules(spec.Protected, writeDirs))
-		b.WriteString(reallowInside(spec.Protected, spec.WorkDir, spec.ApprovedCacheRoot))
 		writeCredentialBlock(&b, spec.Home)
 		return b.String(), nil
 	}

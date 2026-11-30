@@ -1040,7 +1040,7 @@ Some things that are useful to know:
   worker's runbook set (`[worker].runbooks`) cannot be written from the `read`
   or `write` lane even when the project contains them (nagent run in
   `~/.config`, or in a repository holding the runbook set), and a tool that
-  writes files asks you every time. The next session, the worker and its
+  writes files asks you every time, even under auto-approval. The next session, the worker and its
   children trust what is in them. The session's own work directory, which
   lies in the state directory, is written as before.
 - **In any lane, a command cannot touch your terminal.** A command cannot type
@@ -2848,6 +2848,9 @@ keeps its own schedule and starts runbooks on their triggers: the runbooks of
 the set `[worker].runbooks` names, one at a time in a child process
 ([15.14](#1514-the-runbook-set-and-the-ledger)). With no `[worker].runbooks`,
 or a set with a fault, it keeps running, starts nothing, and `status` says so.
+`[worker].runbooks` is an absolute path or starts with `~/`; a relative one is
+refused, because the worker and a session would read it from different
+directories.
 
 | Command | What it does |
 |---|---|
