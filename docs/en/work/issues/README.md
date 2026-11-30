@@ -44,4 +44,14 @@ The other finding from the same review (putting the reason for a reference that 
 | [lagent-recent-calls-newlines.md](lagent-recent-calls-newlines.md) | [nlink-jp/lagent#7](https://github.com/nlink-jp/lagent/issues/7) | A command with newlines can add lines to the round question's recent calls |
 | [gem-agent-librarian-param-names.md](gem-agent-librarian-param-names.md) | [nlink-jp/gem-agent#8](https://github.com/nlink-jp/gem-agent/issues/8) | An MCP tool's parameter names can add lines to the librarian catalogue |
 
+## Found in Phase 3 step 2
+
+> Status: not filed yet (before the operator has checked the wording)
+> How they were found: on 2026-11-30, in nagent's Phase 3 step 2, a background security review found the worker commands writing outside text to the terminal; looking for the same path led to `sessions`. Confirmed that the same shape remains at gem-agent's HEAD (15071ef) and lagent's HEAD (e2f4e39)
+
+| File | Filed at | Title |
+|---|---|---|
+| [gem-agent-sessions-preview-inert.md](gem-agent-sessions-preview-inert.md) | (not filed) | `gem-agent sessions` writes each session's first message to the terminal as it came |
+| [lagent-sessions-preview-inert.md](lagent-sessions-preview-inert.md) | (not filed) | `lagent sessions` writes each session's first message to the terminal as it came |
+
 The text is in English, because the repositories are public and third-party users read them too. The drafts here are the filed originals; their Japanese translations are listed at [../../../ja/work/issues/README.ja.md](../../../ja/work/issues/README.ja.md).

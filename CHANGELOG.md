@@ -31,8 +31,9 @@ All notable changes to this project are documented here. The format follows
 
 - `worker preflight` also lists the runbook set's directory and each
   runbook's directories.
-- The worker commands write to a terminal through the inert streams, as a
-  session does.
+- Every subcommand writes to a terminal through the inert streams, as a
+  session does: `nagent sessions` showed each session's first message as it
+  came, and the worker's commands show a discovery's tasks.
 
 ## [0.2.0] - 2026-11-30
 
