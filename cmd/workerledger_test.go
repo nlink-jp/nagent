@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/worker"
@@ -182,5 +183,18 @@ func TestLedgerOutputIsInertOnATerminal(t *testing.T) {
 		if err != nil || strings.ContainsRune(out, 0x1b) || strings.ContainsRune(out, 0x07) || !strings.Contains(out, "evil") {
 			t.Fatalf("%v: %v\n%q", args, err, out)
 		}
+	}
+}
+
+// install and preflight ask macOS about the same directories, the
+// runbook set's included (design §11.12): install once listed only
+// [directories] (found on the machine).
+func TestWorkerDirsIncludeTheRunbookSet(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Directories.Write = []string{"/w"}
+	cfg.Worker.Runbooks = "/nowhere/runbooks"
+	got := strings.Join(workerDirs(cfg, "/nowhere/config.toml"), ",")
+	if got != "/w,/nowhere/runbooks" {
+		t.Fatalf("got %s", got)
 	}
 }

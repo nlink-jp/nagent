@@ -368,7 +368,7 @@ func runWorkerPreflight(cmd *cobra.Command, _ []string) error {
 		// Listed from the terminal, the answer would be the terminal
 		// app's, not nagent's (pre-release review).
 		if len(dirs) == 0 {
-			fmt.Fprintln(cmd.OutOrStdout(), "preflight: no directories to list yet ([directories] is empty)")
+			fmt.Fprintln(cmd.OutOrStdout(), "preflight: no directories to list yet (no [directories] and no runbook set)")
 			return nil
 		}
 		dir, err := workerDir()
@@ -405,6 +405,11 @@ func preflightDirs() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return workerDirs(cfg, path), nil
+}
+
+// workerDirs is the list preflight and install both ask macOS about.
+func workerDirs(cfg *config.Config, path string) []string {
 	w, r := cfg.Directories.Paths()
 	dirs := append(w, r...)
 	if cfg.Worker.Runbooks != "" {
@@ -425,7 +430,7 @@ func preflightDirs() ([]string, error) {
 			out = append(out, d)
 		}
 	}
-	return out, nil
+	return out
 }
 
 func runWorkerInstall(cmd *cobra.Command, _ []string) error {
@@ -498,15 +503,16 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	fmt.Fprintf(out, "registered with launchd: %s\n", plistPath)
 
-	w, r := cfg.Directories.Paths()
-	if dirs := append(w, r...); len(dirs) > 0 {
+	// The same list as preflight: the [directories] roots, the runbook
+	// set and each runbook's directories (design §11.12).
+	if dirs := workerDirs(cfg, path); len(dirs) > 0 {
 		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := runPreflightJob(ctx, out, program, dir, dirs); err != nil {
 			return err
 		}
 	} else {
-		fmt.Fprintln(out, "preflight: no directories to list yet ([directories] is empty)")
+		fmt.Fprintln(out, "preflight: no directories to list yet (no [directories] and no runbook set)")
 	}
 	fmt.Fprintln(out, "installed — `nagent worker status` shows it")
 	return nil
