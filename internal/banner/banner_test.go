@@ -294,3 +294,17 @@ func TestReadOnlyLineSurvivesAnUnverifiedReadLane(t *testing.T) {
 		}
 	}
 }
+
+// The sample the operator-text read-through shows has the uses lines
+// every start prints (pre-release review).
+func TestTheSampleHasTheUsesLines(t *testing.T) {
+	n := 0
+	for _, l := range Lines(Sample()) {
+		if strings.HasPrefix(l, "uses ") {
+			n++
+		}
+	}
+	if n == 0 {
+		t.Error("the sample banner has no uses line")
+	}
+}

@@ -234,6 +234,10 @@ func Sample() Facts {
 		// Not a real version: a hardcoded one goes stale on the next
 		// release and the document then asserts it (pre-release review).
 		Version: "vX.Y.Z", Model: "gemini-3.8-flash",
+		// The uses lines every start prints, as backend.GroupLines writes
+		// them: risk on a profile of its own, the rest riding main
+		// (pre-release review: the sample had none).
+		Uses: []string{"main, summary, librarian: gemini (vertex) gemini-3.8-flash high", "risk: local (openai) qwen3-8b none"},
 		Instructions: []string{"~/.config/nagent/AGENTS.md", "../CLAUDE.md", "AGENTS.md"},
 		Servers:      24, Tools: 249, Skills: 5, Memories: 3,
 		ResumedID: "2acb328c", Restored: 42,

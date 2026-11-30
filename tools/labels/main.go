@@ -47,7 +47,7 @@ func main() {
 func startupBanner() {
 	fmt.Println("## Startup banner")
 	fmt.Println()
-	fmt.Println("Every optional line present; an ordinary session prints the first three.")
+	fmt.Println("Every optional line present; an ordinary session prints the version, the uses, the instructions and the inventory.")
 	fmt.Println()
 	fmt.Println("```")
 	for _, l := range banner.Lines(banner.Sample()) {
@@ -100,7 +100,10 @@ func render(s string) string {
 		case 't':
 			args = append(args, true)
 		default: // s v q x ...
-			args = append(args, "AGENTS.md")
+			// A visible placeholder, not a sample: one word in every
+			// slot made lines like "thinking level: AGENTS.md (AGENTS.md)"
+			// that read as if the runtime said so (pre-release review).
+			args = append(args, "‹…›")
 		}
 	}
 	out := fmt.Sprintf(s, args...)
@@ -115,11 +118,15 @@ func literals() {
 	fmt.Println()
 	fset := token.NewFileSet()
 	var lines []string
-	// cmd is where most operator text lives; internal/agent is the other
-	// place that writes to the operator's screen (notices about
-	// compaction, the round ladder, a remote server's repeated fault).
+	// cmd is where most operator text lives; internal/agent writes to the
+	// operator's screen too (notices about compaction, the round ladder,
+	// a remote server's repeated fault), and so do the packages whose
+	// errors and notes reach the start and the subcommands as they are:
+	// the configuration's checks and notes, the uses' notes, the import's
+	// list and notice, the audit log's warnings (pre-release review: the
+	// list called itself complete and left these out).
 	var modelLines []string
-	for _, root := range []string{"cmd", "internal/agent"} {
+	for _, root := range []string{"cmd", "internal/agent", "internal/config", "internal/backend", "internal/importer", "internal/telemetry"} {
 		collect(root, fset, &lines, &modelLines)
 	}
 	sort.Strings(modelLines)
