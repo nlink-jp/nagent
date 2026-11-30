@@ -63,13 +63,16 @@ func parseCronField(field string, min, max int) (uint64, error) {
 		if part == "" {
 			return 0, fmt.Errorf("empty list item")
 		}
-		rng, step := part, 1
+		rng, step, hasStep := part, 1, false
 		if i := strings.IndexByte(part, '/'); i >= 0 {
 			n, err := strconv.Atoi(part[i+1:])
 			if err != nil || n < 1 {
 				return 0, fmt.Errorf("step %q is not a positive number", part[i+1:])
 			}
-			rng, step = part[:i], n
+			if n > max-min+1 {
+				return 0, fmt.Errorf("step %d is larger than the field's range %d-%d", n, min, max)
+			}
+			rng, step, hasStep = part[:i], n, true
 		}
 		lo, hi := min, max
 		if rng != "*" {
@@ -85,8 +88,8 @@ func parseCronField(field string, min, max int) (uint64, error) {
 					return 0, fmt.Errorf("%q is not a number", b)
 				}
 				hi = y
-			} else if step > 1 {
-				hi = max
+			} else if hasStep {
+				hi = max // "5/15" and "5/1" run from 5 to the end, as in cron
 			}
 		}
 		if lo < min || hi > max || lo > hi {
@@ -121,6 +124,21 @@ const cronScanLimit = 100000
 // returned once, at its first occurrence. more reports that the scan
 // stopped at cronScanLimit before reaching to.
 func (c Cron) Between(from, to time.Time, loc *time.Location) (times []time.Time, noSuchTime []time.Time, more bool) {
+	return c.between(from, to, loc, cronScanLimit)
+}
+
+// Next is the first scheduled time after t within a year, and whether
+// there is one: it stops at the first match (pre-release review — the
+// heartbeat asked for a year of times every second).
+func (c Cron) Next(t time.Time, loc *time.Location) (time.Time, bool) {
+	d, _, _ := c.between(t, t.Add(366*24*time.Hour), loc, 1)
+	if len(d) == 0 {
+		return time.Time{}, false
+	}
+	return d[0], true
+}
+
+func (c Cron) between(from, to time.Time, loc *time.Location, limit int) (times []time.Time, noSuchTime []time.Time, more bool) {
 	if !to.After(from) {
 		return nil, nil, false
 	}
@@ -154,7 +172,7 @@ func (c Cron) Between(from, to time.Time, loc *time.Location) (times []time.Time
 					continue
 				}
 				times = append(times, t)
-				if len(times) >= cronScanLimit {
+				if len(times) >= limit {
 					return times, noSuchTime, true
 				}
 			}

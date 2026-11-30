@@ -31,3 +31,14 @@ func TestRecentWorkerEvents(t *testing.T) {
 		t.Errorf("recent = %q", all)
 	}
 }
+
+// kern.sleeptime and kern.waketime print a timeval (S2).
+func TestParseKernTime(t *testing.T) {
+	got, ok := parseKernTime("{ sec = 1796026444, usec = 169232 } Mon Nov 30 17:14:04 2026\n")
+	if !ok || got.Unix() != 1796026444 {
+		t.Errorf("%v %v", got, ok)
+	}
+	if _, ok := parseKernTime("{ sec = 0, usec = 0 }"); ok {
+		t.Error("a zero time was read as a sleep")
+	}
+}

@@ -121,6 +121,21 @@ func ReadDesiredHistory(dir string) DesiredHistory {
 	return h
 }
 
+// StoppedDuring reports whether the desired state was stopped at any
+// time in [from, to] (pre-release review: a span that began
+// not_running and was then stopped was named by its start alone).
+func (h DesiredHistory) StoppedDuring(from, to time.Time) bool {
+	if s, ok := h.StateAt(from); ok && s == Stopped {
+		return true
+	}
+	for _, c := range h {
+		if c.at.After(from) && !c.at.After(to) && c.state == Stopped {
+			return true
+		}
+	}
+	return false
+}
+
 // StateAt is the desired state in effect at t, and whether the history
 // covers it.
 func (h DesiredHistory) StateAt(t time.Time) (string, bool) {

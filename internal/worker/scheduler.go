@@ -39,7 +39,27 @@ const (
 	ReasonStopped         = "stopped"
 	ReasonPreviousRunning = "previous_running"
 	ReasonNoSuchTime      = "no_such_time"
+	// ReasonClockChanged: the wall clock ran ahead of the monotonic one
+	// but the kernel did not sleep — the clock was set forward
+	// (pre-release review).
+	ReasonClockChanged = "clock_changed"
 )
+
+// MinEvery is the shortest interval a schedule may have.
+const MinEvery = time.Minute
+
+// Validate reports a schedule the scheduler cannot keep.
+func (s Schedule) Validate() error {
+	switch {
+	case s.Name == "":
+		return fmt.Errorf("a schedule needs a name")
+	case (s.Cron == nil) == (s.Every == 0):
+		return fmt.Errorf("schedule %s: give either a cron expression or an interval", s.Name)
+	case s.Cron == nil && s.Every < MinEvery:
+		return fmt.Errorf("schedule %s: the interval %s is shorter than %s", s.Name, s.Every, MinEvery)
+	}
+	return nil
+}
 
 // onTimeWithin is how late a fire may be and still be on time.
 const onTimeWithin = time.Minute
@@ -187,14 +207,26 @@ type Scheduler struct {
 	// did not see it asleep — at startup, after the worker was not
 	// running: stopped, asleep or not_running (design §10.4).
 	MissReason func(from, to time.Time) string
+	// Slept confirms with the kernel that the machine slept between two
+	// wall times; without it a gap the clocks show is taken for sleep.
+	Slept func(from, to time.Time) bool
+	// GateAtStart holds fires for the wake gate from the first tick: the
+	// worker started just after a wake, as in a DarkWake (S6).
+	GateAtStart bool
+	// Behind is how far the wall clock is behind the latest time a
+	// schedule already reached (a clock set back): nothing fires until
+	// it catches up, and the worker says so.
+	Behind time.Duration
 
 	started    bool
 	lastWall   time.Time
 	lastMono   time.Duration
 	sleptFrom  time.Time
 	sleptTo    time.Time
+	gapReason  string
 	awakeSince time.Duration
 	gated      bool
+	heldSince  time.Time // wall time the wake gate began holding fires
 }
 
 // Tick evaluates every schedule up to wall. mono is the monotonic time
@@ -206,14 +238,26 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 	if s.started {
 		if gap := wall.Sub(s.lastWall) - (mono - s.lastMono); gap > sleepSlack {
 			s.sleptFrom, s.sleptTo = s.lastWall, wall
+			s.gapReason = ReasonAsleep
+			if s.Slept != nil && !s.Slept(s.lastWall, wall) {
+				s.gapReason = ReasonClockChanged
+			}
 			s.awakeSince = mono
 			s.gated = true
+			s.heldSince = s.lastWall
 		}
+	} else if s.GateAtStart {
+		s.awakeSince = mono
+		s.gated = true
+		s.heldSince = wall
 	}
 	s.started = true
+	releasing := false
 	if s.gated && mono-s.awakeSince >= wakeGate {
 		s.gated = false
+		releasing = true
 	}
+	s.Behind = 0
 	prevWall := s.lastWall
 	s.lastWall, s.lastMono = wall, mono
 
@@ -238,12 +282,33 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 			from = st.LastFired
 		}
 		if !wall.After(from) {
-			continue // the clock went back: nothing fires twice
+			// The clock went back: nothing fires twice, and the worker
+			// says how long the schedules wait.
+			if b := from.Sub(wall); b > time.Minute && b > s.Behind {
+				s.Behind = b
+			}
+			continue
+		}
+		if sc.Validate() != nil {
+			continue
 		}
 		if s.gated {
 			continue // pending until awake long enough; LastEval stays
 		}
-		dues, noSuch := s.dues(sc, st, from, wall, loc)
+		dues, noSuch, more := s.dues(sc, st, from, wall, loc)
+		if more {
+			// A long outage: count this chunk as missed and carry on from
+			// its end on the next tick, so every time is counted and the
+			// catch-up is the latest one (pre-release review).
+			if len(noSuch) > 0 {
+				missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
+			}
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(dues), From: dues[0], To: dues[len(dues)-1], Reason: s.reason(dues[0], dues[len(dues)-1])})
+			st.LastEval = dues[len(dues)-1]
+			s.State.Schedules[sc.Name] = st
+			save = true
+			continue
+		}
 		if len(noSuch) > 0 {
 			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: len(noSuch), From: noSuch[0], To: noSuch[len(noSuch)-1], Reason: ReasonNoSuchTime})
 		}
@@ -261,6 +326,9 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: n, From: dues[0], To: dues[n-1], Reason: s.reason(dues[0], dues[n-1])})
 		}
 		late := wall.Sub(last)
+		// A fire the wake gate held is late however near its time it now
+		// is (design §10.4).
+		held := releasing && !s.heldSince.IsZero() && !last.Before(s.heldSince)
 		switch {
 		case paused:
 			fires = append(fires, Fire{Schedule: sc.Name, Kind: KindTime, Scheduled: last, At: wall, Late: late, Outcome: OutcomePaused})
@@ -270,7 +338,7 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 			missed = append(missed, Missed{Schedule: sc.Name, Kind: KindTime, Count: 1, From: last, To: last, Reason: s.reason(last, last)})
 		default:
 			out := OutcomeOnTime
-			if late > onTimeWithin {
+			if late > onTimeWithin || held {
 				out = OutcomeLate
 			}
 			f := Fire{Schedule: sc.Name, Kind: KindTime, Scheduled: last, At: wall, Late: late, Outcome: out}
@@ -282,6 +350,9 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		st.LastFired = last
 		s.State.Schedules[sc.Name] = st
 	}
+	if releasing {
+		s.heldSince = time.Time{}
+	}
 	return fires, missed, save
 }
 
@@ -290,7 +361,7 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 // says (not_running by default).
 func (s *Scheduler) reason(from, to time.Time) string {
 	if !s.sleptFrom.IsZero() && !from.Before(s.sleptFrom) && !to.After(s.sleptTo) {
-		return ReasonAsleep
+		return s.gapReason
 	}
 	if s.MissReason != nil {
 		return s.MissReason(from, to)
@@ -301,13 +372,12 @@ func (s *Scheduler) reason(from, to time.Time) string {
 // intervalScanLimit bounds the interval times enumerated in one tick.
 const intervalScanLimit = 100000
 
-func (s *Scheduler) dues(sc Schedule, st scheduleState, from, to time.Time, loc *time.Location) (dues, noSuch []time.Time) {
+func (s *Scheduler) dues(sc Schedule, st scheduleState, from, to time.Time, loc *time.Location) (dues, noSuch []time.Time, more bool) {
 	if sc.Cron != nil {
-		d, n, _ := sc.Cron.Between(from, to, loc)
-		return d, n
+		return sc.Cron.Between(from, to, loc)
 	}
 	if sc.Every <= 0 {
-		return nil, nil
+		return nil, nil, false
 	}
 	base := st.LastFired
 	if base.IsZero() {
@@ -320,13 +390,13 @@ func (s *Scheduler) dues(sc Schedule, st scheduleState, from, to time.Time, loc 
 	for i := 0; i < intervalScanLimit; i++ {
 		t := base.Add(time.Duration(k+int64(i)) * sc.Every)
 		if t.After(to) {
-			break
+			return dues, nil, false
 		}
 		if t.After(from) {
 			dues = append(dues, t)
 		}
 	}
-	return dues, nil
+	return dues, nil, len(dues) > 0
 }
 
 // Next reports each schedule's next scheduled time after wall, for the
@@ -341,8 +411,8 @@ func (s *Scheduler) Next(wall time.Time) map[string]time.Time {
 		st := s.State.Schedules[sc.Name]
 		switch {
 		case sc.Cron != nil:
-			if d, _, _ := sc.Cron.Between(wall, wall.Add(400*24*time.Hour), loc); len(d) > 0 {
-				out[sc.Name] = d[0]
+			if n, ok := sc.Cron.Next(wall, loc); ok {
+				out[sc.Name] = n
 			}
 		case sc.Every > 0:
 			base := st.LastFired

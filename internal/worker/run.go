@@ -44,6 +44,9 @@ type Runner struct {
 	// Slept reports whether the machine slept between from and to, from
 	// the kernel's sleep and wake times (design §10.4).
 	Slept func(from, to time.Time) bool
+	// WokeRecently reports a wake within the wake gate: a worker started
+	// then (as in a DarkWake) waits like one that saw the sleep (S6).
+	WokeRecently func() bool
 	// Signals carries SIGTERM, SIGINT and SIGUSR1.
 	Signals <-chan os.Signal
 	Tick    time.Duration
@@ -99,10 +102,11 @@ func (r *Runner) Run(ctx context.Context) int {
 		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
 		st = &State{}
 	}
-	history := ReadDesiredHistory(r.Dir)
-	sched := &Scheduler{Schedules: r.Schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch,
+	sched := &Scheduler{Schedules: r.Schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
+		GateAtStart: r.WokeRecently != nil && r.WokeRecently(),
 		MissReason: func(from, to time.Time) string {
-			if s, ok := history.StateAt(from); ok && s == Stopped {
+			// Read afresh: a control may have written it since start.
+			if ReadDesiredHistory(r.Dir).StoppedDuring(from, to) {
 				return ReasonStopped
 			}
 			if r.Slept != nil && r.Slept(from, to) {
@@ -177,9 +181,21 @@ func (r *Runner) Run(ctx context.Context) int {
 			}
 		}
 
-		paused := current != Running || upgrading
+		paused := current != Running
 		wall := r.now()
-		fires, missed, save := sched.Tick(wall, time.Since(start), paused)
+		var fires []Fire
+		var missed []Missed
+		save := false
+		if !upgrading {
+			// While waiting to change versions the schedule is not
+			// evaluated: what falls due is the new version's to count
+			// and catch up, not a fire recorded as paused (pre-release
+			// review).
+			fires, missed, save = sched.Tick(wall, time.Since(start), paused)
+		}
+		if sched.Behind > 0 {
+			hbNotices = append(hbNotices, fmt.Sprintf("the clock is %s behind the time the schedules last reached; they wait for it, so nothing fires twice", sched.Behind.Round(time.Minute)))
+		}
 		for _, f := range fires {
 			if r.Events != nil {
 				r.Events.TriggerFired(f)

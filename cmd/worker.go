@@ -193,7 +193,7 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	r := &worker.Runner{
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: worker.Recorder{},
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
-		Slept: sleptBetween, Signals: sig, Out: cmd.ErrOrStderr(),
+		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(),
 	}
 	code := r.Run(context.Background())
 	if code != worker.ExitStopped {
@@ -242,26 +242,42 @@ func workerSink() *telemetry.Sink {
 // sleptBetween reports whether the kernel's last sleep began between
 // from and to (design §10.4; S2 reads kern.sleeptime).
 func sleptBetween(from, to time.Time) bool {
-	cmd := exec.Command("/usr/sbin/sysctl", "-n", "kern.sleeptime")
+	t, ok := kernTime("kern.sleeptime")
+	return ok && !t.Before(from.Add(-time.Minute)) && !t.After(to)
+}
+
+// wokeRecently reports a wake within the last minute (kern.waketime): a
+// worker started then waits the wake gate (S6).
+func wokeRecently() bool {
+	t, ok := kernTime("kern.waketime")
+	return ok && time.Since(t) < time.Minute
+}
+
+// kernTime reads a kernel timeval such as kern.sleeptime.
+func kernTime(name string) (time.Time, bool) {
+	cmd := exec.Command("/usr/sbin/sysctl", "-n", name)
 	cmd.Env = sandbox.ChildEnv(os.Environ())
 	out, _, err := bounded.CombinedOutput(cmd, 256)
 	if err != nil {
-		return false
+		return time.Time{}, false
 	}
-	i := strings.Index(string(out), "sec = ")
+	return parseKernTime(string(out))
+}
+
+func parseKernTime(out string) (time.Time, bool) {
+	i := strings.Index(out, "sec = ")
 	if i < 0 {
-		return false
+		return time.Time{}, false
 	}
-	rest := string(out)[i+len("sec = "):]
+	rest := out[i+len("sec = "):]
 	if j := strings.IndexAny(rest, ", }"); j >= 0 {
 		rest = rest[:j]
 	}
 	sec, err := strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
 	if err != nil || sec == 0 {
-		return false
+		return time.Time{}, false
 	}
-	t := time.Unix(sec, 0)
-	return !t.Before(from.Add(-time.Minute)) && !t.After(to)
+	return time.Unix(sec, 0), true
 }
 
 func runWorkerPreflight(cmd *cobra.Command, _ []string) error {
