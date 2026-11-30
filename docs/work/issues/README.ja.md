@@ -9,14 +9,14 @@
 | [gem-agent-footer-cap.md](gem-agent-footer-cap.md) | [nlink-jp/gem-agent#5](https://github.com/nlink-jp/gem-agent/issues/5) | search_files / list_tree lose the credential-skip footer when the output cap is hit |
 | [gem-agent-autocompact-restart.md](gem-agent-autocompact-restart.md) | [nlink-jp/gem-agent#6](https://github.com/nlink-jp/gem-agent/issues/6) | Auto-compaction switched off after repeated failures stays off after /clear and in new sessions |
 
-## 段 5 で見つかったもの（まだ出していない）
+## 段 5 で見つかったもの
 
-> 状態: 文案だけ。利用者が文面を確かめてから出す
+> 状態: 2026-11-30 に提出した（利用者が文面を確かめたあと）
 > 見つけた経緯: 2026-11-30、nagent の段 5 で lagent の機能を移したコミットへの、バックグラウンドのセキュリティレビュー。lagent の HEAD（30686f6）で、同じ形が残っていることを確かめた
 
 | ファイル | 出す先 | 題 |
 |---|---|---|
-| [lagent-mcp-instructions-newline.md](lagent-mcp-instructions-newline.md) | nlink-jp/lagent（未提出） | A server's instructions can add lines of their own to the runtime-facts message |
+| [lagent-mcp-instructions-newline.md](lagent-mcp-instructions-newline.md) | [nlink-jp/lagent#3](https://github.com/nlink-jp/lagent/issues/3) | A server's instructions can add lines of their own to the runtime-facts message |
 
 同じレビューで出たもう 1 件（添付できなかった参照の理由を、データのタグの外に置く）は、lagent には当たらない。lagent の理由の文はすべてランタイムが決めた固定の文で（`internal/mention/mention.go` のエラー）、ファイルの中身を引かないためである。nagent では、文書の取り出し（docext）のエラーが中身を引きうるので直した（d5e42ad）。
 
