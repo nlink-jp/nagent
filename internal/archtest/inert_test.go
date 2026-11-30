@@ -56,7 +56,8 @@ func TestOnlyTheIngressesMakeTextInert(t *testing.T) {
 	}
 }
 
-// TestThePlainStreamsAreMadeInertFirst pins where runREPL wires the plain
+// TestThePlainStreamsAreMadeInertFirst pins where runSession (the session
+// runREPL and a worker's child both run) wires the plain
 // entrances (gem-agent ADR-0093 §3): before its first print. Wired after, the lines
 // before it — the startup notes, which quote MCP server output — would
 // still reach a terminal as they came.
@@ -68,7 +69,7 @@ func TestThePlainStreamsAreMadeInertFirst(t *testing.T) {
 		}
 		for _, d := range f.Decls {
 			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != "runREPL" {
+			if !ok || fn.Name.Name != "runSession" {
 				continue
 			}
 			wired, firstUse := -1, -1
@@ -104,10 +105,10 @@ func TestThePlainStreamsAreMadeInertFirst(t *testing.T) {
 			}
 			found = true
 			if wired < 0 {
-				t.Errorf("%s: runREPL never calls inertStreams — the plain REPL and -p "+
+				t.Errorf("%s: runSession never calls inertStreams — the plain REPL and -p "+
 					"write outside text to a terminal as it came (gem-agent ADR-0093 §3)", fset.Position(fn.Pos()))
 			} else if firstUse >= 0 && firstUse < wired {
-				t.Errorf("%s: runREPL reads its streams at statement %d, before "+
+				t.Errorf("%s: runSession reads its streams at statement %d, before "+
 					"inertStreams at %d", fset.Position(fn.Pos()), firstUse, wired)
 			}
 		}

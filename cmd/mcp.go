@@ -386,7 +386,7 @@ func splitByFilter(server string, list []mcp.Tool, filter mcpfilter.Filter) (off
 // scopes maps each connected server to "global" or "project" — kept
 // for consumers that must not treat a project-supplied server like an
 // operator-installed one (none today; /learn was, before gem-agent ADR-0049).
-func connectMCPServers(ctx context.Context, cfg *config.Config, projectDir, version string, registry *tools.Registry, stderr io.Writer, grant projectGrant, filter mcpfilter.Filter) (clients []*mcp.Client, summary []string, inv mcpInventory) {
+func connectMCPServers(ctx context.Context, cfg *config.Config, projectDir, version string, registry *tools.Registry, stderr io.Writer, grant projectGrant, filter mcpfilter.Filter, only func(server string) bool) (clients []*mcp.Client, summary []string, inv mcpInventory) {
 	if !cfg.MCP.Enabled {
 		return nil, nil, mcpInventory{Offered: map[string][]string{}, summary: map[string]string{}}
 	}
@@ -463,7 +463,7 @@ func connectMCPServers(ctx context.Context, cfg *config.Config, projectDir, vers
 	startupTimeout := time.Duration(cfg.MCP.StartupTimeoutSec) * time.Second
 	var starting []*mcp.Client
 	for _, name := range names {
-		if filter.Server(name) {
+		if filter.Server(name) || (only != nil && !only(name)) {
 			excludeMCPServer(name, registry, &inv)
 			continue
 		}

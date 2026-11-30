@@ -253,13 +253,21 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 		return admission{}, err
 	}
 	mergedTools := map[string]string{}
+	// A worker's child inherits no `never` (design §11.4, F2): one written
+	// for interactive use would let a declared tool skip the ladder.
+	// Tightening entries are kept.
+	keep := func(v string) bool { return fl.worker == nil || v != "never" }
 	for k, v := range sess.cfg.Approval.Tools {
-		mergedTools[k] = v
+		if keep(v) {
+			mergedTools[k] = v
+		}
 	}
 	// The machine-owned file wins: a change made through /settings must
 	// not be silently overridden by the hand-written config (gem-agent ADR-0009).
 	for k, v := range sess.policyFile.ForProject(sess.projectDir) {
-		mergedTools[k] = v
+		if keep(v) {
+			mergedTools[k] = v
+		}
 	}
 	// --allow entries sit above both files (flags > machine-owned >
 	// hand-written, the order the config system already declares) and
@@ -274,8 +282,14 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 	// invisible standing permissions are the state the withdrawal exists
 	// to end. Ignoring them only ever tightens. The note tells the
 	// operator where the entries live.
+	projectTools := map[string]string{}
+	for k, v := range sess.projectCfg.Approval.Tools {
+		if keep(v) {
+			projectTools[k] = v
+		}
+	}
 	approvalPolicy, policyNotes, err := policy.Build(
-		mergedTools, sess.projectCfg.Approval.Tools, nil, projectMayLoosen)
+		mergedTools, projectTools, nil, projectMayLoosen)
 	if err != nil {
 		return admission{}, err
 	}
@@ -587,7 +601,7 @@ func loadProject(sess *liveSession, cmd *cobra.Command, cl *cleanups, fl runFlag
 	// sends through it now is show_image, which the model calls, and
 	// /show, which the operator types. Unbound it is inert.
 	screen := tui.NewScreen()
-	sess.mcpClients, sess.mcpSummary, sess.mcpInv = connectMCPServers(sess.ctx, sess.cfg, sess.projectDir, cmd.Root().Version, sess.registry, sess.stderr, sess.grant, sess.mcpFilter)
+	sess.mcpClients, sess.mcpSummary, sess.mcpInv = connectMCPServers(sess.ctx, sess.cfg, sess.projectDir, cmd.Root().Version, sess.registry, sess.stderr, sess.grant, sess.mcpFilter, sess.mcpOnly)
 	sess.adv.setInventory(sess.mcpInv, registeredIn(sess.registry))
 	if op.resumedID != "" && sess.cfg.MCP.OnRequest() {
 		// A resumed session sees what it saw (gem-agent ADR-0083 §8): the loads
@@ -1151,7 +1165,10 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		CompactAtPct: sess.cfg.Agent.CompactAtPct,
 		// The round limit is an intervention ladder on the main loop
 		// (gem-agent ADR-0040); the file-search child keeps its plain hard bound.
-		RoundReview:  true,
+		// A worker's child keeps max_turns as a hard cap: the extension
+		// is a model's judgment that ingested text can steer (design
+		// §11.5, F5).
+		RoundReview:  !sess.workerChild,
 		OnRoundLimit: rg.onRoundLimit,
 		AutoApprove:  rs.autoOn,
 		Ceiling:      rs.ceiling,

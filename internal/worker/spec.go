@@ -1,0 +1,286 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/bounded"
+	"github.com/nlink-jp/nagent/internal/pathid"
+	"github.com/nlink-jp/nagent/internal/proctree"
+)
+
+// The files of one run, in worker/runs/<run-id>/ (design §11.5).
+const (
+	SpecFile        = "spec.json"
+	ResultFile      = "result.json"
+	TasksFile       = "tasks.jsonl"
+	ChildFile       = "child.json"
+	DescendantsFile = "descendants.json"
+	IngestedFile    = "ingested"
+	StdoutFile      = "stdout"
+	StderrFile      = "stderr"
+)
+
+// Bounds of a run's files.
+const (
+	MaxStdout      = 1 << 20
+	MaxStderr      = 256 << 10
+	MaxSummary     = 2 << 10
+	maxSpecBytes   = 256 << 10
+	maxResultBytes = 8 << 10
+	maxTasksBytes  = 4 << 20
+)
+
+// RunsDir is where runs live under the worker's directory.
+func RunsDir(workerDir string) string { return filepath.Join(workerDir, "runs") }
+
+// Spec is what the worker hands its child (design §11.5): a copy of the
+// runbook as it was loaded, so a rewrite on disk does not reach the run.
+type Spec struct {
+	RunID    string   `json:"run_id"`
+	Runbook  string   `json:"runbook"`
+	Kind     string   `json:"kind"`
+	Body     string   `json:"body"`
+	Hash     string   `json:"hash"`
+	Criteria string   `json:"criteria,omitempty"`
+	Project  string   `json:"project"`
+	AddDirs  []string `json:"add_dirs,omitempty"`
+	ReadDirs []string `json:"read_dirs,omitempty"`
+	Tools    []string `json:"tools"`
+	Feeds    []string `json:"feeds,omitempty"`
+	MaxTasks int      `json:"max_tasks,omitempty"`
+	MaxTurns int      `json:"max_turns"`
+	EntryID  string   `json:"entry_id,omitempty"`
+	// Config is the configuration file the worker loaded ("" for the
+	// default), so the child reads the same one.
+	Config string `json:"config,omitempty"`
+}
+
+// Result is result.json, written by report_result (design §11.7).
+type Result struct {
+	Status  string `json:"status"`
+	Summary string `json:"summary"`
+}
+
+// The statuses report_result takes.
+const (
+	StatusDone   = "done"
+	StatusFailed = "failed"
+)
+
+// ChildInfo is child.json: what the child says about itself once it
+// has started.
+type ChildInfo struct {
+	SessionID string   `json:"session_id"`
+	Missing   []string `json:"missing,omitempty"`
+}
+
+// WriteSpec creates the run's directory and its spec.
+func WriteSpec(runsDir string, s Spec) (string, error) {
+	if err := os.MkdirAll(runsDir, 0o700); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(runsDir, s.RunID)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return "", err
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return dir, writeAtomic(filepath.Join(dir, SpecFile), b, 0o600)
+}
+
+// ReadSpec reads a spec for a child, accepting only one the user owns,
+// mode 0600, as a regular file in a run directory under runsDir.
+func ReadSpec(path, runsDir string) (Spec, error) {
+	real, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return Spec{}, err
+	}
+	runs, err := filepath.EvalSymlinks(runsDir)
+	if err != nil {
+		return Spec{}, err
+	}
+	if filepath.Base(path) != SpecFile || !pathid.Same(filepath.Dir(real), runs) {
+		return Spec{}, fmt.Errorf("%s is not a run's spec under %s", path, runsDir)
+	}
+	f, err := os.OpenFile(filepath.Join(real, SpecFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return Spec{}, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return Spec{}, err
+	}
+	sys, _ := st.Sys().(*syscall.Stat_t)
+	if !st.Mode().IsRegular() || st.Mode().Perm() != 0o600 || sys == nil || int(sys.Uid) != os.Getuid() {
+		return Spec{}, fmt.Errorf("%s must be a regular file of yours with mode 0600", path)
+	}
+	b, more, err := bounded.ReadAll(f, maxSpecBytes)
+	if err != nil {
+		return Spec{}, err
+	}
+	if more {
+		return Spec{}, fmt.Errorf("%s is larger than %d bytes", path, maxSpecBytes)
+	}
+	var s Spec
+	if err := json.Unmarshal(b, &s); err != nil {
+		return Spec{}, err
+	}
+	if s.RunID != filepath.Base(real) {
+		return Spec{}, fmt.Errorf("%s names run %q", path, s.RunID)
+	}
+	return s, nil
+}
+
+// WriteResult writes result.json. Only the first report counts: a run
+// reports once.
+func WriteResult(runDir string, r Result) error {
+	if r.Status != StatusDone && r.Status != StatusFailed {
+		return fmt.Errorf("status must be %q or %q", StatusDone, StatusFailed)
+	}
+	if len(r.Summary) > MaxSummary {
+		return fmt.Errorf("summary is longer than %d bytes", MaxSummary)
+	}
+	p := filepath.Join(runDir, ResultFile)
+	if _, err := os.Lstat(p); err == nil {
+		return errors.New("the result was already reported")
+	}
+	b, _ := json.Marshal(r)
+	return writeAtomic(p, b, 0o600)
+}
+
+// ReadResult reads result.json; ok is false when there is none.
+func ReadResult(runDir string) (r Result, ok bool, err error) {
+	b, err := readNoFollow(filepath.Join(runDir, ResultFile), maxResultBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return Result{}, false, nil
+	}
+	if err != nil {
+		return Result{}, false, err
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return Result{}, false, err
+	}
+	if r.Status != StatusDone && r.Status != StatusFailed {
+		return Result{}, false, fmt.Errorf("result.json has status %q", r.Status)
+	}
+	return r, true, nil
+}
+
+// AppendTask adds one submission line to tasks.jsonl.
+func AppendTask(runDir string, line []byte) error {
+	p := filepath.Join(runDir, TasksFile)
+	if st, err := os.Lstat(p); err == nil && st.Size()+int64(len(line)) > maxTasksBytes {
+		return errors.New("this run has reported too much")
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(append(line, '\n'))
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
+}
+
+// ReadTasks reads tasks.jsonl, bounded; each line is checked again by
+// the caller (F14).
+func ReadTasks(runDir string) ([]string, error) {
+	b, err := readNoFollow(filepath.Join(runDir, TasksFile), maxTasksBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(l) != "" {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// WriteChildInfo writes child.json.
+func WriteChildInfo(runDir string, c ChildInfo) error {
+	b, _ := json.Marshal(c)
+	return writeAtomic(filepath.Join(runDir, ChildFile), b, 0o600)
+}
+
+// ReadChildInfo reads child.json.
+func ReadChildInfo(runDir string) (ChildInfo, error) {
+	var c ChildInfo
+	b, err := readNoFollow(filepath.Join(runDir, ChildFile), maxResultBytes)
+	if err != nil {
+		return c, err
+	}
+	return c, json.Unmarshal(b, &c)
+}
+
+// WatchDescendants rewrites descendants.json every interval with what
+// this process has started, until ctx ends (F4): the record the worker
+// stops them by when a SIGKILL leaves them behind (M3b).
+func WatchDescendants(ctx context.Context, runDir string, every time.Duration) {
+	write := func() {
+		t, err := proctree.Snapshot()
+		if err != nil {
+			return
+		}
+		b, _ := json.Marshal(t.Descendants(os.Getpid()))
+		_ = writeAtomic(filepath.Join(runDir, DescendantsFile), b, 0o600)
+	}
+	write()
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			write()
+		}
+	}
+}
+
+// ReadDescendants reads descendants.json.
+func ReadDescendants(runDir string) []proctree.Proc {
+	b, err := readNoFollow(filepath.Join(runDir, DescendantsFile), maxSpecBytes)
+	if err != nil {
+		return nil
+	}
+	var out []proctree.Proc
+	_ = json.Unmarshal(b, &out)
+	return out
+}
+
+func readNoFollow(path string, limit int) ([]byte, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	b, more, err := bounded.ReadAll(f, limit)
+	if err != nil {
+		return nil, err
+	}
+	if more {
+		return nil, fmt.Errorf("%s is larger than %d bytes", path, limit)
+	}
+	return b, nil
+}

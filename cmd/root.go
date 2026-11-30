@@ -132,6 +132,12 @@ func reloadWarnings(report string) string {
 const workDirNoteFloor = 10 << 20 // 10 MiB
 
 func runREPL(cmd *cobra.Command, args []string) error {
+	return runSession(cmd, args, readFlags())
+}
+
+// runSession is one session with its flags given: the root command's,
+// or a worker's child's (design §11.5).
+func runSession(cmd *cobra.Command, args []string, fl runFlags) error {
 	// The session's state and the parts its methods call into (gem-agent ADR-0124
 	// §2.3): filled as startup builds them.
 	sess := newLiveSession()
@@ -148,7 +154,6 @@ func runREPL(cmd *cobra.Command, args []string) error {
 	// set up, and the stack runs once, last pushed first.
 	cl := &cleanups{trace: cleanupTrace}
 	defer cl.run()
-	fl := readFlags()
 	// Startup warnings are teed: they hit stderr immediately (plain
 	// REPL, one-shot, early failures), but the TUI's first ClearScreen
 	// wipes that copy — a broken skill or unreadable memory flashed for
@@ -160,6 +165,9 @@ func runREPL(cmd *cobra.Command, args []string) error {
 	rs, err := resolveRun(sess, cmd, fl, args)
 	if err != nil {
 		return err
+	}
+	if fl.worker != nil {
+		fl.worker.adjust(sess)
 	}
 	adm, err := admitProject(sess, cmd, fl, rs)
 	if err != nil {
@@ -186,6 +194,11 @@ func runREPL(cmd *cobra.Command, args []string) error {
 	rg, err := registerTools(sess, cmd, rs, cf, ld, md)
 	if err != nil {
 		return err
+	}
+	if fl.worker != nil {
+		if err := fl.worker.restrict(sess); err != nil {
+			return err
+		}
 	}
 	as := assembleSession(sess, cmd, cl, rs, adm, op, ld, md, fe, rg)
 
@@ -1387,6 +1400,9 @@ type runFlags struct {
 	noSandbox, continueLast, auto                bool
 	writable, readOnly, autoRO                   bool
 	allow, addDir, readDir                       []string
+	// worker is set for a worker's child (`nagent worker exec`, design
+	// §11.5): the same session as -p, narrowed to the runbook.
+	worker *workerChild
 }
 
 func readFlags() runFlags {

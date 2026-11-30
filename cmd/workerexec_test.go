@@ -1,0 +1,233 @@
+package cmd
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/nlink-jp/nagent/internal/runbook"
+	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/worker"
+)
+
+// runWorkerChildProc runs `nagent worker exec` as a real child process
+// (the test binary re-entered through TestMain, as the characterization
+// does) against the scripted model, with stdin as the task's text.
+func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker.Spec, stdin string) (charResult, string) {
+	t.Helper()
+	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
+	spec.Project, spec.Config = e.project, e.config
+	if spec.RunID == "" {
+		spec.RunID = "20261130T100000Z-0000aaaa"
+	}
+	runDir, err := worker.WriteSpec(runs, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(e.root, "script.json")
+	recordPath := filepath.Join(e.root, "calls.jsonl")
+	_ = os.Remove(recordPath)
+	raw, _ := json.Marshal(turns)
+	if err := os.WriteFile(scriptPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	argv, _ := json.Marshal([]string{"worker", "exec", "--spec", filepath.Join(runDir, worker.SpecFile)})
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(self, "-test.run=^$")
+	cmd.Dir = e.root
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "NAGENT_") || k == "HOME" || k == "LANG" || k == "LC_ALL" {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = append(env, "HOME="+e.home, "LANG=C", charChildEnv+"=1",
+		charScriptEnv+"="+scriptPath, charRecordEnv+"="+recordPath, charArgsEnv+"="+string(argv))
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	runErr := cmd.Run()
+	status := 0
+	var ee *exec.ExitError
+	if errors.As(runErr, &ee) {
+		status = ee.ExitCode()
+	} else if runErr != nil {
+		t.Fatal(runErr)
+	}
+	calls, _ := os.ReadFile(recordPath)
+	return charResult{
+		stdout: stdout.String(), stderr: stderr.String(), status: status, calls: string(calls),
+		transcripts: readTranscripts(t, filepath.Join(e.home, ".local", "state", "nagent", "sessions")),
+	}, runDir
+}
+
+// recordedCalls parses the scripted model's call log.
+func recordedCalls(t *testing.T, raw string) []recordedCall {
+	t.Helper()
+	var out []recordedCall
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if line == "" {
+			continue
+		}
+		var c recordedCall
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatalf("%v: %s", err, line)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func toolNames(c recordedCall) []string {
+	var n []string
+	for _, d := range c.Tools {
+		n = append(n, d.Name)
+	}
+	sort.Strings(n)
+	return n
+}
+
+// The child's tool set is the runbook's declaration (ADR-0003): the
+// model is shown nothing else, an undeclared call is "unknown", and a
+// `never` in the config does not let a declared write skip the ladder
+// (F2). The task's text arrives as data, not in the instruction.
+func TestWorkerChildIsNarrowedToTheRunbook(t *testing.T) {
+	e := newCharEnvWith(t, "\n[approval.tools]\nwrite_file = \"never\"\n")
+	turns := []scriptTurn{
+		{Tool: "write_file", Args: map[string]any{"path": "out.txt", "content": "x\n", "purpose": "write the result"}},
+		{Tool: "shell_exec", Args: map[string]any{"command": "echo hi", "access": "read", "purpose": "say hi"}},
+		{Tool: runbook.ReportResult, Args: map[string]any{"status": "done", "summary": "wrote out.txt"}},
+		{Text: "Finished."},
+	}
+	spec := worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Write out.txt.", Criteria: "out.txt exists",
+		Tools: []string{"read_file", "write_file"}, MaxTurns: 10}
+	r, runDir := runWorkerChildProc(t, e, turns, spec, "TASKDATA-7f3 please label it")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	calls := recordedCalls(t, r.calls)
+	if len(calls) == 0 {
+		t.Fatalf("no model calls\n%s", r.stderr)
+	}
+	if got := strings.Join(toolNames(calls[0]), ","); got != "read_file,report_result,write_file" {
+		t.Fatalf("the model was shown %s", got)
+	}
+	all, _ := json.Marshal(calls)
+	if !strings.Contains(string(all), `error: unknown tool \"shell_exec\"`) {
+		t.Fatal("an undeclared tool was not refused as unknown")
+	}
+	if !strings.Contains(r.transcripts, `auto_decision`) || !strings.Contains(r.transcripts, `"write_file"`) {
+		t.Fatalf("the declared write did not go through the ladder (a `never` was inherited)\n%s", r.transcripts)
+	}
+	first, _ := json.Marshal(calls[0].Messages)
+	if !strings.Contains(string(first), "TASKDATA-7f3") || !strings.Contains(string(first), "--- runbook ---") {
+		t.Fatalf("the first request lacks the runbook or the task's data: %s", first)
+	}
+	if strings.Contains(workerPrompt(spec), "TASKDATA") {
+		t.Fatal("the task's text reached the instruction")
+	}
+	res, ok, err := worker.ReadResult(runDir)
+	if err != nil || !ok || res.Status != worker.StatusDone {
+		t.Fatalf("result %+v %v %v", res, ok, err)
+	}
+	info, err := worker.ReadChildInfo(runDir)
+	if err != nil || info.SessionID == "" {
+		t.Fatalf("child info %+v %v", info, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(e.project, "out.txt")); err != nil || string(b) != "x\n" {
+		t.Fatalf("out.txt: %q %v", b, err)
+	}
+}
+
+// A discovery reports through submit_task, within max_tasks and feeds,
+// under the read-only ceiling.
+func TestWorkerChildDiscoveryReports(t *testing.T) {
+	e := newCharEnv(t)
+	turns := []scriptTurn{
+		{Tool: runbook.SubmitTask, Args: map[string]any{"runbook": "label", "key": "gh#1", "title": "one\x1b[31m", "body": "label issue 1", "source": "gh"}},
+		{Tool: runbook.SubmitTask, Args: map[string]any{"runbook": "other", "key": "gh#2", "title": "two", "body": "b"}},
+		{Tool: runbook.SubmitTask, Args: map[string]any{"runbook": "label", "key": "gh#3", "title": "three", "body": "b"}},
+		{Tool: "write_file", Args: map[string]any{"path": "x.txt", "content": "x", "purpose": "p"}},
+		{Text: "Done finding."},
+	}
+	spec := worker.Spec{Runbook: "find", Kind: runbook.KindDiscovery, Body: "Find issues.",
+		Tools: []string{"read_file", "write_file"}, Feeds: []string{"label"}, MaxTasks: 1, MaxTurns: 10}
+	r, runDir := runWorkerChildProc(t, e, turns, spec, "")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	calls := recordedCalls(t, r.calls)
+	if got := strings.Join(toolNames(calls[0]), ","); got != "read_file,submit_task,write_file" {
+		t.Fatalf("the model was shown %s", got)
+	}
+	lines, err := worker.ReadTasks(runDir)
+	if err != nil || len(lines) != 1 {
+		t.Fatalf("tasks %q %v", lines, err)
+	}
+	all, _ := json.Marshal(calls)
+	if !strings.Contains(string(all), "not one this discovery may feed") || !strings.Contains(string(all), "at most 1 tasks") {
+		t.Fatal("submit_task did not refuse a runbook outside feeds or a task past max_tasks")
+	}
+	if _, err := os.Stat(filepath.Join(e.project, "x.txt")); err == nil {
+		t.Fatal("a discovery wrote to the project (it runs read-only)")
+	}
+}
+
+// F5: max_turns is a hard cap in a child; no model judgment extends it.
+func TestWorkerChildMaxTurnsIsHard(t *testing.T) {
+	e := newCharEnv(t)
+	// Two rounds, then what a review that extends would be answered with:
+	// a confident "progressing". A child must not ask.
+	read := scriptTurn{Tool: "read_file", Args: map[string]any{"path": "notes.txt", "purpose": "read"}}
+	turns := []scriptTurn{read, read, {Text: `{"progressing": true, "confidence": 0.99, "reason": "moving"}`}}
+	for i := 0; i < 6; i++ {
+		turns = append(turns, read)
+	}
+	spec := worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Read.", Criteria: "read",
+		Tools: []string{"read_file"}, MaxTurns: 2}
+	r, _ := runWorkerChildProc(t, e, turns, spec, "")
+	if n := len(recordedCalls(t, r.calls)); n > 2 {
+		t.Fatalf("%d model calls with max_turns = 2\n%s", n, r.stderr)
+	}
+}
+
+// The builtins a runbook may name are tools a session registers.
+func TestWorkerBuiltinsAreRegistered(t *testing.T) {
+	reg, err := tools.New(t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, tl := range reg.List() {
+		have[tl.Name] = true
+	}
+	// Registered by cmd, not tools.New.
+	for _, n := range []string{"summarize_file", "web_search", "web_fetch", "agent_info", "agentic_file_search", "load_skill", "save_memory", "delete_memory"} {
+		have[n] = true
+	}
+	for _, n := range workerBuiltins {
+		if !have[n] {
+			t.Errorf("%s is not a tool a session registers", n)
+		}
+	}
+	for _, n := range searchAgentTools {
+		found := false
+		for _, b := range workerBuiltins {
+			found = found || b == n
+		}
+		if !found {
+			t.Errorf("agentic_file_search uses %s, which a runbook cannot declare", n)
+		}
+	}
+}

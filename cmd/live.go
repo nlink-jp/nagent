@@ -94,6 +94,10 @@ type mcpSet struct {
 	mcpSummary []string
 	mcpInv     mcpInventory
 	mcpFilter  mcpfilter.Filter
+	// mcpOnly, when set, names the servers a worker's child may start
+	// (design §11.4): a server none of whose tools the runbook declares
+	// is not started at all.
+	mcpOnly func(server string) bool
 }
 
 // liveSession owns the holders after startup and the parts its methods
@@ -101,6 +105,8 @@ type mcpSet struct {
 // between turns only — a slash command cannot run while a turn is in
 // flight — so one writer at a time is the rule, and nothing locks.
 type liveSession struct {
+	// workerChild marks a worker's child (design §11.5).
+	workerChild bool
 	*transcript
 	*workArea
 	*grantHolder
@@ -212,7 +218,7 @@ func (sess *liveSession) reconnectMCP(recheck bool) string {
 			fmt.Fprintf(&warn, "%s\n", n)
 		}
 	}
-	sess.mcpClients, sess.mcpSummary, sess.mcpInv = connectMCPServers(sess.ctx, sess.cfg, sess.projectDir, sess.version, sess.registry, &warn, sess.grant, sess.mcpFilter)
+	sess.mcpClients, sess.mcpSummary, sess.mcpInv = connectMCPServers(sess.ctx, sess.cfg, sess.projectDir, sess.version, sess.registry, &warn, sess.grant, sess.mcpFilter, sess.mcpOnly)
 	// Loads survive a reconnect by name; the librarian's flags do
 	// not (gem-agent ADR-0083 §8). The server list in the system prompt
 	// follows the inventory, as the skills section follows a
