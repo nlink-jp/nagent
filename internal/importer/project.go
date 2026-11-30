@@ -33,11 +33,11 @@ func ProjectNotice(dir string) string {
 	if len(found) == 0 {
 		return ""
 	}
-	name := found[0].ProjectFile()
 	if len(found) > 1 {
-		name = found[0].ProjectFile() + " and " + found[1].ProjectFile()
+		return fmt.Sprintf("this project has %s and %s, which nagent does not read — `nagent import --project gem-agent` (or `lagent`) copies one to %s",
+			found[0].ProjectFile(), found[1].ProjectFile(), config.ProjectFileName)
 	}
-	return fmt.Sprintf("this project has %s, which nagent does not read — `nagent import --project` copies it to %s", name, config.ProjectFileName)
+	return fmt.Sprintf("this project has %s, which nagent does not read — `nagent import --project` copies it to %s", found[0].ProjectFile(), config.ProjectFileName)
 }
 
 // BuildProject plans copying the project's older file to .nagent.toml
@@ -85,7 +85,7 @@ func BuildProject(dir string, rt Runtime, home string) (*Plan, error) {
 	}
 	p.add(Item{Kind: Copy, What: src + " → " + dst,
 		Lines: []string{src + " is left as it is",
-			"nagent pins " + config.ProjectFileName + " like the project's other files (gem-agent ADR-0074): in a trusted project the next start asks whether to trust it"},
+			"nagent pins " + config.ProjectFileName + " like the project's other files: in a trusted project the next start asks whether to trust it"},
 		write: func() error { return writeNew(dst, data, perm, 0o755) }})
 	return p, nil
 }
@@ -97,16 +97,21 @@ func readInProject(dir, name string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
+	// The kind first, without opening: opening a FIFO waits for a writer
+	// that never comes (pre-release review).
+	info, err := root.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("not a regular file")
+	}
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
+	if info, err = f.Stat(); err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
 	data, more, err := bounded.ReadAll(f, config.ProjectFileCap)

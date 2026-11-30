@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -662,5 +663,119 @@ func TestImportGemAgentCloudLoggingTelemetry(t *testing.T) {
 	}
 	if out := rendered(p, false); !strings.Contains(out, "[telemetry].endpoint not carried: it is for an otlp backend") {
 		t.Errorf("the dropped key is not listed:\n%s", out)
+	}
+}
+
+// gem-agent can take the project and the model from its environment: a
+// config.toml that names neither is still converted, the two left
+// unwritten with what to write or set, instead of the whole file being
+// skipped (pre-release review).
+func TestAConfigRelyingOnTheEnvironmentIsStillConverted(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	put(t, filepath.Join(from.Config, "config.toml"), "[agent]\nmax_turns = 12\n")
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	apply(t, p)
+	text := read(t, filepath.Join(w.to.Config, "config.toml"))
+	if !strings.Contains(text, "max_turns = 12") || strings.Contains(text, "placeholder") {
+		t.Errorf("config.toml =\n%s", text)
+	}
+	out := rendered(p, false)
+	for _, want := range []string{"[backend.gemini].project is not written", "set NAGENT_PROJECT", "[model.main].name is not written", "set NAGENT_MODEL"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %q:\n%s", want, out)
+		}
+	}
+	// Something else wrong is still not written.
+	w2 := newWorld(t)
+	from2 := w2.from(GemAgent)
+	put(t, filepath.Join(from2.Config, "config.toml"), "[agent]\nmax_turns = -1\n")
+	apply(t, Build(GemAgent, from2, w2.to, w2.home, noEnv))
+	if present(filepath.Join(w2.to.Config, "config.toml")) {
+		t.Error("a file that is wrong for another reason was written")
+	}
+}
+
+// What cannot be read is named, never dropped in silence (pre-release
+// review): an unreadable snapshot.
+func TestAnUnreadableSnapshotIsListed(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	esc := statedir.EscapeProject("/work/proj")
+	put(t, filepath.Join(from.State, esc, statedir.Marker), "/work/proj\n")
+	snap := filepath.Join(from.State, esc, "persistent.json")
+	put(t, snap, "{}")
+	if err := os.Chmod(snap, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(snap, 0o644) })
+	out := rendered(Build(GemAgent, from, w.to, w.home, noEnv), true)
+	if !strings.Contains(out, "not copied, "+filepath.Join(esc, "persistent.json")) {
+		t.Errorf("the unreadable snapshot is not listed:\n%s", out)
+	}
+}
+
+// A marker naming no absolute clean path names no project: its directory
+// cannot steer the destination out of the state root (pre-release
+// review).
+func TestAMarkerThatIsNotAnAbsolutePathIsRefused(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	for _, marker := range []string{"..", ".", "work/proj", "/work/../proj"} {
+		dir := filepath.Join(from.State, "-x"+strings.ReplaceAll(marker, "/", "_"))
+		put(t, filepath.Join(dir, statedir.Marker), marker+"\n")
+		put(t, filepath.Join(dir, "persistent.json"), "{}")
+		if got := projectOf(dir); got != "" {
+			t.Errorf("marker %q gave project %q", marker, got)
+		}
+	}
+	apply(t, Build(GemAgent, from, w.to, w.home, noEnv))
+	entries, _ := os.ReadDir(w.to.State)
+	for _, e := range entries {
+		t.Errorf("a snapshot was written for a marker that names no project: %s", e.Name())
+	}
+}
+
+// Without hard links, a new file is still made, and still never over an
+// existing one (pre-release review).
+func TestWritingWithoutHardLinks(t *testing.T) {
+	saved := linkFile
+	linkFile = func(string, string) error { return &os.LinkError{Op: "link", Err: errNoLinks} }
+	t.Cleanup(func() { linkFile = saved })
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.txt")
+	if err := writeNew(path, []byte("one"), 0o600, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, path) != "one" {
+		t.Error("the content is wrong")
+	}
+	if err := writeNew(path, []byte("two"), 0o600, 0o755); err == nil || read(t, path) != "one" {
+		t.Errorf("an existing file was replaced: %v", err)
+	}
+}
+
+var errNoLinks = errors.New("operation not supported")
+
+// A skill file that turns into a link after the plan is not followed and
+// not written empty: the skill is left out whole (pre-release review).
+func TestASkillThatChangesWhileImportingIsLeftOut(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	skill := filepath.Join(from.Config, "skills", "s")
+	put(t, filepath.Join(skill, "SKILL.md"), "s\n")
+	put(t, filepath.Join(skill, "run.sh"), "x\n")
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	if err := os.Remove(filepath.Join(skill, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(w.home, "elsewhere"), filepath.Join(skill, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "changed while importing") {
+		t.Errorf("err = %v", err)
+	}
+	if present(filepath.Join(w.to.Config, "skills", "s")) {
+		t.Error("the skill was copied with a file it no longer had")
 	}
 }

@@ -480,7 +480,13 @@ non-zero only when a write fails.
 `[agent]`, `[mcp]`, `[tui]`, `[telemetry]`, `[approval]`, `[hooks]`,
 `[directories]`) carry over as written. The new file is checked with
 nagent's own loader before it is written, and it is mode 0600. The older
-file's comments are not carried.
+file's comments are not carried. A value the older runtime took from its
+environment rather than its file — gem-agent's project from
+`GEMAGENT_PROJECT` or `GOOGLE_CLOUD_PROJECT`, either runtime's model from
+`GEMAGENT_MODEL` or `LAGENT_MODEL` — is left unwritten, and the list says
+to write it or set `NAGENT_PROJECT` / `NAGENT_MODEL`; nagent starts once
+it is there. Anything else that would keep the file from loading leaves
+config.toml unwritten, with the reason.
 
 - gem-agent: `[gcp]` and `[model].safety` become `[backend.gemini]`
   (`kind = "vertex"`); `[model].name`, `thinking` and `context_window` become

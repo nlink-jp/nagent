@@ -121,6 +121,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `nagent import`: a config.toml whose project or model the older runtime
+  took from its environment is converted with those values left for you
+  to write or set, instead of skipped whole; a snapshot or directory that
+  cannot be read is named in the list; a file is written where hard links
+  are not supported, still never over an existing one; a project file
+  that is a FIFO is refused at once; a state directory whose marker names
+  no absolute path is not copied; a skill file that changes while
+  importing leaves the skill out; and the notice for a project with both
+  older files names a command that works.
 - `model.usage` reaches the audit stream for every model call, not only
   the main loop's: risk and progress reviews, compaction and the side
   calls carry their use and profile.

@@ -261,11 +261,40 @@ func writeNew(path string, data []byte, perm, dirPerm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Link(tmp.Name(), path); err != nil {
-		if errors.Is(err, fs.ErrExist) {
+	return linkNew(tmp.Name(), path, data, perm)
+}
+
+// linkFile is os.Link; a test replaces it to stand for a file system
+// without hard links.
+var linkFile = os.Link
+
+// linkNew puts tmp's bytes at path, never over what is there: a hard
+// link, which fails when the name is taken; on a file system with no
+// hard links (exFAT, some network shares), an exclusive create, which
+// fails the same way (pre-release review).
+func linkNew(tmp, path string, data []byte, perm os.FileMode) error {
+	err := linkFile(tmp, path)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("%s appeared while importing; left as it is", path)
+	}
+	f, cerr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if cerr != nil {
+		if errors.Is(cerr, fs.ErrExist) {
 			return fmt.Errorf("%s appeared while importing; left as it is", path)
 		}
-		return err
+		return fmt.Errorf("%w (and without a hard link: %v)", err, cerr)
+	}
+	if _, werr := f.Write(data); werr != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return werr
+	}
+	if cerr := f.Close(); cerr != nil {
+		_ = os.Remove(path)
+		return cerr
 	}
 	return nil
 }
@@ -339,15 +368,73 @@ func (p *Plan) planConfig(rt Runtime, from, to Dirs) {
 			return
 		}
 		text := configHeader(rt, p.short(src)) + body
+		lines := conv.lines
 		if err := config.CheckText(text, dst); err != nil {
-			p.add(Item{Kind: Skip, What: src, Why: "the converted file would not load: " + err.Error(), Lines: conv.lines})
-			return
+			// The older runtime may have taken the project or the model
+			// from its environment, which the file then never named. With
+			// only those missing, the file is written without them and the
+			// list says what to write or set; anything else is not
+			// written (pre-release review: the whole file was skipped).
+			missing := envSupplied(rt, conv.doc)
+			if len(missing) == 0 || !loadsWith(conv.doc, missing, rt, p.short(src), dst) {
+				p.add(Item{Kind: Skip, What: src, Why: "the converted file would not load: " + err.Error(), Lines: conv.lines})
+				return
+			}
+			for _, m := range missing {
+				lines = append(lines, m.say)
+			}
 		}
-		p.add(Item{Kind: Convert, What: src + " → " + dst, Lines: conv.lines,
+		p.add(Item{Kind: Convert, What: src + " → " + dst, Lines: lines,
 			write: func() error { return writeNew(dst, []byte(text), 0o600, 0o755) }})
 		return
 	}
 	p.planProfile(rt, src, dst, string(existing), conv)
+}
+
+// envValue is a value the converted file needs and the older runtime's
+// file did not name, because the runtime took it from its environment.
+type envValue struct {
+	path []string // where it goes in the converted document
+	say  string   // what the list tells the operator
+}
+
+// envSupplied lists the required values absent from the converted
+// document that the older runtime could take from a variable: the vertex
+// profile's project and main's model name.
+func envSupplied(rt Runtime, doc map[string]any) []envValue {
+	var out []envValue
+	name := rt.Profile()
+	be, _ := doc["backend"].(map[string]any)[name].(map[string]any)
+	main, _ := doc["model"].(map[string]any)["main"].(map[string]any)
+	if rt == GemAgent && be["project"] == nil {
+		out = append(out, envValue{[]string{"backend", name, "project"},
+			"[backend.gemini].project is not written: gem-agent's config.toml did not name it (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT) — nagent starts once you write it or set NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT"})
+	}
+	if main["name"] == nil {
+		v := "GEMAGENT_MODEL"
+		if rt == Lagent {
+			v = "LAGENT_MODEL"
+		}
+		out = append(out, envValue{[]string{"model", "main", "name"},
+			fmt.Sprintf("[model.main].name is not written: %s's config.toml did not name the model (it can take it from %s) — nagent starts once you write it or set NAGENT_MODEL", rt, v)})
+	}
+	return out
+}
+
+// loadsWith reports whether the converted document loads once the given
+// values are filled in with placeholders: that only they are missing.
+// The placeholders are taken out again before anything is written.
+func loadsWith(doc map[string]any, missing []envValue, rt Runtime, src, dst string) bool {
+	for _, m := range missing {
+		ensure(doc, m.path[:len(m.path)-1]...)[m.path[len(m.path)-1]] = "placeholder"
+	}
+	defer func() {
+		for _, m := range missing {
+			delete(ensure(doc, m.path[:len(m.path)-1]...), m.path[len(m.path)-1])
+		}
+	}()
+	body, err := writeTOML(doc, sectionOrder)
+	return err == nil && config.CheckText(configHeader(rt, src)+body, dst) == nil
 }
 
 // planProfile is the second import (design §4.3): nagent's config.toml
@@ -557,9 +644,14 @@ func copySkill(dir, dst string, files []skillFile) error {
 			}
 			continue
 		}
-		data, _, err := readFile(filepath.Join(dir, f.rel), skillFileCap)
+		data, ok, err := readFile(filepath.Join(dir, f.rel), skillFileCap)
 		if err != nil {
 			return err
+		}
+		if !ok {
+			// It was a regular file when planned; a link or anything else
+			// now is not followed, and not written empty either.
+			return fmt.Errorf("%s changed while importing; the skill is left out", f.rel)
 		}
 		if err := os.WriteFile(to, data, f.perm|0o600); err != nil {
 			return err
@@ -600,7 +692,14 @@ func projectOf(dir string) string {
 	if err != nil || !ok {
 		return ""
 	}
-	return strings.TrimSpace(string(data))
+	// A marker names an absolute, clean path; anything else (".", "..")
+	// would escape to a name the destination must not take, so the
+	// directory counts as naming no project (pre-release review).
+	p := strings.TrimSpace(string(data))
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return ""
+	}
+	return p
 }
 
 // planProjectFiles copies files kept per project under a state root
@@ -700,13 +799,11 @@ func savePolicy(pf *config.PolicyFile, dst string) error {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp) }()
-	if err := os.Link(tmp, dst); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("%s appeared while importing; left as it is", dst)
-		}
+	data, _, err := readFile(tmp, configCap)
+	if err != nil {
 		return err
 	}
-	return nil
+	return linkNew(tmp, dst, data, 0o600)
 }
 
 // planMemory copies the memories (gem-agent ADR-0018): the global scope
@@ -716,6 +813,9 @@ func (p *Plan) planMemory(src, dst string) {
 	p.planMemoryDir("memories (global)", filepath.Join(src, "global"), filepath.Join(dst, "global"), "")
 	entries, err := readDir(filepath.Join(src, "projects"), dirEntriesCap)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			p.add(Item{Kind: Skip, What: filepath.Join(src, "projects"), Why: err.Error()})
+		}
 		return
 	}
 	for _, e := range entries {
@@ -800,6 +900,9 @@ var snapshotFiles = []string{"persistent.json", "added-persistent.json"}
 func (p *Plan) planSnapshots(src, dst string) {
 	entries, err := readDir(src, dirEntriesCap)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			p.add(Item{Kind: Skip, What: "persistent-file snapshots in " + src, Why: err.Error()})
+		}
 		return
 	}
 	type snap struct {
@@ -818,7 +921,10 @@ func (p *Plan) planSnapshots(src, dst string) {
 		s := snap{files: map[string][]byte{}}
 		for _, name := range snapshotFiles {
 			data, ok, err := readFile(filepath.Join(dir, name), 8<<20)
-			if err == nil && ok {
+			switch {
+			case err != nil:
+				lines = append(lines, "not copied, "+filepath.Join(e.Name(), name)+": "+err.Error())
+			case ok:
 				s.files[name] = data
 			}
 		}

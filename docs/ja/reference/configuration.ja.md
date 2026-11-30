@@ -462,6 +462,10 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 **変換。** nagent と共通の節（`[sandbox]`・`[agent]`・`[mcp]`・`[tui]`・`[telemetry]`・
 `[approval]`・`[hooks]`・`[directories]`）は、書かれたまま写ります。新しいファイルは、
 書く前に nagent 自身の読み込みで確かめ、権限は 0600 です。旧いファイルのコメントは写りません。
+旧い実行環境がファイルではなく環境変数から取っていた値（gem-agent の project を `GEMAGENT_PROJECT` か
+`GOOGLE_CLOUD_PROJECT` から、モデル名を `GEMAGENT_MODEL` か `LAGENT_MODEL` から）は書かずに残し、
+書くか `NAGENT_PROJECT`・`NAGENT_MODEL` を設定するよう一覧で知らせます。それがそろえば nagent は起動します。
+ほかの理由で読み込めないときは、理由を示して config.toml を書きません。
 
 - gem-agent: `[gcp]` と `[model].safety` は `[backend.gemini]`（`kind = "vertex"`）に、
   `[model].name`・`thinking`・`context_window` は `[model.main]` に、`risk`・`summary`・

@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/config"
 )
@@ -118,5 +120,37 @@ func TestProjectNotice(t *testing.T) {
 	put(t, filepath.Join(dir, ".nagent.toml"), projectToml)
 	if n := ProjectNotice(dir); n != "" {
 		t.Errorf("with .nagent.toml: %q", n)
+	}
+}
+
+// A FIFO under the project file's name is refused at once, not opened
+// and waited on (pre-release review).
+func TestProjectImportRefusesAFIFO(t *testing.T) {
+	dir := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(dir, ".gem-agent.toml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *Plan, 1)
+	go func() {
+		p, _ := BuildProject(dir, "", "")
+		done <- p
+	}()
+	select {
+	case p := <-done:
+		if out := rendered(p, false); !strings.Contains(out, "not a regular file") {
+			t.Errorf("the FIFO is not refused by name:\n%s", out)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the import waited on the FIFO")
+	}
+}
+
+// With both older files, the notice names the command that works.
+func TestTheNoticeForBothFilesNamesAWorkingCommand(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, ".gem-agent.toml"), projectToml)
+	put(t, filepath.Join(dir, ".lagent.toml"), projectToml)
+	if n := ProjectNotice(dir); !strings.Contains(n, "`nagent import --project gem-agent` (or `lagent`) copies one") {
+		t.Errorf("notice = %q", n)
 	}
 }
