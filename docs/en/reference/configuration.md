@@ -14,9 +14,11 @@ or download a signed, notarized archive from the
 (macOS arm64). To build from source: `make build` (outputs
 `dist/nagent`).
 
-Requirements: macOS (Apple Silicon), a Google Cloud project with
-Vertex AI enabled, and Application Default Credentials
-(`gcloud auth application-default login`) with `roles/aiplatform.user`.
+Requirements: macOS (Apple Silicon), and for each kind of profile you use:
+`vertex` — a Google Cloud project with Vertex AI enabled, and Application
+Default Credentials (`gcloud auth application-default login`) with
+`roles/aiplatform.user`; `openai` — a server that speaks the OpenAI-compatible
+chat API (LM Studio, mlx-serve, Ollama), with the model loaded.
 
 ## The config file
 
@@ -438,7 +440,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `-c` / `--continue` | resume this project's most recent session |
 | `--resume <id>` | resume a specific session |
 | `--model <id>` | override the configured model |
-| `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`, or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
+| `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
 | `--config <path>` | use another config file |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |

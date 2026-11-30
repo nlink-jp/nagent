@@ -13,7 +13,7 @@ One binary, one process, one conversation. `main.go` hands off to
 cmd/            flags, config load, project resolution, wiring, REPL/TUI
   |-- internal/config      strict-decode TOML + env/flag precedence
   |-- internal/backend     backend profiles and the four uses they are assigned to (pure)
-  |-- internal/llm         Backend interface + Vertex AI Gemini (stream observer)
+  |-- internal/llm         Backend interface + Vertex AI Gemini + the OpenAI-compatible client (stream observer)
   |-- internal/tools       the eleven file/shell/calendar built-ins + Register
   |-- internal/agent       the turn loop, approval dispatch, compaction
   |-- internal/tui         Bubble Tea inline UI (or internal/repl, non-TTY)
@@ -392,7 +392,7 @@ confined to discovered skill directories.
 | Session log unwritable | warning, session continues (a broken log must not stop the agent) |
 | Resume target unreadable | fatal — the operator asked for that history |
 | Telemetry export fails | one warning, then silent degradation — never blocks the session |
-| Connection dies mid-turn | the HTTP/2 health check (a ping after 31s without a frame, 15s to answer) closes it, and the turn ends with "the connection to Vertex AI was lost — send a message to continue from here"; a silent but live stream is never warned about — long contexts and big file writes are measured minutes of silence (gem-agent ADR-0100) |
+| Connection dies mid-turn (kind=vertex; on kind=openai the status line warns after 90 s of silence) | the HTTP/2 health check (a ping after 31s without a frame, 15s to answer) closes it, and the turn ends with "the connection to Vertex AI was lost — send a message to continue from here"; a silent but live stream is never warned about — long contexts and big file writes are measured minutes of silence (gem-agent ADR-0100) |
 | A tool ignores cancellation | the file walks stop on their own within one syscall and return a labelled partial result; any other call is abandoned by the agent's floor 1 s after the cancel (`outcome = abandoned`; a late return is recorded, and a mutating one announced next turn) — the turn ends either way (gem-agent ADR-0065). If even that is not enough, second Ctrl+C warns, third quits the process — in the TUI, the plain REPL and `-p` alike; the transcript is written per event, so everything up to the wedged call is on disk |
 | The file-search child agent fails | error result to the model; the spend is tallied anyway |
 | Round limit reached | progress review + dialog (auto mode may continue itself); extensions up to 3× max_turns; the stop message teaches "continue", never /clear (gem-agent ADR-0040) |

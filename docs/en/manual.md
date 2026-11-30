@@ -22,8 +22,9 @@ Japanese: [manual.ja.md](../ja/manual.ja.md)
 
 Conventions:
 
-- "You" is the person operating nagent; "the model" is the Gemini model that
-  nagent calls.
+- "You" is the person operating nagent; "the model" is the language model
+  nagent calls — Gemini on Vertex AI, or a model on an OpenAI-compatible
+  server such as LM Studio, mlx-serve or Ollama.
 - Lines that start with `>` are what you type into nagent's input box. Lines
   that start with `$` are commands you type in a shell.
 - The screen examples are copied from real output, with long paths and the like
@@ -69,7 +70,7 @@ Conventions:
 - [Appendix E Environment variables](#appendix-e-environment-variables)
 - [Appendix F Troubleshooting](#appendix-f-troubleshooting)
 - [Appendix G Glossary](#appendix-g-glossary)
-- [Appendix H Differences from lagent](#appendix-h-differences-from-lagent)
+- [Appendix H Coming from gem-agent or lagent](#appendix-h-coming-from-gem-agent-or-lagent)
 - [Appendix I Where to learn more](#appendix-i-where-to-learn-more)
 
 ---
@@ -82,8 +83,11 @@ Conventions:
 
 nagent is an AI agent that runs in the terminal. You start it in the
 directory you want to work in and ask for what you want in plain sentences. The
-model (Gemini, provided by Vertex AI on Google Cloud) then reads the files in
-that directory, edits them where needed, and runs commands to get the work done.
+model then reads the files in that directory, edits them where needed, and runs
+commands to get the work done. The model is Gemini, provided by Vertex AI on
+Google Cloud, or a model on a server that speaks the OpenAI-compatible API —
+LM Studio, mlx-serve or Ollama on your Mac, for example. You choose in the
+configuration file, and can use both ([15.2](#152-backendname--where-to-connect)).
 
 It has three defining traits.
 
@@ -103,7 +107,7 @@ It has three defining traits.
 ```mermaid
 flowchart LR
     U["You"] -->|"requests and approvals"| A["nagent"]
-    A -->|"conversation and tool results"| M["Gemini on Vertex AI"]
+    A -->|"conversation and tool results"| M["The model: Gemini on Vertex AI, or a local LLM server"]
     M -->|"answers and tool calls"| A
     A --> F["Reading and writing files"]
     A --> S["Shell commands (in the sandbox)"]
@@ -147,14 +151,16 @@ The terms are collected in [Appendix G](#appendix-g-glossary).
 
 ### 1.4 Before you use it
 
-- **The conversation is sent to Vertex AI.** Your requests, the contents of
-  files the model reads, and the output of commands are sent to Vertex AI in
-  your Google Cloud project. For work that must not go to an external API,
-  there is a sibling tool, [lagent](https://github.com/nlink-jp/lagent), which
-  runs on a local model ([Appendix H](#appendix-h-differences-from-lagent)).
-- **The cost is charged to your Google Cloud project.** Vertex AI charges
-  according to the number of tokens used. `/usage` shows how much you have used
-  ([8.5](#85-usage)).
+- **The conversation goes to the model's server.** Your requests, the contents
+  of files the model reads, and the output of commands are sent to the server
+  the model runs on: Vertex AI in your Google Cloud project for a `vertex`
+  profile, or the OpenAI-compatible server you configured for an `openai`
+  profile — which stays on your Mac when that server is local. Each use (the
+  conversation, risk review, summaries) goes to the profile it is assigned
+  ([15.3](#153-modeluse--the-models)).
+- **Vertex AI is charged to your Google Cloud project.** It charges according
+  to the number of tokens used; a local server costs nothing but time.
+  `/usage` shows how much you have used ([8.5](#85-usage)).
 - **It runs only on macOS on Apple Silicon.** The safety model depends on the
   macOS sandbox, so there is no Linux or Windows version.
 - **It does not have the following.** A mechanism that indexes documents for
@@ -168,8 +174,12 @@ The terms are collected in [Appendix G](#appendix-g-glossary).
 |---|---|
 | A Mac with Apple Silicon | It does not run on an Intel Mac |
 | [Homebrew](https://brew.sh/) | Used to install. You can also use the archive on the release page directly |
-| A Google Cloud project | Billing enabled, and the Vertex AI API available |
-| The `gcloud` command | Used to create the credentials (Application Default Credentials) |
+| For Gemini: a Google Cloud project | Billing enabled, and the Vertex AI API available |
+| For Gemini: the `gcloud` command | Used to create the credentials (Application Default Credentials) |
+| For a local model: an OpenAI-compatible server | LM Studio, mlx-serve or Ollama with a model loaded, or another server with that API |
+
+Coming from gem-agent or lagent, read [Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)
+first: `nagent import` copies your configuration.
 
 ### 2.2 Install
 
@@ -186,8 +196,10 @@ archive from the
 
 ### 2.3 Prepare Google Cloud
 
-nagent calls Vertex AI with the permissions of your Google account. Do the
-following three things. Replace `your-project-id` with your own project ID.
+This is for running on Gemini; for a local model only, go on to
+[2.4](#24-create-the-configuration-file). nagent calls Vertex AI with the
+permissions of your Google account. Do the following three things. Replace
+`your-project-id` with your own project ID.
 
 1. Enable the Vertex AI API.
 
@@ -290,6 +302,7 @@ following.
 |---|---|
 | `could not find default credentials` | There are no credentials. Do step 3 of [2.3](#23-prepare-google-cloud) |
 | An error saying permission is missing (`PERMISSION_DENIED`) | The account lacks `roles/aiplatform.user`, or the Vertex AI API is disabled |
+| An error saying the connection was refused (a local server) | The server is not running, or `[backend.<name>].base_url` names another port. Start the server and load the model |
 | An error saying the model was not found (404) | `[model.main].name` is wrong, or `[backend.<name>].location` does not serve that model ([15.2](#152-backendname--where-to-connect)) |
 | An error naming a key in the configuration file | The key name is mistyped. Correct the name it shows |
 
@@ -375,7 +388,8 @@ How this question works in detail is in
 After startup, you see this screen.
 
 ```
-nagent v0.103.0 — gemini-3.8-flash
+nagent v0.1.0 — gemini-3.8-flash
+uses main, risk, summary, librarian: gemini (vertex) gemini-3.8-flash default
 instructions: AGENTS.md
 project trust: 1 file(s) recorded as trusted: AGENTS.md
 
@@ -386,8 +400,8 @@ gemini-3.8-flash · ctx –/~1.0M · total 0 · ~/work/demo
 ```
 
 - The first few lines are the startup banner. It shows the version and the
-  model, the instruction files that were loaded, and a note for anything you
-  should be told.
+  model, which profile and model each use runs on, the instruction files that
+  were loaded, and a note for anything you should be told.
 - The second line from the bottom is the input box. You type requests here.
 - The bottom line is the status bar. It shows the model in use, the size of the
   conversation (`ctx`), the number of tokens used so far (`total`), and the
@@ -628,13 +642,18 @@ for several minutes. That is normal.
   `✦` are summaries of what the model is thinking. They are only displayed;
   they are not kept in the record. `[tui].show_thoughts = false` turns them
   off.
-- **The retry line.** When Vertex AI is busy or fails temporarily, it shows
-  something like `retry 2/5 (429) — waiting 1s` and retries by itself. It
+- **The retry line.** When the model's server is busy or fails temporarily, it
+  shows something like `retry 2/5 (429) — waiting 1s` and retries by itself. It
   tries up to 5 times.
-- **When the connection is lost.** When nothing has arrived for about 46
-  seconds and the connection is found to be lost, it shows "the connection to
-  Vertex AI was lost — send a message to continue from here" and ends the
-  turn. The work so far is kept, so send anything and it resumes from there.
+- **When the connection is lost (Vertex AI).** When nothing has arrived for
+  about 46 seconds and the connection is found to be lost, it shows "the
+  connection to Vertex AI was lost — send a message to continue from here" and
+  ends the turn. The work so far is kept, so send anything and it resumes from
+  there.
+- **When a local server goes quiet.** On an `openai` profile, the status line
+  says `no data for 90s — the stream may be stalled` when nothing has arrived
+  for that long. A local model can be slow to start answering a long
+  conversation; Esc stops the turn if it never does.
 
 **Typing while it works.** If you type and press Enter while the model is
 working, what you typed is **queued as the next message**. It is sent when the
@@ -736,7 +755,9 @@ The lines printed at startup are limited to what you cannot learn anywhere
 else.
 
 ```
-nagent v0.103.0 — gemini-3.8-flash
+nagent v0.1.0 — gemini-3.8-flash
+uses main, summary, librarian: gemini (vertex) gemini-3.8-flash high
+uses risk: local (openai) qwen3-8b none
 instructions: ~/.config/nagent/AGENTS.md, ../CLAUDE.md, AGENTS.md
 mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 ```
@@ -744,6 +765,7 @@ mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 | Line | Meaning |
 |---|---|
 | First line | The version of nagent and the model in use |
+| `uses …` | Which profile (and its kind), model and thinking depth each use runs on; uses that share all of them share a line ([15.3](#153-modeluse--the-models)) |
 | `instructions:` | The instruction files that were loaded. They change the model's behaviour, so this is always shown |
 | `mcp: … · skills: … · memory: …` | The number of connected MCP servers and tools, the number of skills, and the number of memories. The commands in the brackets show the contents |
 | `resumed:` | When a session was resumed |
@@ -1030,9 +1052,9 @@ not ask".
 |---|---|
 | Dangerous command shapes. For example `sudo`, recursive deletion (`rm -rf`), `git push`, git operations that discard work or history (`git reset --hard`, `git clean -f` and so on), piping a download straight into a shell (`curl … \| sh`), writing directly to a disk (`dd`, `diskutil` and so on), a `chmod` that opens permissions wide, shutdown and reboot, registering something to stay resident (`launchctl`, `crontab`), copying to another machine (`scp`, `rsync`), and commands that name a place where credentials are kept | Cannot be undone, or the effect reaches outside the project |
 | `operator` lane commands | They reach instruction files and credentials |
-| Rewriting an instruction file or configuration file (`AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.nagent.toml`, `.lagent.toml`, everything under `.claude/`) | What is written becomes the instructions and settings from the next session on |
+| Rewriting an instruction file or configuration file (`AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.nagent.toml`, `.gem-agent.toml`, `.lagent.toml`, everything under `.claude/`) | What is written becomes the instructions and settings from the next session on |
 | Writing under `.git/` with a tool that writes files | The git configuration and hooks are executed outside the sandbox by the next git command |
-| Reading a credential file | The secret enters the conversation and is sent to Vertex AI |
+| Reading a credential file | The secret enters the conversation and is sent to the model's server |
 | Writing outside the project, the session's work directory and directories added for writing | Out of scope |
 | A request to make a directory outside the project usable | It widens the scope |
 | A tool whose per-tool policy is "always ask" (`always`) | You decided so |
@@ -1559,7 +1581,8 @@ What makes the conversation smaller is compaction.
 What nagent shows is **the number of tokens**; it does not show an amount of
 money. To see it as money, use a separate tool that totals the cost from the
 session records, [gem-usage-lens](https://github.com/nlink-jp/gem-usage-lens),
-or look at the Google Cloud billing pages.
+or look at the Google Cloud billing pages. A local server costs nothing per
+token; its use is shown all the same.
 
 ### 8.6 Memory
 
@@ -2979,10 +3002,11 @@ nagent does not start. It never silently runs without the sandbox.
 The following are not protected by nagent's mechanisms. Make up for them in
 how you use it.
 
-- **What enters the conversation is sent to Vertex AI.** The contents of files
-  the model reads and the output of commands are all sent to the model. A file
-  that must not be sent should not be kept in the project, or nagent should
-  not be used.
+- **What enters the conversation is sent to the model's server.** The contents
+  of files the model reads and the output of commands are all sent to the
+  model — to Vertex AI on a `vertex` profile, to the configured server on an
+  `openai` one. A file that must not leave the Mac should be read only by uses
+  on a local profile, kept out of the project, or not given to nagent at all.
 - **`write` lane commands can use the network.** The OS restricts only where
   they can write, not what they send where. When you approve a `write` lane
   command, look at whether it includes sending something outside. Setting
@@ -3039,6 +3063,8 @@ how you use it.
 | `nagent trust [--accept]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
 | `nagent workdirs` | List this project's work directories of past sessions |
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
+| `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
+| `nagent import --project [gem-agent\|lagent]` | Copy this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` |
 | `nagent completion <shell>` | Print a shell completion script |
 | `nagent --version` | Show the version |
 
@@ -3057,7 +3083,7 @@ how you use it.
 | `--add-dir <path>` | Add a writable directory. Repeatable |
 | `--read-dir <path>` | Add a read-only directory. Repeatable |
 | `--model <ID>` | For that start only, change the model |
-| `--thinking <value>` | For that start only, change the thinking depth. `default` cancels the setting |
+| `--thinking <value>` | For that start only, change the thinking depth (`none` too on an `openai` profile). `default` cancels the setting |
 | `--mcp <on\|off>` | For that start only, change whether MCP servers are used |
 | `--config <path>` | Use a different configuration file |
 | `--no-sandbox` | Turn the sandbox off (for investigating faults. Not for everyday use) |
@@ -3079,7 +3105,7 @@ how you use it.
 | `/auto [on\|off]` | Auto-approve mode. Toggles with no argument |
 | `/readonly [on\|off]` | Read-only mode. Shows the current state with no argument |
 | `/readonly auto [on\|off]` | The read-only watcher |
-| `/thinking [value]` | The thinking depth. Shows the current value with no argument |
+| `/thinking [value]` | The thinking depth (`none` too on an `openai` profile). Shows the current value with no argument |
 | `/add-dir <path>` | Add a writable directory |
 | `/read-dir <path>` | Add a read-only directory |
 | `/dirs` | List the project, the work directory and the added directories |
@@ -3189,6 +3215,7 @@ are added as well ([12.5](#125-when-there-are-many-tools)).
 | `<per-project name>/work/<session ID>/` | The session's work directory |
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
 | `risk-rules/projects/<per-project name>/rules.md` | The project's risk rules |
+| `telemetry/YYYY-MM-DD.jsonl` | The audit log, one file a day, readable by you alone ([16.2](#162-the-local-log)) |
 
 The "per-project name" is the project's path with `/` replaced by `-`.
 
@@ -3200,6 +3227,7 @@ The "per-project name" is the project's path with `/` replaced by `-`.
 | `.mcp.json` | That project's MCP servers |
 | `.claude/skills/<name>/` | That project's skills |
 | `.nagent.toml` | That project's policy |
+| `.gem-agent.toml`, `.lagent.toml` | Not read. The start says so when `.nagent.toml` is missing; `nagent import --project` copies one |
 
 nagent itself never leaves record or state files inside the project. It
 only creates and deletes, temporarily, the small files used to verify the
@@ -3260,6 +3288,8 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | Nothing comes back for a long time | When the conversation is long, it can take several minutes. If the elapsed time is advancing, it is working. If you cannot wait, stop it with Ctrl+C |
 | `retry … (429)` keeps appearing | You have hit a Vertex AI usage limit. Wait a while, or check your Google Cloud quota |
 | It said "the connection to Vertex AI was lost" | Send anything and it resumes from there |
+| `connection refused` from a local server | The server is not running, or `[backend.<name>].base_url` names another port. Start it and load the model |
+| `no data for 90s — the stream may be stalled` (a local server) | The model is still reading a long conversation, or the server stopped. Wait, or press Esc and check the server |
 | It said "the provider's content filter blocked the response" | Vertex AI's content filter acted. It retries by itself, once only. The filter's verdict is not the same every time, so a retry often gets through. If it keeps happening, narrow the request, or drop a large document from the conversation with `/clear`. Some kinds of filter can be relaxed with `[backend.<name>].safety`, but some cannot |
 | It said "the response was cut off mid-generation" | The answer was too long. Ask for "the rest", or split the request |
 | The model is not found (404) | Check the combination of `[model.main].name` and `[backend.<name>].location` ([15.2](#152-backendname--where-to-connect)) |
@@ -3311,6 +3341,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 |---|---|
 | ADC | Application Default Credentials. The credentials created with `gcloud auth application-default login` |
 | Approval | Your allowing an operation that changes something, before it runs |
+| Backend profile | A server a model is reached on, written as `[backend.<name>]`: `vertex` (Vertex AI) or `openai` (an OpenAI-compatible server) |
 | Auto-approve mode | The mode in which nagent reviews operations by itself and runs those it judges safe without asking |
 | Compaction | Replacing the older part of the conversation with a summary to make it shorter |
 | Hook | A command of yours that nagent runs at a fixed point |
@@ -3318,6 +3349,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | Lane | The level of privilege given to a shell command |
 | MCP | Model Context Protocol. The contract for adding external tools to an agent |
 | Memory | Short facts that the model is made to remember across sessions |
+| OpenAI-compatible server | A server that answers the chat API in OpenAI's form — LM Studio, mlx-serve, Ollama and others |
 | `operator` lane | The widest of the shell command lanes. You always approve it |
 | Project | The directory nagent was started in |
 | `read` lane | The shell command lane that only reads. It runs without approval |
@@ -3331,39 +3363,114 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | Tool | An individual operation the model can call |
 | Trust | Your accepting that a project's instruction files and the like may be loaded |
 | Turn | From one request of yours until the model has finished answering |
+| Use | What a model is called for: `main` (the conversation), `risk` (review), `summary`, `librarian`. Each runs on a profile and model of its own or follows another |
 | Vertex AI | The Google Cloud service for calling models |
 | Work directory | A place outside the project, prepared for each session |
 | `write` lane | The shell command lane that can write to the project |
 
-## Appendix H Differences from lagent
+## Appendix H Coming from gem-agent or lagent
 
-[lagent](https://github.com/nlink-jp/lagent) is a sibling tool built to the
-same design. It calls its model from a local LLM server (LM Studio and so on)
-running on your Mac. The screen, approval, the sandbox, instruction files, MCP
-servers, skills and hooks are used in almost the same way.
+nagent does in one runtime what [gem-agent](https://github.com/nlink-jp/gem-agent)
+(Gemini on Vertex AI) and [lagent](https://github.com/nlink-jp/lagent) (a model
+on a local OpenAI-compatible server) each did. A `vertex` profile runs as
+gem-agent ran, an `openai` profile as lagent ran, and each use — the
+conversation, risk review, summaries, the librarian — can run on either. The
+screen, approval, the sandbox, instruction files, MCP servers, skills and hooks
+are used as before. Where the two differed, nagent follows gem-agent, keeps
+what lagent added without changing gem-agent's results, and makes what comes
+from the backend a property of the profile's kind.
 
-| | nagent | lagent |
+### Copy your configuration
+
+```sh
+nagent import gem-agent --dry-run   # list what would be copied; write nothing
+nagent import gem-agent
+nagent import lagent                # a second import adds its profile beside the first
+```
+
+It copies the configuration (converted: `[gcp]` and `[model]`, or `[llm]`,
+become profiles and uses), `mcp.json`, the instruction files, the skills, the
+risk rules, `policy.toml`, the memories and the persistent-file snapshots. The
+older directories are only read and nothing nagent has is replaced. nagent does
+not read a project's `.gem-agent.toml` or `.lagent.toml`; the start says so, and
+`nagent import --project` copies it to `.nagent.toml`. Transcripts are not
+imported, and nagent does not resume the older runtimes' sessions. The details
+are in the [configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
+
+### What follows the kind
+
+| | `vertex` | `openai` |
 |---|---|---|
-| Model | Gemini on Vertex AI | A model on your local LLM server |
-| Where the conversation is sent | Google Cloud | Inside your own Mac |
+| Where the conversation is sent | Vertex AI in your Google Cloud project | The server you configured (inside your Mac when it is local) |
 | Cost | Charged by tokens | None (electricity and time) |
-| Preparation needed | A Google Cloud project and authentication | An LLM server and a model |
-| Size of conversation handled at once | Large | Depends on the model and the Mac's memory |
-| Web search, fetching a page | Yes | No |
-| PDF and Office documents, audio, video | Can read | Cannot read (images can be read) |
-| File summaries, delegated enquiries | Yes | No |
-| Auto-approve review | Yes | Judgement by rule is the basis. If configured, only `write` lane commands are reviewed |
-| Read-only watcher | Yes | No (manual switching is there) |
-| How MCP server tools are shown | Shows all by default | Shows only what is needed by default |
-| Saving memory | The model proposes, you approve | In addition, you can save one yourself with `/remember` |
-| Audit logs | Yes | No |
-| Where the configuration is | `~/.config/nagent/` | `~/.config/lagent/` |
+| Web search, fetching a page | Yes | Not registered; an MCP server (brave-search, web-fetch) can stand in |
+| PDF, audio, video | Read by the model | Refused with the reason (images and Office documents can be read) |
+| Media through a GCS bucket | With `bucket` | No |
+| The context window | Assumed 1M unless written | Asked of the server; unknown until it answers, unless written |
+| A lost connection | Named after about 46 seconds | The status line warns after 90 seconds of silence |
+| Thinking depth | `minimal` to `xhigh` | The same, and `none` |
 
-The two can be used side by side in the same project. They read the same
-instruction files, `.mcp.json` and project skills, and each protects the
-configuration files (`.nagent.toml` and `.lagent.toml`), the other's
-included, from being rewritten. You can divide the work: what must not go
-outside with lagent, large pieces of work with nagent.
+### For a gem-agent operator
+
+- The names change: `~/.config/nagent/`, `~/.local/state/nagent/`, `.nagent.toml`,
+  and `NAGENT_` for the variables (`GEMAGENT_PROJECT` becomes `NAGENT_PROJECT`;
+  `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are still read). Hooks and
+  scripts read `NAGENT_WORK_DIR`, `NAGENT_SESSION_ID` and `NAGENT_PROJECT_DIR`.
+- The configuration's shape changes: `[backend.<name>]` and `[model.<use>]` in
+  place of `[gcp]` and `[model]`, and one table per audit destination in place
+  of `[telemetry]` ([16](#16-audit-logs)). `nagent import` converts both; an old
+  file stops the start and names the keys it does not know (for
+  `[telemetry]`, with the tables to write instead).
+- Added: the uses each run on are shown at startup and in `/settings`; an audit
+  log is kept on this machine by default; the model is told when an `@`
+  reference could not be attached, and pointed to `request_directory` when a
+  path is outside the project; an image path dropped into the terminal without
+  `@` is attached; automatic compaction switched off by failures comes back
+  on `/clear` and in a new session.
+
+### For a lagent operator
+
+These become looser than lagent:
+
+- With `--auto`, the model reviews every call that would ask (lagent reviewed
+  only `write` lane commands, and only with `model_tier = "shell"`).
+- In a read-only session, MCP calls are left to the model's review.
+- At the round limit, a progress review may let an unattended run go on.
+- Project risk rules you approved can lean review toward approval.
+- A round's results are no longer cut to a budget measured from the window: on
+  a model with a small window, one large result can make later turns fail.
+- A write's path is judged as a whole for credentials, so a file whose name
+  only contains `.ssh` and the like is no longer stopped.
+- A hook's JSON output without a verdict is read as one and not reported; a
+  context hook's is injected.
+
+Other changes: the system prompt takes gem-agent's form (lagent's fixed bytes
+for the prefix cache, and memories in the facts message, are gone); MCP tools
+are all advertised by default (lagent's `deferred` is nagent's `on-request`,
+which `nagent import` writes); `summarize_file` and `agentic_file_search` are
+registered on an `openai` profile too; there is no `version` subcommand
+(`--version`); an audit log is written by default. `/remember` and `/forget`
+stay.
+
+### Variables to unset
+
+nagent does not read the older runtimes' own variables, and passes them on to
+the commands it starts as it passes any of your environment — `LAGENT_API_KEY`
+included. Once you stop using the older runtime, unset them:
+
+```sh
+unset GEMAGENT_STATE_DIR GEMAGENT_PROJECT GEMAGENT_LOCATION GEMAGENT_MODEL GEMAGENT_MCP_STDERR
+unset LAGENT_STATE_DIR LAGENT_PROVIDER LAGENT_BASE_URL LAGENT_MODEL LAGENT_API_KEY LAGENT_REASONING_EFFORT LAGENT_LLM_TRACE LAGENT_MCP_STDERR
+```
+
+`nagent import` names the ones set in your shell, never their values.
+
+### Side by side
+
+The three can share a project. They read the same instruction files,
+`.mcp.json` and project skills, and each protects the project configuration
+files (`.nagent.toml`, `.gem-agent.toml`, `.lagent.toml`), the others'
+included, from being rewritten.
 
 ## Appendix I Where to learn more
 

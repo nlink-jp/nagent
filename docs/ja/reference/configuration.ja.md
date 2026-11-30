@@ -13,9 +13,11 @@ brew install nlink-jp/tap/nagent
 から署名 + notarize 済みアーカイブを取得します（macOS arm64）。
 ソースからは `make build`（`dist/nagent` に出力）。
 
-動作要件: macOS（Apple Silicon）、Vertex AI が有効な Google Cloud
-プロジェクト、Application Default Credentials
-（`gcloud auth application-default login`）と `roles/aiplatform.user`。
+動作要件: macOS（Apple Silicon）。そのうえで、使うプロファイルの種類ごとに、
+`vertex` なら Vertex AI が有効な Google Cloud プロジェクト、Application Default
+Credentials（`gcloud auth application-default login`）と `roles/aiplatform.user`。
+`openai` なら OpenAI 互換のチャットの API で話すサーバー（LM Studio・mlx-serve・Ollama）と、
+読み込んだモデル。
 
 ## 設定ファイル
 
@@ -422,7 +424,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `-c` / `--continue` | このプロジェクトの最新セッションを再開 |
 | `--resume <id>` | 特定セッションを再開 |
 | `--model <id>` | 設定モデルの上書き |
-| `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
+| `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`（kind=openai の main では `none` も）、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
 | `--config <path>` | 別の設定ファイルを使う |
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |

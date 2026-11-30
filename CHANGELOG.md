@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- The manual no longer reads as if nagent ran on Gemini alone: what the
+  model is, where the conversation goes and what it costs, the requirements,
+  the troubleshooting rows and the startup display cover both kinds of
+  profile. Appendix H becomes the migration guide for gem-agent and lagent
+  operators — `nagent import`, what follows the kind, what changes for each
+  (what review loosens for a lagent operator included) and the variables to
+  unset. Appendix A lists `nagent import`, and `none` is named for
+  `--thinking` and `/thinking` in the manual and the references.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
