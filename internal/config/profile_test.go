@@ -184,3 +184,14 @@ func TestOpenAIDefaultsAndChecks(t *testing.T) {
 		t.Errorf("provider openai with a window: %v", err)
 	}
 }
+
+// A second vertex profile without a project is told to write it; the
+// variables, which set main's profile alone, are not offered
+// (pre-release review, second pass).
+func TestAProjectlessSecondProfileIsNotSentToTheVariables(t *testing.T) {
+	clearEnv(t)
+	_, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\n[backend.g]\nkind = \"vertex\"\n[model.main]\nbackend = \"l\"\nname = \"m\"\n"))
+	if err == nil || strings.Contains(err.Error(), "NAGENT_PROJECT") || !strings.Contains(err.Error(), "main's profile only") {
+		t.Errorf("err = %v", err)
+	}
+}

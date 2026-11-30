@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/config"
@@ -98,15 +99,17 @@ func readInProject(dir, name string) ([]byte, error) {
 	}
 	defer func() { _ = root.Close() }()
 	// The kind first, without opening: opening a FIFO waits for a writer
-	// that never comes (pre-release review).
-	info, err := root.Lstat(name)
+	// that never comes (pre-release review). Stat, not Lstat: a link
+	// inside the project is followed as before — the root refuses one
+	// that leaves it — and the open does not wait either way.
+	info, err := root.Stat(name)
 	if err != nil {
 		return nil, err
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("not a regular file")
 	}
-	f, err := root.Open(name)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

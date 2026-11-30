@@ -465,6 +465,19 @@ func (p *Plan) planProfile(rt Runtime, src, dst, existing string, conv *conversi
 		sep = "\n"
 	}
 	if err := config.CheckText(existing+sep+addition, dst); err != nil {
+		// The profile the older runtime filled from its environment: a
+		// second profile is not main's, so no variable reaches it — the
+		// lines are given for the operator to add with the value
+		// (pre-release review).
+		if rt == GemAgent && conv.profile["project"] == nil {
+			lines := []string{"gem-agent's config.toml names no project (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT); a second profile is not main's, so no variable reaches it — add these lines to " + dst + " with the project written:"}
+			for _, l := range strings.Split(strings.TrimRight(section, "\n"), "\n") {
+				lines = append(lines, "  "+l)
+			}
+			lines = append(lines, "  project = \"<the project>\"")
+			p.add(Item{Kind: Skip, What: "[backend." + name + "] → " + dst, Why: "it needs a project the file does not name", Lines: lines})
+			return
+		}
 		p.add(Item{Kind: Skip, What: src, Why: dst + " exists, and adding [backend." + name + "] to it would not load: " + err.Error()})
 		return
 	}
@@ -644,11 +657,17 @@ func copySkill(dir, dst string, files []skillFile) error {
 			}
 			continue
 		}
+		// Lstat first: readFile follows a link, and a file that became one
+		// after the plan must not be followed (pre-release review).
+		info, err := os.Lstat(filepath.Join(dir, f.rel))
+		if err != nil {
+			return err
+		}
 		data, ok, err := readFile(filepath.Join(dir, f.rel), skillFileCap)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !ok || !info.Mode().IsRegular() {
 			// It was a regular file when planned; a link or anything else
 			// now is not followed, and not written empty either.
 			return fmt.Errorf("%s changed while importing; the skill is left out", f.rel)
@@ -702,6 +721,10 @@ func projectOf(dir string) string {
 	return p
 }
 
+// noProject is the reason a per-project directory is not copied: its
+// marker is missing or names no absolute path.
+const noProject = "its " + statedir.Marker + " marker is missing or names no absolute path, so it names no project"
+
 // planProjectFiles copies files kept per project under a state root
 // (the risk rules' project layer): each directory's marker names its
 // project, and the destination is made with nagent's own marker.
@@ -730,7 +753,7 @@ func (p *Plan) planProjectFiles(what, src, dst string, names []string, limit int
 				continue
 			}
 			if project == "" {
-				p.add(Item{Kind: Skip, What: from, Why: "its directory names no project (no " + statedir.Marker + ")"})
+				p.add(Item{Kind: Skip, What: from, Why: noProject})
 				continue
 			}
 			toDir := filepath.Join(dst, statedir.EscapeProject(project))
@@ -825,7 +848,7 @@ func (p *Plan) planMemory(src, dst string) {
 		dir := filepath.Join(src, "projects", e.Name())
 		project := projectOf(dir)
 		if project == "" {
-			p.add(Item{Kind: Skip, What: dir, Why: "names no project (no " + statedir.Marker + ")"})
+			p.add(Item{Kind: Skip, What: dir, Why: noProject})
 			continue
 		}
 		p.planMemoryDir("memories of project "+project, dir, filepath.Join(dst, "projects", statedir.EscapeProject(project)), project)
@@ -933,7 +956,7 @@ func (p *Plan) planSnapshots(src, dst string) {
 		}
 		s.project = projectOf(dir)
 		if s.project == "" {
-			lines = append(lines, "not copied, "+e.Name()+": names no project (no "+statedir.Marker+")")
+			lines = append(lines, "not copied, "+e.Name()+": "+noProject)
 			continue
 		}
 		s.dir = filepath.Join(dst, statedir.EscapeProject(s.project))

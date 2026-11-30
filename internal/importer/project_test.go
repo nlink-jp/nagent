@@ -154,3 +154,21 @@ func TestTheNoticeForBothFilesNamesAWorkingCommand(t *testing.T) {
 		t.Errorf("notice = %q", n)
 	}
 }
+
+// A link inside the project is followed as before; the root still
+// refuses one that leaves it (pre-release review, second pass).
+func TestProjectImportFollowsALinkInsideTheProject(t *testing.T) {
+	dir := t.TempDir()
+	put(t, filepath.Join(dir, "shared.toml"), projectToml)
+	if err := os.Symlink("shared.toml", filepath.Join(dir, ".gem-agent.toml")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := BuildProject(dir, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply(t, p)
+	if read(t, filepath.Join(dir, ".nagent.toml")) != projectToml {
+		t.Error("a link inside the project was refused")
+	}
+}

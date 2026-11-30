@@ -1074,7 +1074,13 @@ func (c *Config) validateProfiles() error {
 		case backend.Vertex:
 			other = []string{"provider", "base_url", "api_key", "trace"}
 			if b.Project == "" {
-				return fmt.Errorf("missing required config: %s.project (or NAGENT_PROJECT / GOOGLE_CLOUD_PROJECT)", key)
+				// The variables set main's profile alone: naming them for
+				// another profile sent the operator to a fix that does not
+				// work (pre-release review).
+				if name == c.mainProfileName() {
+					return fmt.Errorf("missing required config: %s.project (or NAGENT_PROJECT / GOOGLE_CLOUD_PROJECT)", key)
+				}
+				return fmt.Errorf("missing required config: %s.project — write it in the file (the environment variables set main's profile only)", key)
 			}
 			// An explicit `location = ""` in the file used to surface as
 			// a backend-shaped error far from its cause (gem-agent review

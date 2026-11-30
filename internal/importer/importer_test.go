@@ -729,7 +729,11 @@ func TestAMarkerThatIsNotAnAbsolutePathIsRefused(t *testing.T) {
 			t.Errorf("marker %q gave project %q", marker, got)
 		}
 	}
-	apply(t, Build(GemAgent, from, w.to, w.home, noEnv))
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	if out := rendered(p, true); !strings.Contains(out, "names no absolute path") {
+		t.Errorf("the reason does not say the marker is invalid:\n%s", out)
+	}
+	apply(t, p)
 	entries, _ := os.ReadDir(w.to.State)
 	for _, e := range entries {
 		t.Errorf("a snapshot was written for a marker that names no project: %s", e.Name())
@@ -777,5 +781,53 @@ func TestASkillThatChangesWhileImportingIsLeftOut(t *testing.T) {
 	}
 	if present(filepath.Join(w.to.Config, "skills", "s")) {
 		t.Error("the skill was copied with a file it no longer had")
+	}
+}
+
+// The second import of a gem-agent config that named no project cannot
+// add a profile no variable reaches: it gives the lines to add with the
+// project written (pre-release review, second pass).
+func TestASecondProfileWithoutAProjectGivesTheLines(t *testing.T) {
+	w := newWorld(t)
+	apply(t, Build(Lagent, seed(t, w, Lagent, lagentConfig), w.to, w.home, noEnv))
+	from := w.from(GemAgent)
+	put(t, filepath.Join(from.Config, "config.toml"), "[model]\nname = \"gemini-3.8-flash\"\n")
+	before := read(t, filepath.Join(w.to.Config, "config.toml"))
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	apply(t, p)
+	if read(t, filepath.Join(w.to.Config, "config.toml")) != before {
+		t.Error("config.toml changed")
+	}
+	out := rendered(p, false)
+	for _, want := range []string{"no variable reaches it", "[backend.gemini]", `kind = "vertex"`, `project = "<the project>"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+// A skill file replaced by a link to a real file after the plan is not
+// followed: the skill is left out, the file's target not copied
+// (pre-release review, second pass).
+func TestASkillFileTurnedIntoALinkToAFileIsNotFollowed(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	skill := filepath.Join(from.Config, "skills", "s")
+	put(t, filepath.Join(skill, "SKILL.md"), "s\n")
+	put(t, filepath.Join(skill, "run.sh"), "x\n")
+	secret := filepath.Join(w.home, "secret.txt")
+	put(t, secret, "SECRET\n")
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	if err := os.Remove(filepath.Join(skill, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(skill, "run.sh")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Apply(); err == nil {
+		t.Error("the import followed the link")
+	}
+	if present(filepath.Join(w.to.Config, "skills", "s")) {
+		t.Error("the skill was copied")
 	}
 }

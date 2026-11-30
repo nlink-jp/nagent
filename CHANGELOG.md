@@ -133,14 +133,19 @@ All notable changes to this project are documented here. The format follows
   that is a FIFO is refused at once; a state directory whose marker names
   no absolute path is not copied; a skill file that changes while
   importing leaves the skill out; and the notice for a project with both
-  older files names a command that works.
-- `model.usage` reaches the audit stream for every model call, not only
-  the main loop's: risk and progress reviews, compaction and the side
-  calls carry their use and profile.
+  older files names a command that works. A second import of a gem-agent
+  config that names no project gives the `[backend.gemini]` lines to add
+  with the project, and the start no longer offers `NAGENT_PROJECT` for a
+  profile that is not main's.
+- `model.usage` reaches the audit stream for every model call the
+  transcript records, not only the main loop's: risk and progress
+  reviews, compaction and the side calls carry their use and profile.
+  With the transcript off (its directory unusable, which the start warns
+  about), only the main loop's rounds are events.
 - An audit destination that cannot be built (an OTLP `headers_file` that
   others can read, Cloud Logging without credentials) is off for the
-  session with one warning; the others — the local log included — carry
-  on, and a /clear does not leak a half-built one. Two sessions on the
+  session with one warning, and so is a local log that cannot open; the
+  others carry on, and a /clear does not leak a half-built one. Two sessions on the
   same day share the local log's day cap.
 - The model's notes on the write lane name every file it denies inside the
   project, `.gem-agent.toml`, `AGENT.md` and `GEMINI.md` included.
@@ -151,7 +156,7 @@ All notable changes to this project are documented here. The format follows
 - On a re-asking profile, the nudge after an empty response rides the
   re-send alone, not every later round of the turn.
 - On a kind=openai main, the `/settings` thinking row cycles through
-  `none`, and `--thinking`'s help names it.
+  `none`, and `--thinking`'s help and `/thinking`'s usage name it.
 - A key of the other kind written empty (`bucket = ""` in a kind=openai
   profile) stops the start like any other such key.
 - From an OpenAI-compatible server: a tool call whose arguments are
