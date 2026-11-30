@@ -265,3 +265,27 @@ func TestABrokenDestinationLeavesTheLocalLog(t *testing.T) {
 		t.Errorf("the local log wrote %v", files)
 	}
 }
+
+// A local log that cannot open leaves the outside destinations on
+// (pre-release review, second pass).
+func TestALocalLogThatCannotOpenLeavesTheCollector(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	s, err := New(context.Background(), Config{
+		Local: LocalConfig{Enabled: true, Dir: filepath.Join(blocker, "telemetry"), MaxFileBytes: 1 << 20, RetainDays: 30},
+		OTLP:  OTLPConfig{Enabled: true, Protocol: "http", Endpoint: "127.0.0.1:9", Insecure: true},
+	}, Resource{}, "s1", func(m string) { warnings = append(warnings, m) })
+	if err != nil || s == nil {
+		t.Fatalf("the collector went with the local log: %v", err)
+	}
+	defer s.Shutdown()
+	if !s.Remote() || s.LocalDropped() != -1 {
+		t.Errorf("remote %v, local %d", s.Remote(), s.LocalDropped())
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "local log is off") {
+		t.Errorf("warnings = %q", warnings)
+	}
+}

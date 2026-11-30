@@ -190,21 +190,22 @@ func New(ctx context.Context, cfg Config, res Resource, sessionID string, warn f
 	if !cfg.Any() {
 		return nil, nil
 	}
-	var local *localLog
-	if cfg.Local.Enabled {
-		l, err := openLocal(cfg.Local, time.Now())
-		if err != nil {
-			return nil, err
-		}
-		local = l
-	}
 	// A destination that cannot be built is off for the session and said
 	// once; the others carry on (pre-release review: a collector's bad
-	// headers_file took the local log down with it).
+	// headers_file took the local log down with it, and a local log that
+	// could not open took the collector).
 	var said sync.Map
 	off := func(dest string, err error) {
 		if _, again := said.LoadOrStore(dest, true); !again {
 			sayWarning(warn, fmt.Sprintf("telemetry: %s is off for this session: %v", dest, err))
+		}
+	}
+	var local *localLog
+	if cfg.Local.Enabled {
+		if l, err := openLocal(cfg.Local, time.Now()); err != nil {
+			off("the local log", err)
+		} else {
+			local = l
 		}
 	}
 	remote := false
