@@ -118,6 +118,8 @@ All notable changes to this project are documented here. The format follows
   `find_tools` list, the librarian's note, the withheld reason `/mcp` shows
   and the librarian catalogue are folded the same way (gem-agent 0bf0901,
   ee154fb and bbe0af7).
+- An error from an OpenAI-compatible server longer than 600 bytes is cut on
+  a character boundary in the message you see (lagent 0664e9d).
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.
