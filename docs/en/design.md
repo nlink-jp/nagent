@@ -763,6 +763,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 - **M2** TCC along the child chain: when the launchd worker → `nagent worker exec` → a read-lane shell reads a protected folder, which identifier the dialog and the answer attach to. **This leaves a TCC record for the `nagent` identifier that `tccutil` cannot remove (T4), so the user's consent comes first.**
 - **M3** How long a child on the `-p` path takes to end after `SIGTERM`, and whether its transcript and usage record are closed (the grounds for `stop`'s 30 seconds and `awake_cap`'s 10). That MCP servers, hooks and shell commands outlive a `SIGKILL` to the child (F4's premise), and that `descendants` stops them.
 - If a result disagrees with this design, the design is fixed and reported before implementation.
+- **Results** (2026-11-30, [record](work/measurements-phase3-step2.md)): M1 is as designed (AC power only). M3 found that `-p` has no `SIGTERM` handler and ends at once, leaving shell commands behind (`SIGINT` leaves nothing). So `nagent worker exec` treats `SIGTERM` as the same cancel as `SIGINT`, and `descendants` stays as the backstop for `SIGKILL`. M2 awaits consent.
 
 ### 11.15 Test design
 

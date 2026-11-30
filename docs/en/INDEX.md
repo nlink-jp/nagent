@@ -13,6 +13,7 @@ Working material (translated from the Japanese record; the issue drafts are the 
 - [Test reconciliation](work/test-reconciliation.md), [upstream fixes taken in](work/upstream-fixes.md)
 - Verification records: [agentkit](work/appendix/verification-agentkit-2026-11-29.md), [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md), [Phase 3 step 1 design](work/verification-phase3-step1-design-2026-11-30.md), [Phase 3 step 1 implementation](work/verification-phase3-step1-implementation-2026-11-30.md), [Phase 3 step 2 design](work/verification-phase3-step2-design-2026-11-30.md)
 - [Phase 3 step 1 measurements on the machine](work/measurements-phase3-step1.md)
+- [Phase 3 step 2 measurements on the machine](work/measurements-phase3-step2.md)
 - [Issue drafts](work/issues/README.md)
 
 ## User manual
