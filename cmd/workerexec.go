@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/proctree"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/worker"
@@ -81,6 +84,16 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	runDir := filepath.Join(worker.RunsDir(dir), spec.RunID)
+	// The child names itself first, so a worker that dies before
+	// recording it can still find and stop it (A6).
+	if err := worker.WriteChildInfo(runDir, worker.ChildInfo{PID: os.Getpid(), Start: proctree.StartOf(os.Getpid())}); err != nil {
+		return err
+	}
+	// The body is the runbook as the worker loaded it: a spec rewritten
+	// on disk since does not run (B7).
+	if worker.BodyHash(spec.Body) != spec.BodyHash {
+		return fmt.Errorf("%s: the runbook's body does not match the hash the worker wrote", flagExecSpec)
+	}
 	if err := os.Chdir(spec.Project); err != nil {
 		return fmt.Errorf("project: %w", err)
 	}
@@ -101,7 +114,15 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	defer func() { endWatch(); wg.Wait() }()
 	cmd.SetContext(ctx)
 	w := newWorkerChild(spec, runDir)
-	return runSession(cmd, nil, w.flags())
+	err = runSession(cmd, nil, w.flags())
+	var cap *agent.RoundLimitError
+	if errors.As(err, &cap) {
+		// Stopped at max_turns: said in the run's record (A7).
+		info, _ := worker.ReadChildInfo(runDir)
+		info.Stopped = "max_turns"
+		_ = worker.WriteChildInfo(runDir, info)
+	}
+	return err
 }
 
 // workerChild narrows a session to a runbook.
@@ -214,7 +235,9 @@ func (w *workerChild) restrict(sess *liveSession) error {
 	if err != nil {
 		return err
 	}
-	return worker.WriteChildInfo(w.runDir, worker.ChildInfo{SessionID: sess.sessionID, Missing: missing})
+	info, _ := worker.ReadChildInfo(w.runDir)
+	info.SessionID, info.Missing = sess.sessionID, missing
+	return worker.WriteChildInfo(w.runDir, info)
 }
 
 // workerPrompt is the -p text: the runtime's fixed frame, then the

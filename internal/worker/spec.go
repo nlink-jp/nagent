@@ -2,6 +2,8 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,7 @@ const (
 	maxSpecBytes   = 256 << 10
 	maxResultBytes = 8 << 10
 	maxTasksBytes  = 4 << 20
+	maxDescendants = 1000
 )
 
 // RunsDir is where runs live under the worker's directory.
@@ -44,11 +47,13 @@ func RunsDir(workerDir string) string { return filepath.Join(workerDir, "runs") 
 // Spec is what the worker hands its child (design §11.5): a copy of the
 // runbook as it was loaded, so a rewrite on disk does not reach the run.
 type Spec struct {
-	RunID    string   `json:"run_id"`
-	Runbook  string   `json:"runbook"`
-	Kind     string   `json:"kind"`
-	Body     string   `json:"body"`
-	Hash     string   `json:"hash"`
+	RunID   string `json:"run_id"`
+	Runbook string `json:"runbook"`
+	Kind    string `json:"kind"`
+	Body    string `json:"body"`
+	Hash    string `json:"hash"`
+	// BodyHash is BodyHash(Body), checked by the child (B7).
+	BodyHash string   `json:"body_hash"`
 	Criteria string   `json:"criteria,omitempty"`
 	Project  string   `json:"project"`
 	AddDirs  []string `json:"add_dirs,omitempty"`
@@ -78,12 +83,26 @@ const (
 // ChildInfo is child.json: what the child says about itself once it
 // has started.
 type ChildInfo struct {
-	SessionID string   `json:"session_id"`
-	Missing   []string `json:"missing,omitempty"`
+	// PID and Start are written first thing, so a worker that dies before
+	// recording the child can still find and stop it (A6).
+	PID       int       `json:"pid,omitempty"`
+	Start     time.Time `json:"start,omitempty"`
+	SessionID string    `json:"session_id,omitempty"`
+	Missing   []string  `json:"missing,omitempty"`
+	// Stopped is a reason the child stopped short: max_turns (design
+	// §11.5, A7).
+	Stopped string `json:"stopped,omitempty"`
+}
+
+// BodyHash is the hash a child checks its runbook's body against.
+func BodyHash(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
 }
 
 // WriteSpec creates the run's directory and its spec.
 func WriteSpec(runsDir string, s Spec) (string, error) {
+	s.BodyHash = BodyHash(s.Body)
 	if err := os.MkdirAll(runsDir, 0o700); err != nil {
 		return "", err
 	}
@@ -234,12 +253,21 @@ func ReadChildInfo(runDir string) (ChildInfo, error) {
 // this process has started, until ctx ends (F4): the record the worker
 // stops them by when a SIGKILL leaves them behind (M3b).
 func WatchDescendants(ctx context.Context, runDir string, every time.Duration) {
+	// What was seen is kept while its group lives, so a backgrounded
+	// command whose shell has exited is still in the record (A2). A
+	// process that starts and is orphaned within one interval is not
+	// seen at all: the record is a backstop, not a guarantee.
+	var seen []proctree.Proc
 	write := func() {
 		t, err := proctree.Snapshot()
 		if err != nil {
 			return
 		}
-		b, _ := json.Marshal(t.Descendants(os.Getpid()))
+		seen = proctree.Merge(seen, t.Descendants(os.Getpid()), t)
+		if len(seen) > maxDescendants {
+			seen = seen[:maxDescendants]
+		}
+		b, _ := json.Marshal(seen)
 		_ = writeAtomic(filepath.Join(runDir, DescendantsFile), b, 0o600)
 	}
 	write()

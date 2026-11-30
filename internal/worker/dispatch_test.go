@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -107,7 +108,8 @@ func (e *runEvents) add(f string, a ...any) {
 func (e *runEvents) TriggerFired(f Fire, rb, cause string) {
 	e.add("fired %s %s %s %s", f.Kind, rb, cause, f.Outcome)
 }
-func (e *runEvents) RunStart(r RunInfo) { e.add("start %s %s", r.Runbook, r.EntryID) }
+func (e *runEvents) TriggerMissed(m Missed) { e.add("missed %s %s", m.Schedule, m.Reason) }
+func (e *runEvents) RunStart(r RunInfo)     { e.add("start %s %s", r.Runbook, r.EntryID) }
 func (e *runEvents) RunEnd(r RunInfo, outcome, reason string, _ time.Duration, missing int) {
 	e.add("end %s %s %s", r.Runbook, outcome, reason)
 }
@@ -695,6 +697,7 @@ type fakeSup struct {
 	cleanups int
 }
 
+func (f *fakeSup) Init() ([]Schedule, []string)                       { return nil, nil }
 func (f *fakeSup) Cleanup()                                           { f.cleanups++ }
 func (f *fakeSup) Step(time.Time, time.Duration, bool, bool) []string { return nil }
 func (f *fakeSup) Reload() ([]Schedule, []string)                     { return nil, nil }
@@ -736,5 +739,226 @@ func TestStopKillsTheChildOfAWorkerThatWouldNotEnd(t *testing.T) {
 	case <-done:
 	case <-time.After(15 * time.Second):
 		t.Fatal("the child of the killed worker is still running")
+	}
+}
+
+// A1: a tick while the idle runbook runs does not end the idle period,
+// so it does not run again in the same one.
+func TestIdleDoesNotLoopThroughItsOwnRun(t *testing.T) {
+	tidy := runbook.Runbook{Name: "tidy", Body: "x", Idle: 15 * time.Minute, Head: runbook.Head{Kind: runbook.KindIdle}}
+	h, f := newFakeHarness(t, 50, tidy)
+	h.step(false, false)
+	h.awake += 16 * time.Minute
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatal("idle did not start")
+	}
+	h.step(false, false) // a tick while the idle child runs
+	h.step(false, false)
+	f.end(t, h, StatusDone)
+	h.awake += 16 * time.Minute
+	h.step(false, false)
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatalf("idle ran %d times in one idle period", len(f.started))
+	}
+}
+
+// A4, A8: a discovery run still listed in worker/children is ingested at
+// start, checked against the runbook the worker loaded, not spec.json.
+func TestCleanupIngestsALeftDiscoveryWithTheLoadedFeeds(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MaxTasks: 5, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, _ := newFakeHarness(t, 50, find, rbTask("label", "x"), rbTask("other", "x"))
+	runID := "20261130T100000Z-0000abcd"
+	runDir, err := WriteSpec(RunsDir(h.dir), Spec{RunID: runID, Runbook: "find", Kind: runbook.KindDiscovery, Feeds: []string{"label", "other"}, MaxTasks: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []ledger.Submission{{Runbook: "label", Key: "a", Body: "b"}, {Runbook: "other", Key: "b", Body: "b"}} {
+		line, _ := json.Marshal(s)
+		_ = AppendTask(runDir, line)
+	}
+	recs, _ := json.Marshal([]childRecord{{RunID: runID, Runbook: "find", Kind: runbook.KindDiscovery}})
+	if err := os.WriteFile(filepath.Join(h.dir, childrenFile), recs, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.dispatcher(h.d.Ledger).Init()
+	next := h.dispatcher(h.d.Ledger)
+	next.Init()
+	next.Cleanup()
+	all, _, _ := h.d.Ledger.List()
+	if len(all) != 1 || all[0].Runbook != "label" {
+		t.Fatalf("ingested %+v (spec.json on disk named other in feeds)", all)
+	}
+}
+
+// A5: a timed task that cannot start fails for good and does not hold
+// its schedule as running.
+func TestATimedTaskThatCannotStartDoesNotBlockItsSchedule(t *testing.T) {
+	timed := rbTask("report", "x")
+	timed.Every = time.Hour
+	h := newHarness(t, nil, func(Spec, string, string) (ChildProc, error) { return nil, errors.New("no binary") })
+	h.set = testSet(h.dir, 50, timed)
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+	h.step(false, false)
+	if h.d.Running("report") {
+		t.Fatal("a failed start still counts as running")
+	}
+	all, _, _ := h.d.Ledger.List()
+	if len(all) != 1 || all[0].State != ledger.Failed || all[0].LastReason != "start_failed" {
+		t.Fatalf("%+v", all)
+	}
+}
+
+// A6: a child the worker started but had not recorded is stopped at
+// start, found through the child.json it wrote first.
+func TestCleanupStopsAChildNamedOnlyByItsChildFile(t *testing.T) {
+	h := newHarness(t, nil, nil)
+	h.launch = helperLauncher(t)
+	h.set = testSet(h.dir, 50, rbTask("label", "hang"))
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	e := h.queueN("label", "", 2)
+	h.step(false, false)
+	run := h.entry(e.ID).Runs[0]
+	runDir := filepath.Join(RunsDir(h.dir), run)
+	child := proctree.Proc{PID: h.d.cur.proc.PID(), Start: h.d.cur.proc.Start()}
+	if err := WriteChildInfo(runDir, ChildInfo{PID: child.PID, Start: child.Start}); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(filepath.Join(h.dir, childrenFile)) // died before recording it
+	next := h.dispatcher(h.d.Ledger)
+	next.Init()
+	next.Cleanup()
+	tab, _ := proctree.Snapshot()
+	if tab.Alive(child) {
+		t.Fatal("the unrecorded child survived the cleanup")
+	}
+	if got := h.entry(e.ID); got.LastReason != ledger.ReasonWorkerRestarted {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A7: a child stopped at max_turns says so, and the run ends with it.
+func TestMaxTurnsIsTheReason(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	e := h.queue("label", "")
+	h.step(false, false)
+	runDir := filepath.Join(RunsDir(h.dir), f.started[0].RunID)
+	_ = WriteChildInfo(runDir, ChildInfo{Stopped: "max_turns"})
+	f.children[0].code = 1
+	f.end(t, h, "")
+	if got := h.entry(e.ID); got.LastReason != "max_turns" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A9: a ledger that does not list leaves the dispatcher usable.
+func TestALedgerThatDoesNotListDoesNotPanic(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "ledger")
+	if err := os.WriteFile(bad, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	timed := rbTask("report", "x")
+	d := &RunbookDispatcher{Dir: dir, Ledger: &ledger.Store{Dir: bad}, Load: func() (*runbook.Set, error) { return testSet(dir, 5, timed), nil },
+		Launch: (&fakeLaunch{}).launch}
+	d.Init()
+	d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: time.Now()})
+	line, _ := json.Marshal(ledger.Submission{Runbook: "report", Key: "k", Body: "b"})
+	_ = AppendTask(dir, line)
+	d.ingest(Spec{Runbook: "find", MaxTasks: 1, Feeds: []string{"report"}}, dir)
+}
+
+// childrenDuringIngest records what worker/children holds when a
+// discovery's result is reported, which is inside the ingest.
+type childrenDuringIngest struct {
+	runEvents
+	dir string
+	got string
+}
+
+func (c *childrenDuringIngest) DiscoveryResult(rb, runID string, rep, acc, dup, drop int) {
+	b, _ := os.ReadFile(filepath.Join(c.dir, childrenFile))
+	c.got = string(b)
+}
+
+// A4: worker/children still names a discovery run while it is ingested,
+// so a worker that dies mid-ingest finds it again at start.
+func TestTheRunStaysRecordedUntilItIsIngested(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MaxTasks: 5, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, f := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	ev := &childrenDuringIngest{dir: h.dir}
+	h.d.Events = ev
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.step(false, false)
+	run := f.started[0].RunID
+	f.end(t, h, "")
+	if !strings.Contains(ev.got, run) {
+		t.Fatalf("worker/children did not name the run during its ingest: %q", ev.got)
+	}
+}
+
+// A10: a discovery that names its source "time" does not make its task
+// runbook's schedule look busy.
+func TestADiscoveredSourceCannotPassForATimedEntry(t *testing.T) {
+	timed := rbTask("label", "x")
+	timed.Every = time.Hour
+	h, _ := newFakeHarness(t, 50, timed)
+	if _, err := h.d.Ledger.Add(ledger.New{Runbook: "label", Source: "time", Key: "k", Body: "b", State: ledger.Review}); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Refresh()
+	if h.d.Running("label") {
+		t.Fatal("a discovered entry named time held the schedule")
+	}
+}
+
+// A13: a cancel asked for before the worker died holds across the
+// restart, even when the run reported done.
+func TestACancelHoldsAcrossARestart(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	e := h.queueN("label", "", 3)
+	h.step(false, false)
+	_ = WriteResult(filepath.Join(RunsDir(h.dir), f.started[0].RunID), Result{Status: StatusDone})
+	if _, err := h.d.Ledger.Cancel(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := h.dispatcher(h.d.Ledger)
+	next.Init()
+	next.Cleanup()
+	if got := h.entry(e.ID); got.State != ledger.Stopped {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A11: run records go by age, by count and by size, temporaries with
+// them; the running child's record stays.
+func TestPruneRuns(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.queue("label", "")
+	h.step(false, false) // a running child
+	running := f.started[0].RunID
+	mk := func(id string, age time.Duration, size int) string {
+		dir := filepath.Join(RunsDir(h.dir), id)
+		_ = os.MkdirAll(dir, 0o700)
+		_ = os.WriteFile(filepath.Join(dir, StdoutFile), make([]byte, size), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "."+DescendantsFile+".123"), []byte("x"), 0o600)
+		when := h.now.Add(-age)
+		_ = os.Chtimes(filepath.Join(dir, StdoutFile), when, when)
+		return dir
+	}
+	old := mk("20261001T000000Z-00000001", KeepRuns+time.Hour, 10)
+	fresh := mk("20261130T000000Z-00000002", time.Hour, 10)
+	h.d.pruneRuns(h.now)
+	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("an old run with a temporary file was kept: %v", err)
+	}
+	for _, d := range []string{fresh, filepath.Join(RunsDir(h.dir), running)} {
+		if _, err := os.Stat(d); err != nil {
+			t.Fatalf("%s was removed: %v", d, err)
+		}
 	}
 }

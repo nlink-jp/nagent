@@ -54,6 +54,9 @@ func (l ExecLauncher) Launch(spec Spec, runDir, stdin string) (ChildProc, error)
 	}
 	cmd.Stdout, cmd.Stderr = out, errOut
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	// The child is reaped even if something it started holds its output
+	// pipe; Wait stops waiting for the pipe soon after (A12).
+	cmd.WaitDelay = 5 * time.Second
 	if err := cmd.Start(); err != nil {
 		_ = out.Close()
 		_ = errOut.Close()
@@ -111,6 +114,11 @@ func (c *execChild) Signal(sig syscall.Signal) {
 	case <-c.done:
 		return
 	default:
+	}
+	// Only while the group's leader is still the child: reaped but not
+	// yet done, its group id could belong to another process (A12).
+	if !c.start.IsZero() && !proctree.StartOf(c.cmd.Process.Pid).Equal(c.start) {
+		return
 	}
 	_ = syscall.Kill(-c.cmd.Process.Pid, sig)
 }

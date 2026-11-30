@@ -108,11 +108,14 @@ type Entry struct {
 	RunbookHash  string `json:"runbook_hash"`
 	ApprovedHash string `json:"approved_hash,omitempty"`
 	// Eval names the evaluation record, relative to the entry.
-	Eval            string       `json:"eval,omitempty"`
-	LastReason      string       `json:"last_reason,omitempty"`
-	CancelRequested bool         `json:"cancel_requested,omitempty"`
-	Runs            []string     `json:"runs,omitempty"`
-	History         []Transition `json:"history,omitempty"`
+	Eval            string `json:"eval,omitempty"`
+	LastReason      string `json:"last_reason,omitempty"`
+	CancelRequested bool   `json:"cancel_requested,omitempty"`
+	// Timed marks an entry a time trigger put in: only the worker's Fire
+	// sets it, never a discovery's report (A10).
+	Timed   bool         `json:"timed,omitempty"`
+	Runs    []string     `json:"runs,omitempty"`
+	History []Transition `json:"history,omitempty"`
 	// Finished is when it reached a state it does not leave.
 	Finished time.Time `json:"finished,omitempty"`
 }
@@ -148,6 +151,8 @@ type New struct {
 	// State is Review for a discovery, Queued for a time-started task
 	// (no ingested text; design §11.10).
 	State string
+	// Timed is set by a time trigger only.
+	Timed bool
 }
 
 // Store is a ledger directory.
@@ -203,20 +208,25 @@ func (s *Store) lock() (func(), error) {
 
 // Add puts a new entry in (design §11.8).
 func (s *Store) Add(n New) (Entry, error) {
-	if n.State != Review && n.State != Queued {
-		return Entry{}, fmt.Errorf("a new entry starts in review or queued, not %q", n.State)
-	}
-	if len(n.Body) > MaxBodyBytes || len(n.Key) > MaxKeyBytes {
-		return Entry{}, errors.New("the task's body or key is too large")
-	}
-	unlock, err := s.lock()
+	out, errs, err := s.AddMany([]New{n})
 	if err != nil {
 		return Entry{}, err
+	}
+	return out[0], errs[0]
+}
+
+// AddMany puts several entries in under one lock and one read of the
+// ledger: a discovery's report is ingested at once, not one full read
+// per task (A3). errs[i] is entry i's error (ErrFull past the cap).
+func (s *Store) AddMany(ns []New) ([]Entry, []error, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return nil, nil, err
 	}
 	defer unlock()
 	all, err := s.list()
 	if err != nil {
-		return Entry{}, err
+		return nil, nil, err
 	}
 	unfinished := 0
 	for _, e := range all {
@@ -224,13 +234,33 @@ func (s *Store) Add(n New) (Entry, error) {
 			unfinished++
 		}
 	}
-	if unfinished >= unfinishedCap {
-		return Entry{}, ErrFull
+	out := make([]Entry, len(ns))
+	errs := make([]error, len(ns))
+	for i, n := range ns {
+		if unfinished >= unfinishedCap {
+			errs[i] = ErrFull
+			continue
+		}
+		out[i], errs[i] = s.add(n)
+		if errs[i] == nil {
+			unfinished++
+		}
+	}
+	return out, errs, nil
+}
+
+// add writes one entry; the caller holds the lock.
+func (s *Store) add(n New) (Entry, error) {
+	if n.State != Review && n.State != Queued {
+		return Entry{}, fmt.Errorf("a new entry starts in review or queued, not %q", n.State)
+	}
+	if len(n.Body) > MaxBodyBytes || len(n.Key) > MaxKeyBytes {
+		return Entry{}, errors.New("the task's body or key is too large")
 	}
 	now := s.now()
 	e := Entry{
 		ID: NewID(now), Runbook: n.Runbook, Source: n.Source, Key: n.Key, Title: n.Title,
-		Ingested: now, State: n.State, MaxAttempts: max(n.MaxAttempts, 1), RunbookHash: n.RunbookHash,
+		Ingested: now, State: n.State, MaxAttempts: max(n.MaxAttempts, 1), RunbookHash: n.RunbookHash, Timed: n.Timed,
 		History: []Transition{{At: now, To: n.State}},
 	}
 	dir := s.entryDir(e.ID)
@@ -550,6 +580,22 @@ func (s *Store) Prune() (int, error) {
 			finished = append(finished, e)
 		}
 	}
+	// An entry directory a crash left without a readable entry.json is
+	// removed once it is a day old (A11).
+	if ids, err := s.ids(); err == nil {
+		known := map[string]bool{}
+		for _, e := range all {
+			known[e.ID] = true
+		}
+		for _, id := range ids {
+			if known[id] {
+				continue
+			}
+			if st, err := os.Lstat(s.entryDir(id)); err == nil && s.now().Sub(st.ModTime()) > 24*time.Hour {
+				_ = s.remove(id)
+			}
+		}
+	}
 	sort.Slice(finished, func(i, j int) bool { return finishedAt(finished[i]).Before(finishedAt(finished[j])) })
 	cutoff := s.now().Add(-KeepFinished)
 	removed := 0
@@ -575,13 +621,39 @@ func finishedAt(e Entry) time.Time {
 
 func (s *Store) remove(id string) error {
 	dir := s.entryDir(id)
-	for _, f := range []string{"entry.json", "body", "eval.jsonl"} {
+	if err := removeKnown(dir, []string{"entry.json", "body", "eval.jsonl"}); err != nil {
+		return err
+	}
+	return os.Remove(dir)
+}
+
+// removeKnown removes the named files of dir and their atomic-write
+// temporaries (".<name>.*", left by a crash mid-write; A11) — nothing
+// else.
+func removeKnown(dir string, names []string) error {
+	for _, f := range names {
 		if err := os.Remove(filepath.Join(dir, f)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	return os.Remove(dir)
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	entries, _, _ := bounded.ReadDir(d, 64)
+	_ = d.Close()
+	for _, e := range entries {
+		for _, f := range names {
+			if strings.HasPrefix(e.Name(), "."+f+".") && !e.IsDir() {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return nil
 }
+
+// RemoveKnown is removeKnown for the worker's run directories.
+func RemoveKnown(dir string, names []string) error { return removeKnown(dir, names) }
 
 func readSmall(path string, limit int) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

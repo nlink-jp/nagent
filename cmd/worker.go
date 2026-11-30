@@ -239,10 +239,8 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 		Dir: dir, Ledger: led, Events: runSink{sink}, Load: loadRunbookSet,
 		Launch: worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
 	}
-	schedules, setNotes := disp.Init()
-	notices = append(notices, setNotes...)
 	r := &worker.Runner{
-		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp, Schedules: schedules,
+		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
 	}
@@ -269,6 +267,9 @@ type runSink struct{ s *telemetry.Sink }
 
 func (e runSink) TriggerFired(f worker.Fire, runbook, cause string) {
 	e.s.TriggerFired(f.Kind, f.Schedule, runbook, cause, f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+}
+func (e runSink) TriggerMissed(m worker.Missed) {
+	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }
 func (e runSink) RunStart(r worker.RunInfo) {
 	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt)

@@ -20,6 +20,10 @@ import (
 // Supervisor is a Dispatcher that also runs on the worker's tick
 // (design §11): the cleanup at start, one step per tick, and a reload.
 type Supervisor interface {
+	// Init loads the runbook set and the ledger and returns the timed
+	// runbooks' schedules. It runs after the worker holds its lock: a
+	// second worker that cannot run must not write the ledger (A9).
+	Init() ([]Schedule, []string)
 	// Cleanup stops what a previous worker left running and settles its
 	// runs. It runs before the worker reads desired, so a worker that
 	// starts stopped cleans up too (F3).
@@ -35,6 +39,7 @@ type Supervisor interface {
 // RunEvents is what the dispatcher reports (design §11.13).
 type RunEvents interface {
 	TriggerFired(f Fire, runbook, cause string)
+	TriggerMissed(m Missed)
 	RunStart(r RunInfo)
 	RunEnd(r RunInfo, outcome, reason string, awake time.Duration, missing int)
 	LedgerState(id, runbook, from, to, reason string, attempts int)
@@ -226,6 +231,11 @@ func (d *RunbookDispatcher) Refresh() {
 }
 
 func (d *RunbookDispatcher) refresh() {
+	// Never nil: a ledger that does not list leaves them empty, and Fire
+	// and ingest write to them (A9).
+	if d.index == nil {
+		d.index, d.keys = map[string]ledger.Entry{}, map[string]bool{}
+	}
 	all, _, err := d.Ledger.List()
 	if err != nil {
 		return
@@ -286,7 +296,7 @@ func (d *RunbookDispatcher) Running(name string) bool {
 		}
 	}
 	for _, e := range d.index {
-		if e.Runbook == name && e.Source == "time" {
+		if e.Runbook == name && e.Timed && !e.Terminal() {
 			return true
 		}
 	}
@@ -310,8 +320,16 @@ func (d *RunbookDispatcher) Fire(f Fire) {
 		return
 	}
 	e, err := d.Ledger.Add(ledger.New{Runbook: rb.Name, Source: "time", Key: "time:" + f.Scheduled.UTC().Format(time.RFC3339),
-		RunbookHash: rb.Hash, MaxAttempts: rb.Attempts, State: ledger.Queued})
+		RunbookHash: rb.Hash, MaxAttempts: rb.Attempts, State: ledger.Queued, Timed: true})
 	if err != nil {
+		// Not dropped in silence (step 1's rule; A5).
+		if d.Events != nil {
+			reason := "ledger_error"
+			if errors.Is(err, ledger.ErrFull) {
+				reason = "ledger_full"
+			}
+			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: reason})
+		}
 		return
 	}
 	d.index[e.ID] = e
@@ -390,12 +408,20 @@ func (d *RunbookDispatcher) Cleanup() {
 			continue
 		}
 		runID := ""
-		if len(e.Runs) > 0 {
+		if len(e.Runs) > 0 && ledger.ValidID(e.Runs[len(e.Runs)-1]) {
 			runID = e.Runs[len(e.Runs)-1]
 		}
 		done := false
-		if res, ok, _ := ReadResult(filepath.Join(d.runsDir(), runID)); ok && runID != "" {
-			done = res.Status == StatusDone
+		if runID != "" {
+			runDir := filepath.Join(d.runsDir(), runID)
+			// A child the worker started but had not recorded yet (it died
+			// in between) names itself in child.json (A6).
+			if info, err := ReadChildInfo(runDir); err == nil && info.PID > 0 {
+				d.stopLeftover(childRecord{RunID: runID, PID: info.PID, Start: info.Start})
+			}
+			if res, ok, _ := ReadResult(runDir); ok {
+				done = res.Status == StatusDone
+			}
 		}
 		reason := ledger.ReasonWorkerRestarted
 		if done {
@@ -407,12 +433,22 @@ func (d *RunbookDispatcher) Cleanup() {
 	}
 	// A discovery that ended but was not ingested (F9).
 	for _, r := range recs {
-		if r.Kind == runbook.KindDiscovery {
-			runDir := filepath.Join(d.runsDir(), r.RunID)
-			if spec, err := ReadSpec(filepath.Join(runDir, SpecFile), d.runsDir()); err == nil {
-				d.ingest(spec, runDir)
-			}
+		if r.Kind != runbook.KindDiscovery || !ledger.ValidID(r.RunID) {
+			continue
 		}
+		runDir := filepath.Join(d.runsDir(), r.RunID)
+		spec, err := ReadSpec(filepath.Join(runDir, SpecFile), d.runsDir())
+		if err != nil || d.set == nil {
+			continue
+		}
+		// feeds and max_tasks come from the runbook the worker loaded, not
+		// from the file on disk (A8, F14).
+		rb, ok := d.set.Find(spec.Runbook)
+		if !ok || rb.Head.Kind != runbook.KindDiscovery {
+			continue
+		}
+		spec.Feeds, spec.MaxTasks = rb.Head.Feeds, rb.MaxTasks
+		d.ingest(spec, runDir)
 	}
 	d.refresh()
 }
@@ -434,6 +470,9 @@ func StopLeftovers(workerDir string) {
 // stopLeftover stops a child, its caffeinate and its descendants, each
 // only if its start time is the one recorded (design §11.5).
 func (d *RunbookDispatcher) stopLeftover(r childRecord) {
+	if !ledger.ValidID(r.RunID) {
+		r.RunID = "" // never a path from an id that is not one (A8)
+	}
 	t, err := proctree.Snapshot()
 	if err != nil {
 		return
@@ -443,7 +482,9 @@ func (d *RunbookDispatcher) stopLeftover(r childRecord) {
 		procs = append(procs, p)
 		procs = append(procs, t.Descendants(r.PID)...)
 	}
-	procs = append(procs, ReadDescendants(filepath.Join(d.runsDir(), r.RunID))...)
+	if r.RunID != "" {
+		procs = append(procs, ReadDescendants(filepath.Join(d.runsDir(), r.RunID))...)
+	}
 	if r.CaffPID > 0 {
 		procs = append(procs, proctree.Proc{PID: r.CaffPID, PGID: r.CaffPID, Start: r.CaffStart})
 	}
@@ -491,7 +532,12 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	}
 	d.pausedRec = false
 	if upgrading || d.cur != nil {
-		d.idleOn = false
+		// The idle period ends when other work runs, not when the idle
+		// runbook itself does (A1): its own run would restart the count
+		// and loop it all day.
+		if upgrading || d.cur.info.Kind != runbook.KindIdle {
+			d.idleOn = false
+		}
 		return notes
 	}
 	day, n := d.runsToday(now)
@@ -660,9 +706,14 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	}
 	// It did not start: the attempt counts as a failure.
 	if e != nil {
-		if ne, ferr := d.Ledger.Finish(e.ID, false, "start: "+err.Error()); ferr == nil {
-			d.index[e.ID] = ne
-			d.ledgerEvent(d.index[e.ID], ne)
+		before := d.index[e.ID]
+		if ne, ferr := d.Ledger.Finish(e.ID, false, "start_failed"); ferr == nil {
+			if ne.Terminal() {
+				delete(d.index, ne.ID)
+			} else {
+				d.index[ne.ID] = ne
+			}
+			d.ledgerEvent(before, ne)
 		}
 	}
 	return true
@@ -712,7 +763,13 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		return
 	}
 	d.cur = nil
-	d.recordChildren()
+	// worker/children is rewritten last, after ingest and the ledger are
+	// settled: a worker that dies before then finds the run there and
+	// settles it at start (A4).
+	defer d.recordChildren()
+	// What the run left behind — a command it put in the background —
+	// ends with it (A2).
+	proctree.Kill(ReadDescendants(a.runDir), syscall.SIGKILL)
 	res, ok, _ := ReadResult(a.runDir)
 	info, _ := ReadChildInfo(a.runDir)
 	outcome, reason := StatusFailed, a.reason
@@ -726,6 +783,8 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		outcome = StatusDone
 	case ok:
 		reason = "reported_failed"
+	case info.Stopped != "":
+		reason = info.Stopped
 	case a.proc.ExitCode() != 0:
 		reason = fmt.Sprintf("exit_%d", a.proc.ExitCode())
 	default:
@@ -758,6 +817,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 	}
 	lines, _ := ReadTasks(runDir)
 	accepted, dup, dropped := 0, 0, 0
+	var batch []ledger.New
 	for i, l := range lines {
 		var s ledger.Submission
 		if i >= spec.MaxTasks || json.Unmarshal([]byte(l), &s) != nil {
@@ -773,20 +833,30 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 			dup++
 			continue
 		}
+		d.keys[s.Runbook+"\x00"+s.Key] = true
 		hash, attempts := "", 1
 		if d.set != nil {
 			if rb, ok := d.set.Find(s.Runbook); ok {
 				hash, attempts = rb.Hash, rb.Attempts
 			}
 		}
-		e, err := d.Ledger.Add(ledger.New{Runbook: s.Runbook, Source: s.Source, Key: s.Key, Title: s.Title, Body: s.Body,
+		batch = append(batch, ledger.New{Runbook: s.Runbook, Source: s.Source, Key: s.Key, Title: s.Title, Body: s.Body,
 			RunbookHash: hash, MaxAttempts: attempts, State: ledger.Review})
-		if err != nil {
-			dropped++
+	}
+	// One lock and one read of the ledger for the whole report (A3).
+	added, errs, err := d.Ledger.AddMany(batch)
+	if err != nil {
+		dropped += len(batch)
+	}
+	for i := range added {
+		if err != nil || errs[i] != nil {
+			if err == nil {
+				dropped++
+			}
 			continue
 		}
+		e := added[i]
 		accepted++
-		d.keys[s.Runbook+"\x00"+s.Key] = true
 		d.index[e.ID] = e
 		if d.Events != nil {
 			d.Events.LedgerState(e.ID, e.Runbook, "", e.State, "discovered", 0)
@@ -841,12 +911,11 @@ func (d *RunbookDispatcher) pruneRuns(now time.Time) {
 			break
 		}
 		dir := filepath.Join(d.runsDir(), r.id)
-		for _, fn := range runFiles {
-			_ = os.Remove(filepath.Join(dir, fn))
-		}
-		if err := os.Remove(dir); err == nil || errors.Is(err, os.ErrNotExist) {
-			total -= r.bytes
-		}
+		// The files go whether or not the directory can then be removed,
+		// so their bytes come off the total either way (A11).
+		_ = ledger.RemoveKnown(dir, runFiles)
+		total -= r.bytes
+		_ = os.Remove(dir)
 	}
 }
 

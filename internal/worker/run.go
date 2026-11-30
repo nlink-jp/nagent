@@ -88,9 +88,14 @@ func (r *Runner) Run(ctx context.Context) int {
 	defer lock.Release()
 
 	sup, _ := r.Dispatch.(Supervisor)
+	var supNotes []string
 	if sup != nil {
-		// Before desired is read: a worker that starts stopped still
-		// stops what a killed one left running (design §11.5, F3).
+		// Under the lock (A9), and before desired is read: a worker that
+		// starts stopped still stops what a killed one left running
+		// (design §11.5, F3).
+		var fresh []Schedule
+		fresh, supNotes = sup.Init()
+		r.Schedules = fresh
 		sup.Cleanup()
 	}
 	state := ReadDesired(r.Dir)
@@ -106,7 +111,7 @@ func (r *Runner) Run(ctx context.Context) int {
 
 	statePath := filepath.Join(r.Dir, scheduleFile)
 	st, err := LoadState(statePath)
-	notices := append([]string(nil), r.Notices...)
+	notices := append(append([]string(nil), r.Notices...), supNotes...)
 	if err != nil {
 		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
 		st = &State{}

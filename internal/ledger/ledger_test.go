@@ -303,3 +303,18 @@ func TestAnEntryThatDoesNotReadIsCounted(t *testing.T) {
 		t.Fatalf("%d %d %v", len(list), bad, err)
 	}
 }
+
+// A3: a report goes in under one lock, and past the cap the rest are
+// refused one by one.
+func TestAddMany(t *testing.T) {
+	s, _ := newStore(t)
+	defer func(n int) { unfinishedCap = n }(unfinishedCap)
+	unfinishedCap = 2
+	out, errs, err := s.AddMany([]New{{Runbook: "a", State: Review}, {Runbook: "b", State: Review}, {Runbook: "c", State: Review}})
+	if err != nil || errs[0] != nil || errs[1] != nil || !errors.Is(errs[2], ErrFull) || out[1].Runbook != "b" {
+		t.Fatalf("%v %v", errs, err)
+	}
+	if list, _, _ := s.List(); len(list) != 2 {
+		t.Fatalf("%d entries", len(list))
+	}
+}
