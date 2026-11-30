@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A slot on another profile than main's records its model retries in the
+  transcript, as main and the slots on main's profile do.
 - A resume checks a compaction record against the history it rebuilt: the
   record now names how many messages there were (`before`), and a
   different count refuses the resume, on top of the refusal when a line

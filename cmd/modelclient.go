@@ -94,13 +94,20 @@ func openaiEmptyReasks(k backend.Kind) int {
 // observer; WithThinking then gives the slot its own level —
 // gem-agent ADR-0082 §3). On another profile it is a client of its own, put through
 // the same two calls so it carries the same resets and the slot's key.
-func slotClient(ctx context.Context, main modelClient, mainUse, use backend.Use, key string) (modelClient, error) {
+//
+// A client of its own has its own retry record, so onNew gets it to
+// record there too: a derived client shares main's, and a slot on another
+// profile otherwise retried unrecorded (pre-release review).
+func slotClient(ctx context.Context, main modelClient, mainUse, use backend.Use, key string, onNew func(modelClient)) (modelClient, error) {
 	if use.Profile.Name == mainUse.Profile.Name {
 		return main.WithModel(use.Model).WithThinking(use.Thinking, key), nil
 	}
 	c, err := newModelClient(ctx, use, false)
 	if err != nil {
 		return nil, fmt.Errorf("[model.%s] on profile %q: %w", use.Purpose, use.Profile.Name, err)
+	}
+	if onNew != nil {
+		onNew(c)
 	}
 	return c.WithModel(use.Model).WithThinking(use.Thinking, key), nil
 }

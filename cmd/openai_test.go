@@ -196,3 +196,39 @@ func TestNewModelClientBuildsAnOpenAIClient(t *testing.T) {
 		t.Error("a bad base_url built a client")
 	}
 }
+
+// A slot on another profile is a client of its own, and gets the retry
+// record through onNew; a slot on main's profile shares main's and does
+// not (pre-release review). Startup passes the hook for all three slots.
+func TestASlotOnAnotherProfileRecordsItsRetries(t *testing.T) {
+	other := localProfile
+	other.Name = "other"
+	main, err := newModelClient(context.Background(), backend.Use{Purpose: backend.Main, Profile: localProfile, Model: "m"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainUse := backend.Use{Purpose: backend.Main, Profile: localProfile, Model: "m"}
+	called := 0
+	onNew := func(c modelClient) {
+		if c == nil {
+			t.Error("onNew got no client")
+		}
+		called++
+	}
+	if _, err := slotClient(context.Background(), main, mainUse, backend.Use{Purpose: backend.Risk, Profile: localProfile, Model: "j", Own: true}, "k", onNew); err != nil {
+		t.Fatal(err)
+	}
+	if called != 0 {
+		t.Errorf("a slot on main's profile got a recorder of its own")
+	}
+	if _, err := slotClient(context.Background(), main, mainUse, backend.Use{Purpose: backend.Risk, Profile: other, Model: "j", Own: true}, "k", onNew); err != nil {
+		t.Fatal(err)
+	}
+	if called != 1 {
+		t.Errorf("a slot on another profile: onNew called %d times, want 1", called)
+	}
+	src := cmdSource(t)["startup.go"]
+	if n := strings.Count(src, `"[model.summary].thinking", recordSlot)`) + strings.Count(src, `"[model.risk].thinking", recordSlot)`) + strings.Count(src, `"[model.librarian].thinking", recordSlot)`); n != 3 {
+		t.Errorf("startup passes the recorder to %d of the three slots", n)
+	}
+}

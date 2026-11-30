@@ -689,6 +689,11 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// Retries reach the transcript in use, whichever /clear made it
 	// (gem-agent ADR-0071 §2), from the main loop and from every slot below.
 	recordRetries(sess.backend, liveLog{get: func() agent.SessionLog { return sess.sessionLog }})
+	// A slot on another profile is a client of its own: its retries are
+	// recorded the same way.
+	recordSlot := func(c modelClient) {
+		recordRetries(c, liveLog{get: func() agent.SessionLog { return sess.sessionLog }})
+	}
 
 	// Per-category token accounting for /usage (gem-agent ADR-0019).
 	tally := newUsageTally()
@@ -737,7 +742,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	summaryModel := uses.Summary.Model
 	summaryBackend := sess.backend
 	if uses.Summary.Own {
-		if summaryBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Summary, "[model.summary].thinking"); err != nil {
+		if summaryBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Summary, "[model.summary].thinking", recordSlot); err != nil {
 			return models{}, err
 		}
 	}
@@ -748,7 +753,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	riskModel := uses.Risk.Model
 	var riskBackend llm.Backend
 	if uses.Risk.Own {
-		rb, err := slotClient(sess.ctx, sess.backend, uses.Main, uses.Risk, "[model.risk].thinking")
+		rb, err := slotClient(sess.ctx, sess.backend, uses.Main, uses.Risk, "[model.risk].thinking", recordSlot)
 		if err != nil {
 			return models{}, err
 		}
@@ -788,7 +793,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	}
 	if uses.Librarian.Own {
 		librarianModel = uses.Librarian.Model
-		if librarianBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Librarian, "[model.librarian].thinking"); err != nil {
+		if librarianBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Librarian, "[model.librarian].thinking", recordSlot); err != nil {
 			return models{}, err
 		}
 	}
