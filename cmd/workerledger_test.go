@@ -198,3 +198,46 @@ func TestWorkerDirsIncludeTheRunbookSet(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 }
+
+// B1: the operator's moves of the ledger reach the audit log, with the
+// evaluator's verdict for a review — never the reason's text.
+func TestLedgerCommandsAreAudited(t *testing.T) {
+	s := ledgerHome(t, "")
+	e, _ := s.Add(ledger.New{Runbook: "label", Key: "k", Title: "t", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	if _, err := runCmd(t, "worker", "ledger", "reject", e.ID, "--reason", "SECRET-REASON"); err != nil {
+		t.Fatal(err)
+	}
+	q, _ := s.Add(ledger.New{Runbook: "label", Body: "b", State: ledger.Queued, MaxAttempts: 1})
+	if _, err := runCmd(t, "worker", "ledger", "cancel", q.ID); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(os.Getenv("HOME"), ".local", "state", "nagent", "telemetry")
+	entries, _ := os.ReadDir(dir)
+	var log strings.Builder
+	for _, en := range entries {
+		b, _ := os.ReadFile(filepath.Join(dir, en.Name()))
+		log.Write(b)
+	}
+	got := log.String()
+	for _, want := range []string{`"intake.evaluation"`, `"verdict":"rejected"`, `"evaluator":"operator"`, `"ledger.state"`, `"to":"stopped"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the audit log lacks %s", want)
+		}
+	}
+	if strings.Contains(got, "SECRET-REASON") {
+		t.Error("the reason's text reached the audit log")
+	}
+}
+
+// B3: a title with a newline cannot draw a row of its own in the list.
+func TestALedgerTitleCannotForgeARow(t *testing.T) {
+	s := ledgerHome(t, "")
+	_, _ = s.Add(ledger.New{Runbook: "label", Key: "k", Title: "Bump deps\n  20261201T000000Z-deadbeef  review   label  Fix typo", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	out, err := runCmd(t, "worker", "ledger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out, "\n") != 2 || strings.Contains(out, "\n  20261201T000000Z-deadbeef") {
+		t.Fatalf("a forged row: %q", out)
+	}
+}

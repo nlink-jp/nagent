@@ -14,6 +14,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/runbook"
+	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
@@ -35,6 +36,32 @@ func loadRunbookSet() (*runbook.Set, error) {
 	}
 	return runbook.Load(cfg.Worker.RunbooksDir(), runbookEnv(cfg, path))
 }
+
+// ledgerEvents reports the operator's moves of the ledger to the audit
+// log, as the worker reports its own (B1): who approved a task matters
+// most when it later does harm.
+func ledgerEvents(before, after ledger.Entry) {
+	sink, _ := workerSink()
+	if sink == nil {
+		return
+	}
+	defer sink.Shutdown()
+	if before.State != after.State {
+		last := after.History[len(after.History)-1]
+		sink.LedgerState(after.ID, after.Runbook, before.State, after.State, last.Reason, after.Attempts)
+	}
+	if before.State == ledger.Review && (after.State == ledger.Queued || after.State == ledger.Rejected) {
+		verdict := "rejected"
+		if after.State == ledger.Queued {
+			verdict = "approved"
+		}
+		sink.IntakeEvaluation(after.ID, after.Runbook, "operator", verdict)
+	}
+}
+
+// one shows outside text on a line of its own: a title or a summary
+// with a newline must not draw a row of the list or a line of show (B3).
+func one(s string) string { return tools.OneLine(s) }
 
 func workerLedger() (*ledger.Store, string, error) {
 	dir, err := workerDir()
@@ -158,9 +185,9 @@ func writeLedgerList(out io.Writer, all []ledger.Entry, bad int) {
 	}
 	sort.Slice(open, func(i, j int) bool { return open[i].ID < open[j].ID })
 	for _, e := range open {
-		title := e.Title
+		title := one(e.Title)
 		if title == "" {
-			title = "(" + e.Source + ")"
+			title = "(" + one(e.Source) + ")"
 		}
 		fmt.Fprintf(out, "  %s  %-8s %s  %s\n", e.ID, e.State, e.Runbook, title)
 	}
@@ -179,7 +206,7 @@ func runLedgerShow(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(out, "%s  %s  runbook %s\n", e.ID, e.State, e.Runbook)
 	for _, kv := range [][2]string{{"title", e.Title}, {"source", e.Source}, {"key", e.Key}, {"last reason", e.LastReason}} {
 		if kv[1] != "" {
-			fmt.Fprintf(out, "%s: %s\n", kv[0], kv[1])
+			fmt.Fprintf(out, "%s: %s\n", kv[0], one(kv[1]))
 		}
 	}
 	fmt.Fprintf(out, "ingested: %s; attempts %d of %d\n", e.Ingested.Local().Format(time.DateTime), e.Attempts, e.MaxAttempts)
@@ -187,7 +214,7 @@ func runLedgerShow(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(out, "a cancel was asked for")
 	}
 	for _, h := range e.History {
-		fmt.Fprintf(out, "  %s  %s → %s %s\n", h.At.Local().Format(time.DateTime), orDash(h.From), h.To, h.Reason)
+		fmt.Fprintf(out, "  %s  %s → %s %s\n", h.At.Local().Format(time.DateTime), orDash(h.From), h.To, one(h.Reason))
 	}
 	if ds, err := s.Evaluations(e.ID); err == nil {
 		for _, d := range ds {
@@ -195,14 +222,14 @@ func runLedgerShow(cmd *cobra.Command, args []string) error {
 			if d.Approved {
 				verdict = "approved"
 			}
-			fmt.Fprintf(out, "  evaluation: %s %s %s\n", d.Name, verdict, d.Reason)
+			fmt.Fprintf(out, "  evaluation: %s %s %s\n", one(d.Name), verdict, one(d.Reason))
 		}
 	}
 	if len(e.Runs) > 0 {
 		dir, _ := workerDir()
 		runDir := filepath.Join(worker.RunsDir(dir), e.Runs[len(e.Runs)-1])
 		if res, ok, _ := worker.ReadResult(runDir); ok {
-			fmt.Fprintf(out, "last result: %s — %s\n", res.Status, res.Summary)
+			fmt.Fprintf(out, "last result: %s — %s\n", res.Status, one(res.Summary))
 		}
 		fmt.Fprintf(out, "last run: %s\n", runDir)
 	}
@@ -225,10 +252,11 @@ func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
-		e, err := s.Get(args[0])
+		before, err := s.Get(args[0])
 		if err != nil {
 			return err
 		}
+		e := before
 		hash := ""
 		if approve {
 			// The approval is for the runbook as it is now: a later change
@@ -247,7 +275,13 @@ func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
+		ledgerEvents(before, e)
 		fmt.Fprintf(cmd.OutOrStdout(), "%s is %s\n", e.ID, e.State)
+		if approve {
+			// Approved for the runbook on disk; the worker runs the set it
+			// loaded, and sends the task back to review if they differ (B4).
+			fmt.Fprintf(cmd.OutOrStdout(), "approved for %s as it is now (version %s); if you changed it since the worker last loaded it, run `nagent worker reload`\n", e.Runbook, runbook.Fingerprint(hash))
+		}
 		fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
 		return nil
 	}
@@ -258,10 +292,15 @@ func runLedgerCancel(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	before, err := s.Get(args[0])
+	if err != nil {
+		return err
+	}
 	e, err := s.Cancel(args[0])
 	if err != nil {
 		return err
 	}
+	ledgerEvents(before, e)
 	if e.State == ledger.Running {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: the worker stops its run and marks it stopped\n", e.ID)
 	} else {
@@ -276,10 +315,15 @@ func runLedgerRetry(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	before, err := s.Get(args[0])
+	if err != nil {
+		return err
+	}
 	e, err := s.Retry(args[0])
 	if err != nil {
 		return err
 	}
+	ledgerEvents(before, e)
 	fmt.Fprintf(cmd.OutOrStdout(), "%s is %s (attempt %d of %d)\n", e.ID, e.State, e.Attempts+1, e.MaxAttempts)
 	fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
 	return nil

@@ -31,14 +31,20 @@ var workerBuiltins = []string{
 	"list_files", "list_tree", "search_files", "read_file", "file_info",
 	"view_image", "read_document", "datetime", "write_file", "edit_file",
 	"shell_exec", "summarize_file", "web_search", "web_fetch", "agent_info",
-	"agentic_file_search", "load_skill", "save_memory", "delete_memory",
+	"agentic_file_search", "load_skill",
 }
 
 // workerRefused are tools a worker's child cannot use even if declared:
 // they wait for a person or a screen, or add tools on request (§11.4).
 var workerRefused = []string{
 	"ask_user", requestDirectoryName, FindToolsName, MCPLoadName, tools.ShowImageName,
+	// Memory writes always rise to the operator (B5).
+	"save_memory", "delete_memory",
 }
+
+// workerReadOnlyRefused are refused by a discovery's read-only ceiling:
+// they write, or reach out of the machine (B5).
+var workerReadOnlyRefused = []string{"write_file", "edit_file", "web_search", "web_fetch"}
 
 // runbookEnv is what the runbook set is judged against.
 func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
@@ -52,6 +58,10 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	}
 	for _, n := range workerRefused {
 		env.Waiting[n] = true
+	}
+	env.ReadOnlyRefused = map[string]bool{}
+	for _, n := range workerReadOnlyRefused {
+		env.ReadOnlyRefused[n] = true
 	}
 	ctx := rootBaseContext(cfgPath)
 	env.Home, env.StateDir, env.ConfigHome, env.ConfigFile = ctx.Home, ctx.StateDir, ctx.ConfigHome, ctx.ConfigFile

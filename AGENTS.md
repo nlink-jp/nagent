@@ -233,7 +233,8 @@ a new hook) is an architecture change and takes the same rows as a
 
 - **A worker's child is a -p session with `fl.worker` set** (design §11.5,
   ADR-0003). Its narrowing lives in four places, each pinned by a test in
-  `cmd/workerexec_test.go`: `workerChild.adjust` (config before anything is
+  `cmd/workerexec_test.go` or `cmd/workerexec_mcp_test.go` (a fake stdio MCP
+  server played by the test binary, `FAKE_MCP_NAME`): `workerChild.adjust` (config before anything is
   built), the `keep` filter in `admitProject` (no `never`, judged by
   `policy.Parse`), `connectMCPServers`'s `only` (unnamed servers never
   start), and `workerChild.restrict` (after `registerTools`, before the

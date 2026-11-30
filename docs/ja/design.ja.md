@@ -755,6 +755,7 @@ criteria = "ラベルを付け、根拠を 1 行のコメントで残したら�
 - `discovery.result`：手順書の名前、`run_id`、件数（`reported`・`accepted`・`duplicate`・`dropped`）。
 - `ledger.state`：項目の id、手順書の名前、`from`・`to`、理由のコード、試行の回数。
 - `run.start`・`run.end`：子プロセスごと。手順書の名前、種類、`run_id`、項目の id（タスクのとき）、試行の回数、`run.end` には結果（`done`・`failed`）と理由のコード、起きていた秒数、宣言したが無かった道具の数。
+- `intake.evaluation`：審査の 1 件ごとに、項目の id、手順書の名前、評価器の名前（段 3 までは `operator`）、判定（`approved`・`rejected`）。理由の文は評価の記録の方に置く（RFP §2）。操作者の台帳の操作（承認・却下・取り消し・再試行）も `ledger.state` に残す（リリース前の検証 B1 で足した）。
 - どれもメタデータだけで、手順書の本文・タスクの文章・`title`・`summary` は書かない（RFP §2 Telemetry）。
 
 ### 11.14 実装の初めに測ること（ADR-023）

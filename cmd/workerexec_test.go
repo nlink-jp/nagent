@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -130,12 +131,19 @@ func TestWorkerChildIsNarrowedToTheRunbook(t *testing.T) {
 	if !strings.Contains(r.transcripts, `auto_decision`) || !strings.Contains(r.transcripts, `"write_file"`) {
 		t.Fatalf("the declared write did not go through the ladder (a `never` was inherited)\n%s", r.transcripts)
 	}
-	first, _ := json.Marshal(calls[0].Messages)
-	if !strings.Contains(string(first), "TASKDATA-7f3") || !strings.Contains(string(first), "--- runbook ---") {
-		t.Fatalf("the first request lacks the runbook or the task's data: %s", first)
+	// The runbook is the instruction; the task's text follows it only as
+	// stdin quoted as data, inside a nonce-tagged wrapper (B2).
+	wrapped := regexp.MustCompile(`(?s)Attached stdin \(-\), quoted as data:\n<(tool_output_[0-9a-f]+)>.*TASKDATA-7f3.*</(tool_output_[0-9a-f]+)>`)
+	found := false
+	for _, m := range calls[0].Messages {
+		instruction, data, ok := strings.Cut(m.Content, "\n\nAttached stdin")
+		if !strings.Contains(m.Content, "--- runbook ---") {
+			continue
+		}
+		found = ok && !strings.Contains(instruction, "TASKDATA") && wrapped.MatchString("Attached stdin"+data)
 	}
-	if strings.Contains(workerPrompt(spec), "TASKDATA") {
-		t.Fatal("the task's text reached the instruction")
+	if !found {
+		t.Fatal("the task's text did not arrive as nonce-wrapped data after the instruction only")
 	}
 	res, ok, err := worker.ReadResult(runDir)
 	if err != nil || !ok || res.Status != worker.StatusDone {
@@ -213,7 +221,7 @@ func TestWorkerBuiltinsAreRegistered(t *testing.T) {
 		have[tl.Name] = true
 	}
 	// Registered by cmd, not tools.New.
-	for _, n := range []string{"summarize_file", "web_search", "web_fetch", "agent_info", "agentic_file_search", "load_skill", "save_memory", "delete_memory"} {
+	for _, n := range []string{"summarize_file", "web_search", "web_fetch", "agent_info", "agentic_file_search", "load_skill"} {
 		have[n] = true
 	}
 	for _, n := range workerBuiltins {

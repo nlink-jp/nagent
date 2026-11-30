@@ -755,6 +755,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 - `discovery.result`: the runbook's name, `run_id`, and counts (`reported`, `accepted`, `duplicate`, `dropped`).
 - `ledger.state`: the entry's id, the runbook's name, `from` and `to`, the reason code, and the attempt count.
 - `run.start` and `run.end`: one per child — the runbook's name, kind, `run_id`, the entry's id (for a task), the attempt count; `run.end` adds the result (`done`, `failed`) and reason code, the seconds awake, and how many declared tools were missing.
+- `intake.evaluation`: one per review verdict — the entry's id, the runbook's name, the evaluator's name (`operator` until step 3), and the verdict (`approved`, `rejected`). The reason's text stays in the evaluation record (RFP §2). The operator's moves of the ledger (approve, reject, cancel, retry) go to `ledger.state` too (added on the pre-release finding B1).
 - All are metadata only; the runbook's body, the task's text, `title` and `summary` are not written (RFP §2 Telemetry).
 
 ### 11.14 What to measure at the start of implementation (ADR-023)

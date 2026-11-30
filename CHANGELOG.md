@@ -24,8 +24,10 @@ All notable changes to this project are documented here. The format follows
   `retry` act on one entry. `[budget].daily_runs` caps the children started
   a day. `nagent worker runbooks` checks the set, `reload` has the worker
   read it again, and `status` shows the set and the ledger.
-- Telemetry: `discovery.result`, `ledger.state`, `run.start`, `run.end`,
-  and a `cause` on `trigger.fired` for state triggers (design §11.13).
+- Telemetry: `discovery.result`, `ledger.state` (the worker's moves and the
+  operator's), `intake.evaluation` (each review verdict), `run.start`,
+  `run.end`, and a `cause` on `trigger.fired` for state triggers (design
+  §11.13).
 
 ### Changed
 

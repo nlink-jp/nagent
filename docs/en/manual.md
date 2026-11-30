@@ -2992,8 +2992,15 @@ whole set out of use; `nagent worker runbooks` says where.
   runbook's body is taken as instructions.
 - A child past `max_awake` in time awake is stopped (it may be waiting on a
   macOS access dialog). `max_turns` stops it, with no extension.
-- Children do not use `[directories]`: they write only the runbook's
-  `project` and `add_dirs`. A project's AGENTS.md, `.mcp.json` and skills
+- Children do not use `[directories]`: of your directories they write only
+  the runbook's `project` and `add_dirs` (besides the session's work
+  directory and the temporary places the sandbox allows everyone).
+- Declaring a tool a child cannot run makes the runbook set invalid:
+  `ask_user`, `request_directory`, `find_tools`, `mcp_load` and `show_image`
+  (they wait for a person or a screen, or add tools), and `save_memory` and
+  `delete_memory` (a memory write is always your call). A discovery runbook
+  also cannot declare what its read-only ceiling refuses: `write_file`,
+  `edit_file`, `web_search` and `web_fetch`. A project's AGENTS.md, `.mcp.json` and skills
   load only when the project is trusted (`nagent trust`).
 
 **The ledger.** A discovered task enters the ledger under review

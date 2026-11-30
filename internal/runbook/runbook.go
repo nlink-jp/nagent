@@ -171,8 +171,13 @@ type Env struct {
 	ConfigFile string
 	// Builtins are the built-in tool names a runbook may declare.
 	Builtins map[string]bool
-	// Waiting are the tools that wait for a person: refused (§11.4).
+	// Waiting are the tools a worker's child cannot use at all — they wait
+	// for a person or a screen, add tools on request, or are memory
+	// writes, which are always the operator's call (§11.4, B5).
 	Waiting map[string]bool
+	// ReadOnlyRefused are the tools the read-only ceiling refuses: a
+	// discovery runbook cannot use them (B5).
+	ReadOnlyRefused map[string]bool
 	// Requires names, for a tool that uses other tools inside it, the
 	// tools it uses: declaring it needs them declared too, or it would
 	// bring tools the runbook did not name.
@@ -530,7 +535,9 @@ func (c *checker) tools(rb *Runbook) {
 				c.bad("%s: a discovery runbook must name MCP functions one by one, not %s", n, t)
 			}
 		case c.env.Waiting[t]:
-			c.bad("%s: %s waits for a person and cannot be used by the worker", n, t)
+			c.bad("%s: %s cannot run in the worker's child (it waits for a person or a screen, adds tools, or writes memory)", n, t)
+		case rb.Head.Kind == KindDiscovery && c.env.ReadOnlyRefused[t]:
+			c.bad("%s: a discovery runs read-only, where %s is refused", n, t)
 		case !c.env.Builtins[t]:
 			c.bad("%s: %q is not a built-in tool (check the spelling) or an mcp__ name", n, t)
 		}

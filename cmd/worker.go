@@ -128,7 +128,7 @@ func runWorkerStatus(cmd *cobra.Command, _ []string) error {
 	case errors.Is(err, errNoRunbooks):
 		fmt.Fprintln(out, "runbooks: none ([worker].runbooks is not set); the worker starts nothing")
 	case err != nil:
-		fmt.Fprintf(out, "runbooks: the set is invalid and starts nothing — `nagent worker runbooks` says why\n")
+		fmt.Fprintf(out, "runbooks: the set on disk does not load — `nagent worker runbooks` says why. A running worker keeps the set it loaded; its notices above say which\n")
 	default:
 		fmt.Fprintf(out, "runbooks: %d in %s; %d runs a day\n", len(set.Runbooks), set.Dir, set.Decl.Budget.DailyRuns)
 	}

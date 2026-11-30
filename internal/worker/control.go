@@ -240,7 +240,12 @@ func (c *Controller) Notify() Report {
 	s := c.look()
 	switch {
 	case s.byHand:
-		c.poke(s, &r)
+		if c.Signal == nil || c.Signal(s.holder.PID, syscall.SIGUSR1) != nil {
+			// Not "within a second": a ledger change waits for the next
+			// signal or start (B6).
+			r.say("could not notify the worker (pid %d, run by hand); it reads this when it next starts", s.holder.PID)
+			break
+		}
 		r.say("told the worker (pid %d, run by hand)", s.holder.PID)
 	case s.svcErr == nil && s.svc.Registered && s.svc.PID > 0:
 		if err := c.Launchd.Kill("SIGUSR1"); err != nil {

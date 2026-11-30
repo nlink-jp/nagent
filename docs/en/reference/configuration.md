@@ -562,7 +562,9 @@ version), `trigger.fired` (kind, schedule, runbook, for a state trigger
 its cause, when due, when fired, seconds late, outcome), `trigger.missed`
 (kind, schedule, count, span, reason) — design §10.10 — and
 `discovery.result` (counts reported, accepted, duplicate, dropped),
-`ledger.state` (an entry's id, runbook, from, to, reason code, attempts),
+`ledger.state` (an entry's id, runbook, from, to, reason code, attempts —
+the worker's moves and the operator's), `intake.evaluation` (an entry's id,
+runbook, evaluator, verdict),
 `run.start` and `run.end` (a child's runbook, kind, run and entry ids,
 attempt; the outcome, reason code, seconds awake and missing tools) —
 design §11.13, never a runbook's body, a task's text or a summary — with service/session/project/host resource attributes

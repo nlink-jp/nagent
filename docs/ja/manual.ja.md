@@ -2888,8 +2888,14 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
   本文だけです。
 - 起きている時間で `max_awake` を越えた子は止めます（macOS の許可の確認で
   止まっている場合もあります）。`max_turns` で止め、延長はしません。
-- 子は `[directories]` を使いません。書けるのは手順書の `project` と
-  `add_dirs` だけです。プロジェクトの AGENTS.md・`.mcp.json`・スキルは、
+- 子は `[directories]` を使いません。あなたのディレクトリのうち書けるのは、
+  手順書の `project` と `add_dirs` だけです（ほかにはセッションの作業用の
+  ディレクトリと、サンドボックスが誰にでも許す一時の場所に書けます）。
+- 子では動けない道具は、宣言すると手順書セットが無効になります。
+  `ask_user`・`request_directory`・`find_tools`・`mcp_load`・`show_image`
+  （人や画面を待つ・道具を足す）と、`save_memory`・`delete_memory`（記憶への
+  書き込みは、いつもあなたの判断です）。発見の手順書では、読み取り専用の天井が
+  断る `write_file`・`edit_file`・`web_search`・`web_fetch` も書けません。プロジェクトの AGENTS.md・`.mcp.json`・スキルは、
   そのプロジェクトを信頼しているとき（`nagent trust`）だけ読みます。
 
 **台帳。** 発見したタスクは、まず「審査中」（`review`）として台帳に入ります。

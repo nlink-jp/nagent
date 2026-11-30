@@ -51,6 +51,9 @@ const (
 )
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeMCPEnv) != "" {
+		os.Exit(runFakeMCP())
+	}
 	if os.Getenv(charChildEnv) != "" {
 		os.Exit(runCharacterizeChild())
 	}

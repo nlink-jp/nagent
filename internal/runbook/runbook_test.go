@@ -81,6 +81,7 @@ func (f *fixture) env() Env {
 		Builtins:        map[string]bool{"read_file": true, "write_file": true, "list_tree": true, "shell_exec": true, "ask_user": true, "search": true},
 		Requires:        map[string][]string{"search": {"read_file", "list_tree"}},
 		Waiting:         map[string]bool{"ask_user": true, "request_directory": true},
+		ReadOnlyRefused: map[string]bool{"write_file": true},
 		DefaultMaxTurns: 50,
 		ParseCron: func(s string) error {
 			if len(strings.Fields(s)) != 5 {
@@ -164,7 +165,8 @@ func TestLoadRefusesEachFault(t *testing.T) {
 		{"no project", map[string]string{"label.md": strings.Replace(task(), `project = "PROJ"`, ``, 1)}, "project is required"},
 		{"no tools", map[string]string{"label.md": strings.Replace(task(), `tools = ["read_file", "write_file", "mcp__gh__*"]`, `tools = []`, 1)}, "tools is required"},
 		{"misspelt builtin", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"write_files"`, 1)}, `"write_files" is not a built-in`},
-		{"waiting tool", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"ask_user"`, 1)}, "waits for a person"},
+		{"waiting tool", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"ask_user"`, 1)}, "cannot run in the worker's child"},
+		{"a write in a discovery", map[string]string{"find.md": strings.Replace(discovery(), `"read_file", `, `"read_file", "write_file", `, 1), "label.md": task()}, "runs read-only, where write_file is refused"},
 		{"implicit tool declared", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"report_result"`, 1)}, "without being declared"},
 		{"duplicate tool", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"read_file"`, 1)}, "listed twice"},
 		{"bad mcp shape", map[string]string{"label.md": strings.Replace(task(), `"mcp__gh__*"`, `"mcp__gh"`, 1)}, "is not mcp__"},

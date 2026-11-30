@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -588,5 +589,16 @@ func TestLaunchdUnreachableWhileTheLockIsHeld(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(tc.dir, 0o700) })
 	if _, err := tc.c.Stop(); err == nil || len(tc.sent) != 0 {
 		t.Errorf("stop: err %v, sent %v", err, tc.sent)
+	}
+}
+
+// B6: when a hand-run worker cannot be signalled, Notify says so rather
+// than that it was told.
+func TestNotifySaysWhenItCouldNotTell(t *testing.T) {
+	tc := setup(t, "by hand")
+	tc.c.Signal = func(int, syscall.Signal) error { return errors.New("no") }
+	r := tc.c.Notify()
+	if !has(r, "could not notify") || has(r, "told the worker") {
+		t.Fatal(r)
 	}
 }
