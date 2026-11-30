@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -186,7 +185,7 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name stri
 	a.present = map[string]bool{}
 	a.about = map[string]string{}
 	for server, text := range inv.instructions {
-		if first := firstSentence(oneLine(text)); first != "" {
+		if first := firstSentence(tools.OneLine(text)); first != "" {
 			a.about[server] = clipRunes(first, catalogSentenceCap)
 		}
 	}
@@ -506,27 +505,6 @@ func (a *mcpAdvertiser) PromptLines() []string {
 	return out
 }
 
-// oneLine reduces a server's text to one line of printable runes: every
-// run of whitespace — a newline included — becomes one space, and
-// control and format runes are dropped. A server's account of itself
-// rides a line of the system prompt, and one carrying a newline could
-// write a line of its own there: a forged catalog entry, or an
-// instruction set apart as if the runtime had written it (security
-// review of ebc9b79). firstSentence stops at ". " only, so this runs
-// first.
-func oneLine(s string) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r):
-			return ' '
-		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
-			return -1
-		}
-		return r
-	}, s)
-	return strings.Join(strings.Fields(s), " ")
-}
-
 // toolLine renders one tool for a load result: its registered name and
 // the first sentence of its description.
 func toolLine(registry *tools.Registry, server, name string) string {
@@ -535,7 +513,7 @@ func toolLine(registry *tools.Registry, server, name string) string {
 		// Folded to one line first, so a description with a newline
 		// cannot add lines of its own to the list, such as a tool the
 		// server does not have (gem-agent 09d0ee3; lagent#3).
-		desc = firstSentence(oneLine(strings.TrimPrefix(t.Description, "[MCP:"+server+"] ")))
+		desc = firstSentence(tools.OneLine(strings.TrimPrefix(t.Description, "[MCP:"+server+"] ")))
 	}
 	return fmt.Sprintf("  - %s: %s", name, clipRunes(desc, catalogSentenceCap))
 }

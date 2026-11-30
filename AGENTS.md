@@ -593,6 +593,16 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   payload carries nagent's real tool name; only the matcher speaks both
   vocabularies. Never add an "allow" bypass: hooks tighten, the ladder
   decides.
+- **Server text on a line the runtime writes goes through
+  `tools.OneLine`** (gem-agent 0bf0901, ee154fb, bbe0af7; lagent#3) — the
+  catalog in the system prompt, the `mcp_load` and `find_tools` lists, the
+  librarian catalogue, the withheld reason `/mcp` shows and the risk
+  reviewer's labelled payload. A newline in a server's text (or in the
+  librarian's words, which read it) wrote lines of its own there: a forged
+  list entry, or a forged `operator instruction (this turn):` on the
+  baseline round. Fold before `firstSentence` or a clip; the nonce wrap
+  does not stop it, since the forged line is inside the wrap like the real
+  ones.
 - **Context hooks inject DATA, never instructions or typed input**
   (gem-agent ADR-0069) — `session_start` (startup / resume / `/clear`) and
   `user_prompt_submit` output rides the next turn as a `hook`

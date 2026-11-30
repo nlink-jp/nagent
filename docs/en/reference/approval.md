@@ -328,7 +328,10 @@ consulted.
 For **MCP calls**, the model tier also sees the tool's
 self-description — the description the server publishes in its tool
 listing (gem-agent ADR-0046) — quoted as untrusted evidence inside the same
-isolation wrap, clipped, read live from the registry. Without it the
+isolation wrap, folded to one line, clipped, read live from the registry.
+The fold keeps a description with newlines from writing a section of the
+evaluator's labelled input of its own, such as a forged operator
+instruction (gem-agent 0bf0901). Without it the
 evaluator guesses semantics from the tool name alone, which is where
 verdicts wobbled call to call. The prompt weighs it as a claim, not a
 fact: honest "read-only, fully offline" semantics support approval,

@@ -112,6 +112,12 @@ All notable changes to this project are documented here. The format follows
   reconciling lagent's tests).
 - The `--allow` help and the `/tools` marker say that credential reads, like
   blocked commands, still ask (lagent 8c9ad65's wording).
+- An MCP tool's description is folded to one line before it joins the
+  risk reviewer's input, so a description with newlines cannot write a
+  labelled section of its own, such as a forged operator instruction; the
+  `find_tools` list, the librarian's note, the withheld reason `/mcp` shows
+  and the librarian catalogue are folded the same way (gem-agent 0bf0901,
+  ee154fb and bbe0af7).
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.
