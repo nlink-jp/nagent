@@ -45,6 +45,7 @@ set [worker].runbooks names, one child at a time.
   nagent worker resume      fires again (starts it when it is not running)
   nagent worker stop        end it, and keep it ended
   nagent worker uninstall   remove it from launchd
+  nagent worker preflight   list its directories so macOS's access dialogs come up now
   nagent worker runbooks    check the runbook set and list it
   nagent worker reload      have the worker read the runbook set again
   nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry`,
@@ -70,7 +71,7 @@ func init() {
 	resume := &cobra.Command{Use: "resume", Short: "Fire again, starting the worker if it is not running", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerControl("resume")}
 	stop := &cobra.Command{Use: "stop", Short: "End the worker and keep it ended", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerControl("stop")}
 	preflight := &cobra.Command{Use: "preflight", Short: "List the worker's directories so access dialogs come up now", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerPreflight}
-	preflight.Flags().StringArrayVar(&flagPreflightDirs, "dir", nil, "a directory to list (repeatable; default: the [directories] roots)")
+	preflight.Flags().StringArrayVar(&flagPreflightDirs, "dir", nil, "a directory to list (repeatable; default: the [directories] roots, the runbook set, and each runbook's project, add_dirs and read_dirs)")
 	preflight.Flags().StringVar(&flagPreflightReport, "report", "", "where launchd's one-shot job writes its results")
 	_ = preflight.Flags().MarkHidden("report")
 	workerCmd.AddCommand(run, install, uninstall, status, pause, resume, stop, preflight)
