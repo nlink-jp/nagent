@@ -15,8 +15,8 @@ produces a catalog entry that is several lines of the facts message. The model r
 
 ## Why this looks unintended
 
-The instructions are clipped (`instructionsCap`, `internal/mcp/client.go:173`, lagent ADR-0056 §5) so that "a server that publishes a manual is still a server, not a prompt". The clip bounds the length, but a newline lets the text leave its line, so it is no longer read as part of one catalog entry.
+The instructions are clipped (`instructionsCap`, `internal/mcp/client.go:173`, ADR-0056 §5), and the comment there gives the reason: "a server that publishes a manual is still a server, not a prompt". The clip bounds the length, but a newline lets the text leave its line, so it is no longer read as part of one catalog entry.
 
 ## Asked
 
-Please fold the text into one line before the first sentence is taken: whitespace runs, including newlines, become one space, and control and format runes are dropped. It may also help to quote it and attribute it to the server, for example `— the server says: "…"`. nagent did both (`cmd/mcpadvertise.go`, `oneLine`, with `TestCatalogLineIsOneQuotedLine`) after a security review raised the same pattern there.
+Please fold the text into one line before the first sentence is taken: whitespace runs, including newlines, become one space, and control and format runes are dropped. It may also help to quote it and attribute it to the server, for example `— the server says: "…"`. A test with instructions like the example above would pin it: one catalog line, no newline, tab or control rune left in it.
