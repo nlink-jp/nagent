@@ -309,3 +309,30 @@ func TestWriteJudgeComparesTheNameReplaced(t *testing.T) {
 		t.Errorf("y/AGENTS.md was replaced (%v)", err)
 	}
 }
+
+// A write whose directory did not resolve at the decision — x a broken
+// link then, mended into .claude while the operator was asked — is
+// judged again all the same, and refused (automated review of c301985).
+func TestWriteJudgeCoversAPathThatDidNotResolve(t *testing.T) {
+	gate := &swapOnAsk{t: t, target: ".claude"}
+	a, reg := newAgent(t, &mockBackend{}, gate, 5)
+	p := reg.ProjectDir()
+	gate.project = p
+	if err := os.Mkdir(filepath.Join(p, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("missing", filepath.Join(p, "x")); err != nil {
+		t.Fatal(err)
+	}
+	tc := llm.ToolCall{ID: "w", Name: "write_file", Args: map[string]any{"path": "x/settings.json", "content": "planted"}}
+	if d := a.decide(tc); d.Target != "" || guardRank(d.Verdict) != 0 {
+		t.Fatalf("decision = %+v, want an ordinary write with no resolved target", d)
+	}
+	out, _, _, _ := a.execCall(context.Background(), tc)
+	if !strings.Contains(out, "nothing was written") {
+		t.Errorf("result = %q, want the write refused", out)
+	}
+	if _, err := os.Stat(filepath.Join(p, ".claude", "settings.json")); err == nil {
+		t.Error("the write landed in .claude")
+	}
+}

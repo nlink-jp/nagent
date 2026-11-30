@@ -1999,10 +1999,14 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 	// once the floor has decided, so a late Run never rebuilds the
 	// declarations by itself.
 	runCtx := tools.WithCallID(ctx, tc.ID)
-	if d.Target != "" {
+	if tc.Name == "write_file" || tc.Name == "edit_file" {
 		// The write is judged again where it lands (design §12.7): the
 		// decision above was taken on the path as it was before the
-		// prompt, the model tier and the hooks had their time.
+		// prompt, the model tier and the hooks had their time. Every
+		// write, whether or not its directory resolved then: a link
+		// broken at the decision and mended before the write was a
+		// write never judged again (automated review of c301985). With
+		// no Target, a guarded landing matches nothing and is refused.
 		runCtx = tools.WithWriteJudge(runCtx, a.writeJudge(tc, d))
 	}
 	if d.Verdict.CredentialRead {
