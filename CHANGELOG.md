@@ -83,6 +83,12 @@ All notable changes to this project are documented here. The format follows
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).
 
+### Security
+
+- `golang.org/x/crypto` v0.59.0, with x/sys, x/term, x/text and x/sync
+  moving with it (gem-agent 9ee0576): govulncheck no longer reports
+  GO-2026-5932, reached through the Vertex AI SDK but not called.
+
 ### Fixed
 
 - A call the runtime refuses before the tool runs (an unknown or unloaded
