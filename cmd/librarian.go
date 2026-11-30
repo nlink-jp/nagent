@@ -88,7 +88,10 @@ func librarianCatalogue(registry *tools.Registry) string {
 		var params []string
 		if props, ok := t.Parameters["properties"].(map[string]any); ok {
 			for k := range props {
-				params = append(params, k)
+				// A server writes these names too: folded like the
+				// description, so a name cannot add a line of its own
+				// (pre-release review).
+				params = append(params, tools.OneLine(k))
 			}
 			sort.Strings(params)
 		}

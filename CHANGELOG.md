@@ -121,6 +121,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Server and model text cannot add lines where the runtime writes one
+  per item: a parameter name in the librarian catalogue, and a command
+  with newlines in the round question's recent calls, are folded to one
+  line.
 - On a re-asking profile, the nudge after an empty response rides the
   re-send alone, not every later round of the turn.
 - On a kind=openai main, the `/settings` thinking row cycles through

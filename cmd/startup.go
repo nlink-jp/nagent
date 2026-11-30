@@ -896,7 +896,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 				if len(recent) > 8 {
 					recent = recent[len(recent)-8:]
 				}
-				verdict += fmt.Sprintf(sess.msgs.RoundRecentCallsFmt, clipRunes(strings.Join(recent, "\n  "), 600))
+				verdict += fmt.Sprintf(sess.msgs.RoundRecentCallsFmt, recentCallsText(recent))
 			}
 			var q string
 			if info.Trigger == "loop" {
@@ -1295,4 +1295,16 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 	})
 
 	return assembled{rbRunner: rbRunner, reloads: reloads, settingsData: settingsData}
+}
+
+// recentCallsText is the recent calls the round question shows, one line
+// each: a command the model wrote can hold newlines, and a line of its
+// own in the operator's question would read like the runtime's
+// (pre-release review).
+func recentCallsText(recent []string) string {
+	folded := make([]string, len(recent))
+	for i, c := range recent {
+		folded[i] = tools.OneLine(c)
+	}
+	return clipRunes(strings.Join(folded, "\n  "), 600)
 }
