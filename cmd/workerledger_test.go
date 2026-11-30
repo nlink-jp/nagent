@@ -160,10 +160,10 @@ func (l *noLaunchd) Kill(sig string) error          { l.kills = append(l.kills, 
 // (gem-agent ADR-0093), so an escape in it cannot drive the terminal.
 func TestLedgerOutputIsInertOnATerminal(t *testing.T) {
 	s := ledgerHome(t, "")
-	prev := workerTerminal
-	workerTerminal = func(io.Writer) bool { return true }
+	prev := commandTerminal
+	commandTerminal = func(io.Writer) bool { return true }
 	t.Cleanup(func() {
-		workerTerminal = prev
+		commandTerminal = prev
 		// The hook set the commands' own streams; later tests must
 		// write where runCmd points them.
 		var reset func(c *cobra.Command)

@@ -90,7 +90,16 @@ macOS only. Documentation: README.md.`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE:         runREPL,
+	// Every subcommand writes to a terminal through the inert streams
+	// too: `sessions` shows the first message of each session, and the
+	// worker's commands show a discovery's tasks (gem-agent ADR-0093 §3).
+	// A subcommand with its own PersistentPreRun calls the same.
+	PersistentPreRun: func(cmd *cobra.Command, _ []string) { inertStreams(cmd, commandTerminal) },
 }
+
+// commandTerminal says whether a command writes to a terminal; tests
+// stand in for one.
+var commandTerminal = terminalWriter
 
 func init() {
 	rootCmd.Flags().StringVar(&flagConfig, "config", "", "config file path (default ~/.config/nagent/config.toml)")

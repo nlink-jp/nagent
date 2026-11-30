@@ -53,12 +53,8 @@ set [worker].runbooks names, one child at a time.
 	// from outside — a discovery's task, a model's summary — so every
 	// worker command writes to a terminal through the inert streams, as
 	// a session does (gem-agent ADR-0093 §3).
-	PersistentPreRun: func(cmd *cobra.Command, _ []string) { inertStreams(cmd, workerTerminal) },
+	PersistentPreRun: func(cmd *cobra.Command, _ []string) { inertStreams(cmd, commandTerminal) },
 }
-
-// workerTerminal says whether a worker command writes to a terminal;
-// tests stand in for one.
-var workerTerminal = terminalWriter
 
 var (
 	flagPreflightDirs   []string
