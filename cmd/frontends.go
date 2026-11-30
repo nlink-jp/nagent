@@ -199,8 +199,13 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		},
 		Compact: func(compactCtx context.Context) {
 			go func() {
-				note, err := compactNow(compactCtx, sess.ag, sess.msgs, sess.sink)
+				note, replaced, err := compactNow(compactCtx, sess.ag, sess.msgs, sess.sink)
 				if err == nil {
+					// The gauge described the replaced history (design
+					// B-cmd-30, from lagent 8c9ad65 cmd/frontends.go:206).
+					if replaced > 0 {
+						prog.Send(tui.Compacted{})
+					}
 					prog.Send(tui.Attached{Notes: []string{note}})
 				}
 				if err != nil && compactCtx.Err() != nil {
@@ -331,7 +336,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 			// runTurn makes Ctrl+C interrupt the summariser call rather
 			// than kill the process (gem-agent ADR-0021).
 			runErr := runTurnWith(sess.ctx, rs.ladder, func(compactCtx context.Context) error {
-				note, err := compactNow(compactCtx, sess.ag, sess.msgs, sess.sink)
+				note, _, err := compactNow(compactCtx, sess.ag, sess.msgs, sess.sink)
 				if err == nil {
 					fmt.Fprintln(sess.stderr, note)
 				}

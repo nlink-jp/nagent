@@ -96,6 +96,8 @@ type agenticSearchOptions struct {
 	// imagesOnly is the parent's (design J-tools-2): the child runs on
 	// the same model, so a PDF read_document returns is refused there too.
 	imagesOnly bool
+	// emptyReasks is the parent's profile value: the same model.
+	emptyReasks int
 }
 
 // registerAgenticSearch adds agentic_file_search (gem-agent ADR-0037): a child
@@ -157,6 +159,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				Registry:    subReg,
 				Gate:        searchDenyGate{},
 				ImagesOnly:  opts.imagesOnly,
+				EmptyReasks: opts.emptyReasks,
 				System:      searchAgentPrompt,
 				MaxTurns:    searchAgentMaxTurns,
 				// No transcript: the child's internals are ephemeral like

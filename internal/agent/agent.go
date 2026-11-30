@@ -144,13 +144,27 @@ type Agent struct {
 	// window is the model's input token limit, 0 while unknown. Set
 	// asynchronously: the footer's lookup feeds it (gem-agent ADR-0006).
 	window int
+	// windowSet is closed once the window lookup has answered (or when
+	// none is coming); windowOnce closes it once (awaitWindow).
+	windowSet  chan struct{}
+	windowOnce sync.Once
+	// predictCompaction, emptyReasks: the profile's properties (design
+	// B-agent-27, B-agent-19), set from Options.
+	predictCompaction bool
+	emptyReasks       int
+	// measuredPrompt is the server's count for the last request that
+	// reported one, and estAtMeasure the estimate of that same request:
+	// the base a predicting profile projects the next request from.
+	measuredPrompt int
+	estAtMeasure   int
+	warnedNoRoom   bool // "summarising cannot get under the threshold" is said once
 
 	// Compaction state (gem-agent ADR-0006). Touched only from the agent goroutine.
 	autoCompact     bool
 	compactAtPct    int
-	lastPrompt      int  // prompt tokens of the most recent round
-	compactedAt     int  // history length right after the last compaction
-	compactFailures int  // consecutive failures; two disables auto-compaction
+	lastPrompt      int // prompt tokens of the most recent round
+	compactedAt     int // history length right after the last compaction
+	compactFailures int // consecutive failures; two disables auto-compaction
 	// riskFailNoticed is set by the first failed judgment of the model
 	// tier, so its notice is said once a session (judgeFailed). Guarded
 	// by mu: the tier runs on the agent goroutine, Restart elsewhere.
@@ -370,6 +384,21 @@ type Options struct {
 	// agentic_file_search child — must not inherit that grant
 	// (review round 3).
 	NoMentions bool
+	// PredictCompaction judges automatic compaction on the request about
+	// to be sent, projected from the last measurement, instead of on the
+	// last measured request (design B-agent-27; lagent ADR-0033 §2): a
+	// small window overflows within one round. Set for a kind=openai main.
+	PredictCompaction bool
+	// WindowLookup says a lookup will report the context window through
+	// SetContextWindow; the first compaction check waits for it, at most
+	// windowWait (design B-agent-26). Set when a kind=openai main asks
+	// its server; a Vertex main's lookup never delays a request.
+	WindowLookup bool
+	// EmptyReasks is how many times an empty response — whitespace
+	// included — is sent again, with a one-line nudge that is sent and
+	// never stored (design B-agent-19; lagent ADR-0007). 0 is gem-agent's:
+	// only a content-filter block is retried. 2 for a kind=openai main.
+	EmptyReasks int
 	// ImagesOnly says the model takes text and images and nothing else
 	// (main on a kind=openai profile; design J-tools-2): a PDF is not
 	// attached as a document part — read_document's PDF is refused with
@@ -424,17 +453,20 @@ func New(opts Options) *Agent {
 		autoCompact:  opts.AutoCompact,
 		compactAtPct: opts.CompactAtPct,
 
-		instructionTools: toSet(opts.InstructionTools),
-		msgs:             opts.Msgs,
-		clipboard:        opts.ClipboardImage,
-		mediaUpload:      opts.MediaUpload,
-		telemetry:        opts.Telemetry,
-		roundReview:      opts.RoundReview,
-		onRoundLimit:     opts.OnRoundLimit,
-		noMentions:       opts.NoMentions,
-		imagesOnly:       opts.ImagesOnly,
-		onToolDone:       opts.OnToolDone,
-		tag:              guard.NewTagWithPrefix("tool_output"),
+		instructionTools:  toSet(opts.InstructionTools),
+		msgs:              opts.Msgs,
+		clipboard:         opts.ClipboardImage,
+		mediaUpload:       opts.MediaUpload,
+		telemetry:         opts.Telemetry,
+		roundReview:       opts.RoundReview,
+		onRoundLimit:      opts.OnRoundLimit,
+		noMentions:        opts.NoMentions,
+		imagesOnly:        opts.ImagesOnly,
+		windowSet:         newWindowSet(opts.WindowLookup),
+		predictCompaction: opts.PredictCompaction,
+		emptyReasks:       opts.EmptyReasks,
+		onToolDone:        opts.OnToolDone,
+		tag:               guard.NewTagWithPrefix("tool_output"),
 	}
 }
 
@@ -461,6 +493,8 @@ func (a *Agent) Reset() {
 	a.history = nil
 	a.compactedAt = 0
 	a.lastPrompt = 0
+	a.measuredPrompt, a.estAtMeasure = 0, 0
+	a.warnedNoRoom = false
 	a.tag = guard.NewTagWithPrefix("tool_output")
 	a.mu.Lock()
 	a.epoch++
@@ -488,6 +522,8 @@ func (a *Agent) Restart(log SessionLog) {
 	a.pendingAtts = nil
 	a.compactFailures = 0
 	a.warnedNoCut = false
+	a.warnedNoRoom = false
+	a.measuredPrompt, a.estAtMeasure = 0, 0
 	a.mu.Lock()
 	a.epoch++
 	a.log = log
@@ -522,6 +558,8 @@ func (a *Agent) SetHistory(history []llm.Message) {
 	// (bytes/4); the first real round replaces it with the measurement.
 	a.compactedAt = 0
 	a.lastPrompt = estimateTokens(history)
+	// The measurements described the history just replaced (lagent).
+	a.measuredPrompt, a.estAtMeasure = 0, 0
 	a.tag = guard.NewTagWithPrefix("tool_output")
 }
 
@@ -576,6 +614,13 @@ func (a *Agent) SetContextWindow(tokens int) {
 	a.mu.Lock()
 	a.window = tokens
 	a.mu.Unlock()
+	a.windowOnce.Do(func() {
+		select {
+		case <-a.windowSet: // no lookup was coming: already closed
+		default:
+			close(a.windowSet)
+		}
+	})
 }
 
 func (a *Agent) contextWindow() int {
@@ -908,6 +953,9 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 	a.appendMessage(msg)
 
 	filterRetries := 0
+	// emptyAsked counts the re-sends after an empty completion: bounded
+	// per turn by the profile's EmptyReasks, never a loop.
+	emptyAsked := 0
 
 	// gem-agent ADR-0040 per-turn state: the loop detector and the reviewer's
 	// activity trace start fresh with every turn.
@@ -945,7 +993,20 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		// caching can hit. Reuse is sound because guard.Wrap refuses
 		// content containing the tag name — a leaked tag cannot escape
 		// the wrapper, only get its carrier withheld.
-		resp, err := a.backend.ChatStream(llm.WithSource(ctx, session.UsageMain), a.tag.Expand(a.system), wrapToolMessages(a.history, a.tag, a.instructionTools), a.toolDefs, onText)
+		sentEst := 0
+		if a.predictCompaction {
+			sentEst = a.estimateRequest()
+		}
+		msgs := wrapToolMessages(a.history, a.tag, a.instructionTools)
+		if emptyAsked > 0 {
+			// A re-send after an empty completion carries a transient
+			// nudge (from lagent 8c9ad65, lagent ADR-0007 second
+			// amendment): at the point the fault strikes hardest the
+			// identical request came back empty 10/10 on replay, and with
+			// this line appended 0/10. Sent, never stored.
+			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: emptyNudge})
+		}
+		resp, err := a.backend.ChatStream(llm.WithSource(ctx, session.UsageMain), a.tag.Expand(a.system), msgs, a.toolDefs, onText)
 		if err == nil {
 			turnRounds++
 		}
@@ -971,6 +1032,9 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		}
 		if resp.PromptTokens > 0 {
 			a.lastPrompt = resp.PromptTokens
+			if a.predictCompaction {
+				a.noteMeasured(resp.PromptTokens, sentEst)
+			}
 		}
 		if resp.PromptTokens > 0 || resp.OutputTokens > 0 {
 			a.mu.Lock()
@@ -992,12 +1056,27 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		// request ("parts[0].data: required oneof field 'data' must have
 		// one initialized field" — a 400 that poisons the whole session,
 		// observed in the field). Report it instead of recording it.
-		if resp.Content == "" && len(resp.ToolCalls) == 0 {
+		// On a re-asking profile whitespace is nothing too: LM Studio
+		// passes on the blank lines a model writes after its thinking,
+		// and one lagent run's whole final answer was "\n\n" (lagent
+		// ADR-0031). gem-agent records whitespace as content.
+		empty := resp.Content == ""
+		if a.emptyReasks > 0 {
+			empty = strings.TrimSpace(resp.Content) == ""
+		}
+		if empty && len(resp.ToolCalls) == 0 {
+			reask := resp.BlockReason == "" && emptyAsked < a.emptyReasks && ctx.Err() == nil
 			a.logRecord("assistant_empty", map[string]any{
 				"round": round, "finish_reason": resp.FinishReason,
 				"block_reason": resp.BlockReason, "thought_tokens": resp.ThoughtTokens,
 				"output_tokens": resp.OutputTokens, "prompt_tokens": resp.PromptTokens,
+				"retried": reask,
 			})
+			if reask {
+				emptyAsked++
+				a.notify(a.msgs.EmptyRetried)
+				continue
+			}
 			// A content-filter block is not deterministic: the same
 			// request, re-sent, usually goes through, because what gets
 			// rated is the text this attempt happened to generate.
@@ -2197,6 +2276,12 @@ func capValue(s string, limit int) (string, int) {
 	omitted := len(s) - len(head) - len(tail)
 	return head + fmt.Sprintf("\n… [%d bytes not shown] …\n", omitted) + tail, omitted
 }
+
+// emptyNudge is the one line a re-send after an empty completion
+// appends after the history (from lagent 8c9ad65). The wording is the
+// measured one; it names both routes a turn can take and prefers
+// neither.
+const emptyNudge = "Reply now: give your final answer as text, or call a tool."
 
 // maxFilterRetries bounds automatic retries of a content-filter block.
 // One is enough for an intermittent filter; more would look like an

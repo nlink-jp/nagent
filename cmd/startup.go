@@ -951,6 +951,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 	if err := registerAgenticSearch(sess.registry, agenticSearchOptions{
 		backend:     sess.backend,
 		imagesOnly:  sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
+		emptyReasks: openaiEmptyReasks(sess.cfg.Uses.Main.Profile.Kind),
 		modelName:   sess.cfg.Uses.Main.Model,
 		riskBackend: md.riskBackend,
 		riskModel:   md.riskModel,
@@ -1033,6 +1034,13 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		Backend: sess.backend,
 		// A kind=openai model takes text and images only (design J-tools-2).
 		ImagesOnly: sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
+		// The kind=openai profile's properties (design B-agent-19, -26,
+		// -27; lagent's values): compaction judged on the request about
+		// to be sent, the first check waiting for the window the server
+		// is being asked for, and an empty response asked again twice.
+		PredictCompaction: sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
+		WindowLookup:      sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI && sess.cfg.Uses.Main.ContextWindow <= 0,
+		EmptyReasks:       openaiEmptyReasks(sess.cfg.Uses.Main.Profile.Kind),
 		// The model tier's slot (gem-agent ADR-0082); nil rides Backend.
 		RiskBackend: md.riskBackend,
 		RiskModel:   md.riskModel,

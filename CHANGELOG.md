@@ -53,6 +53,16 @@ All notable changes to this project are documented here. The format follows
   progress review's verdict; a failing model-tier judgment is said once a
   session, naming `[model.risk]`; a call the loop guard stopped is
   recorded as `tool_skipped` (design B-agent-11, -08, -02; from lagent).
+- Compaction, from lagent, on every backend: a notice before the
+  summariser call; the retained tail bounded by size and the summariser's
+  input fitted to half the window; a compaction that cannot get under the
+  threshold declined once with the reason; a summary cut by the output
+  limit or naming the session's data tag refused; a shown image named in
+  the summariser's input; and `/compact` clearing the TUI's context gauge.
+  On kind=openai the trigger is the projected size of the request about
+  to be sent, the first check waits for the window lookup, and an empty
+  or blank response is asked again twice (design B-agent-19, -26 to -29,
+  -32, -34, B-cmd-30).
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

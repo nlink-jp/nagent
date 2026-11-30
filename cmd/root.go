@@ -822,15 +822,15 @@ func removeFallbackScratch() {
 // compactNow runs a manual /compact and renders the outcome. "Nothing
 // to compact" is a normal answer, not an error: the operator asked a
 // reasonable question and the answer is no.
-func compactNow(ctx context.Context, ag *agent.Agent, msgs *uitext.Messages, sink *telemetry.Sink) (string, error) {
+func compactNow(ctx context.Context, ag *agent.Agent, msgs *uitext.Messages, sink *telemetry.Sink) (string, int, error) {
 	res, err := ag.Compact(ctx)
 	switch {
 	case errors.Is(err, agent.ErrNothingToCompact):
-		return msgs.NothingToCompact, nil
+		return msgs.NothingToCompact, 0, nil
 	case err != nil:
-		return "", err
+		return "", 0, err
 	}
-	return fmt.Sprintf(msgs.CompactedFmt, res.Replaced, res.After-1), nil
+	return fmt.Sprintf(msgs.CompactedFmt, res.Replaced, res.After-1), res.Replaced, nil
 }
 
 // runDirectShell executes a !-prefixed command through the same

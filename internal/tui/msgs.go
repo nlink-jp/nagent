@@ -112,6 +112,13 @@ type ContextWindow struct {
 	Assumed bool
 }
 
+// Compacted reports a /compact that replaced history: the footer's
+// context gauge mirrors the last round's count, which now describes a
+// conversation that is gone — it is cleared as /clear clears it, until
+// the next round reports (design B-tui-03, B-cmd-30; from lagent
+// 8c9ad65 internal/tui/msgs.go:74).
+type Compacted struct{}
+
 // Image carries an image a tool produced, for the operator's screen
 // (gem-agent ADR-0090). Data is the decoded bytes — never a path: a read the view
 // layer performs is not a tool call, so no enforcer can see it, and the

@@ -182,9 +182,13 @@ func TestCompactRefusesWhenThereIsNothingToCompact(t *testing.T) {
 func TestAutoCompactFiresAtTheThresholdAndIsRecorded(t *testing.T) {
 	log := &capturingLog{}
 	mb := &mockBackend{responses: []*llm.Response{
-		// Round 0 reports 90% occupancy and asks for a tool; the
+		// The window is 100k, not a toy size: a summary is expected to add
+	// about 2,000 tokens (summaryAllowance) and the tool definitions
+	// several thousand more, and a window whose threshold is below that
+	// declines every compaction as unable to help (design B-agent-28).
+	// Round 0 reports 90% occupancy and asks for a tool; the
 		// compaction lands between rounds, before the next request.
-		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 900},
+		{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 90_000},
 		{Content: "SUMMARY"},
 		{Content: "done"},
 	}}
@@ -197,7 +201,7 @@ func TestAutoCompactFiresAtTheThresholdAndIsRecorded(t *testing.T) {
 		OnNotice:  func(msg string) { notices = append(notices, msg) },
 		Telemetry: sink,
 	})
-	a2.SetContextWindow(1000)
+	a2.SetContextWindow(100_000)
 	a2.SetHistory([]llm.Message{
 		user("1"), assistant("2"), user("3"), assistant("4"), user("5"),
 		assistant("6"), user("7"), assistant("8"), user("9"), assistant("10"),
@@ -225,8 +229,11 @@ func TestAutoCompactFiresAtTheThresholdAndIsRecorded(t *testing.T) {
 	if !compacted {
 		t.Errorf("auto-compaction emitted no compaction audit event: %v", rec.Events())
 	}
-	if len(notices) == 0 || !strings.Contains(notices[0], "compacted") {
-		t.Errorf("notices = %v — a silent compaction looks like a model that forgot", notices)
+	// Said before the call (design B-agent-32, from lagent) and after it
+	// (gem-agent's, with the share): a silent compaction looks like a
+	// model that forgot, and the call itself is a silent wait.
+	if len(notices) != 2 || !strings.Contains(notices[0], "summarising the older part") || !strings.Contains(notices[1], "compacted") {
+		t.Errorf("notices = %v — want the notice before the call, then the result", notices)
 	}
 
 	var compactions int
@@ -248,11 +255,11 @@ func TestAutoCompactFiresAtTheThresholdAndIsRecorded(t *testing.T) {
 // Without the growth guard, a session whose recent tail alone exceeds the
 // threshold would summarise on every single round and never shrink.
 func TestAutoCompactDoesNotSpin(t *testing.T) {
-	responses := []*llm.Response{{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 950}}
+	responses := []*llm.Response{{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 95_000}}
 	for i := 0; i < 8; i++ {
 		responses = append(responses,
 			&llm.Response{Content: "SUMMARY"},
-			&llm.Response{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 950})
+			&llm.Response{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 95_000})
 	}
 	responses = append(responses, &llm.Response{Content: "done"})
 	mb := &mockBackend{responses: responses}
@@ -267,7 +274,7 @@ func TestAutoCompactDoesNotSpin(t *testing.T) {
 			}
 		},
 	})
-	a.SetContextWindow(1000)
+	a.SetContextWindow(100_000)
 	a.SetHistory([]llm.Message{
 		user("1"), assistant("2"), user("3"), assistant("4"), user("5"),
 		assistant("6"), user("7"), assistant("8"), user("9"), assistant("10"),
@@ -284,7 +291,7 @@ func TestAutoCompactGivesUpAfterRepeatedFailures(t *testing.T) {
 	var responses []*llm.Response
 	for i := 0; i < 12; i++ {
 		responses = append(responses,
-			&llm.Response{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 950},
+			&llm.Response{ToolCalls: []llm.ToolCall{{ID: "c", Name: "list_files", Args: map[string]any{}}}, PromptTokens: 95_000},
 			&llm.Response{BlockReason: "PROHIBITED_CONTENT"})
 	}
 	mb := &mockBackend{responses: responses}
@@ -303,7 +310,7 @@ func TestAutoCompactGivesUpAfterRepeatedFailures(t *testing.T) {
 			}
 		},
 	})
-	a.SetContextWindow(1000)
+	a.SetContextWindow(100_000)
 	a.SetHistory([]llm.Message{
 		user("1"), assistant("2"), user("3"), assistant("4"), user("5"),
 		assistant("6"), user("7"), assistant("8"), user("9"), assistant("10"),

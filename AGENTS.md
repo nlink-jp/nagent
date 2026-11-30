@@ -222,9 +222,16 @@ a new hook) is an architecture change and takes the same rows as a
   `agent.Options.ImagesOnly` refuses a PDF from `read_document` and a
   PDF/audio/video `@` reference; `systemPromptOn` changes only the
   identity line; `tui.Options.StallWarning` turns lagent's 90-second
-  warning on; `resolveWindow` assumes no window. A new kind-dependent
-  behaviour gets its own switch at its own place, not a test of the
-  client's type.
+  warning on; `resolveWindow` assumes no window; `agent.Options`
+  `PredictCompaction`, `WindowLookup` and `EmptyReasks` carry lagent's
+  compaction trigger, window wait and empty-response re-asks. A new
+  kind-dependent behaviour gets its own switch at its own place, not a
+  test of the client's type.
+- **A compaction test needs a realistic window.** The automatic path
+  declines a compaction that could not get under the threshold, counting
+  the tool definitions and about 2,000 tokens for the summary
+  (`summaryAllowance`); a 1,000-token window declines everything. Use
+  100k-scale windows, or drop `a.toolDefs` as `compactingAgent` does.
 - **The OpenAI-compatible client shares the Vertex client's retry
   constants and `retryBackoff`** (vertex.go): the values were the same,
   and TestTheOnlyBackoffIsRetryBackoff allows one constructor. Its own

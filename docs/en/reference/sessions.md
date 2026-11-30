@@ -99,6 +99,37 @@ history is left exactly as it was and the turn continues on a full
 context. `auto_compact = false` turns the automatic path off;
 `/compact` still works.
 
+From lagent (design B-agent-28, -29, -32, -34), on every backend:
+
+- A notice goes out before the summariser call — `context is heading
+  for N% of the window — summarising…` — because the call and the cold
+  request after it are a silent wait; the result is said after it.
+- The retained tail is bounded by size as well as by count, so the round
+  that filled the window is summarised rather than kept, and the
+  summariser's input is fitted to half the window, tightening the clips
+  first and then summarising a smaller head.
+- A compaction that could not bring the request under the threshold —
+  the system prompt and tool definitions take most of the window — is
+  declined once with the share they take, instead of running every few
+  rounds.
+- A summary cut by the output limit, or one that copied the session's
+  data-tag name, is refused and the history kept: the first has lost
+  its end, the second would be withheld on every later request.
+- An image the assistant was shown (`view_image`) is named in the
+  summariser's input, never sent as bytes.
+
+The trigger is the profile's (design B-agent-26, -27). On kind=vertex it
+is gem-agent's: the last request's measured size. On kind=openai it is
+lagent's: the size of the request about to be sent, projected from the
+last measurement and the bytes added since (a small window overflows in
+one round), and the first check waits up to 15 seconds for the window
+the server is being asked for. On kind=openai an empty response, or one
+of blank lines, is also sent again twice with a one-line nudge that is
+never stored (B-agent-19; lagent ADR-0007).
+
+`/compact` in the TUI clears the context gauge when it replaced
+anything, as `/clear` does, until the next round reports.
+
 ## The token statement: `/usage` (gem-agent ADR-0019)
 
 Main-loop rounds with the cache hit rate, risk-check and compaction

@@ -78,6 +78,16 @@ var newModelClient = func(ctx context.Context, use backend.Use, showThoughts boo
 	}
 }
 
+// openaiEmptyReasks is how many times an empty response is asked again
+// on a profile of kind k: lagent's measured two on kind=openai (lagent
+// ADR-0007; design B-agent-19), gem-agent's none on kind=vertex.
+func openaiEmptyReasks(k backend.Kind) int {
+	if k == backend.OpenAI {
+		return 2
+	}
+	return 0
+}
+
 // slotClient is the client of a use with a slot of its own (design §2.2).
 // On main's profile it is derived from main's client, as gem-agent derives
 // its slots (WithModel resets the thinking dial, the thoughts and the

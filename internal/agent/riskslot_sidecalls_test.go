@@ -35,7 +35,7 @@ func TestSideCallsSplitBetweenSlotAndMain(t *testing.T) {
 	if _, err := a.evaluateCeiling(ctx, "only read things"); err != nil {
 		t.Fatalf("ceiling watcher: %v", err)
 	}
-	if s, err := a.summarize(ctx, []llm.Message{{Role: llm.RoleUser, Content: "hello"}}); err != nil || s != "a summary" {
+	if s, err := a.summarize(ctx, renderTranscript([]llm.Message{{Role: llm.RoleUser, Content: "hello"}})); err != nil || s != "a summary" {
 		t.Fatalf("compaction summary: %q %v", s, err)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
@@ -38,6 +39,34 @@ const (
 	// summariser whole.
 	summaryKind = "summary"
 )
+
+// Size estimation for the bounds below and for a predicting profile's
+// trigger (from lagent 8c9ad65 internal/agent/compact.go, lagent
+// ADR-0033 §3): bytes per token measured over recorded sessions, 3.5 at
+// the median and 2.25 at the 10th percentile. Three overcounts English a
+// little, which only compacts a little early.
+const (
+	bytesPerToken = 3
+	// imageTokens is a flat, unmeasured charge per inline image; the
+	// server's count replaces it after the first request that carries it.
+	imageTokens = 2000
+	// wrapBytes is what the send-time wrap adds around one tool result
+	// or attachment: the session tag's open and close and the newlines.
+	wrapBytes = 100
+	// summaryAllowance is what a summary is expected to add, when judging
+	// whether a compaction could bring the request under the threshold.
+	summaryAllowance = 2000
+)
+
+// clipSteps are the per-message clips (runes: tool output, text) the
+// summariser's transcript is rendered with, tightened in turn until it
+// fits half the window (design B-agent-28; lagent ADR-0033 §4). The
+// first is gem-agent's, so a large window reads exactly what it did.
+var clipSteps = []struct{ tool, text int }{
+	{summaryToolClip, summaryTextClip},
+	{600, 1500},
+	{200, 500},
+}
 
 // ErrNothingToCompact reports that no safe, useful cut exists — too few
 // messages, or no user-message boundary to cut at. It is a refusal, not
@@ -77,14 +106,56 @@ Be specific and dense; prefer concrete names and numbers over description. Do no
 // phase machine guarantees that for the /compact path, and the automatic
 // path runs inside Run itself.
 func (a *Agent) Compact(ctx context.Context) (CompactResult, error) {
-	cut := compactCut(a.history, keepRecent)
-	if cut < minCompacted {
-		return CompactResult{}, ErrNothingToCompact
-	}
-	before := len(a.history)
-	summary, err := a.summarize(ctx, a.history[:cut])
+	cut, text, err := a.planCompaction(a.contextWindow())
 	if err != nil {
 		return CompactResult{}, err
+	}
+	return a.applyCompaction(ctx, cut, text)
+}
+
+// planCompaction settles where the cut falls and what the summariser
+// reads, without calling it (design B-agent-28, from lagent 8c9ad65):
+// the retained tail bounded by size as well as count, then the head
+// fitted to half the window. The automatic path judges the cut it
+// returns before paying for the call.
+func (a *Agent) planCompaction(window int) (int, string, error) {
+	cut := compactCutBounded(a.history, keepRecent, a.tailBound(window))
+	if cut < minCompacted {
+		return 0, "", ErrNothingToCompact
+	}
+	return fitHead(a.history, cut, window)
+}
+
+// tailBound is half of what a compaction can make room for under the
+// threshold, in tokens, with the system prompt and the tool definitions
+// as they stand: a tail within it can always be kept verbatim by a
+// compaction that still gets under the threshold (from lagent 8c9ad65
+// internal/agent/roundbudget.go:39). 0 when the window is unknown — no
+// bound; at least 1 otherwise.
+func (a *Agent) tailBound(window int) int {
+	if window <= 0 {
+		return 0
+	}
+	t := (a.compactAtPct*window/100 - a.estimateFixed() - summaryAllowance) / 2
+	return max(t, 1)
+}
+
+// applyCompaction summarises history[:cut] from its rendered text and
+// swaps the summary in. History is left untouched on any error.
+func (a *Agent) applyCompaction(ctx context.Context, cut int, text string) (CompactResult, error) {
+	before := len(a.history)
+	summary, err := a.summarize(ctx, text)
+	if err != nil {
+		return CompactResult{}, err
+	}
+	// The summary is wrapped in the session's tag on every later
+	// request, and guard refuses content that names its own tag: a
+	// summary that copied the tag name — "keep exact identifiers" —
+	// would be withheld on every request after the history it replaced
+	// was gone. It is refused here, with the history intact (design
+	// B-agent-29, from lagent 8c9ad65).
+	if _, err := a.tag.Wrap(summary); err != nil {
+		return CompactResult{}, fmt.Errorf("the summary cannot be isolated (%v) — the history is unchanged", err)
 	}
 	msg := SummaryMessage(summary)
 	a.history = append([]llm.Message{msg}, a.history[cut:]...)
@@ -94,6 +165,10 @@ func (a *Agent) Compact(ctx context.Context) (CompactResult, error) {
 	// automatic one between rounds — record it; the automatic path was
 	// invisible in the audit stream (review round 3).
 	a.telemetry.Compaction(cut, len(a.history)-1)
+	// The base a projection stood on described the history just
+	// replaced; until the next request is counted the estimate alone is
+	// the honest figure (lagent).
+	a.measuredPrompt, a.estAtMeasure = 0, 0
 	return CompactResult{Before: before, After: len(a.history), Replaced: cut, Summary: summary}, nil
 }
 
@@ -131,23 +206,79 @@ func SummaryMessage(summary string) llm.Message {
 // one long tool loop contains exactly one user message, at the very
 // beginning. 0 means there is no usable boundary.
 func compactCut(history []llm.Message, keep int) int {
+	return compactCutBounded(history, keep, 0)
+}
+
+// compactCutBounded is compactCut with the retained tail bounded by size
+// too (design B-agent-28, from lagent 8c9ad65 compactCut): while the
+// tail's estimate exceeds maxTail, the cut moves to the next safe
+// boundary, as far as the last message that is not a tool result.
+// Counting alone kept the round that overflowed the window, which is
+// exactly the part a compaction then could not touch. maxTail 0 is
+// gem-agent's rule unchanged.
+func compactCutBounded(history []llm.Message, keep, maxTail int) int {
 	want := len(history) - keep
 	if want <= 0 {
-		return 0
+		if maxTail <= 0 {
+			return 0
+		}
+		want = 1 // a short history can still hold an oversized round
 	}
+	cut := 0
 	for i := want; i < len(history); i++ {
-		if history[i].Role != llm.RoleTool {
+		if history[i].Role == llm.RoleTool {
+			continue
+		}
+		cut = i
+		if maxTail <= 0 || sizeTokens(history[i:]) <= maxTail {
 			return i
 		}
 	}
-	return 0
+	if cut == 0 {
+		// Every message from want on is a tool result: one round of more
+		// parallel calls than keep. Its own assistant turn lies before
+		// want, and is the nearest safe boundary (lagent's pre-release
+		// review: six parallel reads left gem-agent's rule with no cut,
+		// and the round went out uncompacted).
+		for i := want - 1; i >= 1; i-- {
+			if history[i].Role != llm.RoleTool {
+				return i
+			}
+		}
+	}
+	return cut // the last safe boundary, however large what follows it
+}
+
+// fitHead chooses what the summariser reads (design B-agent-28, from
+// lagent 8c9ad65): history[:cut] rendered at the loosest clip whose
+// estimate fits half the window. When even the tightest clip does not
+// fit, the cut moves back to an earlier safe boundary until the head
+// fits — a smaller compaction now rather than none. An unknown window
+// (0) takes the first step. It returns the cut actually used.
+func fitHead(history []llm.Message, cut, window int) (int, string, error) {
+	fits := func(text string) bool { return window <= 0 || len(text)/bytesPerToken <= window/2 }
+	for _, step := range clipSteps {
+		if text := renderTranscriptAt(history[:cut], step.tool, step.text); fits(text) {
+			return cut, text, nil
+		}
+	}
+	tight := clipSteps[len(clipSteps)-1]
+	for c := cut - 1; c >= minCompacted; c-- {
+		if history[c].Role == llm.RoleTool {
+			continue // not a safe start for the retained half
+		}
+		if text := renderTranscriptAt(history[:c], tight.tool, tight.text); fits(text) {
+			return c, text, nil
+		}
+	}
+	return 0, "", fmt.Errorf("no part of the earlier conversation large enough to summarise fits half the context window — the history is unchanged; /clear starts a fresh conversation")
 }
 
 // summarize asks the model for the summary. No tools are offered — this
 // round must not be able to act — and the transcript is isolated.
-func (a *Agent) summarize(ctx context.Context, msgs []llm.Message) (string, error) {
+func (a *Agent) summarize(ctx context.Context, text string) (string, error) {
 	tag := guard.NewTagWithPrefix("transcript")
-	wrapped, err := tag.Wrap(renderTranscript(msgs))
+	wrapped, err := tag.Wrap(text)
 	if err != nil {
 		return "", fmt.Errorf("isolation failed: %w", err)
 	}
@@ -168,31 +299,57 @@ func (a *Agent) summarize(ctx context.Context, msgs []llm.Message) (string, erro
 		// A blocked or empty summary must not become the conversation.
 		return "", emptyResponseError(resp)
 	}
+	// A summary cut by the output limit has lost its end — what is open
+	// and what comes next — which is exactly what replacing the history
+	// with it would delete (design B-agent-29; lagent ADR-0033 §5). Both
+	// backends' words for the limit.
+	if outputLimit(resp) {
+		return "", fmt.Errorf("the summary was cut off by the output limit (%s) — the history is unchanged", resp.FinishReason)
+	}
 	return summary, nil
 }
 
 // renderTranscript flattens messages into the text handed to the
-// summariser: roles, tool calls and results, in order.
+// summariser: roles, tool calls and results, in order, at gem-agent's
+// clips.
 func renderTranscript(msgs []llm.Message) string {
+	return renderTranscriptAt(msgs, summaryToolClip, summaryTextClip)
+}
+
+// renderTranscriptAt is renderTranscript with each message clipped to
+// toolClip or textClip runes (fitHead's steps).
+func renderTranscriptAt(msgs []llm.Message, toolClip, textClip int) string {
 	var b strings.Builder
 	for _, m := range msgs {
+		if m.Role == llm.RoleUser && isSummary(m) {
+			// The earlier summary is read whole below; its framing is the
+			// runtime's own words, not part of the story (lagent).
+			m.Content = ""
+		}
 		switch m.Role {
 		case llm.RoleAssistant:
 			if m.Content != "" {
-				fmt.Fprintf(&b, "[assistant] %s\n", clip(m.Content, summaryTextClip))
+				fmt.Fprintf(&b, "[assistant] %s\n", clip(m.Content, textClip))
 			}
 			for _, tc := range m.ToolCalls {
 				args, err := json.Marshal(tc.Args)
 				if err != nil {
 					args = []byte("{}")
 				}
-				fmt.Fprintf(&b, "[assistant calls %s] %s\n", tc.Name, clip(string(args), summaryToolClip))
+				fmt.Fprintf(&b, "[assistant calls %s] %s\n", tc.Name, clip(string(args), toolClip))
 			}
 		case llm.RoleTool:
-			fmt.Fprintf(&b, "[result of %s] %s\n", m.ToolName, clip(m.Content, summaryToolClip))
+			fmt.Fprintf(&b, "[result of %s] %s\n", m.ToolName, clip(m.Content, toolClip))
+			// A tool message's image (view_image) is a fact, not bytes
+			// (design B-agent-34, from lagent 8c9ad65).
+			for _, att := range m.Attachments {
+				if len(att.Data) > 0 {
+					fmt.Fprintf(&b, "[image %s (%d bytes) shown to the assistant]\n", att.Ref, len(att.Data))
+				}
+			}
 		default:
 			if m.Content != "" {
-				fmt.Fprintf(&b, "[user] %s\n", clip(m.Content, summaryTextClip))
+				fmt.Fprintf(&b, "[user] %s\n", clip(m.Content, textClip))
 			}
 			for _, att := range m.Attachments {
 				if len(att.Data) > 0 {
@@ -214,11 +371,121 @@ func renderTranscript(msgs []llm.Message) string {
 					fmt.Fprintf(&b, "[user attached %s %s] %s\n", att.Kind, att.Ref, att.Content)
 					continue
 				}
-				fmt.Fprintf(&b, "[user attached %s %s] %s\n", att.Kind, att.Ref, clip(att.Content, summaryToolClip))
+				fmt.Fprintf(&b, "[user attached %s %s] %s\n", att.Kind, att.Ref, clip(att.Content, toolClip))
 			}
 		}
 	}
 	return b.String()
+}
+
+// isSummary reports whether m stands in for compacted history.
+func isSummary(m llm.Message) bool {
+	for _, att := range m.Attachments {
+		if att.Kind == summaryKind {
+			return true
+		}
+	}
+	return false
+}
+
+// sizeTokens sizes messages by bytes / bytesPerToken, with a flat charge
+// per inline image (from lagent 8c9ad65 estimateTokens; lagent ADR-0033
+// §3). Tool-call arguments count: they carry whole write_file bodies.
+// estimateTokens (bytes/4) stays the resume estimate gem-agent arms its
+// first-round check with; this one sizes the bounds and a predicting
+// profile's trigger.
+func sizeTokens(msgs []llm.Message) int {
+	bytes, images := 0, 0
+	for _, m := range msgs {
+		bytes += len(m.Content)
+		if m.Role == llm.RoleTool {
+			// The notes appended at send time are bytes the model
+			// receives (gem-agent ADR-0105 §1).
+			bytes += wrapBytes + len(runtimeSuffix(m))
+		}
+		for _, tc := range m.ToolCalls {
+			if data, err := json.Marshal(tc.Args); err == nil {
+				bytes += len(data)
+			}
+		}
+		for _, att := range m.Attachments {
+			if len(att.Data) > 0 {
+				images++
+				continue
+			}
+			bytes += len(att.Content) + wrapBytes
+		}
+	}
+	return bytes/bytesPerToken + images*imageTokens
+}
+
+// estimateFixed sizes what no compaction can shrink: the system prompt
+// and the tool definitions.
+func (a *Agent) estimateFixed() int {
+	n := len(a.system) / bytesPerToken
+	if data, err := json.Marshal(a.toolDefs); err == nil {
+		n += len(data) / bytesPerToken
+	}
+	return n
+}
+
+// estimateRequest sizes the whole request the next round would send.
+func (a *Agent) estimateRequest() int {
+	return a.estimateFixed() + sizeTokens(a.history)
+}
+
+// projectedPrompt is the size of the request about to be sent (lagent
+// ADR-0033 §2): the server's count for the last measured request plus
+// the estimated change since. Without a measurement it is the estimate
+// alone.
+func (a *Agent) projectedPrompt() int {
+	now := a.estimateRequest()
+	if a.measuredPrompt <= 0 {
+		return now
+	}
+	return max(a.measuredPrompt+now-a.estAtMeasure, 0)
+}
+
+// noteMeasured records the server's count for a request together with
+// the estimate made of that request, the base of the next projection. A
+// count below half its own estimate is not taken as a base: a server that
+// reports only the tokens it did not have cached would turn a full
+// window into a small number (lagent).
+func (a *Agent) noteMeasured(prompt, estimate int) {
+	if prompt*2 < estimate {
+		a.measuredPrompt, a.estAtMeasure = 0, 0
+		return
+	}
+	a.measuredPrompt = prompt
+	a.estAtMeasure = estimate
+}
+
+// awaitWindow returns the window, waiting — once per Agent, at most
+// windowWait — for the lookup that settles it (design B-agent-26, from
+// lagent 8c9ad65): a turn can start before the server has answered, and
+// a first request judged against an unknown window is not judged at all.
+// Without Options.WindowLookup the channel is closed from the start.
+func (a *Agent) awaitWindow(ctx context.Context) int {
+	select {
+	case <-a.windowSet:
+	case <-ctx.Done():
+	case <-time.After(windowWait):
+		a.windowOnce.Do(func() { close(a.windowSet) })
+	}
+	return a.contextWindow()
+}
+
+// windowWait bounds awaitWindow: the lookup's own timeout.
+var windowWait = 15 * time.Second
+
+// newWindowSet is the channel awaitWindow waits on: open until the
+// lookup answers when one is coming, closed from the start when none is.
+func newWindowSet(lookup bool) chan struct{} {
+	ch := make(chan struct{})
+	if !lookup {
+		close(ch)
+	}
+	return ch
 }
 
 // maybeAutoCompact compacts between rounds when the conversation is
@@ -226,23 +493,33 @@ func renderTranscript(msgs []llm.Message) string {
 // and lets the turn continue: compaction is a convenience, and a turn
 // that dies because the summariser had a bad minute is worse than a turn
 // that runs on a full context.
+//
+// What it measures is the profile's (design B-agent-27): gem-agent's
+// last measured prompt by default; with Options.PredictCompaction (a
+// kind=openai main) the request about to be sent, projected from the
+// last measurement — a small window overflows within one round, so the
+// last round's size is too late.
 func (a *Agent) maybeAutoCompact(ctx context.Context) {
-	if !a.AutoCompact() || a.lastPrompt <= 0 {
+	if !a.AutoCompact() {
 		return
 	}
-	window := a.contextWindow()
+	window := a.awaitWindow(ctx)
 	if window <= 0 {
 		return // no window known: nothing to measure against (gem-agent ADR-0006)
 	}
-	if a.lastPrompt*100 < a.compactAtPct*window {
+	size := a.lastPrompt
+	if a.predictCompaction {
+		size = a.projectedPrompt()
+	}
+	if size <= 0 || size*100 < a.compactAtPct*window {
 		return
 	}
 	if len(a.history) < a.compactedAt+minGrowth {
 		return // already compacted at roughly this size; do not spin
 	}
 
-	pct := a.lastPrompt * 100 / window
-	res, err := a.Compact(ctx)
+	pct := size * 100 / window
+	cut, text, err := a.planCompaction(window)
 	switch {
 	case errors.Is(err, ErrNothingToCompact):
 		if !a.warnedNoCut {
@@ -250,7 +527,31 @@ func (a *Agent) maybeAutoCompact(ctx context.Context) {
 			a.notify(fmt.Sprintf(a.msgs.CompactNothingFmt, pct))
 		}
 		return
-	case err != nil:
+	case err == nil:
+		// A compaction that could not bring the request under the
+		// threshold would run again two rounds later, and again: the
+		// system prompt and the tool definitions are out of its reach,
+		// and so is the retained tail. It is declined, once, naming the
+		// share that stays — judged on the cut the summariser would read
+		// up to (design B-agent-28, from lagent 8c9ad65).
+		if after := a.estimateFixed() + sizeTokens(a.history[cut:]) + summaryAllowance; after*100 >= a.compactAtPct*window {
+			if !a.warnedNoRoom {
+				a.warnedNoRoom = true
+				a.notify(fmt.Sprintf(a.msgs.CompactNoRoomFmt, pct, a.estimateFixed()*100/window))
+			}
+			return
+		}
+	}
+	// Said before the call: the summariser and the cold request after it
+	// are a silent wait (design B-agent-32, from lagent). A plan that
+	// failed (no head fits half the window) is a failure like a
+	// summariser error, and is counted the same way below.
+	var res CompactResult
+	if err == nil {
+		a.notify(fmt.Sprintf(a.msgs.CompactingFmt, pct))
+		res, err = a.applyCompaction(ctx, cut, text)
+	}
+	if err != nil {
 		if ctx.Err() != nil {
 			return // interrupted, not failed
 		}
@@ -265,5 +566,6 @@ func (a *Agent) maybeAutoCompact(ctx context.Context) {
 	}
 	a.compactFailures = 0
 	a.warnedNoCut = false
+	a.warnedNoRoom = false
 	a.notify(fmt.Sprintf(a.msgs.AutoCompactedFmt, pct, res.Replaced, res.After-1))
 }

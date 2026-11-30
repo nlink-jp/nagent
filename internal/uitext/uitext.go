@@ -318,8 +318,19 @@ type Messages struct {
 	// fails every judgment. %v = the error (design B-agent-08, from
 	// lagent 8c9ad65).
 	RiskReviewFailedFmt string
-	HistoryCleared      string
-	NothingToCompact    string
+	// CompactingFmt is said before the summariser call, which with the
+	// cold request after it is a silent wait (design B-agent-32, from
+	// lagent 8c9ad65). %d = the window share that triggered it.
+	CompactingFmt string
+	// CompactNoRoomFmt: the share that triggered it, and the share the
+	// system prompt and tool definitions take — a compaction that cannot
+	// get under the threshold is declined once (design B-agent-28).
+	CompactNoRoomFmt string
+	// EmptyRetried: the model returned nothing and the same request is
+	// sent once more (design B-agent-19; lagent ADR-0007).
+	EmptyRetried     string
+	HistoryCleared   string
+	NothingToCompact string
 	// CompactedFmt reports a /compact: messages summarised, kept.
 	CompactedFmt string
 
@@ -611,6 +622,9 @@ keys:
 	ArgsRefusedFmt:          "%s was not run: the model's arguments were not a JSON object. The model was told why",
 	ContextWindowUnknownFmt: "context window unknown (%v) — set context_window in [model.main] to show the gauge and compact automatically",
 	RiskReviewFailedFmt:     "risk evaluation failed, so the calls it would have judged are asked about (check [model.risk]: its backend, name and thinking): %v",
+	CompactingFmt:           "context is heading for %d%% of the window — summarising the older part of the conversation (the next request re-reads the rest and may take a while)",
+	CompactNoRoomFmt:        "context is heading for %d%% of the window, and summarising cannot bring it under the threshold: the system prompt and tool definitions alone take about %d%%, and the recent messages are kept verbatim — /clear starts a fresh conversation",
+	EmptyRetried:            "the model returned an empty response — sending the same request again",
 	HistoryCleared:          "history cleared — the next message starts a fresh conversation\n",
 	NothingToCompact:        "nothing to compact yet — the conversation is still short",
 	CompactedFmt:            "compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
@@ -844,6 +858,9 @@ var ja = Messages{
 	ArgsRefusedFmt:          "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
 	ContextWindowUnknownFmt: "コンテキスト窓が不明（%v）— [model.main] に context_window を設定すると、ゲージが出て自動の要約も働きます",
 	RiskReviewFailedFmt:     "リスク判定に失敗したため、判定するはずだった呼び出しは確認します（[model.risk] の backend・name・thinking を確認してください）: %v",
+	CompactingFmt:           "コンテキストがウィンドウの %d%% に達する見込みです — 会話の古い部分を要約しています（次の要求は残りを読み直すので時間がかかることがあります）",
+	CompactNoRoomFmt:        "コンテキストがウィンドウの %d%% に達する見込みですが、要約しても閾値を下回れません: システムプロンプトとツール定義だけで約 %d%% を占め、直近のメッセージはそのまま残すためです — /clear で新しい会話を始められます",
+	EmptyRetried:            "モデルが空の応答を返しました — 同じ要求をもう一度送ります",
 	HistoryCleared:          "履歴をクリアしました — 次のメッセージから新しい会話が始まります\n",
 	NothingToCompact:        "まだ /compact の対象がありません — 会話がまだ短いためです",
 	CompactedFmt:            "古いメッセージ %d 件を要約に畳みました; %d 件はそのまま保持。要約された部分の詳細は伝聞になります",

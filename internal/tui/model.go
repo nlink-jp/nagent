@@ -815,6 +815,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.promptTokens = msg.Prompt
 		return m, nil
 
+	case Compacted:
+		m.resetContextGauge()
+		return m, nil
+
 	case ContextWindow:
 		m.window = msg.Tokens
 		m.windowAssumed = msg.Assumed
