@@ -56,4 +56,4 @@
 ## アーキテクチャの決定の記録
 
 - [`ADR-0001`](adr/0001-gem-agent-and-lagent-are-the-starting-points.ja.md) — gem-agent と lagent を出発点にし、出典をコミットで固定する（**Accepted**）
-- [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.ja.md) — worker は時刻を自分で決め、launchd には常駐だけを任せる（**Proposed**）
+- [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.ja.md) — worker は時刻を自分で決め、launchd には常駐だけを任せる（**Accepted**）

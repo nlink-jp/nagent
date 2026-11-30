@@ -59,4 +59,4 @@ Project references:
 ## Architecture decision records
 
 - [`ADR-0001`](adr/0001-gem-agent-and-lagent-are-the-starting-points.md) — gem-agent and lagent are the starting points, pinned by commit (**Accepted**)
-- [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.md) — the worker decides times itself, and leaves launchd only to keep it running (**Proposed**)
+- [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.md) — the worker decides times itself, and leaves launchd only to keep it running (**Accepted**)

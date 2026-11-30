@@ -409,7 +409,7 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 
 ## 10. Phase 3 step 1 supplement: the resident process and the scheduler and triggers
 
-> Status: proposal (2026-11-30). It has been through one independent verification pass, and the findings were sorted and fixed ([record](work/verification-phase3-step1-design-2026-11-30.md)). Decisions P1–P5 were made by the operator (2026-11-30). Before the overall approval. Evidence: [Phase 3 step 1 measurements](work/measurements-phase3-step1.md), cited by their row numbers L1–T4. What was not measured is marked "inferred".
+> Status: approved (2026-11-30). It has been through one independent verification pass, and the findings were sorted and fixed ([record](work/verification-phase3-step1-design-2026-11-30.md)). Decisions P1–P5 were made by the operator (2026-11-30). Evidence: [Phase 3 step 1 measurements](work/measurements-phase3-step1.md), cited by their row numbers L1–T4. What was not measured is marked "inferred".
 
 ### 10.1 What this step builds and does not build
 

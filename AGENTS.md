@@ -122,6 +122,9 @@ internal/workdir/  per-session work directory (gem-agent ADR-0058): layout under
                    List/Remove back the workdirs cleanup command (gem-agent ADR-0059) —
                    confirmation-gated, never a live session's directory
 cmd/workdirs.go    `workdirs` list + `clean` (gem-agent ADR-0059): the remedy the startup note points at
+internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps itself (cron and
+                   intervals on the wall clock, misses recorded with a reason, nagent
+                   ADR-0002), the desired state, the controls, the launchd registration
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
