@@ -347,7 +347,7 @@ func UnderHomeCredentialDir(home, resolved string) bool {
 	h := filepath.Clean(home)
 	for _, d := range credentialDirs {
 		dir := filepath.Join(h, d)
-		if resolved != dir && strings.HasPrefix(resolved, dir+string(filepath.Separator)) {
+		if !pathid.Same(resolved, dir) && pathid.Within(dir, resolved) {
 			return true
 		}
 	}
