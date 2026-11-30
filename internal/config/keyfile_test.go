@@ -1,0 +1,66 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// api_key_file (design §10.6, decision P5): read only from the user's
+// 0600 file in a place the sandbox already denies, never together with
+// api_key, and only for a kind=openai profile; NAGENT_API_KEY still wins.
+func TestAPIKeyFile(t *testing.T) {
+	clearEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	keys := filepath.Join(home, ".config", "nagent", "keys")
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(keys, "local.key")
+	if err := os.WriteFile(good, []byte("sk-from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := func(extra string) string {
+		return "[backend.l]\nkind = \"openai\"\n" + extra + "\n[model.main]\nname = \"m\"\n"
+	}
+	cfg, err := LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/local.key"`)), Overrides{})
+	if err != nil || cfg.Uses.Main.Profile.APIKey != "sk-from-file" {
+		t.Fatalf("good file: key %q err %v", cfg.Uses.Main.Profile.APIKey, err)
+	}
+
+	t.Setenv("NAGENT_API_KEY", "sk-from-env")
+	cfg, err = LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/local.key"`)), Overrides{})
+	if err != nil || cfg.Uses.Main.Profile.APIKey != "sk-from-env" {
+		t.Fatalf("env should win: key %q err %v", cfg.Uses.Main.Profile.APIKey, err)
+	}
+	clearEnv(t)
+
+	loose := filepath.Join(keys, "loose.key")
+	_ = os.WriteFile(loose, []byte("sk"), 0o644)
+	outside := filepath.Join(home, "notes", "k.txt")
+	_ = os.MkdirAll(filepath.Dir(outside), 0o700)
+	_ = os.WriteFile(outside, []byte("sk"), 0o600)
+	empty := filepath.Join(keys, "empty.key")
+	_ = os.WriteFile(empty, nil, 0o600)
+	link := filepath.Join(keys, "link.key")
+	_ = os.Symlink(good, link)
+	for _, c := range []struct{ extra, want string }{
+		{`api_key_file = "~/.config/nagent/keys/loose.key"`, "chmod 600"},
+		{`api_key_file = "~/notes/k.txt"`, "readable by read-lane commands"},
+		{`api_key_file = "~/.config/nagent/keys/empty.key"`, "is empty"},
+		{`api_key_file = "~/.config/nagent/keys/link.key"`, "not a regular file"},
+		{`api_key_file = "relative.key"`, "absolute path"},
+		{"api_key = \"sk\"\napi_key_file = \"~/.config/nagent/keys/local.key\"", "not both"},
+	} {
+		_, err := LoadWithOverrides(writeCfg(t, body(c.extra)), Overrides{})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err %v, want %q", c.extra, err, c.want)
+		}
+	}
+	vertex := "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\napi_key_file = \"~/.config/nagent/keys/local.key\"\n[model.main]\nname = \"m\"\n"
+	if _, err := LoadWithOverrides(writeCfg(t, vertex), Overrides{}); err == nil || !strings.Contains(err.Error(), "api_key_file does not apply") {
+		t.Errorf("a vertex profile took api_key_file: %v", err)
+	}
+}

@@ -70,6 +70,11 @@ location = "global"
 # secret key with NAGENT_API_KEY instead: nagent never passes that
 # variable to a child process.
 #api_key = ""
+# For the worker under launchd, where NAGENT_API_KEY does not exist: a
+# file holding the key, yours and mode 0600, under ~/.config/nagent/keys/
+# (read-lane commands cannot read it). Not together with api_key; the
+# environment variable still wins when it is set (manual 15.2).
+#api_key_file = "~/.config/nagent/keys/local.key"
 # A directory that receives every request and the raw reply, 0600 — the
 # whole conversation as sent. For diagnosing a server. NAGENT_LLM_TRACE.
 #trace = ""
@@ -199,6 +204,14 @@ enabled = true
 # --add-dir / --read-dir add more.
 #write = ["~/notes"]
 #read = ["/Volumes/Archive/reference"]
+
+# The resident worker (nagent worker install; manual 15.13). install reads
+# PATH, LANG, LC_ALL, GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG and
+# NO_PROXY from your login shell into the launchd job; [worker].env
+# replaces any of them. No other name is accepted: the job file is
+# readable by anyone, so it never holds a secret.
+#[worker.env]
+#PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 [agent]
 # Round budget for one turn. Reaching it is an intervention, not a

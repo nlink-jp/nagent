@@ -296,6 +296,9 @@ var credentialDirs = []string{
 	// the access tokens (gem-agent ADR-0076's trigger; gem-agent ADR-0073 §3 note of
 	// 2026-09-13). The rest of ~/.config stays readable (gem-agent ADR-0076 §1).
 	".config/mcp-bridge",
+	// nagent's own key files for a worker under launchd, named by
+	// [backend.<name>].api_key_file (design §10.6, decision P5).
+	".config/nagent/keys",
 }
 
 // homeOnlyDirs are credentialDirs names that also occur inside projects

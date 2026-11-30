@@ -391,7 +391,13 @@ type BackendConfig struct {
 	Provider string `toml:"provider"`
 	BaseURL  string `toml:"base_url"`
 	APIKey   string `toml:"api_key"`
-	Trace    string `toml:"trace"`
+	// APIKeyFile names a file holding the key, for a worker under
+	// launchd, where NAGENT_API_KEY does not exist (design §10.6,
+	// decision P5). It must be the user's, mode 0600 or stricter, and
+	// sit where the sandbox already denies reads (credential material,
+	// e.g. ~/.config/nagent/keys/), so read-lane commands cannot read it.
+	APIKeyFile string `toml:"api_key_file"`
+	Trace      string `toml:"trace"`
 }
 
 // UseTable is one [model.<use>] table. The model name is always
@@ -784,7 +790,7 @@ func (u UseTable) useConfig() backend.UseConfig {
 
 // backendFields are the keys a [backend.<name>] table may set, for
 // provenance and for the per-kind check.
-var backendFields = []string{"kind", "project", "location", "safety", "bucket", "provider", "base_url", "api_key", "trace"}
+var backendFields = []string{"kind", "project", "location", "safety", "bucket", "provider", "base_url", "api_key", "api_key_file", "trace"}
 
 // implicitProfile is the profile name an environment-only Vertex AI
 // configuration gets (design §2.2): gem-agent started with NAGENT_PROJECT
@@ -1082,7 +1088,7 @@ func (c *Config) validateProfiles() error {
 		var other []string
 		switch backend.Kind(b.Kind) {
 		case backend.Vertex:
-			other = []string{"provider", "base_url", "api_key", "trace"}
+			other = []string{"provider", "base_url", "api_key", "api_key_file", "trace"}
 			if b.Project == "" {
 				// The variables set main's profile alone: naming them for
 				// another profile sent the operator to a fix that does not
@@ -1106,6 +1112,21 @@ func (c *Config) validateProfiles() error {
 			}
 		case backend.OpenAI:
 			other = []string{"project", "location", "safety", "bucket"}
+			if b.APIKeyFile != "" {
+				if c.Source("backend."+name+".api_key") == FromFile {
+					return fmt.Errorf("%s: write api_key or api_key_file, not both", key)
+				}
+				// The environment's key wins, as NAGENT_API_KEY does over
+				// the file's api_key; the file is read only without it.
+				if !strings.HasPrefix(c.Source("backend."+name+".api_key"), FromEnv) {
+					k, err := readAPIKeyFile(b.APIKeyFile)
+					if err != nil {
+						return fmt.Errorf("%s.api_key_file: %w", key, err)
+					}
+					b.APIKey = k
+					c.Backend[name] = b
+				}
+			}
 			// lagent's checks, per profile (lagent 8c9ad65
 			// internal/config/config.go:647-657): an explicit base_url = ""
 			// overwrites the default and would surface as a dial error
