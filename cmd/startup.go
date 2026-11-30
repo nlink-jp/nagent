@@ -256,7 +256,15 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 	// A worker's child inherits no `never` (design §11.4, F2): one written
 	// for interactive use would let a declared tool skip the ladder.
 	// Tightening entries are kept.
-	keep := func(v string) bool { return fl.worker == nil || v != "never" }
+	// Judged by the parser the policy is built with, so a spelling it
+	// accepts (" never ") is dropped too.
+	keep := func(v string) bool {
+		if fl.worker == nil {
+			return true
+		}
+		d, err := policy.Parse(v)
+		return err != nil || d != policy.NeverAsk
+	}
 	for k, v := range sess.cfg.Approval.Tools {
 		if keep(v) {
 			mergedTools[k] = v

@@ -103,7 +103,7 @@ func toolNames(c recordedCall) []string {
 // `never` in the config does not let a declared write skip the ladder
 // (F2). The task's text arrives as data, not in the instruction.
 func TestWorkerChildIsNarrowedToTheRunbook(t *testing.T) {
-	e := newCharEnvWith(t, "\n[approval.tools]\nwrite_file = \"never\"\n")
+	e := newCharEnvWith(t, "\n[approval.tools]\nwrite_file = \" never \"\n")
 	turns := []scriptTurn{
 		{Tool: "write_file", Args: map[string]any{"path": "out.txt", "content": "x\n", "purpose": "write the result"}},
 		{Tool: "shell_exec", Args: map[string]any{"command": "echo hi", "access": "read", "purpose": "say hi"}},
