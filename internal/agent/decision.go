@@ -63,9 +63,9 @@ type Decision struct {
 	// documents that promised "every MCP call asks you" were the ones
 	// in the wrong.
 	CeilingUnbounded bool
-	// Target is the file a write_file or edit_file call was judged to
-	// write — its path resolved as the decision resolved it — and "" for
-	// every other call. The write is judged again where it lands
+	// Target is the name a write_file or edit_file call was judged to
+	// replace — its directory resolved, its last component as written —
+	// and "" for every other call. The write is judged again where it lands
 	// (writeJudge), and a guarded file must be this one.
 	Target string
 }
@@ -146,12 +146,11 @@ func (a *Agent) decide(tc llm.ToolCall) Decision {
 			Reason: "unconfined shell (the sandbox is off): no lane bounds this command — the operator decides, not the model tier"}
 	}
 	d := Decision{Tool: tool, Mutating: mutating, Verdict: v}
-	if tc.Name == "write_file" || tc.Name == "edit_file" {
-		// withRealPaths made it absolute; a path it could not resolve
-		// fails at the open.
-		if p, _ := args["path"].(string); p != "" {
-			d.Target = filepath.Clean(p)
-		}
+	// The name the write replaces, which the rename lands on: a link at
+	// the name is replaced, not followed, so two names leading to one
+	// file are two targets (automated review of a60d4f4).
+	if name, ok := a.writtenName(tc); ok {
+		d.Target = name
 	}
 	ceiling := a.Ceiling()
 	if kind, reason := overCeiling(tc.Name, mutating, laneOrDefault(tc), ceiling); kind != ceilingWithin {

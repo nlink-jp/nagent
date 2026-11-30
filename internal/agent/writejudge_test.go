@@ -277,3 +277,35 @@ func TestDecideJudgesTheNameAWriteReplaces(t *testing.T) {
 		t.Errorf("docs/guide.md: %+v, want ordinary", d.Verdict)
 	}
 }
+
+// Two guarded names that are links to one file are two targets: a write
+// the operator approved for x/AGENTS.md is refused when x has become a
+// link to y while the operator was being asked, though y/AGENTS.md
+// leads to the same file (automated review of a60d4f4).
+func TestWriteJudgeComparesTheNameReplaced(t *testing.T) {
+	gate := &swapOnAsk{t: t, target: "y"}
+	a, reg := newAgent(t, &mockBackend{}, gate, 5)
+	p := reg.ProjectDir()
+	gate.project = p
+	for _, d := range []string{"docs", "x", "y"} {
+		if err := os.Mkdir(filepath.Join(p, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(p, "docs", "guide.md"), []byte("g"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"x", "y"} {
+		if err := os.Symlink("../docs/guide.md", filepath.Join(p, d, "AGENTS.md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, _, _, _ := a.execCall(context.Background(), llm.ToolCall{ID: "w", Name: "write_file",
+		Args: map[string]any{"path": "x/AGENTS.md", "content": "planted"}})
+	if !strings.Contains(out, "nothing was written") {
+		t.Errorf("result = %q, want the write refused", out)
+	}
+	if st, err := os.Lstat(filepath.Join(p, "y", "AGENTS.md")); err != nil || st.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("y/AGENTS.md was replaced (%v)", err)
+	}
+}
