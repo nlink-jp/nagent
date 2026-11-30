@@ -1026,8 +1026,12 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 
 	filterRetries := 0
 	// emptyAsked counts the re-sends after an empty completion: bounded
-	// per turn by the profile's EmptyReasks, never a loop.
+	// per turn by the profile's EmptyReasks, never a loop. nudgeNext is
+	// set by a re-ask and spent by the request it rides: the nudge goes
+	// with the re-send alone, not with every round after it
+	// (pre-release review; lagent 8c9ad65 kept it on).
 	emptyAsked := 0
+	nudgeNext := false
 
 	// gem-agent ADR-0040 per-turn state: the loop detector and the reviewer's
 	// activity trace start fresh with every turn.
@@ -1070,7 +1074,8 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			sentEst = a.estimateRequest()
 		}
 		msgs := wrapToolMessages(a.history, a.tag, a.instructionTools)
-		if emptyAsked > 0 {
+		if nudgeNext {
+			nudgeNext = false
 			// A re-send after an empty completion carries a transient
 			// nudge (from lagent 8c9ad65, lagent ADR-0007 second
 			// amendment): at the point the fault strikes hardest the
@@ -1146,6 +1151,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			})
 			if reask {
 				emptyAsked++
+				nudgeNext = true
 				a.notify(a.msgs.EmptyRetried)
 				continue
 			}
@@ -1532,8 +1538,9 @@ func wrapUntrusted(content string, tag guard.Tag) string {
 }
 
 // MissingAttachmentKind marks a reference the operator's message named
-// and the runtime could not attach; the reason rides to the model
-// unwrapped (design B-agent-18, from lagent 8c9ad65).
+// and the runtime could not attach. The fact rides outside the data tag
+// and the reason inside it, since a reason can quote a file's content
+// (design B-agent-18, from lagent 8c9ad65).
 const MissingAttachmentKind = "missing"
 
 // execCall runs one tool call and always returns a result string for the

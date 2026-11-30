@@ -121,6 +121,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On a re-asking profile, the nudge after an empty response rides the
+  re-send alone, not every later round of the turn.
 - On a kind=openai main, the `/settings` thinking row cycles through
   `none`, and `--thinking`'s help names it.
 - A key of the other kind written empty (`bucket = ""` in a kind=openai

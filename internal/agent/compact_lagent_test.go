@@ -390,3 +390,32 @@ func TestWhitespaceOnlyResponseIsAskedAgain(t *testing.T) {
 		}
 	}
 }
+
+// The nudge rides the re-send alone: once a response has content, the
+// rounds after it go without it (pre-release review; lagent 8c9ad65 kept
+// it on for the rest of the turn).
+func TestTheNudgeRidesTheReSendAlone(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{
+		{FinishReason: "stop", OutputTokens: 4},
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "list_files", Args: map[string]any{}}}},
+		{Content: "done"},
+	}}
+	a := newLogAgent(t, &capturingLog{}, nil)
+	a.backend = mb
+	a.maxTurns = 5
+	a.emptyReasks = 2
+	if out, err := a.Run(context.Background(), "look", nil); err != nil || out != "done" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if len(mb.calls) != 3 {
+		t.Fatalf("calls = %d", len(mb.calls))
+	}
+	if last := mb.calls[1][len(mb.calls[1])-1]; last.Content != emptyNudge {
+		t.Error("the re-send lacks the nudge")
+	}
+	for _, m := range mb.calls[2] {
+		if m.Content == emptyNudge {
+			t.Error("the round after a tool call still carries the nudge")
+		}
+	}
+}

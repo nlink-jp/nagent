@@ -13,8 +13,9 @@ import (
 // From lagent 8c9ad65 internal/agent/agent_test.go (design B-agent-18):
 // a reference the runtime could not attach is told to the model as well
 // as to the operator — the text still names the file, and a model not
-// told the file is absent describes it from thin air. The reason rides
-// outside the data tag, and no wire attachment is made for it.
+// told the file is absent describes it from thin air. The fact rides
+// outside the data tag and the reason inside it, and no wire attachment
+// is made for it.
 func TestUnattachedReferenceIsToldToTheModel(t *testing.T) {
 	mb := &mockBackend{responses: []*llm.Response{{Content: "ok"}}}
 	a, _ := newAgent(t, mb, &approveAll{}, 5)
