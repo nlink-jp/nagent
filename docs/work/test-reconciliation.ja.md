@@ -19,7 +19,7 @@
 
 ## 突き合わせの中で見つかったこと
 
-- **`/settings` の auto_compact の出どころ**（TestSettingsCompactionRows）: 実行中に 2 回の失敗で自動圧縮が切れたとき、行は「default」と出ていた。nagent で直した（df58cfb）。gem-agent 97eb24f にも同じ形がある。issue の文案: `issues/gem-agent-settings-autocompact-source.md`（未提出）
+- **`/settings` の auto_compact の出どころ**（TestSettingsCompactionRows）: 実行中に 2 回の失敗で自動圧縮が切れたとき、行は「default」と出ていた。nagent で直した（df58cfb）。gem-agent 97eb24f にも同じ形がある。issue: [nlink-jp/gem-agent#7](https://github.com/nlink-jp/gem-agent/issues/7)（文案は `issues/gem-agent-settings-autocompact-source.md`）
 - **検索の結果に資格情報の中身が出ないことの確認**（TestWalksListNamesAndNameWhatTheyCannotRead）: gem-agent 由来の本体は credentials.json の中身（`"cred"`）だけを探していて、.env と id_rsa の中身が出ても気づかなかった。nagent では 3 つとも探すようにした（8ee54e1）。テストの確かめ方が狭いだけで、動きの不具合ではないため、gem-agent への issue は作らない。なお 8ee54e1 のコミットの説明とテストの注記は「何も確かめていなかった」と書いたが誤りで、注記は直した
 - **`--allow` の説明**: lagent の文言（資格情報の読み取りもまだ聞く）を採った（edffd88）
 
@@ -60,7 +60,7 @@
 | cmd | TestSessionFactsCarryTheCatalog | lagent だけ | 移さない | J-cmd-1,J-cmd-3,B-cmd-01 | 移さない。精算の行: J-cmd-1,J-cmd-3,B-cmd-01 |
 | cmd | TestSessionFactsNameTheWorkDirectory | lagent だけ | 既存のテストが見ている | TestSystemPromptNamesTheWorkDirectory (cmd/prompt_test.go:84) | 既存のテストが見ている: TestSystemPromptNamesTheWorkDirectory (cmd/prompt_test.go:84) |
 | cmd | TestSessionFactsOmitTheDirectoryWhenNone | lagent だけ | 既存のテストが見ている | TestSystemPromptOmitsTheSectionWithoutAWorkDirectory (cmd/prompt_test.go:109) | 既存のテストが見ている: TestSystemPromptOmitsTheSectionWithoutAWorkDirectory (cmd/prompt_test.go:109) |
-| cmd | TestSettingsCompactionRows | lagent だけ | 要判断 | rows and the toggle are covered, but the runtime switch-off provenance check would fail in nagent | 不具合として直した（df58cfb）: 実行中に切れた auto_compact の出どころが「default」と出ていた。テストは cmd/lagent_extras_test.go TestSettingsAutoCompactProvenanceFollowsARuntimeSwitchOff（直しを外すと落ちる）。gem-agent 97eb24f にも同じ不具合がある（issues/gem-agent-settings-autocompact-source.md、未提出） |
+| cmd | TestSettingsCompactionRows | lagent だけ | 要判断 | rows and the toggle are covered, but the runtime switch-off provenance check would fail in nagent | 不具合として直した（df58cfb）: 実行中に切れた auto_compact の出どころが「default」と出ていた。テストは cmd/lagent_extras_test.go TestSettingsAutoCompactProvenanceFollowsARuntimeSwitchOff（直しを外すと落ちる）。gem-agent 97eb24f にも同じ不具合がある（gem-agent#7 として提出） |
 | cmd | TestSlashMCPLoad | lagent だけ | 既存のテストが見ている | TestSlashMCPLoadAndStatus (cmd/mcpwiring_test.go:77) | 既存のテストが見ている: TestSlashMCPLoadAndStatus (cmd/mcpwiring_test.go:77) |
 | cmd | TestSummaryLinesCarryTheLoadedMarker | lagent だけ | 既存のテストが見ている | TestSlashMCPLoadAndStatus + TestAdvertisePredicate (cmd/mcpwiring_test.go:77, mcpadvertise_test.go:46) | 既存のテストが見ている: TestSlashMCPLoadAndStatus + TestAdvertisePredicate (cmd/mcpwiring_test.go:77, mcpadvertise_test.go:46) |
 | cmd | TestSystemPromptIsIdenticalAcrossSessions | lagent だけ | 移さない | J-cmd-1,J-cmd-2,B-cmd-01 | 移さない。精算の行: J-cmd-1,J-cmd-2,B-cmd-01 |

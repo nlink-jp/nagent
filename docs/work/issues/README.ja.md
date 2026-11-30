@@ -22,11 +22,11 @@
 
 ## 段 7 で見つかったもの
 
-> 状態: 未提出（利用者が文面を確かめるまで出さない）
+> 状態: 2026-11-30 に提出した（利用者が文面を確かめたあと）
 > 見つけた経緯: 2026-11-30、nagent の段 7 で lagent のテストを突き合わせたとき（`../test-reconciliation.ja.md`）。gem-agent の HEAD（0b5de93）で、同じ形が残っていることを確かめた
 
 | ファイル | 出す先 | 題 |
 |---|---|---|
-| [gem-agent-settings-autocompact-source.md](gem-agent-settings-autocompact-source.md) | nlink-jp/gem-agent（未提出） | /settings credits the configuration for auto_compact after the runtime switched it off |
+| [gem-agent-settings-autocompact-source.md](gem-agent-settings-autocompact-source.md) | [nlink-jp/gem-agent#7](https://github.com/nlink-jp/gem-agent/issues/7) | /settings credits the configuration for auto_compact after the runtime switched it off |
 
 文面は英語にした。公開リポで、第三者の利用者も読むためである。
