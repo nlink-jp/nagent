@@ -209,7 +209,13 @@ func expandHome(p string) string {
 // §10.6).
 type WorkerConfig struct {
 	Env map[string]string `toml:"env"`
+	// Runbooks is the runbook set's directory (design §11.2); "~" is
+	// the home directory. Empty: the worker runs and starts nothing.
+	Runbooks string `toml:"runbooks"`
 }
+
+// RunbooksDir is Runbooks with a leading ~ resolved.
+func (w WorkerConfig) RunbooksDir() string { return expandHome(w.Runbooks) }
 
 type DirectoriesConfig struct {
 	Write []string `toml:"write"`

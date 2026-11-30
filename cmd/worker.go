@@ -17,6 +17,8 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/statedir"
@@ -34,15 +36,18 @@ var workerCmd = &cobra.Command{
 	Use:   "worker",
 	Short: "The resident worker: install it with launchd, and control it",
 	Long: `The resident worker (Phase 3). launchd keeps it running while you are
-logged in; it decides its schedule itself and starts runbooks on their
-triggers (runbooks arrive in a later release).
+logged in; it decides its schedule itself and starts the runbooks of the
+set [worker].runbooks names, one child at a time.
 
   nagent worker install     register it with launchd and start it
   nagent worker status      what it is doing, and what to type next
   nagent worker pause       no new fires; running work finishes
   nagent worker resume      fires again (starts it when it is not running)
   nagent worker stop        end it, and keep it ended
-  nagent worker uninstall   remove it from launchd`,
+  nagent worker uninstall   remove it from launchd
+  nagent worker runbooks    check the runbook set and list it
+  nagent worker reload      have the worker read the runbook set again
+  nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry`,
 	SilenceUsage: true,
 }
 
@@ -75,8 +80,12 @@ func workerDir() (string, error) {
 	return filepath.Join(root, "worker"), nil
 }
 
+// workerLaunchd is the launchd the controls talk to; tests replace it so
+// no test reaches the worker installed on the machine.
+var workerLaunchd = func() worker.Launchd { return worker.Launchctl{UID: os.Getuid()} }
+
 func workerController(dir string) *worker.Controller {
-	return &worker.Controller{Dir: dir, Launchd: worker.Launchctl{UID: os.Getuid()},
+	return &worker.Controller{Dir: dir, Launchd: workerLaunchd(),
 		Signal: func(pid int, sig syscall.Signal) error { return syscall.Kill(pid, sig) }}
 }
 
@@ -110,6 +119,19 @@ func runWorkerStatus(cmd *cobra.Command, _ []string) error {
 	}
 	out := cmd.OutOrStdout()
 	fmt.Fprintln(out, workerController(dir).Status().String())
+	switch set, err := loadRunbookSet(); {
+	case errors.Is(err, errNoRunbooks):
+		fmt.Fprintln(out, "runbooks: none ([worker].runbooks is not set); the worker starts nothing")
+	case err != nil:
+		fmt.Fprintf(out, "runbooks: the set is invalid and starts nothing — `nagent worker runbooks` says why\n")
+	default:
+		fmt.Fprintf(out, "runbooks: %d in %s; %d runs a day\n", len(set.Runbooks), set.Dir, set.Decl.Budget.DailyRuns)
+	}
+	if s, _, err := workerLedger(); err == nil {
+		if all, bad, err := s.List(); err == nil {
+			writeLedgerList(out, all, bad)
+		}
+	}
 	if root, err := statedir.Root(); err == nil {
 		recent := recentWorkerEvents(telemetryDir(root), 8)
 		if len(recent) > 0 {
@@ -135,7 +157,8 @@ func recentWorkerEvents(dir string, n int) []string {
 		sc := bounded.Scanner(f, 64<<10, 1<<20)
 		for sc.Scan() {
 			l := sc.Text()
-			if strings.Contains(l, `"event":"worker.state"`) || strings.Contains(l, `"event":"trigger.`) {
+			if strings.Contains(l, `"event":"worker.state"`) || strings.Contains(l, `"event":"trigger.`) ||
+				strings.Contains(l, `"event":"run.`) || strings.Contains(l, `"event":"discovery.result"`) {
 				lines = append(lines, summarizeWorkerEvent(l))
 			}
 		}
@@ -168,6 +191,12 @@ func summarizeWorkerEvent(line string) string {
 		return fmt.Sprintf("%s  fired %s (%s)", t, a("schedule"), a("outcome"))
 	case "trigger.missed":
 		return fmt.Sprintf("%s  missed %s ×%s (%s)", t, a("schedule"), a("count"), a("reason"))
+	case "run.start":
+		return fmt.Sprintf("%s  started %s %s", t, a("runbook"), a("entry_id"))
+	case "run.end":
+		return fmt.Sprintf("%s  ended %s: %s %s (%ss awake)", t, a("runbook"), a("outcome"), a("reason"), a("awake_sec"))
+	case "discovery.result":
+		return fmt.Sprintf("%s  %s found %s: %s accepted, %s duplicate, %s dropped", t, a("runbook"), a("reported"), a("accepted"), a("duplicate"), a("dropped"))
 	}
 	return line
 }
@@ -197,8 +226,18 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	sig := make(chan os.Signal, 4)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGUSR1)
 	defer signal.Stop(sig)
+	led, err := ledger.Open(filepath.Join(dir, "ledger"))
+	if err != nil {
+		return err
+	}
+	disp := &worker.RunbookDispatcher{
+		Dir: dir, Ledger: led, Events: runSink{sink}, Load: loadRunbookSet,
+		Launch: worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
+	}
+	schedules, setNotes := disp.Init()
+	notices = append(notices, setNotes...)
 	r := &worker.Runner{
-		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: worker.Recorder{},
+		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp, Schedules: schedules,
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
 	}
@@ -349,8 +388,9 @@ func okOr(err error) string {
 	return "ok"
 }
 
-// preflightDirs is what the worker will use in step 1: the [directories]
-// roots. Step 2 adds the runbook set's directory and its projects.
+// preflightDirs is what the worker and its children use: the
+// [directories] roots, and the runbook set's directory with each
+// runbook's project, add_dirs and read_dirs (design §11.12).
 func preflightDirs() ([]string, error) {
 	path, err := config.DefaultPath()
 	if err != nil {
@@ -361,7 +401,26 @@ func preflightDirs() ([]string, error) {
 		return nil, err
 	}
 	w, r := cfg.Directories.Paths()
-	return append(w, r...), nil
+	dirs := append(w, r...)
+	if cfg.Worker.Runbooks != "" {
+		dirs = append(dirs, cfg.Worker.RunbooksDir())
+		if set, err := runbook.Load(cfg.Worker.RunbooksDir(), runbookEnv(cfg, path)); err == nil {
+			for _, rb := range set.Runbooks {
+				dirs = append(dirs, rb.Project)
+				dirs = append(dirs, rb.AddDirs...)
+				dirs = append(dirs, rb.ReadDirs...)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, d := range dirs {
+		if !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 func runWorkerInstall(cmd *cobra.Command, _ []string) error {
