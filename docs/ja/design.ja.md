@@ -152,6 +152,8 @@ lagent の `internal/llm/openai.go` を移す。リトライ、SSE の組み立�
 
 **Web の組み込みツール**：`web_search` は main の backend を使い、`web_fetch` は summary の backend を使う（gem-agent `cmd/startup.go:741`）。それぞれ、その用途の backend が kind=vertex のときだけ登録する。登録しないときは、起動の表示に、登録しなかったことと、MCP（brave-search・web-fetch）で補えることを出す。死んだ接続を名指すこと（gem-agent ADR-0100）は、OpenAI 互換の通信の層にはまだ無い。そのため kind=openai では、lagent の「黙ったときの警告」を残す（裁定表 B-tui-02。製品の違い）。
 
+**システムプロンプトの身元の 1 文**：プロンプトは gem-agent のもの（§5.5 の J-cmd-1・J-cmd-2）だが、モデルに「何の上で動いているか」を言う 1 文だけは main の kind で変える。kind=vertex は gem-agent の文（Vertex AI の Gemini）のまま、kind=openai は「OpenAI 互換のサーバの言語モデル」と言う。ローカルのモデルに自分を Gemini だと思わせないためで、バックエンドから来る違いを kind ごとの性質にする規則（§5.1）に当たる。段 4 で入れ、リリース前の検証で設計に書いていないと指摘され、利用者の判断で設計に足した（2026-11-30）。
+
 ## 4. nagent import と、旧いプロジェクトの知らせ
 
 ### 4.1 写すもの

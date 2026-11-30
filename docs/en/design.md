@@ -152,6 +152,8 @@ lagent's `internal/llm/openai.go` moves over, including its retries, SSE assembl
 
 **Built-in web tools**: `web_search` uses main's backend and `web_fetch` uses summary's backend (gem-agent `cmd/startup.go:741`). Each is registered only when that use's backend is kind=vertex. When one is not registered, the startup display says so and that MCP (brave-search, web-fetch) can supply it. The OpenAI-compatible transport does not yet name a dead connection (gem-agent ADR-0100), so on kind=openai lagent's stall warning stays (settlement row B-tui-02; a product difference).
 
+**The identity sentence of the system prompt**: the prompt is gem-agent's (J-cmd-1 and J-cmd-2 in §5.5), except the one sentence that tells the model what it runs on, which follows main's kind. kind=vertex keeps gem-agent's sentence (Gemini on Vertex AI); kind=openai says a language model on an OpenAI-compatible server. A local model is not told it is Gemini; this is the rule that a difference coming from the backend is a property of the kind (§5.1). Added in step 4; the pre-release verification found it missing from the design, and the operator chose to add it here (2026-11-30).
+
 ## 4. nagent import, and the notice for old projects
 
 ### 4.1 What is copied
