@@ -462,7 +462,12 @@ func TestWalksListNamesAndNameWhatTheyCannotRead(t *testing.T) {
 	}
 	// And the credential content never reached the result, even though
 	// this registry has no file child (the degraded path).
-	if strings.Contains(out, `"cred"`) {
-		t.Errorf("search_files read credential material:\n%s", out)
+	// The fixture's own credential contents: the check gem-agent carried
+	// looked for a string the fixture never wrote, so it could not fail
+	// (lagent 8c9ad65's version looks for the contents; step 7).
+	for _, secret := range []string{`"cred"`, "hunter2", "PRIVATE"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("search_files read credential material (%s):\n%s", secret, out)
+		}
 	}
 }

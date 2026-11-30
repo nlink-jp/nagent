@@ -124,3 +124,26 @@ func TestEmptyPictureStillHasANote(t *testing.T) {
 		t.Errorf("segments: %+v", segs)
 	}
 }
+
+// From lagent 8c9ad65 internal/diagram/picture_test.go: in picture mode a
+// mermaid fence quoted inside another fence, or left unclosed, is text and
+// never reaches the engine.
+func TestSplitLeavesQuotedAndUnclosedFencesInPictureMode(t *testing.T) {
+	called := 0
+	pic := func(string) (image.Image, string, bool) {
+		called++
+		return image.NewRGBA(image.Rect(0, 0, 10, 10)), "", true
+	}
+	for _, md := range []string{
+		"````markdown\n```mermaid\nflowchart TD\n  A --> B\n```\n````",
+		"```text\n```mermaid\nflowchart TD\n```",
+		"```mermaid\nflowchart TD\n  A --> B",
+	} {
+		if segs := Split(md, pic); len(segs) != 1 || segs[0].Img != nil || segs[0].Text != md {
+			t.Errorf("%q: %+v", md, segs)
+		}
+	}
+	if called != 0 {
+		t.Errorf("the engine was called %d times for fences that are not diagrams", called)
+	}
+}

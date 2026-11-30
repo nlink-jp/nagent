@@ -105,9 +105,9 @@ func TestBroadReason(t *testing.T) {
 // languages: adding a slash command without documenting it fails here.
 func TestHelpListsEveryCommand(t *testing.T) {
 	commands := []string{
-		"/auto", "/clear", "/compact", "/help", "/mcp", "/memory", "/readonly",
-		"/riskbook", "/quit", "/settings", "/show", "/skill", "/skills", "/tools",
-		"/usage", "/version",
+		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/forget", "/help", "/mcp",
+		"/memory", "/read-dir", "/readonly", "/remember", "/riskbook", "/quit", "/settings",
+		"/show", "/skill", "/skills", "/thinking", "/tools", "/usage", "/version",
 	}
 	sort.Strings(commands)
 	for _, lang := range []Lang{JA, EN} {

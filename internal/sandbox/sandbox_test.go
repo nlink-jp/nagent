@@ -737,6 +737,9 @@ func TestChildEnvRemovesOnlyTheRuntimesOwn(t *testing.T) {
 		// The runtime's own: removed.
 		"NAGENT_STATE_DIR=/state", "NAGENT_PROJECT=proj",
 		"NAGENT_LOCATION=global", "NAGENT_MODEL=m", "NAGENT_MCP_STDERR=1",
+		// kind=openai's (design §2.4): the API key above all (from lagent).
+		"NAGENT_API_KEY=sk-secret", "NAGENT_PROVIDER=lmstudio", "NAGENT_BASE_URL=http://x/v1",
+		"NAGENT_REASONING_EFFORT=none", "NAGENT_LLM_TRACE=/t",
 		// The runtime's exports for children: kept.
 		"NAGENT_WORK_DIR=/w", "NAGENT_SESSION_ID=s", "NAGENT_PROJECT_DIR=/p",
 		// The operator's world, untouched — including every name the
@@ -745,7 +748,8 @@ func TestChildEnvRemovesOnlyTheRuntimesOwn(t *testing.T) {
 		"GITHUB_TOKEN=abc", "AWS_SECRET_ACCESS_KEY=k", "OPENAI_KEY=z", "GH_PAT=p",
 	})
 	got := strings.Join(env, " ")
-	for _, gone := range []string{"NAGENT_STATE_DIR", "NAGENT_PROJECT=", "NAGENT_LOCATION", "NAGENT_MODEL", "NAGENT_MCP_STDERR"} {
+	for _, gone := range []string{"NAGENT_STATE_DIR", "NAGENT_PROJECT=", "NAGENT_LOCATION", "NAGENT_MODEL", "NAGENT_MCP_STDERR",
+		"NAGENT_API_KEY", "sk-secret", "NAGENT_PROVIDER", "NAGENT_BASE_URL", "NAGENT_REASONING_EFFORT", "NAGENT_LLM_TRACE"} {
 		if strings.Contains(got, gone) {
 			t.Errorf("%s reached a child: %v", gone, env)
 		}

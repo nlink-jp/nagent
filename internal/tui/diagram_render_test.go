@@ -277,3 +277,14 @@ func TestReplyRenderingToNothingPrintsNothing(t *testing.T) {
 		}
 	}
 }
+
+// From lagent 8c9ad65's TestReplyPictureOnlyWhereImagesDraw: with no
+// image protocol a mermaid fence is box art only — no mermaid source and
+// no image escape reach the terminal, and the label is drawn.
+func TestNoProtocolDrawsBoxArtOnly(t *testing.T) {
+	src := "```mermaid\nflowchart TD\n  A[alpha] --> B[beta]\n```"
+	out := replyText(replyModel(Options{Picture: fakePicture}).renderReply(src))
+	if strings.Contains(out, "A[alpha]") || strings.Contains(out, "\x1b]1337") || strings.Contains(out, "\x1b_G") || !strings.Contains(out, "┌") || !strings.Contains(out, "alpha") {
+		t.Errorf("no protocol: want box art with the label and nothing else, got\n%s", out)
+	}
+}
