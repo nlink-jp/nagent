@@ -417,6 +417,20 @@ func (d *RunbookDispatcher) Cleanup() {
 	d.refresh()
 }
 
+// StopLeftovers stops the children a worker recorded, with what they
+// started, each only if its start time is the one recorded. The ledger
+// is settled by the next worker's cleanup (F3).
+func StopLeftovers(workerDir string) {
+	var recs []childRecord
+	if b, err := readNoFollow(filepath.Join(workerDir, childrenFile), maxSpecBytes); err == nil {
+		_ = json.Unmarshal(b, &recs)
+	}
+	d := &RunbookDispatcher{Dir: workerDir}
+	for _, r := range recs {
+		d.stopLeftover(r)
+	}
+}
+
 // stopLeftover stops a child, its caffeinate and its descendants, each
 // only if its start time is the one recorded (design §11.5).
 func (d *RunbookDispatcher) stopLeftover(r childRecord) {

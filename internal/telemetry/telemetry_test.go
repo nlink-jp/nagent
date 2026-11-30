@@ -309,7 +309,7 @@ func TestWorkerEvents(t *testing.T) {
 	s, rec := recordingSink(t)
 	at := time.Date(2026, 12, 1, 10, 0, 42, 0, time.UTC)
 	s.WorkerState("running", "paused", "pause", "v0.2.0")
-	s.TriggerFired("time", "hourly", "", at.Add(-42*time.Second), at, 42, "on_time")
+	s.TriggerFired("time", "hourly", "", "", at.Add(-42*time.Second), at, 42, "on_time")
 	s.TriggerMissed("time", "hourly", 3, at.Add(-3*time.Hour), at.Add(-time.Hour), "asleep")
 	if len(rec.recs) != 3 {
 		t.Fatalf("records = %d", len(rec.recs))
@@ -321,6 +321,39 @@ func TestWorkerEvents(t *testing.T) {
 		{"worker.state", map[string]string{"from": "running", "to": "paused", "reason": "pause", "version": "v0.2.0"}},
 		{"trigger.fired", map[string]string{"kind": "time", "schedule": "hourly", "runbook": "", "scheduled_at": "2026-12-01T10:00:00Z", "fired_at": "2026-12-01T10:00:42Z", "late_sec": "42", "outcome": "on_time"}},
 		{"trigger.missed", map[string]string{"kind": "time", "schedule": "hourly", "count": "3", "from": "2026-12-01T07:00:42Z", "to": "2026-12-01T09:00:42Z", "reason": "asleep"}},
+	} {
+		got := attrsOf(rec.recs[i])
+		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {
+			t.Errorf("%d: %s %v", i, rec.recs[i].EventName(), got)
+			continue
+		}
+		for k, v := range want.attrs {
+			if got[k] != v {
+				t.Errorf("%s.%s = %q, want %q", want.name, k, got[k], v)
+			}
+		}
+	}
+}
+
+// The Phase 3 step 2 events carry what design §11.13 lists: counts,
+// codes and names, never a runbook's body, a task's text or a summary.
+func TestRunbookEvents(t *testing.T) {
+	s, rec := recordingSink(t)
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.TriggerFired("state", "ledger", "label", "ledger", time.Time{}, at, 0, "on_time")
+	s.DiscoveryResult("find", "r1", 4, 1, 1, 2)
+	s.LedgerState("e1", "label", "queued", "running", "", 1)
+	s.RunStart("label", "task", "r2", "e1", 1)
+	s.RunEnd("label", "task", "r2", "e1", 1, "failed", "awake_cap", 1200, 2)
+	for i, want := range []struct {
+		name  string
+		attrs map[string]string
+	}{
+		{"trigger.fired", map[string]string{"kind": "state", "schedule": "ledger", "runbook": "label", "cause": "ledger", "fired_at": "2026-12-01T10:00:00Z", "late_sec": "0", "outcome": "on_time"}},
+		{"discovery.result", map[string]string{"runbook": "find", "run_id": "r1", "reported": "4", "accepted": "1", "duplicate": "1", "dropped": "2"}},
+		{"ledger.state", map[string]string{"id": "e1", "runbook": "label", "from": "queued", "to": "running", "reason": "", "attempts": "1"}},
+		{"run.start", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1"}},
+		{"run.end", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "outcome": "failed", "reason": "awake_cap", "awake_sec": "1200", "missing_tools": "2"}},
 	} {
 		got := attrsOf(rec.recs[i])
 		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {

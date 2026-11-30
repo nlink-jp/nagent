@@ -232,6 +232,28 @@ func (c *Controller) poke(s situation, r *Report) {
 	}
 }
 
+// Notify tells a running worker to reread what changed outside it — the
+// ledger, a reload request — without changing desired (design §11.9,
+// §11.12). It is addressed as the controls are (§10.3).
+func (c *Controller) Notify() Report {
+	var r Report
+	s := c.look()
+	switch {
+	case s.byHand:
+		c.poke(s, &r)
+		r.say("told the worker (pid %d, run by hand)", s.holder.PID)
+	case s.svcErr == nil && s.svc.Registered && s.svc.PID > 0:
+		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
+			r.say("could not notify the worker (%v); it reads this when it next starts", err)
+		} else {
+			r.say("told the worker")
+		}
+	default:
+		r.say("the worker is not running; it reads this when it starts")
+	}
+	return r
+}
+
 // Stop ends the worker and keeps it ended, from any state: desired is
 // set to stopped first, so a worker launchd restarts ends at once
 // (design §10.3).
@@ -271,7 +293,9 @@ func (c *Controller) Stop() (Report, error) {
 		_ = c.Signal(s.holder.PID, syscall.SIGTERM)
 		if !c.waitGone(wait, func() bool { _, held := Held(c.Dir); return !held }) {
 			_ = c.Signal(s.holder.PID, syscall.SIGKILL)
-			r.say("the worker (pid %d, run by hand) did not end in %s; killed", s.holder.PID, wait)
+			// Its child may be what kept it from ending (F3).
+			StopLeftovers(c.Dir)
+			r.say("the worker (pid %d, run by hand) did not end in %s; killed, with what it had started", s.holder.PID, wait)
 			return r, nil
 		}
 		r.say("stopped (pid %d, run by hand)", s.holder.PID)
@@ -288,6 +312,9 @@ func (c *Controller) Stop() (Report, error) {
 			if err := c.Launchd.Kill("SIGKILL"); err != nil {
 				return r, fmt.Errorf("the worker did not end in %s and SIGKILL failed: %w", wait, err)
 			}
+			// Its child may be what kept it from ending; the restarted
+			// worker cleans up too, but stop does not wait for it (F3).
+			StopLeftovers(c.Dir)
 			r.say("the worker did not end in %s; killed. launchd restarts it, and it ends at once because desired is stopped", wait)
 			return r, nil
 		}

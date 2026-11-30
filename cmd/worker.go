@@ -217,7 +217,26 @@ func (e sinkEvents) WorkerState(from, to, reason, version string) {
 	e.s.WorkerState(from, to, reason, version)
 }
 func (e sinkEvents) TriggerFired(f worker.Fire) {
-	e.s.TriggerFired(f.Kind, f.Schedule, "", f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+	e.s.TriggerFired(f.Kind, f.Schedule, "", "", f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+}
+
+// runSink reports the runbook dispatcher's events to telemetry.
+type runSink struct{ s *telemetry.Sink }
+
+func (e runSink) TriggerFired(f worker.Fire, runbook, cause string) {
+	e.s.TriggerFired(f.Kind, f.Schedule, runbook, cause, f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+}
+func (e runSink) RunStart(r worker.RunInfo) {
+	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt)
+}
+func (e runSink) RunEnd(r worker.RunInfo, outcome, reason string, awake time.Duration, missing int) {
+	e.s.RunEnd(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, outcome, reason, int64(awake/time.Second), missing)
+}
+func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int) {
+	e.s.LedgerState(id, runbook, from, to, reason, attempts)
+}
+func (e runSink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int) {
+	e.s.DiscoveryResult(runbook, runID, reported, accepted, duplicate, dropped)
 }
 func (e sinkEvents) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)

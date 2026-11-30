@@ -468,13 +468,52 @@ func (s *Sink) WorkerState(from, to, reason, version string) {
 }
 
 // TriggerFired records one fire of a trigger: its kind, the schedule,
-// the runbook (from step 2), when it was due and when it fired, and the
-// outcome (design §10.10). Never the runbook's content.
-func (s *Sink) TriggerFired(kind, schedule, runbook string, scheduled, at time.Time, lateSec int64, outcome string) {
-	s.emit("trigger.fired", attribute.String("kind", kind), attribute.String("schedule", schedule),
-		attribute.String("runbook", runbook), attribute.String("scheduled_at", scheduled.UTC().Format(time.RFC3339)),
-		attribute.String("fired_at", at.UTC().Format(time.RFC3339)), attribute.Int64("late_sec", lateSec),
-		attribute.String("outcome", outcome))
+// the runbook, for a state trigger its cause (idle or ledger), when it
+// was due and when it fired, and the outcome (design §10.10, §11.13).
+// Never the runbook's content.
+func (s *Sink) TriggerFired(kind, schedule, runbook, cause string, scheduled, at time.Time, lateSec int64, outcome string) {
+	attrs := []attribute.KeyValue{attribute.String("kind", kind), attribute.String("schedule", schedule),
+		attribute.String("runbook", runbook), attribute.String("fired_at", at.UTC().Format(time.RFC3339)),
+		attribute.Int64("late_sec", lateSec), attribute.String("outcome", outcome)}
+	if !scheduled.IsZero() {
+		attrs = append(attrs, attribute.String("scheduled_at", scheduled.UTC().Format(time.RFC3339)))
+	}
+	if cause != "" {
+		attrs = append(attrs, attribute.String("cause", cause))
+	}
+	s.emit("trigger.fired", attrs...)
+}
+
+// DiscoveryResult records what one discovery run reported, as counts
+// (design §11.13).
+func (s *Sink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int) {
+	s.emit("discovery.result", attribute.String("runbook", runbook), attribute.String("run_id", runID),
+		attribute.Int("reported", reported), attribute.Int("accepted", accepted),
+		attribute.Int("duplicate", duplicate), attribute.Int("dropped", dropped))
+}
+
+// LedgerState records one ledger entry's move (design §11.13): never its
+// title or text.
+func (s *Sink) LedgerState(id, runbook, from, to, reason string, attempts int) {
+	s.emit("ledger.state", attribute.String("id", id), attribute.String("runbook", runbook),
+		attribute.String("from", from), attribute.String("to", to), attribute.String("reason", reason),
+		attribute.Int("attempts", attempts))
+}
+
+// RunStart records a worker's child starting (design §11.13).
+func (s *Sink) RunStart(runbook, kind, runID, entryID string, attempt int) {
+	s.emit("run.start", attribute.String("runbook", runbook), attribute.String("kind", kind),
+		attribute.String("run_id", runID), attribute.String("entry_id", entryID), attribute.Int("attempt", attempt))
+}
+
+// RunEnd records how a worker's child ended (design §11.13): the
+// outcome, the reason code, the seconds awake, and how many declared
+// tools were missing. Never the summary it reported.
+func (s *Sink) RunEnd(runbook, kind, runID, entryID string, attempt int, outcome, reason string, awakeSec int64, missing int) {
+	s.emit("run.end", attribute.String("runbook", runbook), attribute.String("kind", kind),
+		attribute.String("run_id", runID), attribute.String("entry_id", entryID), attribute.Int("attempt", attempt),
+		attribute.String("outcome", outcome), attribute.String("reason", reason),
+		attribute.Int64("awake_sec", awakeSec), attribute.Int("missing_tools", missing))
 }
 
 // TriggerMissed records scheduled times that did not fire: how many, the

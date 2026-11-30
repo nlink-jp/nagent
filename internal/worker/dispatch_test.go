@@ -710,3 +710,31 @@ func TestRunnerCleansUpBeforeEndingStopped(t *testing.T) {
 		t.Fatalf("code %d, %d cleanups", code, sup.cleanups)
 	}
 }
+
+// F3: when stop has to kill a worker that would not end, it also stops
+// the child that worker had started.
+func TestStopKillsTheChildOfAWorkerThatWouldNotEnd(t *testing.T) {
+	tc := setup(t, "not responding")
+	child := exec.Command("/bin/sleep", "60")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
+	rec := []childRecord{{RunID: "20261201T100000Z-00000000", Runbook: "label", Kind: runbook.KindTask,
+		PID: child.Process.Pid, Start: proctree.StartOf(child.Process.Pid)}}
+	b, _ := json.Marshal(rec)
+	if err := os.WriteFile(filepath.Join(tc.dir, childrenFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tc.c.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = child.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the child of the killed worker is still running")
+	}
+}
