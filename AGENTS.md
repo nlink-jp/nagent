@@ -327,6 +327,10 @@ a new hook) is an architecture change and takes the same rows as a
   name (`writtenName`: directory resolved, last component as written) as
   well as its link target, and keeps the stricter — the rename replaces the
   name.
+  The judge runs on the tool's goroutine, which outlives an abandoned call,
+  so `Registry.tools`/`order` are behind `toolsMu`: keep every access to them
+  under it (`TestWriteJudgeRacesNoRegistryChange` catches it under `-race`
+  only — `make test` does not run `-race`).
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

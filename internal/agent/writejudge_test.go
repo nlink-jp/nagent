@@ -336,3 +336,26 @@ func TestWriteJudgeCoversAPathThatDidNotResolve(t *testing.T) {
 		t.Error("the write landed in .claude")
 	}
 }
+
+// A write's judge runs on the tool's goroutine, which outlives an
+// abandoned call, and reads the registry while an MCP reload changes
+// it on the turn's (pre-release pass 2, #3, measured with -race). Run
+// under -race this fails on an unguarded tool map.
+func TestWriteJudgeRacesNoRegistryChange(t *testing.T) {
+	a, reg := newAgent(t, &mockBackend{}, &approveAll{}, 5)
+	tc := llm.ToolCall{ID: "w", Name: "write_file", Args: map[string]any{"path": "notes.md", "content": "x"}}
+	judge := a.writeJudge(tc, a.decide(tc))
+	land := filepath.Join(reg.ProjectDir(), "notes.md")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			_ = judge(land)
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		_ = reg.Register(&tools.Tool{Name: "mcp__s__t", Run: func(context.Context, map[string]any) (string, error) { return "", nil }})
+		reg.RemoveByPrefix("mcp__s__")
+	}
+	<-done
+}

@@ -151,8 +151,14 @@ type Registry struct {
 	laneExec     LaneExecFunc
 	enf          sandbox.Enforcement
 	shellTimeout time.Duration
-	tools        map[string]*Tool
-	order        []string
+	// toolsMu guards tools and order. They change on the turn's
+	// goroutine (an MCP reload, mcp_load), and a file write's judge reads
+	// them on the tool's own goroutine, which outlives an abandoned call
+	// (pre-release pass 2, #3: a concurrent map read and write, which
+	// the runtime ends the process for).
+	toolsMu sync.RWMutex
+	tools   map[string]*Tool
+	order   []string
 	// abandoned counts tool calls the agent's floor gave up on that
 	// have not returned yet (gem-agent ADR-0065 §2). It lives on the registry,
 	// not the agent, so a delegated child (Subset) shares the parent's
@@ -966,6 +972,8 @@ func (r *Registry) roots() []string {
 // Register adds an external tool (MCP). Name collisions are errors — a
 // duplicate would silently shadow one implementation.
 func (r *Registry) Register(t *Tool) error {
+	r.toolsMu.Lock()
+	defer r.toolsMu.Unlock()
 	if _, exists := r.tools[t.Name]; exists {
 		return fmt.Errorf("tool %q already registered", t.Name)
 	}
@@ -990,6 +998,8 @@ func (r *Registry) Subset(names ...string) (*Registry, error) {
 		tools:        map[string]*Tool{},
 		abandoned:    r.abandoned, // shared: the child's abandoned calls are the session's
 	}
+	r.toolsMu.RLock()
+	defer r.toolsMu.RUnlock()
 	for _, n := range names {
 		t, ok := r.tools[n]
 		if !ok {
@@ -1014,6 +1024,8 @@ func (r *Registry) AbandonedRunning() int { return int(r.abandoned.Load()) }
 // reload (gem-agent ADR-0039): all mcp__* adapters go before the connect path
 // re-registers the fresh set.
 func (r *Registry) RemoveByPrefix(prefix string) int {
+	r.toolsMu.Lock()
+	defer r.toolsMu.Unlock()
 	removed := 0
 	kept := r.order[:0]
 	for _, n := range r.order {
@@ -1052,6 +1064,8 @@ func (r *Registry) RemoveByPrefix(prefix string) int {
 // with it, or nothing at all, and then every re-registration failed on
 // "already registered" (pre-release review of the per-server reconnect).
 func (r *Registry) Remove(names ...string) int {
+	r.toolsMu.Lock()
+	defer r.toolsMu.Unlock()
 	removed := 0
 	gone := make(map[string]bool, len(names))
 	for _, n := range names {
@@ -1126,12 +1140,16 @@ func (r *Registry) Excluded(name string) bool {
 
 // Get returns a tool by name.
 func (r *Registry) Get(name string) (*Tool, bool) {
+	r.toolsMu.RLock()
+	defer r.toolsMu.RUnlock()
 	t, ok := r.tools[name]
 	return t, ok
 }
 
 // List returns tools in registration order.
 func (r *Registry) List() []*Tool {
+	r.toolsMu.RLock()
+	defer r.toolsMu.RUnlock()
 	out := make([]*Tool, 0, len(r.order))
 	for _, n := range r.order {
 		out = append(out, r.tools[n])
