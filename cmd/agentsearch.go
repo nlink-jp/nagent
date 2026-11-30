@@ -93,6 +93,9 @@ type agenticSearchOptions struct {
 	sink        *telemetry.Sink
 	onToolCall  func(tc llm.ToolCall) // child tool activity, for live display
 	onToolDone  func(tc llm.ToolCall) // child tool finished (TUI tool state)
+	// imagesOnly is the parent's (design J-tools-2): the child runs on
+	// the same model, so a PDF read_document returns is refused there too.
+	imagesOnly bool
 }
 
 // registerAgenticSearch adds agentic_file_search (gem-agent ADR-0037): a child
@@ -153,6 +156,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				RiskModel:   opts.riskModel,
 				Registry:    subReg,
 				Gate:        searchDenyGate{},
+				ImagesOnly:  opts.imagesOnly,
 				System:      searchAgentPrompt,
 				MaxTurns:    searchAgentMaxTurns,
 				// No transcript: the child's internals are ephemeral like

@@ -293,5 +293,11 @@ func RiskOnLocalNote(a Assignment) string {
 	if a.Risk.Profile.Kind != OpenAI {
 		return ""
 	}
-	return fmt.Sprintf("risk evaluation runs on %q (kind=openai): local models have been measured approving MCP writes they should not have — [model.risk].backend and name can point it at a Vertex AI model (change thinking = \"none\" too; Gemini has no such level)", a.Risk.Profile.Name)
+	note := fmt.Sprintf("risk evaluation runs on %q (kind=openai): local models have been measured approving MCP writes they should not have — [model.risk].backend and name can point it at a Vertex AI model", a.Risk.Profile.Name)
+	if a.Risk.Thinking == "none" {
+		// Only then: moving the slot to Vertex with "none" written would
+		// fail the start, and the operator should hear it here first.
+		note += " (change thinking = \"none\" too; Gemini has no such level)"
+	}
+	return note
 }

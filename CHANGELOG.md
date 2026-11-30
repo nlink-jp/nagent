@@ -23,6 +23,18 @@ All notable changes to this project are documented here. The format follows
   what each use resolved to, `/settings` shows every profile and use with
   where its values came from, and startup notes an environment variable that
   did not apply and risk evaluation assigned to a kind=openai profile.
+- kind=openai profiles reach any OpenAI-compatible server (LM Studio,
+  mlx-serve, Ollama) through lagent 8c9ad65's standard-library client,
+  given the thinking dial, the slots and the retry record the Vertex
+  client has. The profile takes lagent's defaults and checks (provider
+  `lmstudio`, base URL `http://localhost:1234/v1`, a written window for a
+  plain `openai` provider), and `NAGENT_REASONING_EFFORT` sets main's
+  level. On this kind `web_search`/`web_fetch` are left out with a note
+  naming the MCP stand-ins, a PDF, audio or video is refused with the
+  reason, an unreported context window stays unknown, a risk slot on
+  mlx-serve with an unlisted model stops the start, the status line warns
+  after 90 seconds of silence, and the system prompt does not tell the
+  model it is Gemini.
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,
@@ -41,3 +53,7 @@ All notable changes to this project are documented here. The format follows
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.
+- The risk-on-a-local-model note mentions changing `thinking = "none"` only
+  when the slot is at `none`.
+- The configuration reference and the manual listed three environment
+  variables; the profile variables of step 3 are listed too.

@@ -12,6 +12,7 @@ import (
 
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -610,7 +611,9 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 	}
 
 	cfg.applyProfileDefaults()
-	applyEnv(&cfg)
+	if err := applyEnv(&cfg); err != nil {
+		return nil, err
+	}
 
 	if ov.Model != "" {
 		cfg.Model.Main.Name = ov.Model
@@ -702,6 +705,16 @@ func (c *Config) applyProfileDefaults() {
 				b.Safety = "default"
 			}
 		}
+		// lagent's [llm] defaults, now per profile (lagent 8c9ad65
+		// internal/config/config.go:436): LM Studio on its own port.
+		if b.Kind == string(backend.OpenAI) {
+			if c.Source("backend."+name+".provider") == FromDefault && b.Provider == "" {
+				b.Provider = "lmstudio"
+			}
+			if c.Source("backend."+name+".base_url") == FromDefault && b.BaseURL == "" {
+				b.BaseURL = "http://localhost:1234/v1"
+			}
+		}
 		c.Backend[name] = b
 	}
 }
@@ -740,8 +753,11 @@ func (c *Config) profiles() map[string]backend.Profile {
 // they belong to; a variable that does not apply is reported in Notes.
 // With no profile at all, a Vertex AI project in the environment makes an
 // implicit kind=vertex profile, so an environment-only configuration
-// works as it did in gem-agent.
-func applyEnv(cfg *Config) {
+// works as it did in gem-agent. NAGENT_REASONING_EFFORT is lagent's
+// variable for main's level (lagent 8c9ad65 LAGENT_REASONING_EFFORT); it
+// applies to a kind=openai main only, and a word the level does not take
+// is an error naming the variable, not the key it would have set.
+func applyEnv(cfg *Config) error {
 	if v := os.Getenv("NAGENT_MODEL"); v != "" {
 		cfg.Model.Main.Name = v
 		cfg.note("model.main.name", FromEnv+":NAGENT_MODEL")
@@ -784,6 +800,22 @@ func applyEnv(cfg *Config) {
 	if ok {
 		cfg.Backend[name] = b
 	}
+	if v := os.Getenv("NAGENT_REASONING_EFFORT"); v != "" {
+		switch {
+		case !ok || b.Kind != string(backend.OpenAI):
+			what := "no main profile could be told"
+			if ok {
+				what = fmt.Sprintf("main's profile %q is kind=%s", name, b.Kind)
+			}
+			cfg.Notes = append(cfg.Notes, fmt.Sprintf("NAGENT_REASONING_EFFORT is set but not used: it sets main's level on a kind=openai profile, and %s", what))
+		case !backend.ValidThinking(backend.OpenAI, v):
+			return fmt.Errorf("NAGENT_REASONING_EFFORT = %q: the level must be one of %s, or unset", v, strings.Join(append([]string{"none"}, ThinkingLevels()...), ", "))
+		default:
+			cfg.Model.Main.Thinking = v
+			cfg.note("model.main.thinking", FromEnv+":NAGENT_REASONING_EFFORT")
+		}
+	}
+	return nil
 }
 
 func firstEnv(names ...string) string {
@@ -964,6 +996,18 @@ func (c *Config) validateProfiles() error {
 			}
 		case backend.OpenAI:
 			other = []string{"project", "location", "safety", "bucket"}
+			// lagent's checks, per profile (lagent 8c9ad65
+			// internal/config/config.go:647-657): an explicit base_url = ""
+			// overwrites the default and would surface as a dial error
+			// far from its cause.
+			switch b.Provider {
+			case "lmstudio", "mlxserve", "ollama", "openai":
+			default:
+				return fmt.Errorf("%s.provider must be lmstudio, mlxserve, ollama, or openai (got %q)", key, b.Provider)
+			}
+			if u, err := url.Parse(b.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("%s.base_url must be an absolute http(s) URL (got %q; delete the key for the default)", key, b.BaseURL)
+			}
 		case "":
 			return fmt.Errorf("%s.kind is required: \"vertex\" or \"openai\"", key)
 		default:
@@ -980,6 +1024,13 @@ func (c *Config) validateProfiles() error {
 
 // validateUses checks what depends on the resolved assignment.
 func (c *Config) validateUses() error {
+	// A plain OpenAI-compatible server has no endpoint that reports the
+	// context length, so main's window must be written (lagent 8c9ad65
+	// internal/config/config.go:708). Only main's: the window is what
+	// compaction and the gauge measure, and they measure main.
+	if m := c.Uses.Main; m.Profile.Kind == backend.OpenAI && m.Profile.Provider == "openai" && m.ContextWindow == 0 {
+		return fmt.Errorf("[model.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", m.Profile.Name)
+	}
 	if c.Telemetry.Enabled && (c.Telemetry.Backend == "" || c.Telemetry.Backend == "gcp") {
 		if c.Uses.Main.Profile.Kind != backend.Vertex {
 			return fmt.Errorf("[telemetry].backend = \"gcp\" sends to Cloud Logging in main's Vertex AI project, and main's profile %q is kind=%s", c.Uses.Main.Profile.Name, c.Uses.Main.Profile.Kind)

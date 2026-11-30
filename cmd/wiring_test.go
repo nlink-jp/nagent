@@ -24,6 +24,7 @@ func TestTUIOptionsWiring(t *testing.T) {
 		"Banner":       false,
 		"CompletePath": false,
 		"Settings":     false,
+		"StallWarning": false, // design §3.3: kind=openai keeps lagent's warning
 	}
 	found := 0
 	for _, name := range names {

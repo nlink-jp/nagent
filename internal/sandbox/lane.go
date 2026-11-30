@@ -947,10 +947,11 @@ var runtimeOwnEnv = map[string]bool{
 	"NAGENT_MCP_STDERR": true,
 	// The OpenAI-compatible profile's inputs (design §2.4). The API key
 	// above all must not reach a child.
-	"NAGENT_PROVIDER":  true,
-	"NAGENT_BASE_URL":  true,
-	"NAGENT_API_KEY":   true,
-	"NAGENT_LLM_TRACE": true,
+	"NAGENT_PROVIDER":         true,
+	"NAGENT_BASE_URL":         true,
+	"NAGENT_API_KEY":          true,
+	"NAGENT_LLM_TRACE":        true,
+	"NAGENT_REASONING_EFFORT": true,
 }
 
 // childExportEnv are the variables the runtime puts in FRONT of its

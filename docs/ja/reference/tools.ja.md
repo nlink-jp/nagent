@@ -184,7 +184,9 @@ fail-closed 保険としての全拒否承認ゲートが与えられます。�
 封じ込め、MIME はバイト列から判別。`read_document` は PDF をネイティブ
 に読み（レイアウト・表・スキャン）、Word/Excel/PowerPoint は標準
 ライブラリでローカルにテキスト抽出します。オペレーター側の添付経路は
-[添付](attachments.ja.md)へ。
+[添付](attachments.ja.md)へ。main が kind=openai のプロファイルで動くとき
+（文字と画像しか受け取らない）、`read_document` は PDF を理由を付けて
+断ります（設計 J-tools-2）。Office のファイルは、どこでも同じく取り出します。
 
 ## `shell_exec`
 
@@ -269,6 +271,11 @@ nagent なので、read レーンは引き続き自分のスクラッチ以外�
 変換と同じ扱いです。
 
 ## Web アクセス: `web_search`・`web_fetch`（gem-agent ADR-0017）
+
+どちらも Gemini の機能（検索のグラウンディング、URL の文脈）です。
+`web_search` は main のプロファイルが kind=vertex のときだけ、`web_fetch`
+は summary のプロファイルがそうのときだけ登録し、登録しなかったものは、
+起動時に、代わりになる MCP サーバと一緒に挙げます（設計 §3.3）。
 
 エグレスツールを 2 つ。どちらも**既定で承認ゲート**付きです —
 クエリや URL 自体が、注入された指示がモデルの読めるものを持ち出せる

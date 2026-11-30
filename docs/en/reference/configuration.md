@@ -38,6 +38,13 @@ location = "global"        # default; Gemini 3 and 4: "global", "us", or "eu" on
 # safety = "default"       # default | relaxed | off (see Content filters)
 # bucket = "your-bucket"   # optional; routes audio/video through GCS (gem-agent ADR-0027)
 
+# [backend.local]           # an OpenAI-compatible server (see OpenAI-compatible profiles)
+# kind     = "openai"
+# provider = "lmstudio"     # default; lmstudio | mlxserve | ollama | openai
+# base_url = "http://localhost:1234/v1"   # default
+# api_key  = ""             # local servers need none; a secret goes in NAGENT_API_KEY
+# trace    = ""             # a directory for every request and raw reply, 0600
+
 [model.main]
 name = "<gemini model id>"
 # backend = "gemini"       # optional with one profile; required with more
@@ -132,16 +139,26 @@ decode), and invalid values fail at startup with the key named — a
 typo must not surface as a confusing runtime failure far from its
 cause.
 
-Three keys, and only these three, can come from the environment:
+These keys, and only these, can come from the environment. A profile
+key sets main's profile, and only when its kind is the one the variable
+belongs to; a variable that does not apply is named in a startup note
+and not used (design §2.4).
 
 | Key | Environment |
 |---|---|
-| `[backend.<name>].project` | `NAGENT_PROJECT`, then `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` | `NAGENT_LOCATION`, then `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].project` (vertex) | `NAGENT_PROJECT`, then `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` (vertex) | `NAGENT_LOCATION`, then `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].provider` (openai) | `NAGENT_PROVIDER` |
+| `[backend.<name>].base_url` (openai) | `NAGENT_BASE_URL` |
+| `[backend.<name>].api_key` (openai) | `NAGENT_API_KEY` |
+| `[backend.<name>].trace` (openai) | `NAGENT_LLM_TRACE` |
 | `[model.main].name` | `NAGENT_MODEL` |
+| `[model.main].thinking` (openai) | `NAGENT_REASONING_EFFORT` |
 
-They are enough to run with no config file at all, which is what a CI
-or container start needs. Everything else is the file's.
+The project and the model are enough to run with no config file at
+all, which is what a CI or container start needs: with no profile
+written, the project makes an implicit kind=vertex profile named
+`default`. Everything else is the file's.
 
 `/settings` shows every setting with the layer its value came from,
 live. Machine-persisted decisions (policy edits, project trust) live in
@@ -497,3 +514,42 @@ is the default; set `location = "us"` or `"eu"` when data residency
 requires it. Gemini 2.5 models work from single regions
 such as `us-central1`; set `location` accordingly if you use one.
 Transient Vertex failures (429/5xx) retry with exponential backoff.
+
+## OpenAI-compatible profiles
+
+A `kind = "openai"` profile reaches any server that speaks the
+OpenAI-compatible chat/completions API — LM Studio, mlx-serve, Ollama
+or another — over the standard library's HTTP client (no SDK; lagent's
+client, design §3.3). `provider` decides only where the context window
+is asked: LM Studio's `/api/v0/models/<id>`, mlx-serve's `/v1/models`,
+Ollama's `/api/show`; a plain `openai` server has none, so
+`[model.main].context_window` is required with it. A 429, a 5xx, a
+dropped connection or a cut-off stream retries with the same backoff
+as Vertex, but only while nothing has arrived.
+
+On this kind a session differs from Vertex in these places, each said
+where it happens:
+
+| What | On kind=openai |
+|---|---|
+| `web_search` / `web_fetch` | Registered only when main's (`web_search`) or summary's (`web_fetch`) profile is kind=vertex. A startup note names each one left out and the MCP server that can stand in (brave-search, web-fetch) |
+| PDF, audio, video | Not sent: an `@` reference to one and `read_document` on a PDF are refused with the reason. Images and the extracted text of Office files work as on Vertex |
+| `thinking` | Sent as `reasoning_effort`, verbatim; `none` is accepted here only (design §2.3) |
+| The context window | Asked of the server. Unanswered, nothing is assumed (Vertex assumes 1M): the window is unknown, the gauge and automatic compaction are off, and a notice names `[model.main].context_window` |
+| Unparsed tool arguments | A call whose arguments are not a JSON object is answered with the reason and not run — no hook, approval or tool sees it. A call the output limit cut is told how to split the work without dropping content |
+| `[model.risk]` on mlx-serve | A model name the server does not list stops the start: mlx-serve answers any name with the model it has loaded |
+| The status line | Warns after 90 seconds with no data that the stream may have stalled (the Vertex transport names a dead connection itself) |
+| The identity line of the system prompt | Says the model runs on an OpenAI-compatible server, not that it is Gemini |
+
+**The API key.** The configuration home stays readable to the read lane
+(gem-agent ADR-0076), so an `api_key` written in `config.toml` can be
+read by a read-lane shell command such as `cat` — and by the model that
+asked for it. Give a key that must stay secret with `NAGENT_API_KEY`
+instead: it is one of the runtime's own variables, which are removed
+from every child's environment (gem-agent ADR-0087).
+
+**The trace.** With `trace` (or `NAGENT_LLM_TRACE`) set, every attempt
+writes `<time>-<n>-request.json` and `<time>-<n>-response.sse` into that
+directory: the request body and the reply exactly as the server sent
+it. They hold the whole conversation, reasoning included, so the
+directory is created 0700 and the files 0600.

@@ -37,6 +37,13 @@ location = "global"        # デフォルト; Gemini 3・4 系は "global" / "us
 # safety = "default"       # default | relaxed | off（コンテンツフィルタ参照）
 # bucket = "your-bucket"   # 任意; 音声/動画を GCS 経由にする（gem-agent ADR-0027）
 
+# [backend.local]           # OpenAI 互換のサーバ（「OpenAI 互換のプロファイル」参照）
+# kind     = "openai"
+# provider = "lmstudio"     # 既定; lmstudio | mlxserve | ollama | openai
+# base_url = "http://localhost:1234/v1"   # 既定
+# api_key  = ""             # ローカルのサーバには不要; 秘密のキーは NAGENT_API_KEY へ
+# trace    = ""             # 要求と生の応答を書くディレクトリ、0600
+
 [model.main]
 name = "<gemini model id>"
 # backend = "gemini"       # プロファイルが 1 つなら任意、2 つ以上なら必須
@@ -128,16 +135,25 @@ config file > defaults。設定ファイル内の未知キーはエラーにな�
 （strict decode）、不正な値はキー名を名指しして起動時に失敗します —
 タイポが原因から遠い実行時エラーとして現れてはいけません。
 
-環境変数から来られるキーは次の 3 つだけです:
+環境変数から来られるキーは次のものだけです。プロファイルのキーは main の
+プロファイルに効き、その kind が変数の kind と合うときだけ使います。合わない
+変数は起動時の注記で名前を挙げ、使いません（設計 §2.4）。
 
 | キー | 環境変数 |
 |---|---|
-| `[backend.<name>].project` | `NAGENT_PROJECT`、次に `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` | `NAGENT_LOCATION`、次に `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].project`（vertex） | `NAGENT_PROJECT`、次に `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location`（vertex） | `NAGENT_LOCATION`、次に `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].provider`（openai） | `NAGENT_PROVIDER` |
+| `[backend.<name>].base_url`（openai） | `NAGENT_BASE_URL` |
+| `[backend.<name>].api_key`（openai） | `NAGENT_API_KEY` |
+| `[backend.<name>].trace`（openai） | `NAGENT_LLM_TRACE` |
 | `[model.main].name` | `NAGENT_MODEL` |
+| `[model.main].thinking`（openai） | `NAGENT_REASONING_EFFORT` |
 
-この 3 つがあれば設定ファイル無しでも起動できます（CI やコンテナ起動が
-必要とするのはこれです）。他はすべてファイルのものです。
+プロジェクトとモデルがあれば設定ファイル無しでも起動できます（CI や
+コンテナ起動が必要とするのはこれです）。プロファイルが 1 つも書かれて
+いなければ、プロジェクトから `default` という名前の kind=vertex の
+プロファイルを暗黙に作ります。他はすべてファイルのものです。
 
 `/settings` は全設定を出所付きでライブ表示します。機械が永続化する
 決定（ポリシー編集・プロジェクト信用）は nagent 所有の
@@ -482,3 +498,40 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 `us-central1` 等の単一リージョンで動作するので、使う場合は
 `location` をそちらに設定してください。Vertex の一時障害（429/5xx）
 は指数バックオフでリトライします。
+
+## OpenAI 互換のプロファイル
+
+`kind = "openai"` のプロファイルは、OpenAI 互換の chat/completions API を
+話すサーバ（LM Studio、mlx-serve、Ollama ほか）に、標準ライブラリの HTTP
+クライアントでつなぎます（SDK は使いません。lagent のクライアント、設計
+§3.3）。`provider` が決めるのは、文脈の窓をどこに聞くかだけです。LM Studio
+は `/api/v0/models/<id>`、mlx-serve は `/v1/models`、Ollama は `/api/show`
+です。ただの `openai` のサーバには聞く先が無いので、`[model.main].context_window`
+が必須です。429・5xx・切れた接続・途中で切れたストリームは、Vertex と同じ
+バックオフで再送します。ただし、まだ何も届いていないあいだだけです。
+
+この kind では、セッションが次の点で Vertex と違います。どれも、その場で
+知らせます。
+
+| 何が | kind=openai では |
+|---|---|
+| `web_search` / `web_fetch` | main（`web_search`）か summary（`web_fetch`）のプロファイルが kind=vertex のときだけ登録します。登録しなかったものは、起動時の注記で、代わりになる MCP サーバ（brave-search、web-fetch）と一緒に挙げます |
+| PDF・音声・動画 | 送りません。`@` での参照と、PDF への `read_document` は、理由を付けて断ります。画像と、Office のファイルから取り出した文字は、Vertex と同じく使えます |
+| `thinking` | `reasoning_effort` として、そのままの語で送ります。`none` を受け付けるのはここだけです（設計 §2.3） |
+| 文脈の窓 | サーバに聞きます。答えが無ければ何も仮定しません（Vertex は 1M と仮定します）。窓は不明のままで、ゲージと自動の要約は止まり、`[model.main].context_window` を名指す知らせを出します |
+| 解析できないツールの引数 | 引数が JSON の object でない呼び出しは、理由を返して動かしません。フックも承認もツールも、その呼び出しを見ません。出力の上限で切れた呼び出しには、内容を落とさずに作業を分ける道を返します |
+| mlx-serve 上の `[model.risk]` | サーバが一覧に載せていないモデル名なら、起動を止めます。mlx-serve は、どんな名前にも、読み込んでいるモデルで答えるためです |
+| 状態の行 | データが 90 秒届かないと、ストリームが止まったかもしれないと警告します（Vertex の通信の層は、死んだ接続を自分で名指します） |
+| システムプロンプトの自己紹介の行 | Gemini ではなく、OpenAI 互換のサーバで動くモデルだと言います |
+
+**API キー。** 設定のホームは read レーンから読めるままです（gem-agent
+ADR-0076）。そのため、`config.toml` に書いた `api_key` は、`cat` のような
+read レーンのシェルのコマンドから読めます。それを求めたモデルからも読めます。
+秘密にしたいキーは `NAGENT_API_KEY` で渡してください。これはランタイム自身の
+変数で、子プロセスの環境からはすべて外します（gem-agent ADR-0087）。
+
+**トレース。** `trace`（または `NAGENT_LLM_TRACE`）を設定すると、1 回の
+試行ごとに `<時刻>-<番号>-request.json` と `<時刻>-<番号>-response.sse` を
+そのディレクトリに書きます。要求の本文と、サーバが送ったとおりの応答です。
+会話が推論も含めてそのまま入るので、ディレクトリは 0700、ファイルは 0600 で
+作ります。

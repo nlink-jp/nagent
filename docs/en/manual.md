@@ -231,6 +231,22 @@ EOF
 - `[model.main].name` is the ID of the model to use. The one above is an example;
   write the ID of a Gemini model from Vertex AI's model list.
 
+To run on a model served by LM Studio (or mlx-serve, Ollama) on this machine
+instead, the profile is of the other kind; `name` is the model's ID as the
+server lists it:
+
+```toml
+[backend.local]
+kind     = "openai"
+provider = "lmstudio"                  # lmstudio | mlxserve | ollama | openai
+base_url = "http://localhost:1234/v1"
+
+[model.main]
+name = "<model id the server lists>"
+```
+
+What differs on such a profile is in [15.2](#152-backendname--where-to-connect).
+
 A template with a comment on every key is in the repository as
 [config.example.toml](../../config.example.toml). The list of keys is in
 [chapter 15](#15-configuration-reference). If the configuration file contains a key
@@ -2531,8 +2547,32 @@ use runs on it, and with more, `[model.main].backend` picks main's.
 | `location` | `global` | Where the model is called (`vertex`). For the Gemini 3 and 4 families it is one of `global`, `us` and `eu`. Specifying a single region such as `us-central1` gives a model-not-found error. When there are rules about where data may be kept, use `us` or `eu` |
 | `safety` | `default` | The strength of Vertex AI's content filter (`vertex`). `default`, `relaxed`, `off` ([Appendix F](#appendix-f-troubleshooting)) |
 | `bucket` | (none) | The name of the Cloud Storage bucket where audio and video are placed (`vertex`; main's profile's is used — [5.4](#54-audio-and-video)) |
+| `provider` | `lmstudio` | The kind of OpenAI-compatible server (`openai`): `lmstudio`, `mlxserve`, `ollama` or `openai`. It decides only where the context window is asked. A plain `openai` server has nowhere to ask, so `[model.main].context_window` is required with it |
+| `base_url` | `http://localhost:1234/v1` | The server's API root (`openai`). A base without `/v1` is completed |
+| `api_key` | (none) | Sent to the server as a bearer token (`openai`). Local servers need none. A key written here can be read by a `read` lane command such as `cat`: give a secret one with `NAGENT_API_KEY` instead ([15.11](#1511-settings-from-the-environment)) |
+| `trace` | (none) | A directory that receives every request and the raw reply as files (`openai`; directory 0700, files 0600). They hold the whole conversation as sent; it is for reading what a server actually answered |
 
 A key that belongs to the other kind is an error at startup.
+
+**On an `openai` profile.** What a session does differs from Vertex AI in a
+few places, each said at startup or where it happens:
+
+- `web_search` runs on main's profile and `web_fetch` on summary's, and each
+  is registered only when that profile is `vertex`. When one is left out,
+  startup says so and names the MCP server that can stand in (brave-search,
+  web-fetch).
+- A PDF, audio or video cannot be given to the model: `@` refuses it and
+  `read_document` refuses a PDF, each with the reason. Images and the text of
+  Office files work as on Vertex AI.
+- `thinking` is sent to the server as `reasoning_effort`, word for word.
+- The context window is asked of the server. If it does not answer, nothing
+  is assumed: the window is unknown, the gauge and automatic summarising are
+  off, and startup says to write `[model.main].context_window`.
+- With `[model.risk]` on an `mlxserve` profile, a model name the server does
+  not list stops the start (mlx-serve answers any name with the model it has
+  loaded).
+- After 90 seconds with no data, the status line warns that the stream may
+  have stalled.
 
 ### 15.3 [model.<use>] — the models
 
@@ -2662,15 +2702,26 @@ in [chapter 14](#14-building-in-your-own-rules-with-hooks).
 
 ### 15.11 Settings from the environment
 
-The following three can also be set from environment variables. With the
-project and the model, it can start without a configuration file (the
-location, if not given, is `global`).
+The following can also be set from environment variables. The profile ones
+set main's profile, and only when it is of their kind; one that does not
+apply is named at startup and not used. With the project and the model, it
+can start without a configuration file (the location, if not given, is
+`global`).
 
 | Setting | Environment variable |
 |---|---|
-| `[backend.<name>].project` | `NAGENT_PROJECT`. Failing that, `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` | `NAGENT_LOCATION`. Failing that, `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].project` (`vertex`) | `NAGENT_PROJECT`. Failing that, `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location` (`vertex`) | `NAGENT_LOCATION`. Failing that, `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].provider` (`openai`) | `NAGENT_PROVIDER` |
+| `[backend.<name>].base_url` (`openai`) | `NAGENT_BASE_URL` |
+| `[backend.<name>].api_key` (`openai`) | `NAGENT_API_KEY` |
+| `[backend.<name>].trace` (`openai`) | `NAGENT_LLM_TRACE` |
 | `[model.main].name` | `NAGENT_MODEL` |
+| `[model.main].thinking` (`openai`) | `NAGENT_REASONING_EFFORT` |
+
+`NAGENT_API_KEY` is the place for a key that must stay secret: nagent reads
+it and never passes it to the commands it starts, while the configuration
+file stays readable to `read` lane commands.
 
 The other environment variables are in [Appendix E](#appendix-e-environment-variables).
 
@@ -3098,6 +3149,8 @@ sandbox ([17.3](#173-checking-the-state-of-the-sandbox)).
 | `NAGENT_PROJECT`, `GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
 | `NAGENT_LOCATION`, `GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
 | `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE` | `[backend.<name>].provider`, `base_url`, `api_key`, `trace` (`openai`) |
+| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` on an `openai` profile |
 | `NAGENT_STATE_DIR` | Changes where records and state are kept (for testing) |
 | `NAGENT_MCP_STDERR` | With `1`, the error output of MCP servers is sent to the terminal |
 | `GOOGLE_APPLICATION_CREDENTIALS` | The credential file (the standard variable of Google authentication) |
@@ -3119,8 +3172,9 @@ These are passed to shell commands, MCP servers and hooks.
 
 The environment variables of your shell are passed on as they are. Only the
 variables for nagent's own configuration (`NAGENT_PROJECT`,
-`NAGENT_LOCATION`, `NAGENT_MODEL`, `NAGENT_STATE_DIR`,
-`NAGENT_MCP_STDERR`) are not passed on.
+`NAGENT_LOCATION`, `NAGENT_MODEL`, `NAGENT_PROVIDER`, `NAGENT_BASE_URL`,
+`NAGENT_API_KEY`, `NAGENT_LLM_TRACE`, `NAGENT_REASONING_EFFORT`,
+`NAGENT_STATE_DIR`, `NAGENT_MCP_STDERR`) are not passed on.
 
 ## Appendix F Troubleshooting
 

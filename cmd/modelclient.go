@@ -8,15 +8,15 @@ import (
 	"github.com/nlink-jp/nagent/internal/llm"
 )
 
-// modelClient is what a session needs of its model client: the chat call
-// and the two digest calls the web tools make, the thinking dial, the
-// slots derived from it, the observer and retry recorder, and the context
-// window lookup (gem-agent ADR-0124 §2.2). The binary's is a *llm.Vertex; a test
-// that runs the whole startup passes a scripted one.
+// modelClient is what a session needs of its model client: the chat call,
+// the thinking dial, the slots derived from it, the observer and retry
+// recorder, and the context window lookup (gem-agent ADR-0124 §2.2). The
+// binary's is a *llm.Vertex or a *llm.OpenAI, by the profile's kind; a
+// test that runs the whole startup passes a scripted one. The two digest
+// calls the web tools make are not part of it: only a kind=vertex client
+// has them (design §3.3), and the startup asks for them by kind.
 type modelClient interface {
 	llm.Backend
-	webSearcher
-	urlFetcher
 	thinkingDial
 	WithModel(name string) modelClient
 	WithThinking(level, key string) modelClient
@@ -41,6 +41,18 @@ func (v vertexClient) WithThinking(level, key string) modelClient {
 	return vertexClient{v.Vertex.WithThinking(level, key)}
 }
 
+// openaiClient adapts *llm.OpenAI to modelClient the same way: embedded,
+// with only the two slot-deriving methods wrapped.
+type openaiClient struct{ *llm.OpenAI }
+
+func (o openaiClient) WithModel(name string) modelClient {
+	return openaiClient{o.OpenAI.WithModel(name)}
+}
+
+func (o openaiClient) WithThinking(level, key string) modelClient {
+	return openaiClient{o.OpenAI.WithThinking(level, key)}
+}
+
 // newModelClient builds the client one use runs on, from its resolved
 // profile (internal/backend). It is the one seam the startup has for a
 // test (gem-agent ADR-0124 §2.2): the characterization tests replace it
@@ -54,8 +66,15 @@ var newModelClient = func(ctx context.Context, use backend.Use, showThoughts boo
 			return nil, err
 		}
 		return vertexClient{v}, nil
+	case backend.OpenAI:
+		p := use.Profile
+		o, err := llm.NewOpenAI(p.BaseURL, use.Model, p.APIKey, p.Provider, p.Trace, use.Thinking, showThoughts)
+		if err != nil {
+			return nil, err
+		}
+		return openaiClient{o}, nil
 	default:
-		return nil, fmt.Errorf("profile %q is kind=%s, which this build cannot reach yet (development plan, Phase 2 step 4)", use.Profile.Name, use.Profile.Kind)
+		return nil, fmt.Errorf("profile %q has kind %q, which no client reaches", use.Profile.Name, use.Profile.Kind)
 	}
 }
 

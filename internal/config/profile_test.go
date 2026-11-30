@@ -119,3 +119,66 @@ func TestCloudLoggingNeedsAVertexMain(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TestReasoningEffortEnvSetsAnOpenAIMain pins design §2.4: lagent's
+// variable sets main's level on a kind=openai main, below --thinking;
+// on a kind=vertex main it is reported, not applied; and a word the level
+// does not take names the variable.
+func TestReasoningEffortEnvSetsAnOpenAIMain(t *testing.T) {
+	clearEnv(t)
+	openai := writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"http://x\"\n[model.main]\nname = \"gemma\"\nthinking = \"low\"\n")
+	t.Setenv("NAGENT_REASONING_EFFORT", "none")
+	cfg, err := Load(openai)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Uses.Main.Thinking != "none" || cfg.Source("model.main.thinking") != FromEnv+":NAGENT_REASONING_EFFORT" {
+		t.Errorf("main thinking = %q from %q", cfg.Uses.Main.Thinking, cfg.Source("model.main.thinking"))
+	}
+	cfg, err = LoadWithOverrides(openai, Overrides{Thinking: "high"})
+	if err != nil || cfg.Uses.Main.Thinking != "high" {
+		t.Errorf("--thinking under the variable: %q, %v", cfg.Uses.Main.Thinking, err)
+	}
+
+	cfg, err = Load(writeProfileCfg(t, vertexBase))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Uses.Main.Thinking != "" || len(cfg.Notes) != 1 || !strings.Contains(cfg.Notes[0], "NAGENT_REASONING_EFFORT is set but not used") {
+		t.Errorf("vertex main: thinking %q notes %q", cfg.Uses.Main.Thinking, cfg.Notes)
+	}
+
+	t.Setenv("NAGENT_REASONING_EFFORT", "max")
+	if _, err := Load(openai); err == nil || !strings.Contains(err.Error(), "NAGENT_REASONING_EFFORT") {
+		t.Errorf("an unknown level: err = %v, want it to name the variable", err)
+	}
+}
+
+// TestOpenAIDefaultsAndChecks pins lagent's [llm] defaults and checks,
+// now per kind=openai profile: LM Studio on localhost:1234 when nothing
+// is written; a provider outside the four, a base_url that is not an
+// absolute http(s) URL, and a plain "openai" provider for main without a
+// written window are startup errors naming the key.
+func TestOpenAIDefaultsAndChecks(t *testing.T) {
+	clearEnv(t)
+	cfg, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\n[model.main]\nname = \"gemma\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := cfg.Uses.Main.Profile; p.Provider != "lmstudio" || p.BaseURL != "http://localhost:1234/v1" {
+		t.Errorf("defaults: %+v", p)
+	}
+	for _, tc := range []struct{ body, want string }{
+		{"[backend.l]\nkind = \"openai\"\nprovider = \"vllm\"\n[model.main]\nname = \"m\"\n", "[backend.l].provider must be lmstudio, mlxserve, ollama, or openai"},
+		{"[backend.l]\nkind = \"openai\"\nbase_url = \"\"\n[model.main]\nname = \"m\"\n", "[backend.l].base_url must be an absolute http(s) URL"},
+		{"[backend.l]\nkind = \"openai\"\nbase_url = \"localhost:1234\"\n[model.main]\nname = \"m\"\n", "[backend.l].base_url must be an absolute http(s) URL"},
+		{"[backend.l]\nkind = \"openai\"\nprovider = \"openai\"\n[model.main]\nname = \"m\"\n", "[model.main].context_window is required"},
+	} {
+		if _, err := Load(writeProfileCfg(t, tc.body)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("config\n%s\nerr = %v, want %q", tc.body, err, tc.want)
+		}
+	}
+	if _, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\nprovider = \"openai\"\n[model.main]\nname = \"m\"\ncontext_window = 8192\n")); err != nil {
+		t.Errorf("provider openai with a window: %v", err)
+	}
+}

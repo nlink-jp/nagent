@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -40,8 +41,24 @@ Answer in the language of the request when evident, else the page's language. At
 // an egress channel: a query or URL is where injected instructions could
 // exfiltrate whatever the model can read. The gem-agent ADR-0008 policy
 // ("web_search" = "never") is the deliberate, per-operator relaxation.
+//
+// A nil searcher or fetcher leaves its tool out: the use it runs on is
+// not on a kind=vertex profile, which alone has search grounding and
+// URL context (design §3.3). The caller says so at startup.
 func registerWebTools(registry *tools.Registry, searcher webSearcher, fetcher urlFetcher, mainModel, fetchModel string, log agent.SessionLog, tally *usageTally) error {
-	if err := registry.Register(&tools.Tool{
+	if searcher != nil {
+		if err := registerWebSearch(registry, searcher, mainModel, log, tally); err != nil {
+			return err
+		}
+	}
+	if fetcher != nil {
+		return registerWebFetch(registry, fetcher, fetchModel, log, tally)
+	}
+	return nil
+}
+
+func registerWebSearch(registry *tools.Registry, searcher webSearcher, mainModel string, log agent.SessionLog, tally *usageTally) error {
+	return registry.Register(&tools.Tool{
 		Name: "web_search",
 		Description: "Search the web (Grounding with Google Search) and return a grounded answer " +
 			"with its sources. Use for current facts, documentation, and anything outside the " +
@@ -87,10 +104,10 @@ func registerWebTools(registry *tools.Registry, searcher webSearcher, fetcher ur
 			}
 			return b.String(), nil
 		},
-	}); err != nil {
-		return err
-	}
+	})
+}
 
+func registerWebFetch(registry *tools.Registry, fetcher urlFetcher, fetchModel string, log agent.SessionLog, tally *usageTally) error {
 	return registry.Register(&tools.Tool{
 		Name: "web_fetch",
 		Description: "Fetch one URL and return an organized digest (key points, exact facts, caveats) " +
@@ -131,4 +148,39 @@ func registerWebTools(registry *tools.Registry, searcher webSearcher, fetcher ur
 				url, fetchModel, status, digest), nil
 		},
 	})
+}
+
+// webClients picks the clients the two web tools run on: web_search on
+// main's, web_fetch on summary's (gem-agent cmd/startup.go:741), each only
+// when that use's profile is kind=vertex — search grounding and URL
+// context are Gemini's (design §3.3). For a tool left out, a note names
+// the use, its profile and what can stand in. A kind=vertex client
+// without the call is a wiring error, not a tool to leave out quietly.
+func webClients(uses backend.Assignment, main, summary modelClient) (webSearcher, urlFetcher, []string, error) {
+	var searcher webSearcher
+	var fetcher urlFetcher
+	var notes []string
+	if uses.Main.Profile.Kind == backend.Vertex {
+		s, ok := main.(webSearcher)
+		if !ok {
+			return nil, nil, nil, fmt.Errorf("main's kind=vertex client has no web search")
+		}
+		searcher = s
+	} else {
+		notes = append(notes, webLeftOutNote("web_search", "main", uses.Main.Profile, "brave-search"))
+	}
+	if uses.Summary.Profile.Kind == backend.Vertex {
+		f, ok := summary.(urlFetcher)
+		if !ok {
+			return nil, nil, nil, fmt.Errorf("summary's kind=vertex client has no URL fetch")
+		}
+		fetcher = f
+	} else {
+		notes = append(notes, webLeftOutNote("web_fetch", "summary", uses.Summary.Profile, "web-fetch"))
+	}
+	return searcher, fetcher, notes, nil
+}
+
+func webLeftOutNote(tool, use string, p backend.Profile, mcp string) string {
+	return fmt.Sprintf("%s is not registered: it runs on %s's profile %q, which is kind=%s, and only a kind=vertex profile has it. An MCP server (%s) can stand in", tool, use, p.Name, p.Kind, mcp)
 }

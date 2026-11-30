@@ -150,6 +150,9 @@ type Messages struct {
 	StatusShellFmt     string // %s = command (clipped)
 	// HeartbeatFmt: elapsed, chunk count, seconds since last chunk.
 	HeartbeatFmt string
+	// StallFmt: seconds with no data on a kind=openai session — the
+	// connection may be dead (from lagent 8c9ad65; design §3.3).
+	StallFmt string
 	// RetryFmt: attempt, max, cause token (429/503/error), wait seconds.
 	RetryFmt string
 	// ThoughtPrefix marks a live thought-summary line.
@@ -303,9 +306,14 @@ type Messages struct {
 	// and then not run, because its arguments did not parse; without
 	// this line the operator watched the model retry with nothing said
 	// (lagent 20d4bae, design §3.2).
-	ArgsRefusedFmt   string
-	HistoryCleared   string
-	NothingToCompact string
+	ArgsRefusedFmt string
+	// ContextWindowUnknownFmt: a kind=openai server did not answer the
+	// context-length lookup; %s = the error. Nothing is assumed for a
+	// local model (design B-cmd-22): the gauge and automatic compaction
+	// stay off until the key it names is set (from lagent 8c9ad65).
+	ContextWindowUnknownFmt string
+	HistoryCleared          string
+	NothingToCompact        string
 	// CompactedFmt reports a /compact: messages summarised, kept.
 	CompactedFmt string
 
@@ -495,6 +503,7 @@ var en = Messages{
 	StatusRunningFmt:        "running %s",
 	StatusShellFmt:          "shell: %s",
 	HeartbeatFmt:            "%s · %d chunks · last %ds",
+	StallFmt:                "no data for %ds — the stream may be stalled",
 	RetryFmt:                "retry %d/%d (%s) — waiting %ds",
 	ThoughtPrefix:           "✦ ",
 	InterruptStuckWarn:      "⚠ tool ignores cancel — one more Ctrl+C quits nagent (the session is saved)",
@@ -570,32 +579,33 @@ keys:
   typing during a turn queues the text (! and / cannot be queued)
   approval dialog: arrows/Tab select · Enter confirm · y/n/N/a/p direct (N = deny with a reason)
 `,
-	AutoOn:                 "auto-approve: ON — safe changes run unattended; risky ones still ask\n",
-	AutoOff:                "auto-approve: OFF — every change asks\n",
-	AutoUsage:              "usage: /auto on|off (no argument toggles)\n",
-	ThinkingNowFmt:         "thinking level: %s (%s)\n",
-	ThinkingNowDefault:     "thinking level: default (the model's own)\n",
-	ThinkingSetFmt:         "thinking level: %s — from the next request, this session only\n",
-	ThinkingUsage:          "usage: /thinking minimal|low|medium|high|xhigh|default (no argument shows the level; default is the model's own)\n",
-	CeilingLiftTitle:       "Lift read-only?",
-	CeilingLiftConsequence: "Yes lifts read-only for the rest of this session.",
-	CeilingLiftHint:        "←→/Tab to choose · Enter to answer · y/n/N · Esc refuses",
-	CeilingShellFmt:        "this session is capped at the %s lane, and the command declared %s",
-	CeilingUnboundedReason: "read-only is on, and this tool runs on another server the ceiling cannot bound — so no standing answer applies to it, and none is created here",
-	CeilingStateFmt:        "this session is capped at the %s lane, and this tool changes state outside it",
-	CeilingMemoryFmt:       "this session is capped at the %s lane, and a memory write changes what every later session trusts",
-	ReadOnlyOn:             "read-only mode: ON — nothing outside the session scratch changes; /readonly off lifts it\n",
-	ReadOnlyOnUnconfined:   "read-only mode: ON — but the sandbox is off, so a shell command declaring the read lane is bounded by nothing; /readonly off lifts the rest\n",
-	ReadOnlyOff:            "read-only mode: OFF\n",
-	ReadOnlyAuto:           "auto read-only: ON — it turns read-only on by itself when you ask for a read-only session\n",
-	ReadOnlyUsage:          "usage: /readonly on|off (the ceiling) · /readonly auto on|off (the watcher) · no argument shows both\n",
-	ReadOnlyAutoOnFmt:      "You asked for %q, so this session is now read-only. /readonly off lifts it",
-	ReadOnlyAutoOnPlain:    "This reads as a read-only session, so it is now read-only. /readonly off lifts it",
-	CeilingRefusedAgainFmt: "%s refused: read-only is still on. You declined to lift it this turn, so this one was not asked",
-	ArgsRefusedFmt:         "%s was not run: the model's arguments were not a JSON object. The model was told why",
-	HistoryCleared:         "history cleared — the next message starts a fresh conversation\n",
-	NothingToCompact:       "nothing to compact yet — the conversation is still short",
-	CompactedFmt:           "compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
+	AutoOn:                  "auto-approve: ON — safe changes run unattended; risky ones still ask\n",
+	AutoOff:                 "auto-approve: OFF — every change asks\n",
+	AutoUsage:               "usage: /auto on|off (no argument toggles)\n",
+	ThinkingNowFmt:          "thinking level: %s (%s)\n",
+	ThinkingNowDefault:      "thinking level: default (the model's own)\n",
+	ThinkingSetFmt:          "thinking level: %s — from the next request, this session only\n",
+	ThinkingUsage:           "usage: /thinking minimal|low|medium|high|xhigh|default (no argument shows the level; default is the model's own)\n",
+	CeilingLiftTitle:        "Lift read-only?",
+	CeilingLiftConsequence:  "Yes lifts read-only for the rest of this session.",
+	CeilingLiftHint:         "←→/Tab to choose · Enter to answer · y/n/N · Esc refuses",
+	CeilingShellFmt:         "this session is capped at the %s lane, and the command declared %s",
+	CeilingUnboundedReason:  "read-only is on, and this tool runs on another server the ceiling cannot bound — so no standing answer applies to it, and none is created here",
+	CeilingStateFmt:         "this session is capped at the %s lane, and this tool changes state outside it",
+	CeilingMemoryFmt:        "this session is capped at the %s lane, and a memory write changes what every later session trusts",
+	ReadOnlyOn:              "read-only mode: ON — nothing outside the session scratch changes; /readonly off lifts it\n",
+	ReadOnlyOnUnconfined:    "read-only mode: ON — but the sandbox is off, so a shell command declaring the read lane is bounded by nothing; /readonly off lifts the rest\n",
+	ReadOnlyOff:             "read-only mode: OFF\n",
+	ReadOnlyAuto:            "auto read-only: ON — it turns read-only on by itself when you ask for a read-only session\n",
+	ReadOnlyUsage:           "usage: /readonly on|off (the ceiling) · /readonly auto on|off (the watcher) · no argument shows both\n",
+	ReadOnlyAutoOnFmt:       "You asked for %q, so this session is now read-only. /readonly off lifts it",
+	ReadOnlyAutoOnPlain:     "This reads as a read-only session, so it is now read-only. /readonly off lifts it",
+	CeilingRefusedAgainFmt:  "%s refused: read-only is still on. You declined to lift it this turn, so this one was not asked",
+	ArgsRefusedFmt:          "%s was not run: the model's arguments were not a JSON object. The model was told why",
+	ContextWindowUnknownFmt: "context window unknown (%v) — set context_window in [model.main] to show the gauge and compact automatically",
+	HistoryCleared:          "history cleared — the next message starts a fresh conversation\n",
+	NothingToCompact:        "nothing to compact yet — the conversation is still short",
+	CompactedFmt:            "compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
 
 	AutoCompactedFmt:       "context reached %d%% of the window — compacted %d earlier messages into a summary; %d kept verbatim. Detail from the summarised part is now second-hand",
 	CompactNothingFmt:      "context is at %d%% of the window and nothing can be summarised yet — /clear starts a fresh conversation",
@@ -724,6 +734,7 @@ var ja = Messages{
 	StatusRunningFmt:        "実行中 %s",
 	StatusShellFmt:          "shell: %s",
 	HeartbeatFmt:            "%s · %d チャンク · 最終 %d 秒前",
+	StallFmt:                "%d 秒間データなし — 接続が失速している可能性",
 	RetryFmt:                "リトライ %d/%d (%s) — %d 秒待機",
 	ThoughtPrefix:           "✦ ",
 	InterruptStuckWarn:      "⚠ ツールがキャンセルに応答しません — もう一度 Ctrl+C で nagent を終了します（セッションは保存済み）",
@@ -799,32 +810,33 @@ var ja = Messages{
   実行中の入力は次メッセージとして予約（! と / は予約不可）
   承認ダイアログ: ←→/Tab 選択 · Enter 決定 · y/n/N/a/p 直接（N = 理由を添えて拒否）
 `,
-	AutoOn:                 "auto-approve: ON — 安全な変更は無人で実行します。危険なものは引き続き確認します\n",
-	AutoOff:                "auto-approve: OFF — すべての変更で確認します\n",
-	AutoUsage:              "使い方: /auto on|off（引数なしで切り替え）\n",
-	ThinkingNowFmt:         "思考レベル: %s（%s）\n",
-	ThinkingNowDefault:     "思考レベル: default（モデルの既定値）\n",
-	ThinkingSetFmt:         "思考レベル: %s — 次のリクエストから適用（このセッションのみ）\n",
-	ThinkingUsage:          "使い方: /thinking minimal|low|medium|high|xhigh|default（引数なしでレベルを表示。default はモデルの既定値）\n",
-	CeilingLiftTitle:       "read-only を解除しますか",
-	CeilingLiftConsequence: "「はい」はこのセッションの残りで read-only を解除します",
-	CeilingLiftHint:        "←→/Tab 選択 · Enter 決定 · y/n/N 直接指定 · Esc 拒否",
-	CeilingShellFmt:        "このセッションは %s レーンに抑えられていますが、このコマンドは %s を宣言しています",
-	CeilingUnboundedReason: "read-only が ON ですが、このツールは上限が縛れない別サーバーで動きます。そのため継続的な許可は効かず、ここでの回答も残りません",
-	CeilingStateFmt:        "このセッションは %s レーンに抑えられていますが、このツールはスクラッチの外の状態を変更します",
-	CeilingMemoryFmt:       "このセッションは %s レーンに抑えられていますが、メモリ書込は後続の全セッションが信頼するものを変えます",
-	ReadOnlyOn:             "読み取り専用モード: ON — スクラッチの外は変更しません。解除は /readonly off\n",
-	ReadOnlyOnUnconfined:   "読み取り専用モード: ON — ただし sandbox が off のため、read レーンを宣言したシェルコマンドは何にも縛られません。残りの解除は /readonly off\n",
-	ReadOnlyOff:            "読み取り専用モード: OFF\n",
-	ReadOnlyAuto:           "自動切り替え: ON — 読み取り専用の依頼を打つと自動で ON になります\n",
-	ReadOnlyUsage:          "使い方: /readonly on|off（上限）・/readonly auto on|off（自動切り替え）・引数なしで両方表示\n",
-	ReadOnlyAutoOnFmt:      "%q という依頼のため、読み取り専用モードに切り替えました。解除は /readonly off",
-	ReadOnlyAutoOnPlain:    "読み取り専用の依頼と判断し、読み取り専用モードに切り替えました。解除は /readonly off",
-	CeilingRefusedAgainFmt: "%s を拒否: 読み取り専用モードのままです。このターンで解除しないと答えたため、確認は出していません",
-	ArgsRefusedFmt:         "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
-	HistoryCleared:         "履歴をクリアしました — 次のメッセージから新しい会話が始まります\n",
-	NothingToCompact:       "まだ /compact の対象がありません — 会話がまだ短いためです",
-	CompactedFmt:           "古いメッセージ %d 件を要約に畳みました; %d 件はそのまま保持。要約された部分の詳細は伝聞になります",
+	AutoOn:                  "auto-approve: ON — 安全な変更は無人で実行します。危険なものは引き続き確認します\n",
+	AutoOff:                 "auto-approve: OFF — すべての変更で確認します\n",
+	AutoUsage:               "使い方: /auto on|off（引数なしで切り替え）\n",
+	ThinkingNowFmt:          "思考レベル: %s（%s）\n",
+	ThinkingNowDefault:      "思考レベル: default（モデルの既定値）\n",
+	ThinkingSetFmt:          "思考レベル: %s — 次のリクエストから適用（このセッションのみ）\n",
+	ThinkingUsage:           "使い方: /thinking minimal|low|medium|high|xhigh|default（引数なしでレベルを表示。default はモデルの既定値）\n",
+	CeilingLiftTitle:        "read-only を解除しますか",
+	CeilingLiftConsequence:  "「はい」はこのセッションの残りで read-only を解除します",
+	CeilingLiftHint:         "←→/Tab 選択 · Enter 決定 · y/n/N 直接指定 · Esc 拒否",
+	CeilingShellFmt:         "このセッションは %s レーンに抑えられていますが、このコマンドは %s を宣言しています",
+	CeilingUnboundedReason:  "read-only が ON ですが、このツールは上限が縛れない別サーバーで動きます。そのため継続的な許可は効かず、ここでの回答も残りません",
+	CeilingStateFmt:         "このセッションは %s レーンに抑えられていますが、このツールはスクラッチの外の状態を変更します",
+	CeilingMemoryFmt:        "このセッションは %s レーンに抑えられていますが、メモリ書込は後続の全セッションが信頼するものを変えます",
+	ReadOnlyOn:              "読み取り専用モード: ON — スクラッチの外は変更しません。解除は /readonly off\n",
+	ReadOnlyOnUnconfined:    "読み取り専用モード: ON — ただし sandbox が off のため、read レーンを宣言したシェルコマンドは何にも縛られません。残りの解除は /readonly off\n",
+	ReadOnlyOff:             "読み取り専用モード: OFF\n",
+	ReadOnlyAuto:            "自動切り替え: ON — 読み取り専用の依頼を打つと自動で ON になります\n",
+	ReadOnlyUsage:           "使い方: /readonly on|off（上限）・/readonly auto on|off（自動切り替え）・引数なしで両方表示\n",
+	ReadOnlyAutoOnFmt:       "%q という依頼のため、読み取り専用モードに切り替えました。解除は /readonly off",
+	ReadOnlyAutoOnPlain:     "読み取り専用の依頼と判断し、読み取り専用モードに切り替えました。解除は /readonly off",
+	CeilingRefusedAgainFmt:  "%s を拒否: 読み取り専用モードのままです。このターンで解除しないと答えたため、確認は出していません",
+	ArgsRefusedFmt:          "%s は実行していません: モデルの引数が JSON オブジェクトではありませんでした。理由はモデルに伝えています",
+	ContextWindowUnknownFmt: "コンテキスト窓が不明（%v）— [model.main] に context_window を設定すると、ゲージが出て自動の要約も働きます",
+	HistoryCleared:          "履歴をクリアしました — 次のメッセージから新しい会話が始まります\n",
+	NothingToCompact:        "まだ /compact の対象がありません — 会話がまだ短いためです",
+	CompactedFmt:            "古いメッセージ %d 件を要約に畳みました; %d 件はそのまま保持。要約された部分の詳細は伝聞になります",
 
 	AutoCompactedFmt:       "コンテキストがウィンドウの %d%% に達しました。古いメッセージ %d 件を要約にまとめ、%d 件はそのまま保持しています。要約された部分の詳細は伝聞になります",
 	CompactNothingFmt:      "コンテキストはウィンドウの %d%% ですが、まだ要約できるものがありません — /clear で新しい会話を始められます",

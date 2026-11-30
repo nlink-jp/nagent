@@ -3,12 +3,14 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/hooks"
 	"github.com/nlink-jp/nagent/internal/mcp"
@@ -164,7 +166,7 @@ func (sess *liveSession) reportPersistent(reason string, out io.Writer, log func
 }
 
 func (sess *liveSession) composeSystem() string {
-	return buildSystemPrompt(sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...) + skills.PromptSection(sess.skillsList) + sess.memorySection + mcpOnRequestSection(sess.adv.PromptLines())
+	return systemPromptOn(sess.cfg.Uses.Main.Profile.Kind, sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...) + skills.PromptSection(sess.skillsList) + sess.memorySection + mcpOnRequestSection(sess.adv.PromptLines())
 }
 
 // syncAdvertised follows an inventory change (a reconnect, from
@@ -343,14 +345,28 @@ func (sess *liveSession) reloadSkills() string {
 // every mode, one-shot included: a long one-shot tool loop fills the
 // window exactly like an interactive one, and with no window known
 // compaction silently never fires (measured).
+//
+// What an unanswered lookup leaves is the profile's (design B-cmd-22):
+// Vertex assumes Gemini's window, marked as assumed; an OpenAI-compatible
+// server's model can be any size, so nothing is assumed — the window
+// stays unknown, compaction stays off, and the operator is told the key
+// that settles it (lagent's behaviour).
 func (sess *liveSession) resolveWindow() {
 	tokens, assumed := sess.cfg.Uses.Main.ContextWindow, false
 	if tokens <= 0 {
 		mctx, cancel := context.WithTimeout(sess.ctx, 15*time.Second)
 		defer cancel()
-		if w, err := sess.backend.ContextWindow(mctx); err == nil && w > 0 {
+		w, err := sess.backend.ContextWindow(mctx)
+		switch {
+		case err == nil && w > 0:
 			tokens = w
-		} else {
+		case sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI:
+			if err == nil {
+				err = errors.New("the server reported none")
+			}
+			sess.surf.notice(fmt.Sprintf(sess.msgs.ContextWindowUnknownFmt, err))
+			tokens = 0
+		default:
 			// Vertex publisher metadata omits inputTokenLimit
 			// (measured 2026-08: Models.Get succeeds with 0). The
 			// Gemini 2.5/3 family is uniformly 1M input tokens, so

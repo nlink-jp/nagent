@@ -20,8 +20,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/nlink-jp/nagent/internal/backend"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,6 +33,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/statedir"
 )
@@ -69,9 +71,23 @@ func runCharacterizeChild() int {
 		return 2
 	}
 	rec := &scriptRecorder{path: os.Getenv(charRecordEnv)}
-	newModelClient = func(_ context.Context, use backend.Use, _ bool) (modelClient, error) {
+	// kind=vertex: the scripted client in place of Vertex. kind=openai:
+	// the production client, aimed at a server in this process that plays
+	// the same script in the OpenAI-compatible wire shape (design §7.2) —
+	// so the session runs through internal/llm/openai.go as it would
+	// against LM Studio.
+	production := newModelClient
+	var wire *httptest.Server
+	newModelClient = func(ctx context.Context, use backend.Use, show bool) (modelClient, error) {
 		if os.Getenv(charFailEnv) != "" {
 			return nil, errors.New("the scripted model refuses to start")
+		}
+		if use.Profile.Kind == backend.OpenAI {
+			if wire == nil {
+				wire = httptest.NewServer(scriptedWire(script, rec))
+			}
+			use.Profile.BaseURL = wire.URL + "/v1"
+			return production(ctx, use, show)
 		}
 		return &scriptedModel{script: script, rec: rec, model: use.Model}, nil
 	}
@@ -150,7 +166,7 @@ type recordedCall struct {
 	Messages []llm.Message `json:"messages"`
 }
 
-func (r *scriptRecorder) add(c recordedCall) {
+func (r *scriptRecorder) add(c any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	line, err := json.Marshal(c)
@@ -218,6 +234,63 @@ func (m *scriptedModel) SetRetryRecorder(func(llm.RetryEvent)) {}
 // so the session takes its documented estimate.
 func (m *scriptedModel) ContextWindow(context.Context) (int, error) { return 0, nil }
 
+// wireCall is what a kind=openai request carried, as the server read it.
+type wireCall struct {
+	Model           string          `json:"model"`
+	ReasoningEffort string          `json:"reasoning_effort,omitempty"`
+	Messages        json.RawMessage `json:"messages"`
+	Tools           json.RawMessage `json:"tools,omitempty"`
+}
+
+// scriptedWire plays the script as an OpenAI-compatible server would:
+// each chat request is recorded and answered with the next turn as SSE
+// deltas — text, or one tool call with its arguments in two pieces — a
+// finish reason and a usage chunk. The model lookup answers as LM Studio
+// does, so the session knows its window.
+func scriptedWire(s *script, rec *scriptRecorder) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v0/models/") {
+			_ = json.NewEncoder(w).Encode(map[string]int{"loaded_context_length": 32768})
+			return
+		}
+		var call wireCall
+		if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		rec.add(call)
+		t := s.next()
+		u := t.Usage
+		if u == 0 {
+			u = 100
+		}
+		chunk := func(v any) {
+			b, _ := json.Marshal(v)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		delta := func(d map[string]any, finish any) map[string]any {
+			return map[string]any{"choices": []any{map[string]any{"index": 0, "delta": d, "finish_reason": finish}}}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		finish := "stop"
+		if t.Text != "" {
+			chunk(delta(map[string]any{"role": "assistant", "content": t.Text}, nil))
+		}
+		if t.Tool != "" {
+			finish = "tool_calls"
+			args, _ := json.Marshal(t.Args)
+			half := len(args) / 2
+			chunk(delta(map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "call-1", "type": "function",
+				"function": map[string]any{"name": t.Tool, "arguments": string(args[:half])}}}}, nil))
+			chunk(delta(map[string]any{"tool_calls": []any{map[string]any{"index": 0,
+				"function": map[string]any{"arguments": string(args[half:])}}}}, nil))
+		}
+		chunk(delta(map[string]any{}, finish))
+		chunk(map[string]any{"choices": []any{}, "usage": map[string]int{"prompt_tokens": u, "completion_tokens": 10, "total_tokens": u + 10}})
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+}
+
 // charEnv is a fresh machine for the child: its own HOME and state root,
 // and nothing inherited from a nagent this test may itself run under.
 type charEnv struct {
@@ -225,6 +298,21 @@ type charEnv struct {
 }
 
 func newCharEnv(t *testing.T) charEnv { return newCharEnvWith(t, "") }
+
+// The profile a characterization runs main on.
+const (
+	vertexCharProfile = `[backend.gemini]
+kind = "vertex"
+project = "characterize-project"
+location = "global"
+`
+	// The base URL is replaced in the child by its own server's.
+	openaiCharProfile = `[backend.local]
+kind = "openai"
+provider = "lmstudio"
+base_url = "http://127.0.0.1:9/v1"
+`
+)
 
 // expandExtra fills the temporary root into extra config.
 func expandExtra(extra, root string) string {
@@ -234,6 +322,12 @@ func expandExtra(extra, root string) string {
 // newCharEnvWith adds extra to the config file; "%[1]s" in it is the
 // temporary root.
 func newCharEnvWith(t *testing.T, extra string) charEnv {
+	t.Helper()
+	return newCharEnvOn(t, vertexCharProfile, extra)
+}
+
+// newCharEnvOn is newCharEnvWith with main on the given profile.
+func newCharEnvOn(t *testing.T, profile, extra string) charEnv {
 	t.Helper()
 	// EvalSymlinks: /var is a link to /private/var on macOS, and the
 	// session resolves its project directory.
@@ -252,11 +346,7 @@ func newCharEnvWith(t *testing.T, extra string) charEnv {
 		filepath.Join(e.project, "notes.txt"):                             "first line\nsecond line\n",
 		filepath.Join(e.project, ".mcp.json"):                             "{\"mcpServers\": {}}\n",
 		filepath.Join(e.project, ".claude", "skills", "demo", "SKILL.md"): "---\nname: demo\ndescription: A demonstration skill.\n---\n\nSay hello.\n",
-		e.config: fmt.Sprintf(`[backend.gemini]
-kind = "vertex"
-project = "characterize-project"
-location = "global"
-
+		e.config: profile + fmt.Sprintf(`
 [model.main]
 name = "scripted-main"
 
@@ -658,6 +748,33 @@ command = "cat >> %[1]s/session_end.jsonl; echo >> %[1]s/session_end.jsonl"
 	r := runCharacterize(t, e, turns, stdin, "--no-sandbox")
 	ended, _ := os.ReadFile(filepath.Join(e.root, "session_end.jsonl"))
 	checkCharacterization(t, "clear", r.render(e)+normalize(e, "=== session_end hook payloads\n"+string(ended)))
+}
+
+// The one-shot and the plain REPL with main on a kind=openai profile
+// (development plan, Phase 2 step 4): the same scripts, through the
+// production OpenAI-compatible client and the wire, so what differs from
+// oneshot.txt and plain.txt is what the kind changes — the banner's uses
+// line, the identity line of the prompt, the web tools left out and the
+// note that says so, the request shape — and nothing else.
+func TestCharacterizeOneShotOpenAI(t *testing.T) {
+	e := newCharEnvOn(t, openaiCharProfile, "")
+	turns := []scriptTurn{
+		{Tool: "read_file", Args: map[string]any{"path": "notes.txt", "purpose": "read the notes"}},
+		{Text: "The notes have two lines."},
+	}
+	r := runCharacterize(t, e, turns, nil, "--no-sandbox", "-p", "What do the notes say?")
+	checkCharacterization(t, "oneshot-openai", r.render(e))
+}
+
+func TestCharacterizePlainREPLOpenAI(t *testing.T) {
+	e := newCharEnvOn(t, openaiCharProfile, "")
+	turns := []scriptTurn{
+		{Text: "Hello."},
+		{Text: "Hello again."},
+	}
+	stdin := []string{"hi", "/usage", "/clear", "hi again"}
+	r := runCharacterize(t, e, turns, stdin, "--no-sandbox")
+	checkCharacterization(t, "plain-openai", r.render(e))
 }
 
 // A start that fails undoes what it set up and nothing else (gem-agent ADR-0124

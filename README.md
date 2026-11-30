@@ -4,6 +4,14 @@ An agent runtime for macOS that works with Vertex AI Gemini and with local LLMs 
 
 The design is in [docs/en/INDEX.md](docs/en/INDEX.md).
 
+## Backends
+
+A `[backend.<name>]` profile in `~/.config/nagent/config.toml` names a server: `kind = "vertex"` for Vertex AI Gemini, `kind = "openai"` for an OpenAI-compatible server (LM Studio, mlx-serve, Ollama). Each use — `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]` — runs on one; see [the manual, 15.2–15.3](docs/en/manual.md#152-backendname--where-to-connect) and the [configuration reference](docs/en/reference/configuration.md#openai-compatible-profiles).
+
+On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP servers can stand in), a PDF, audio or video cannot be given to the model, and a context window the server does not report is left unknown.
+
+**An API key in the config file is readable from the read lane.** The configuration directory stays readable to sandboxed read-lane commands, so a `[backend.<name>].api_key` written there can be read with `cat`. Pass a secret key with `NAGENT_API_KEY` instead: nagent reads it and never hands it to a child process.
+
 ## Build
 
 ```bash

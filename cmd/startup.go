@@ -744,6 +744,9 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		if err != nil {
 			return models{}, err
 		}
+		if err := checkRiskModel(sess.ctx, rb, uses.Risk); err != nil {
+			return models{}, err
+		}
 		riskBackend = rb
 	}
 	// sideLog forwards to the transcript in use: /clear swaps it
@@ -754,8 +757,17 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		return models{}, err
 	}
 	// Web access (gem-agent ADR-0017): grounded search on the main model, digested
-	// fetch on the lightweight one. Both egress-gated by default.
-	if err := registerWebTools(sess.registry, sess.backend, summaryBackend, uses.Main.Model, summaryModel, sideLog, tally); err != nil {
+	// fetch on the lightweight one. Both egress-gated by default. Each is
+	// registered only when its use runs on a kind=vertex profile (design
+	// §3.3), and startup says which was left out and what stands in.
+	searcher, fetcher, webNotes, err := webClients(uses, sess.backend, summaryBackend)
+	if err != nil {
+		return models{}, err
+	}
+	for _, n := range webNotes {
+		fmt.Fprintf(sess.stderr, "note: %s\n", n)
+	}
+	if err := registerWebTools(sess.registry, searcher, fetcher, uses.Main.Model, summaryModel, sideLog, tally); err != nil {
 		return models{}, err
 	}
 	// --- on-request MCP (gem-agent ADR-0083): the two loading tools, and the
@@ -929,6 +941,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 	// watches the delegation happen instead of a silent pause.
 	if err := registerAgenticSearch(sess.registry, agenticSearchOptions{
 		backend:     sess.backend,
+		imagesOnly:  sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
 		modelName:   sess.cfg.Uses.Main.Model,
 		riskBackend: md.riskBackend,
 		riskModel:   md.riskModel,
@@ -1009,6 +1022,8 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		// this session's usage records.
 		Model:   sess.cfg.Uses.Main.Model,
 		Backend: sess.backend,
+		// A kind=openai model takes text and images only (design J-tools-2).
+		ImagesOnly: sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
 		// The model tier's slot (gem-agent ADR-0082); nil rides Backend.
 		RiskBackend: md.riskBackend,
 		RiskModel:   md.riskModel,

@@ -168,6 +168,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		// ioctl there, never from a query (gem-agent ADR-0092 §4).
 		CellSize:      func() (termimg.Cell, bool) { return termimg.CellSize(int(os.Stdout.Fd())) },
 		ModelName:     sess.cfg.Uses.Main.Model,
+		StallWarning:  sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
 		ProjectDir:    abbreviateHome(sess.projectDir),
 		Banner:        bannerLines,
 		InitialInput:  rs.initialInput,

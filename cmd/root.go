@@ -70,8 +70,9 @@ func Execute(version string) {
 
 var rootCmd = &cobra.Command{
 	Use:   "nagent [first message]",
-	Short: "Minimal, sandboxed CLI agent runtime backed by Vertex AI Gemini",
-	Long: `nagent is a sandboxed CLI agent backed by Vertex AI Gemini: file
+	Short: "Minimal, sandboxed CLI agent runtime on Vertex AI Gemini or an OpenAI-compatible server",
+	Long: `nagent is a sandboxed CLI agent backed by Vertex AI Gemini or by a
+model on an OpenAI-compatible server (LM Studio, mlx-serve, Ollama): file
 read/write, sandboxed shell commands and MCP servers, with mutating calls
 asking for your approval. It reads a project's AGENTS.md / CLAUDE.md,
 Claude Code-format .mcp.json and skills as they are — no nagent-specific

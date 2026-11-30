@@ -70,7 +70,7 @@ internal/config/   strict-decode TOML + env/flag precedence
 internal/backend/  backend profiles and their assignment to the four uses (main, risk,
                    summary, librarian) — pure; gem-agent's slot rule plus the backend
                    axis (design §2.2)
-internal/llm/      Backend interface + Vertex AI impl (thought signatures, backoff)
+internal/llm/      Backend interface + Vertex AI impl (thought signatures, backoff) + OpenAI-compatible impl (openai.go, from lagent 8c9ad65: SSE, argument deltas, ArgsError, trace)
 internal/agent/    tool-calling loop, approval dispatch, nonce wrapping, history,
                    compaction (compact.go, gem-agent ADR-0006)
 internal/tools/    built-in tools, path confinement, lane-aware exec injection, Register
@@ -216,6 +216,24 @@ a new hook) is an architecture change and takes the same rows as a
   in deliberately and recorded, one row each, in
   `docs/work/upstream-fixes.ja.md` (`git log 97eb24f..` in gem-agent,
   `git log 8c9ad65..` in lagent). A row says the nagent commit or why not.
+- **What a kind=openai main cannot do is decided by kind, at one place
+  each** (design §3.3, J-tools-2): `webClients` (cmd/web.go) leaves
+  `web_search`/`web_fetch` out unless their use is on kind=vertex;
+  `agent.Options.ImagesOnly` refuses a PDF from `read_document` and a
+  PDF/audio/video `@` reference; `systemPromptOn` changes only the
+  identity line; `tui.Options.StallWarning` turns lagent's 90-second
+  warning on; `resolveWindow` assumes no window. A new kind-dependent
+  behaviour gets its own switch at its own place, not a test of the
+  client's type.
+- **The OpenAI-compatible client shares the Vertex client's retry
+  constants and `retryBackoff`** (vertex.go): the values were the same,
+  and TestTheOnlyBackoffIsRetryBackoff allows one constructor. Its own
+  names are prefixed (`openaiTransient`, `openaiRetryCause`) because the
+  package holds both.
+- **Response endings are judged in both vocabularies** by
+  `llm.Response.EndedEarly`: Gemini ends normally on `STOP`, an
+  OpenAI-compatible server on `stop` or `tool_calls`. Testing
+  `FinishReason != "STOP"` reported every kind=openai turn as cut off.
 - **A refusal the runtime makes itself before Run returns `floorRefused`**,
   never `floorRan` (gem-agent 34c7b8f): `ran` feeds the remote-fault ledger
   and the attach branches, and a refusal reported as a run cleared a remote

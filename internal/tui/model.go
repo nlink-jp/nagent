@@ -192,6 +192,12 @@ type Options struct {
 	// ModelName and ProjectDir feed the persistent footer.
 	ModelName  string
 	ProjectDir string
+	// StallWarning turns on the warning after stallSeconds of silence
+	// (design §3.3, J-tui-1): set when main runs on a kind=openai
+	// profile, whose transport does not name a dead connection the way
+	// the Vertex transport does (gem-agent ADR-0100). Off, silence is
+	// shown as elapsed time only, as gem-agent shows it.
+	StallWarning bool
 	// Banner lines are printed by the TUI itself right after the
 	// startup screen clear — they must go through the line counter or
 	// the bottom pinning (gem-agent ADR-0003) would drift from frame one.
@@ -404,6 +410,7 @@ type Model struct {
 	// Footer state.
 	modelName     string
 	projectDir    string
+	stallWarning  bool
 	ctxTokens     int // last round's prompt+output ≈ current context size
 	usedTokens    int // cumulative prompt+output across the session
 	promptTokens  int // last round's prompt alone (cache-share denominator)
@@ -466,6 +473,7 @@ func New(opts Options) Model {
 		banner:          inertLines(opts.Banner),
 		initialInput:    opts.InitialInput,
 		modelName:       inertLine(opts.ModelName),
+		stallWarning:    opts.StallWarning,
 		projectDir:      inertLine(opts.ProjectDir),
 	}
 	if m.baseCtx == nil {
@@ -1230,9 +1238,20 @@ func (m Model) heartbeatLine() string {
 		last = m.turnStart
 	}
 	age := int(time.Since(last).Seconds())
+	if m.stallWarning && age >= stallSeconds && !m.toolRunning {
+		return m.st.warn.Render("  " + fmt.Sprintf(m.msgs.StallFmt, age))
+	}
 	return m.st.hint.Render("  " + fmt.Sprintf(m.msgs.HeartbeatFmt,
 		fmtElapsed(time.Since(m.turnStart)), m.chunkCount, age))
 }
+
+// stallSeconds is how long with no data before the heartbeat of a
+// kind=openai session switches to the warning style (from lagent
+// 8c9ad65 internal/tui/model.go:1150, gem-agent ADR-0056's threshold).
+// It was 20s, which accused a working model: while the model composes a
+// large write_file / edit_file argument the wire can carry nothing at
+// all, and a local server reading a long prompt is silent the same way.
+const stallSeconds = 90
 
 // fmtElapsed renders a duration as "42s" / "3m07s".
 func fmtElapsed(d time.Duration) string {

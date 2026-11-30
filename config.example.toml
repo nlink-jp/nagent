@@ -51,6 +51,29 @@ location = "global"
 # unset, media attaches inline up to 15MB. Main's profile's bucket is used.
 #bucket = "your-bucket-name"
 
+# An OpenAI-compatible server: LM Studio, mlx-serve, Ollama, or another
+# (lagent's [llm]). Uncomment to add one; with two profiles,
+# [model.main].backend says which main runs on. On this kind, web_search
+# and web_fetch are not registered, a PDF, audio or video cannot be given
+# to the model, and a context window the server does not report is left
+# unknown (manual 15.2).
+#[backend.local]
+#kind = "openai"
+# Where the context window is asked: lmstudio (default) | mlxserve |
+# ollama | openai. A plain "openai" server has nowhere to ask, so
+# [model.main].context_window is required with it. NAGENT_PROVIDER.
+#provider = "lmstudio"
+# The API root; default http://localhost:1234/v1. NAGENT_BASE_URL.
+#base_url = "http://localhost:1234/v1"
+# Sent as a bearer token; local servers need none. This file stays
+# readable to read-lane shell commands (gem-agent ADR-0076), so give a
+# secret key with NAGENT_API_KEY instead: nagent never passes that
+# variable to a child process.
+#api_key = ""
+# A directory that receives every request and the raw reply, 0600 — the
+# whole conversation as sent. For diagnosing a server. NAGENT_LLM_TRACE.
+#trace = ""
+
 # ---------------------------------------------------------------------
 # Uses (design §2.2). [model.main] is the model you talk to. [model.risk]
 # (the model tier: risk evaluation behind auto mode, the progress review

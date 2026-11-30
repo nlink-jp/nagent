@@ -229,6 +229,22 @@ EOF
 - `[model.main].name` は、使うモデルの ID です。上は例で、Vertex AI のモデル一覧に
   ある Gemini のモデル ID を書きます。
 
+代わりに、この機械の LM Studio（または mlx-serve、Ollama）が動かすモデルで
+使うときは、プロファイルをもう一方の kind にします。`name` には、サーバが
+一覧に載せているモデルの ID を書きます。
+
+```toml
+[backend.local]
+kind     = "openai"
+provider = "lmstudio"                  # lmstudio | mlxserve | ollama | openai
+base_url = "http://localhost:1234/v1"
+
+[model.main]
+name = "<サーバが一覧に載せているモデルの ID>"
+```
+
+このプロファイルで何が違うかは [15.2](#152-backendname--接続先) にあります。
+
 すべての項目に説明を付けたひな形が、リポジトリの
 [config.example.toml](../../config.example.toml) にあります。項目の一覧は
 [15 章](#15-設定リファレンス)です。設定ファイルに知らない項目名があると、
@@ -2442,8 +2458,32 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 | `location` | `global` | モデルを呼ぶ場所（`vertex`）。Gemini 3 系と 4 系は `global`、`us`、`eu` のどれかです。`us-central1` のような 1 つの地域を指定すると、モデルが見つからないエラーになります。データの置き場所に決まりがあるときは `us` か `eu` にします |
 | `safety` | `default` | Vertex AI の内容フィルタの強さ（`vertex`）。`default`、`relaxed`、`off`（[付録 F](#付録-f-困ったとき)） |
 | `bucket` | （なし） | 音声と動画を置く Cloud Storage のバケット名（`vertex`。main のプロファイルのものを使います — [5.4](#54-音声と動画を渡す)） |
+| `provider` | `lmstudio` | OpenAI 互換のサーバの種類（`openai`）。`lmstudio`、`mlxserve`、`ollama`、`openai` のどれかです。決めるのは、文脈の窓をどこに聞くかだけです。ただの `openai` のサーバには聞く先が無いので、`[model.main].context_window` を書く必要があります |
+| `base_url` | `http://localhost:1234/v1` | サーバの API の根元（`openai`）。`/v1` が無ければ補います |
+| `api_key` | （なし） | サーバに bearer トークンとして送ります（`openai`）。ローカルのサーバには要りません。ここに書いたキーは、`read` レーンのコマンド（`cat` など）から読めます。秘密にしたいキーは `NAGENT_API_KEY` で渡してください（[15.11](#1511-環境変数で設定する)） |
+| `trace` | （なし） | 要求と、サーバの生の応答を、ファイルにして書くディレクトリ（`openai`。ディレクトリは 0700、ファイルは 0600）。送った会話がそのまま入ります。サーバが実際に何を返したかを読むためのものです |
 
 もう一方の kind の項目を書くと、起動時のエラーになります。
+
+**`openai` のプロファイルでは。** セッションのすることが、Vertex AI と
+いくつかの点で違います。どれも、起動時か、その場で知らせます。
+
+- `web_search` は main のプロファイルで、`web_fetch` は summary の
+  プロファイルで動き、それぞれ、そのプロファイルが `vertex` のときだけ
+  登録します。登録しなかったときは、起動時にそう言い、代わりになる MCP
+  サーバ（brave-search、web-fetch）を挙げます。
+- PDF、音声、動画はモデルに渡せません。`@` でも `read_document` の PDF
+  でも、理由を付けて断ります。画像と、Office のファイルの文字は、Vertex AI
+  と同じく使えます。
+- `thinking` は、サーバに `reasoning_effort` として、そのままの語で送ります。
+- 文脈の窓はサーバに聞きます。答えが無ければ、何も仮定しません。窓は
+  不明のままで、ゲージと自動の要約は止まり、起動時に
+  `[model.main].context_window` を書くように言います。
+- `[model.risk]` が `mlxserve` のプロファイルにあるとき、サーバが一覧に
+  載せていないモデル名なら、起動を止めます（mlx-serve は、どんな名前にも、
+  読み込んでいるモデルで答えるためです）。
+- データが 90 秒届かないと、状態の行に、ストリームが止まったかもしれない
+  と出します。
 
 ### 15.3 [model.<use>] — モデル
 
@@ -2570,15 +2610,26 @@ UV_CACHE_DIR  = "uv"
 
 ### 15.11 環境変数で設定する
 
-次の 3 つは、環境変数でも設定できます。プロジェクトとモデルの 2 つが
-あれば、設定ファイルが無くても起動できます（場所は、書かなければ `global`
-です）。
+次のものは、環境変数でも設定できます。プロファイルの項目は main の
+プロファイルに効き、そのプロファイルの kind が合うときだけ使います。
+合わないものは、起動時に名前を挙げて知らせ、使いません。プロジェクトと
+モデルの 2 つがあれば、設定ファイルが無くても起動できます（場所は、書か
+なければ `global` です）。
 
 | 設定 | 環境変数 |
 |---|---|
-| `[backend.<name>].project` | `NAGENT_PROJECT`。無ければ `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` | `NAGENT_LOCATION`。無ければ `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].project`（`vertex`） | `NAGENT_PROJECT`。無ければ `GOOGLE_CLOUD_PROJECT` |
+| `[backend.<name>].location`（`vertex`） | `NAGENT_LOCATION`。無ければ `GOOGLE_CLOUD_LOCATION` |
+| `[backend.<name>].provider`（`openai`） | `NAGENT_PROVIDER` |
+| `[backend.<name>].base_url`（`openai`） | `NAGENT_BASE_URL` |
+| `[backend.<name>].api_key`（`openai`） | `NAGENT_API_KEY` |
+| `[backend.<name>].trace`（`openai`） | `NAGENT_LLM_TRACE` |
 | `[model.main].name` | `NAGENT_MODEL` |
+| `[model.main].thinking`（`openai`） | `NAGENT_REASONING_EFFORT` |
+
+秘密にしたいキーは `NAGENT_API_KEY` に置いてください。nagent はこれを
+読みますが、起動するコマンドには渡しません。設定ファイルのほうは、`read`
+レーンのコマンドから読めるままです。
 
 ほかの環境変数は[付録 E](#付録-e-環境変数)にあります。
 
@@ -2993,6 +3044,8 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | `NAGENT_PROJECT`、`GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
 | `NAGENT_LOCATION`、`GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
 | `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROVIDER`、`NAGENT_BASE_URL`、`NAGENT_API_KEY`、`NAGENT_LLM_TRACE` | `[backend.<name>].provider`、`base_url`、`api_key`、`trace`（`openai`） |
+| `NAGENT_REASONING_EFFORT` | `openai` のプロファイルでの `[model.main].thinking` |
 | `NAGENT_STATE_DIR` | 記録と状態の置き場所を変える（試験用） |
 | `NAGENT_MCP_STDERR` | `1` にすると、MCP サーバーのエラー出力をターミナルに出す |
 | `GOOGLE_APPLICATION_CREDENTIALS` | 認証情報のファイル（Google の認証の標準の変数） |
@@ -3014,7 +3067,9 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 
 あなたのシェルの環境変数は、そのまま伝わります。nagent 自身の設定の
 ための変数（`NAGENT_PROJECT`、`NAGENT_LOCATION`、`NAGENT_MODEL`、
-`NAGENT_STATE_DIR`、`NAGENT_MCP_STDERR`）だけは、伝わりません。
+`NAGENT_PROVIDER`、`NAGENT_BASE_URL`、`NAGENT_API_KEY`、`NAGENT_LLM_TRACE`、
+`NAGENT_REASONING_EFFORT`、`NAGENT_STATE_DIR`、`NAGENT_MCP_STDERR`）だけは、
+伝わりません。
 
 ## 付録 F 困ったとき
 

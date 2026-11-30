@@ -148,7 +148,10 @@ connection that has really died ends the turn with an error saying
 so, about 46s after it last delivered anything; send a message to
 continue from there — what you sent and the work done so far are
 kept. There is no other timeout: a slow turn runs until it finishes
-or you press Ctrl+C.
+or you press Ctrl+C. With main on a kind=openai profile, whose transport
+does not name a dead connection this way, the line switches to
+`no data for 95s — the stream may be stalled` after 90 seconds of
+silence while no tool runs (lagent's warning; design §3.3).
 
 Ctrl+C cancels the running turn — and the whole process GROUP of a
 shell command dies with it, so a skill's python (or anything else the

@@ -43,7 +43,8 @@ func TestHeartbeatShowsElapsedAndChunks(t *testing.T) {
 	}
 }
 
-// Silence is never an accusation (gem-agent ADR-0100): the wire is silent while
+// On a kind=vertex session (StallWarning off; stall_test.go has the
+// kind=openai one) silence is never an accusation (gem-agent ADR-0100): the wire is silent while
 // the model composes a function call or the server reads a long
 // context, measured up to 205s on live connections, and a dead one is
 // named by the transport's health check as a turn error. The heartbeat

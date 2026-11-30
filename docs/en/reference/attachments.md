@@ -43,6 +43,11 @@ a tool response, with clean continuation). Word/Excel/PowerPoint
 (.docx/.xlsx/.pptx) are extracted to text locally with the standard
 library: paragraphs, tab-separated sheet rows, numbered slides.
 
+With main on a kind=openai profile the model takes text and images
+only, so `@report.pdf`, audio and video are refused with the reason
+instead of being sent (design J-tools-2); images and the extracted text
+of Office files attach as here.
+
 Two paths per gem-agent ADR-0012's split: `@report.pdf` / `@data.xlsx` when you
 choose the file (absolute and ~ paths allowed — you typed them), the
 `read_document` tool when the model does (project-confined). Legacy

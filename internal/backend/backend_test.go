@@ -235,4 +235,14 @@ func TestRiskOnLocalNote(t *testing.T) {
 			t.Errorf("note %q lacks %q", n, want)
 		}
 	}
+	if strings.Contains(n, `"none"`) {
+		t.Errorf("note %q speaks of a none level the slot does not have", n)
+	}
+	a, err = Resolve(ps, map[Purpose]UseConfig{Main: {Backend: "gemini", Name: "m"}, Risk: {Backend: "local", Name: "gemma", Thinking: "none"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := RiskOnLocalNote(a); !strings.Contains(n, `thinking = "none" too`) {
+		t.Errorf("risk at none: note %q does not say none must change with the backend", n)
+	}
 }

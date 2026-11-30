@@ -198,7 +198,9 @@ extraction) — project-confined like `read_file`, MIME sniffed from
 bytes. `read_document` reads PDFs natively (layout, tables, scans) and
 extracts Word/Excel/PowerPoint text locally with the standard library.
 Operator-side attachment routes for both live in
-[attachments](attachments.md).
+[attachments](attachments.md). With main on a kind=openai profile, which
+takes text and images only, `read_document` refuses a PDF with the
+reason (design J-tools-2); Office files are extracted as everywhere.
 
 ## `shell_exec`
 
@@ -294,6 +296,11 @@ about diagrams — rendering is a view-layer concern, like everything
 else the Markdown renderer does to a reply.
 
 ## Web access: `web_search`, `web_fetch` (gem-agent ADR-0017)
+
+Both are Gemini's (search grounding, URL context): `web_search` is
+registered only when main's profile is kind=vertex, `web_fetch` only
+when summary's is, and startup names each one left out with the MCP
+server that can stand in (design §3.3).
 
 Two egress tools, both **approval-gated by default** — the query or URL
 itself is a channel where injected instructions could exfiltrate what
