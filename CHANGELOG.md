@@ -63,6 +63,9 @@ All notable changes to this project are documented here. The format follows
   to be sent, the first check waits for the window lookup, and an empty
   or blank response is asked again twice (design B-agent-19, -26 to -29,
   -32, -34, B-cmd-30).
+- Under `[mcp].advertise = "on-request"` the server catalog carries the
+  first sentence of what each server says about itself at start (its
+  `instructions`, clipped), from lagent (design B-cmd-06).
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

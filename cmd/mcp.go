@@ -174,6 +174,10 @@ type mcpInventory struct {
 	// also have caught a neighbour named "<server>__*", or missed a
 	// name truncated past it (pre-release review).
 	registered map[string][]string
+	// instructions is what each server said about itself when it was
+	// opened: the first sentence rides its catalog line (design B-cmd-06,
+	// from lagent 8c9ad65 cmd/mcp.go:181).
+	instructions map[string]string
 }
 
 // summaryLines is the /mcp listing, in server order: one line per
@@ -266,6 +270,17 @@ func attachListedMCPServer(listed mcpListing, registry *tools.Registry, stderr i
 	scope := inv.Scopes[name]
 	delete(inv.summary, name)
 	delete(inv.Offered, name)
+	if inv.instructions == nil {
+		inv.instructions = map[string]string{}
+	}
+	// Read after the handshake, which listMCPServer has waited for. A
+	// server's account of itself is operator-configured text of the same
+	// standing as its tool descriptions, which reach the model as they
+	// are; it is clipped to a sentence and a cap, never wrapped.
+	inv.instructions[name] = ""
+	if is, ok := client.(interface{ Instructions() string }); ok {
+		inv.instructions[name] = is.Instructions()
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "warning: MCP server %s unavailable: %v\n", name, err)
 		client.Close()

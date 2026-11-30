@@ -300,3 +300,23 @@ func TestReplayAdvertisedFromTranscript(t *testing.T) {
 		}
 	}
 }
+
+// Design B-cmd-06 (from lagent 8c9ad65): an on-request catalog line
+// carries the first sentence of what the server said about itself,
+// clipped; a server that said nothing keeps the bare line.
+func TestCatalogLinesCarryTheServersFirstSentence(t *testing.T) {
+	inv := advInventory(map[string][]string{"whois-lookup": {"lookup"}, "quiet": {"x"}})
+	inv.instructions = map[string]string{
+		"whois-lookup": "Registration data for a domain, IP or AS number. Call get_usage first.",
+		"quiet":        "",
+	}
+	adv := newMCPAdvertiser(true, nil, nil, nil)
+	adv.setInventory(inv, everything)
+	lines := strings.Join(adv.PromptLines(), "\n")
+	if !strings.Contains(lines, "- whois-lookup (1 tools) — Registration data for a domain, IP or AS number.") || strings.Contains(lines, "get_usage") {
+		t.Errorf("catalog = %q", lines)
+	}
+	if !strings.Contains(lines, "- quiet (1 tools)\n") && !strings.HasSuffix(lines, "- quiet (1 tools)") {
+		t.Errorf("a server with nothing to say: %q", lines)
+	}
+}

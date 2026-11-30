@@ -2192,7 +2192,9 @@ preload   = ["tor-exit-lookup", "asn-lookup"]   # servers shown from the start
 ```
 
 With this setting, it still connects to every server, but all the model is
-shown is each server's name and its number of tools. A tool becomes callable
+shown is each server's name, its number of tools and the first sentence of
+what the server says about itself when it starts (its `instructions`, if
+it publishes any). A tool becomes callable
 by the model after it has been "loaded" in one of the following ways.
 
 | Who | How |

@@ -154,8 +154,14 @@ type Client struct {
 	// startSem holds one start at a time. A channel rather than a mutex,
 	// so a second caller waiting on a start still answers to its own ctx.
 	startSem chan struct{}
-	mu       sync.Mutex // guards cur, starting
+	mu       sync.Mutex // guards cur, starting and instructions
 	cur      *incarnation
+	// instructions is what the server said about itself when it was
+	// opened (the optional `instructions` field), shaped by
+	// shapeInstructions; the catalog the model reads before loading a
+	// server quotes its first sentence (design B-cmd-06, from lagent
+	// 8c9ad65 internal/mcp/client.go:167).
+	instructions string
 	// starting is the kill of a start still being opened, so that Close
 	// reaches a process that is not yet the current incarnation.
 	starting func()
@@ -338,9 +344,35 @@ func (c *Client) ensureStarted(ctx context.Context) (*incarnation, error) {
 		return nil, &startError{Server: c.name, Phase: "open", Err: errors.New("closed while starting")}
 	}
 	c.cur = inc
+	c.instructions = shapeInstructions(cl.Instructions())
 	c.mu.Unlock()
 	go c.watch(inc)
 	return inc, nil
+}
+
+// instructionsCap bounds what a server may say about itself, in runes:
+// a catalog line quotes the first sentence, and a server that publishes
+// a manual is still a server, not a prompt.
+const instructionsCap = 2000
+
+// Instructions returns the text the server published when it was
+// opened, "" when it published none.
+func (c *Client) Instructions() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.instructions
+}
+
+// shapeInstructions trims the server's text and clips it to
+// instructionsCap runes, marking a clip with "…" (lagent ADR-0056 §5).
+// The module reads the text from the initialize result in the legacy
+// era and from server/discover in the modern one.
+func shapeInstructions(text string) string {
+	text = strings.TrimSpace(text)
+	if r := []rune(text); len(r) > instructionsCap {
+		text = string(r[:instructionsCap]) + "…"
+	}
+	return text
 }
 
 // failure turns an error from the module into the one this package has

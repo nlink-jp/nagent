@@ -45,7 +45,10 @@ type mcpAdvertiser struct {
 	withheld      map[string]string // registered name -> the librarian's reason
 	owner         map[string]string
 	present       map[string]bool
-	pending       map[string]*pendingLoad // call id -> staged effect
+	// about is each server's first sentence about itself, from the
+	// inventory (design B-cmd-06).
+	about   map[string]string
+	pending map[string]*pendingLoad // call id -> staged effect
 	// dead remembers the ids of abandoned calls (a bounded ring): a
 	// Run that stages after its call was abandoned finds its id here
 	// and is dropped, instead of leaving an entry nobody reaps.
@@ -180,6 +183,12 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name stri
 	defer a.mu.Unlock()
 	a.owner = map[string]string{}
 	a.present = map[string]bool{}
+	a.about = map[string]string{}
+	for server, text := range inv.instructions {
+		if first := firstSentence(text); first != "" {
+			a.about[server] = clipRunes(first, catalogSentenceCap)
+		}
+	}
 	for server, names := range inv.registered {
 		has := false
 		for _, n := range names {
@@ -482,7 +491,14 @@ func (a *mcpAdvertiser) PromptLines() []string {
 	}
 	var out []string
 	for _, s := range a.servers() {
-		out = append(out, fmt.Sprintf("- %s (%d tools)", s, len(a.serverTools(s))))
+		line := fmt.Sprintf("- %s (%d tools)", s, len(a.serverTools(s)))
+		// What the server said about itself, its first sentence (design
+		// B-cmd-06, from lagent 8c9ad65 cmd/mcp.go:232): the name alone
+		// often does not say what a server is for.
+		if about := a.about[s]; about != "" {
+			line += " — " + about
+		}
+		out = append(out, line)
 	}
 	return out
 }
