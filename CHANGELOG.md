@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `nagent import --help` lists what it copies, item by item, with the
+  global and each project's memories named apart, and says what it leaves
+  out (a memory nagent has by the same name, one over 64 KiB, a project's
+  memory directory without its `.project` file). The manual's Appendix H
+  now has the table of what is copied from where to where, how memories
+  are matched and skipped, an example of the list and how to read it, and
+  how to import from both runtimes.
+
 ## [0.3.2] - 2026-12-01
 
 ### Security

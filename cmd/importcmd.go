@@ -28,20 +28,31 @@ var (
 var importCmd = &cobra.Command{
 	Use:   "import [gem-agent|lagent]",
 	Short: "Copy gem-agent's or lagent's configuration and state into nagent's",
-	Long: `Copy what gem-agent or lagent has — config.toml (converted), mcp.json,
-the instruction files, the skills, the risk rules, policy.toml, the
-memories and the persistent-file snapshots — into nagent's directories.
-The older runtime's directories are only read, and a file nagent already
-has is never replaced: that item is listed as not copied. When nagent's
-config.toml is already there, the runtime's server is added at its end
-as a profile of its own ([backend.gemini] or [backend.local]) and nothing
-else in it changes. Transcripts, work directories, usage records and
-caches are not imported.
+	Long: `Copy what gem-agent or lagent has into nagent's directories. Run it
+with --dry-run first: it lists what it would copy and writes nothing.
+
+Copied, from ~/.config/<runtime>/ and ~/.local/state/<runtime>/:
+  config.toml        converted to profiles and uses
+  mcp.json           the MCP servers
+  AGENTS.md etc.     the instruction files for every project
+  skills/<name>/     each skill, copied (not linked)
+  risk-rules.md      the risk rules (gem-agent: each project's layer too)
+  policy.toml        the approval policy and trust
+  memory/global/     the global memories (*.md)
+  memory/projects/   each project's memories (*.md)
+  <project>/*.json   the persistent-file snapshots
+
+The older runtime's directories are only read, and nothing nagent already
+has is replaced: a file, skill or memory nagent has by the same name is
+listed as not copied, as is a memory over 64 KiB or a project's memory
+directory without its .project file. When nagent's config.toml is already
+there, the runtime's server is added at its end as a profile of its own
+([backend.gemini] or [backend.local]) and nothing else in it changes.
+Transcripts, work directories, usage records and caches are not imported.
+The manual's Appendix H shows the list and how to read it.
 
 With --project, copy this project's .gem-agent.toml or .lagent.toml to
-.nagent.toml instead (name the runtime when both are there).
-
---dry-run lists what would be copied and writes nothing.`,
+.nagent.toml instead (name the runtime when both are there).`,
 	Args:         cobra.MaximumNArgs(1),
 	SilenceUsage: true,
 	RunE:         runImport,
