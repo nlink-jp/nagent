@@ -45,6 +45,7 @@ location = "global"        # デフォルト; Gemini 3・4 系は "global" / "us
 # base_url = "http://localhost:1234/v1"   # 既定
 # api_key  = ""             # ローカルのサーバには不要; 秘密のキーは NAGENT_API_KEY へ
 # trace    = ""             # 要求と生の応答を書くディレクトリ、0600
+# api_key_file = "~/.config/nagent/keys/local"  # NAGENT_API_KEY の無い worker のためのキー。持ち主はあなた、0600
 
 [model.main]
 name = "<gemini model id>"
@@ -134,6 +135,11 @@ insecure = false
 [telemetry.cloud_logging]  # Vertex と同じ ADC で Cloud Logging へ
 enabled = false
 # project = "..."          # 既定: main の vertex プロファイルの、または唯一の vertex プロファイルの
+
+[worker]                   # 常駐の worker（manual 15.13・15.14）。このファイルからだけ読む
+# runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）
+[worker.env]               # `nagent worker install` がログインシェルから読むものを置き換える
+# PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # PATH・LANG・LC_ALL・GOOGLE_APPLICATION_CREDENTIALS・CLOUDSDK_CONFIG・NO_PROXY だけ。秘密は書かない
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # プロジェクト全体の信頼 — 下の注意を参照
@@ -354,8 +360,9 @@ export される変数が 3 つあります: セッション id `NAGENT_SESSION_
 サーバーを再接続します — 旧 id を引数や環境に持って起動したサーバーは新 id で
 起動し直されます（gem-agent ADR-0071 addendum）。
 
-環境変数 `NAGENT_STATE_DIR` はテスト/訓練の隔離用に state ルート
-（sessions と memory）を差し替えます。デバッグ用に、設定ファイル外で直接読まれる
+環境変数 `NAGENT_STATE_DIR` はテスト/訓練の隔離用に state ルート全体
+（セッション、メモリ、作業ディレクトリ、監査ログ、worker の状態）を差し替えます。launchd の
+下の worker には届きません。デバッグ用に、設定ファイル外で直接読まれる
 環境変数がもう 2 つあります: `NAGENT_MCP_STDERR=1` は MCP サーバーの stderr を
 端末へ流し、`RUNEWIDTH_EASTASIAN` は CJK ロケール下で罫線を測るために固定して
 いる幅モデルを上書きします。
@@ -420,7 +427,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 |---|---|
 | `-p "<prompt>"` | 単発実行: 1 ターン・stdout・変更系ツール拒否（`--auto` を除く — gem-agent ADR-0053）。パイプ stdin はノンスラップ付きデータとして添付され、プロンプト文には決してならない（gem-agent ADR-0055）。EOF まで読み、2 秒経っても開いたままの pipe は stderr に告知される（gem-agent ADR-0067） |
 | `--auto` | 自動承認モードで開始（gem-agent ADR-0004）。単発 `-p` で武装する唯一の方法 — そこでは `[agent].auto_approve` は無視される（gem-agent ADR-0053） |
-| `--writable` | レーン上限なし — 既定を明示する形。設定の `"on"` や `"auto"` からこの実行だけ降りる手段であり、実行単位で目に見える（gem-agent ADR-0080） |
+| `--writable` | レーン上限なし — 既定を明示する形。設定の `read_only = true` や `read_only_auto = true` からこの実行だけ降りる手段であり、実行単位で目に見える（gem-agent ADR-0080） |
 | `--read-only` | セッションを `read` レーンに抑える。セッションスクラッチの外は何も変えられない。`--no-sandbox` ではファイルツールと `write`/`operator` レーンを宣言する `shell_exec` は同じく拒否されるが、`read` レーンを宣言したコマンドは何にも縛られず、起動時の行がその旨を表示する |
 | `--auto-read-only` | 打った内容からランタイムが上限を締めるのを許す。動かすのは監視だけで、開始時の上限は `read_only` と他 2 フラグが決めたままなので、off で開始しつつ監視させるには `--writable --auto-read-only` と書く。対話時のみ — `-p` では上限はコマンドラインで答えるものであり、prompt から推定しない |
 | `--allow <names>` | 実行単位の承認付与: この実行だけ聞かないツール名または `mcp__server__*` 前置（繰り返し・カンマ区切り可。Block 床は引き続き有効 — gem-agent ADR-0053） |
@@ -432,7 +439,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |
 | `--add-dir <path>` | プロジェクト外のディレクトリを `write` のルートとして足す（繰り返し指定可。`[directories].write` に加わる）。ファイルツールと write・operator レーンがプロジェクトと同じく書き、永続ファイルの名前（`AGENTS.md`・`.mcp.json`・`.git/hooks` など）も同じく守る。中のものは何も読み込まない — 指示ファイルも MCP サーバも skill も読まない（gem-agent ADR-0099） |
-| `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトや資格情報の置き場所を含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないものは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
+| `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトを含むもの・`~/.config/nagent`・状態ディレクトリ・資格情報の置き場所の中またはそれを含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むもの、（`--add-dir` なら）nagent の守る場所（手順書セット、`--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先 — [承認](approval.ja.md)）の中またはそれを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないもの、守る場所の中にあるかそれを含む write ルートは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
 | `sessions` | 再開可能なセッション一覧 |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
 | `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`・`reject`・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003） |

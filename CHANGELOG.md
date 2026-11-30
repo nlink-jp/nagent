@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format follows
   now has the table of what is copied from where to where, how memories
   are matched and skipped, an example of the list and how to read it, and
   how to import from both runtimes.
+- The manual, the reference and the README were checked against the code
+  and corrected where they had fallen behind. Among the fixes: Esc does not
+  stop a running turn (Ctrl+C does); `[budget].tokens_per_run` is required
+  but not yet counted; the worker reads only `~/.config/nagent/config.toml`
+  and none of your shell's `NAGENT_*` variables; a project trusted through
+  `trusted_projects` and run only from cron or `-p` has its files compared
+  only after `nagent trust --accept`; a context hook that prints JSON adds
+  nothing unless it uses `additionalContext`; the worker's audit events,
+  runbook keys and limits, and a troubleshooting table for the worker.
 
 ## [0.3.2] - 2026-12-01
 

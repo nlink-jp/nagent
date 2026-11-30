@@ -162,8 +162,8 @@ answered …`・`rejected the call …`・`nagent could not complete …`）、�
 
 | レーン | カーネルが拒むもの | 決める者 |
 |---|---|---|
-| `read` | セッション専用の scratch ディレクトリ（`TMPDIR` がそこを指し、`[sandbox].scratch_caches` の各キャッシュのこのレーン用もそこを指す — 既定は Go の `GOCACHE` — よって `go build`・`go vet`・`go test` はこのレーンで走る、gem-agent ADR-0084。承認済みレーン用は作業ディレクトリの隣の、このレーンから書けないディレクトリにある、gem-agent ADR-0109）・シェルのヒアドキュメント用 `/private/var/tmp`・自分の記述子（`/dev/fd`）・デバイス sink 以外への全書込 — プロジェクト・作業ディレクトリ・`/private/tmp` を含む。ネットワーク。Mach/POSIX IPC・Apple Events・launch services（`open`）・設定書込（`defaults`）・NVRAM・デバイスアクセス・端末・自分の子以外へのシグナル。資格情報一覧（下記）・外部/ネットワークマウント（`/Volumes`・`/Network`）・ツールチェーン用（`Caches`・`Developer`・`Python`・`Go`）を除く `~/Library` の読取 — ただしプロジェクトと作業ディレクトリがこれらの木の中にあるとき（`~/Library/CloudStorage` のクラウドストレージなど）は除く（gem-agent ADR-0102）。あなたが export した変数は、このレーンでも他のどのレーンでも**絞り込みません**（gem-agent ADR-0087）— どれがプログラムに必要かは nagent が答えられる問いではないので、起動された環境はこのシェル・MCP サーバ・フックを含む全ての子に届きます。どの子にも渡らないのは nagent 自身の設定変数（`NAGENT_PROJECT`・`NAGENT_LOCATION`・`NAGENT_MODEL`・`NAGENT_STATE_DIR`・`NAGENT_MCP_STDERR`）で、子のために export する 3 つ（`NAGENT_WORK_DIR`・`NAGENT_SESSION_ID`・`NAGENT_PROJECT_DIR`）は通ります。よって、シェルレーンから起動する companion が nagent 自身の state 根を必要とする場合（例: `gem-usage-lens`）は、環境からではなく自身のフラグか設定から受け取ります。第 2 線として IPC 系プログラムの起動（`osascript`・`open`・`launchctl`・`defaults`・`security`・`pbcopy`・`shortcuts`・`automator`・`scutil`・`networksetup`・`systemsetup`、加えて `[sandbox].read_lane_deny_exec`） | 誰も — read レーンのコマンドは自分の scratch 以外を何も変えず、`read_file` と同じく `always` ポリシー下を除く**どのモードでも確認なしで走ります** — 起動時にレーンの拒否が検証された機体で（下記）、`[sandbox].read_lane_prompts = true` を設定していなければ |
-| `write` | 後続セッションが信頼するファイル（下記）への書込と、それを含むディレクトリの rename・削除（gem-agent ADR-0074 §2） — そのため `.git/config`・サブモジュールの `.git/modules/<名前>/config`・フックを書く `git init`・`git clone`・`git remote add`・`git submodule add` / `update` は operator レーンの仕事になり、拒否がそう告げます。資格情報ファイルの読取 | auto モードでは上のラダー、既定モードではあなた |
+| `read` | セッション専用の scratch ディレクトリ（`TMPDIR` がそこを指し、`[sandbox].scratch_caches` の各キャッシュのこのレーン用もそこを指す — 既定は Go の `GOCACHE` — よって `go build`・`go vet`・`go test` はこのレーンで走る、gem-agent ADR-0084。承認済みレーン用は作業ディレクトリの隣の、このレーンから書けないディレクトリにある、gem-agent ADR-0109）・シェルのヒアドキュメント用 `/private/var/tmp`・自分の記述子（`/dev/fd`）・デバイス sink 以外への全書込 — プロジェクト・作業ディレクトリ・`/private/tmp` を含む。ネットワーク。Mach/POSIX IPC・Apple Events・launch services（`open`）・設定書込（`defaults`）・NVRAM・デバイスアクセス・端末・自分の子以外へのシグナル。資格情報一覧（下記）・外部/ネットワークマウント（`/Volumes`・`/Network`）・ツールチェーン用（`Caches`・`Developer`・`Python`・`Go`）を除く `~/Library` の読取 — ただしプロジェクトと作業ディレクトリがこれらの木の中にあるとき（`~/Library/CloudStorage` のクラウドストレージなど）は除く（gem-agent ADR-0102）。あなたが export した変数は、このレーンでも他のどのレーンでも**絞り込みません**（gem-agent ADR-0087）— どれがプログラムに必要かは nagent が答えられる問いではないので、起動された環境はこのシェル・MCP サーバ・フックを含む全ての子に届きます。どの子にも渡らないのは nagent 自身の設定変数（`NAGENT_PROJECT`・`NAGENT_LOCATION`・`NAGENT_MODEL`・`NAGENT_STATE_DIR`・`NAGENT_MCP_STDERR`・`NAGENT_PROVIDER`・`NAGENT_BASE_URL`・`NAGENT_API_KEY`・`NAGENT_LLM_TRACE`・`NAGENT_REASONING_EFFORT`）で、子のために export する 3 つ（`NAGENT_WORK_DIR`・`NAGENT_SESSION_ID`・`NAGENT_PROJECT_DIR`）は通ります。よって、シェルレーンから起動する companion が nagent 自身の state 根を必要とする場合（例: `gem-usage-lens`）は、環境からではなく自身のフラグか設定から受け取ります。第 2 線として IPC 系プログラムの起動（`osascript`・`open`・`launchctl`・`defaults`・`security`・`pbcopy`・`shortcuts`・`automator`・`scutil`・`networksetup`・`systemsetup`、加えて `[sandbox].read_lane_deny_exec`） | 誰も — read レーンのコマンドは自分の scratch 以外を何も変えず、`read_file` と同じく `always` ポリシー下を除く**どのモードでも確認なしで走ります** — 起動時にレーンの拒否が検証された機体で（下記）、`[sandbox].read_lane_prompts = true` を設定していなければ |
+| `write` | 後続セッションが信頼するファイルと nagent 自身の場所（下記）への書込と、それを含むディレクトリの rename・削除（gem-agent ADR-0074 §2） — そのため `.git/config`・サブモジュールの `.git/modules/<名前>/config`・フックを書く `git init`・`git clone`・`git remote add`・`git submodule add` / `update` は operator レーンの仕事になり、拒否がそう告げます。資格情報ファイルの読取 | auto モードでは上のラダー、既定モードではあなた |
 | `operator` | gem-agent ADR-0001 のプロファイル以上には何も: 永続ファイルは書込可、資格情報は読取可。端末はどのレーンでも拒否 | **常にあなた** — モデル層・セッションの `a`・`--allow` は決して答えません |
 
 コマンドが走ったレーンは記録されます: transcript の `gate_decision` /
@@ -180,6 +180,7 @@ answered …`・`rejected the call …`・`nagent could not complete …`）、�
 
 資格情報一覧は有限集合です（`sandbox.CredentialFilters`）: `~/.ssh`・`~/.aws`・
 `~/.kube`・`~/.gnupg`・`~/.config/gcloud`・`~/.config/gh`・`~/.config/mcp-bridge`・
+`~/.config/nagent/keys`（worker の `api_key_file`）・
 `~/.gemini`・`~/.codex`・`~/.claude`・`~/.azure`・`~/.terraform.d`・`~/Library/Keychains`・
 `~/.docker/config.json`・`~/.git-credentials`・シェル履歴・`~/.netrc`・`~/.npmrc`・
 `~/.pypirc`・`~/.vault-token`・`~/.claude.json`、および場所を問わず `.env`
@@ -265,6 +266,20 @@ read/write レーンと read ツールで読め、write レーンではネット
 どちらも名前を大文字小文字の区別なく照合します: 既定の APFS はケースを畳み込むので、
 `agents.md` は `AGENTS.md` であり、作られた `.git/hooks/PRE-COMMIT` は git が走らせる
 フックです。
+
+**nagent 自身の場所も同じように守ります**（設計 §12.7）。設定のディレクトリ
+（`~/.config/nagent`）、状態のディレクトリ（`NAGENT_STATE_DIR` で動かしていればその
+場所）、使っている設定ファイルとその隣の `policy.toml`・`risk-rules.md`、worker の
+手順書セット（既定の設定と `--config` の設定の `[worker].runbooks`）です。それぞれ、
+カーネルが出会いうるすべての綴りで守ります。途中のリンクは名前で守り、設定・状態の
+ディレクトリや手順書セットのすぐ下にある、よそへのリンクは、その先とともにそれ自身が
+守る場所になります。`read`・`write` レーンは、その下への書き込みと、書ける根の中に
+あるその祖先の移動を拒否します。状態のディレクトリの中にある、セッション自身の
+作業ディレクトリと承認済みレーンのキャッシュは、許し直します。file ツールでの
+そこへの書き込みは、永続ファイルと同じく操作者だけが答えられます（`risk.Protect`）。
+書き込みは落ちる先でもう一度判定するので、判定の後に途中のディレクトリをリンクに
+替えても動きません。`operator` レーンは書けます。場所のもっと奥にあるリンクはたどらず、
+MCP サーバーはサンドボックスの外で動きます。
 
 **メモリ書込は第 2 層に到達しません。** `save_memory`/`delete_memory` は
 Review 層なので上の「*不確実*」に該当しますが、自動承認から除外されて
@@ -649,9 +664,11 @@ write ルートの永続ファイルの名前は、プロジェクトと同じ�
 フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダと
 その下、iCloud Drive（`~/Library/Mobile Documents/com~apple~CloudDocs`）とその下
 — は除く。gem-agent ADR-0107）や使っている
-設定ファイル（`--config`）を含むものは断り、理由を示して起動を止めます。`[directories]` の
+設定ファイル（`--config`）を含むもの、（`write` なら）nagent の守る場所（上記。手順書
+セット、`--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先）の中
+またはそれを含むものは断り、理由を示して起動を止めます。`[directories]` の
 パスのうち、プロジェクトや作業ディレクトリを含むもの、すでに覆われているもの、今は存在しない
-ものは、注記を出して飛ばします。この設定はどのプロジェクトからも読まれるからです。同じパスを
+もの、守る場所の中にあるかそれを含む write ルートは、注記を出して飛ばします。この設定はどのプロジェクトからも読まれるからです。同じパスを
 フラグで渡したときは起動を止めます（gem-agent ADR-0114）。続けて
 追加ルートごとに、本物のプロファイルでプローブを走らせます（read レーンはそこに
 ファイルを作れず `.env` を読めず、普通のファイルは読める。write ルートは

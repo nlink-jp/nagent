@@ -171,8 +171,8 @@ lane, whatever the command says:
 
 | lane | the kernel denies | who decides |
 |---|---|---|
-| `read` | every write except into the session's private scratch directory (`TMPDIR` points there, and so does this lane's copy of every cache in `[sandbox].scratch_caches` — Go's `GOCACHE` by default — so `go build`, `go vet` and `go test` run in this lane, gem-agent ADR-0084; the approved lanes' copies are in a directory this lane cannot write, beside the work directory, gem-agent ADR-0109), the shells' here-document directory `/private/var/tmp`, its own descriptors (`/dev/fd`) and the device sinks — the project, the work directory and `/private/tmp` included; the network; Mach and POSIX IPC, Apple Events, launch services (`open`), preference writes (`defaults`), NVRAM, device access, the terminal, signals to anything but the command's own children; reading the credential list (below), external and network mounts (`/Volumes`, `/Network`) and your `~/Library` except the toolchain directories (`Caches`, `Developer`, `Python`, `Go`) — and except the project and the work directory when they lie inside one of these trees, as cloud storage does under `~/Library/CloudStorage` (gem-agent ADR-0102); your exported variables are **not** filtered, in this lane or any other (gem-agent ADR-0087) — which one a program needs is not a question nagent can answer, so the environment it was launched with reaches every child it spawns, this shell, MCP servers and hooks alike; what no child gets is nagent's own configuration variables (`NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_MODEL`, `NAGENT_STATE_DIR`, `NAGENT_MCP_STDERR`), while the three it exports for children (`NAGENT_WORK_DIR`, `NAGENT_SESSION_ID`, `NAGENT_PROJECT_DIR`) pass — so a companion you run from a shell lane that wants nagent's own state root (`gem-usage-lens`, say) takes it from its own flag or configuration rather than from the environment; launching the IPC-capable programs (`osascript`, `open`, `launchctl`, `defaults`, `security`, `pbcopy`, `shortcuts`, `automator`, `scutil`, `networksetup`, `systemsetup`, plus `[sandbox].read_lane_deny_exec`) as a second line | nobody — a read-lane command changes nothing but its own scratch and **runs without a prompt** in every mode except under an `always` policy, like `read_file` — on a machine where the lane's denials were verified at startup (below), unless you set `[sandbox].read_lane_prompts = true` |
-| `write` | writes to the files later sessions trust (below), and renaming or removing a directory that holds one (gem-agent ADR-0074 §2) — which is why `git init`, `git clone`, `git remote add` and `git submodule add` / `update` (they write `.git/config`, a submodule's `.git/modules/<name>/config`, and hooks) land in the operator lane, and the refusal says so; reading credential files | the ladder above in auto mode, you in the default mode |
+| `read` | every write except into the session's private scratch directory (`TMPDIR` points there, and so does this lane's copy of every cache in `[sandbox].scratch_caches` — Go's `GOCACHE` by default — so `go build`, `go vet` and `go test` run in this lane, gem-agent ADR-0084; the approved lanes' copies are in a directory this lane cannot write, beside the work directory, gem-agent ADR-0109), the shells' here-document directory `/private/var/tmp`, its own descriptors (`/dev/fd`) and the device sinks — the project, the work directory and `/private/tmp` included; the network; Mach and POSIX IPC, Apple Events, launch services (`open`), preference writes (`defaults`), NVRAM, device access, the terminal, signals to anything but the command's own children; reading the credential list (below), external and network mounts (`/Volumes`, `/Network`) and your `~/Library` except the toolchain directories (`Caches`, `Developer`, `Python`, `Go`) — and except the project and the work directory when they lie inside one of these trees, as cloud storage does under `~/Library/CloudStorage` (gem-agent ADR-0102); your exported variables are **not** filtered, in this lane or any other (gem-agent ADR-0087) — which one a program needs is not a question nagent can answer, so the environment it was launched with reaches every child it spawns, this shell, MCP servers and hooks alike; what no child gets is nagent's own configuration variables (`NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_MODEL`, `NAGENT_STATE_DIR`, `NAGENT_MCP_STDERR`, `NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE`, `NAGENT_REASONING_EFFORT`), while the three it exports for children (`NAGENT_WORK_DIR`, `NAGENT_SESSION_ID`, `NAGENT_PROJECT_DIR`) pass — so a companion you run from a shell lane that wants nagent's own state root (`gem-usage-lens`, say) takes it from its own flag or configuration rather than from the environment; launching the IPC-capable programs (`osascript`, `open`, `launchctl`, `defaults`, `security`, `pbcopy`, `shortcuts`, `automator`, `scutil`, `networksetup`, `systemsetup`, plus `[sandbox].read_lane_deny_exec`) as a second line | nobody — a read-lane command changes nothing but its own scratch and **runs without a prompt** in every mode except under an `always` policy, like `read_file` — on a machine where the lane's denials were verified at startup (below), unless you set `[sandbox].read_lane_prompts = true` |
+| `write` | writes to the files later sessions trust and to nagent's own places (below), and renaming or removing a directory that holds one (gem-agent ADR-0074 §2) — which is why `git init`, `git clone`, `git remote add` and `git submodule add` / `update` (they write `.git/config`, a submodule's `.git/modules/<name>/config`, and hooks) land in the operator lane, and the refusal says so; reading credential files | the ladder above in auto mode, you in the default mode |
 | `operator` | nothing beyond the gem-agent ADR-0001 profile: the persistent files are writable, credentials readable; the terminal stays denied in every lane | **you, always** — the model tier, a session `a` and `--allow` never answer it |
 
 The lane a command ran in is recorded: the transcript's `gate_decision`
@@ -191,7 +191,8 @@ is yours to answer, and the banner says which expectation failed.
 
 The credential list is a bounded set (`sandbox.CredentialFilters`):
 `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`,
-`~/.config/gh`, `~/.config/mcp-bridge`, `~/.gemini`, `~/.codex`,
+`~/.config/gh`, `~/.config/mcp-bridge`, `~/.config/nagent/keys` (the worker's
+`api_key_file`s), `~/.gemini`, `~/.codex`,
 `~/.claude`, `~/.azure`, `~/.terraform.d`, `~/Library/Keychains`,
 `~/.docker/config.json`, `~/.git-credentials`, the shell histories,
 `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.vault-token`, `~/.claude.json`,
@@ -290,6 +291,23 @@ function (`sandbox.PersistentFiles`) read by the profile and by the
 file tools' verdict, so the two cannot disagree. Both match the names
 regardless of case: the default APFS volume folds it, so `agents.md` is
 `AGENTS.md` and a created `.git/hooks/PRE-COMMIT` is the hook git runs.
+
+**nagent's own places are protected the same way** (design §12.7). The
+configuration directory (`~/.config/nagent`), the state directory (or where
+`NAGENT_STATE_DIR` puts it), the configuration file in use with the
+`policy.toml` and `risk-rules.md` beside it, and the worker's runbook sets
+(`[worker].runbooks` of the default configuration and of `--config`) — each
+in every spelling the kernel may meet: a link on the way to one is protected
+by name, and an entry directly inside the configuration directory, the state
+directory or a runbook set that is a link elsewhere is a place of its own,
+with what it leads to. The `read` and `write` lanes deny writes under them
+and the moving of their ancestors inside a writable root; the session's own
+work directory and the approved lanes' cache, which lie in the state
+directory, are re-allowed. A file tool's write there is the operator's alone
+(`risk.Protect`), as for the persistent files, and is judged again where it
+lands, so a directory swapped for a link after the decision cannot move it.
+The `operator` lane may write them. Links deeper inside a place are not
+followed, and MCP servers run outside the sandbox.
 
 **Memory writes never reach tier 2.** `save_memory` and `delete_memory`
 are Review-tier, so they would take the *uncertain* branch — but they
@@ -701,11 +719,15 @@ shared temporary directory or `/dev`, `/Volumes` or `/Network` themselves
 `~/Library` (except a synced folder: a provider's account folder inside
 `~/Library/CloudStorage` or below it, or iCloud Drive,
 `~/Library/Mobile Documents/com~apple~CloudDocs`, or below it — gem-agent ADR-0107)
-or holding the configuration file in use (`--config`) is
-refused, and the start stops with the reason. A path in `[directories]`
-that holds the project or the work directory, is already covered or is not
-there now is skipped with a note instead, because that file serves every
-project; the same path as a flag stops the start (gem-agent ADR-0114). Each added root then gets
+or holding the configuration file in use (`--config`), and — for `write` —
+anything inside or holding one of nagent's protected places (above: the
+runbook sets, the files beside `--config`, the targets of the links directly
+inside the configuration or state directory) is refused, and the start stops
+with the reason. A path in `[directories]` that holds the project or the work
+directory, is already covered, is not there now, or is a write root inside or
+holding a protected place is skipped with a note instead, because that file
+serves every project; the same path as a flag stops the start (gem-agent
+ADR-0114). Each added root then gets
 its own probes under the real profiles (the read lane cannot create a
 file there or read a `.env` there, and can read an ordinary file; a
 write root is written by the write lane with `AGENTS.md` denied; a read

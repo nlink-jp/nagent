@@ -46,6 +46,7 @@ location = "global"        # default; Gemini 3 and 4: "global", "us", or "eu" on
 # base_url = "http://localhost:1234/v1"   # default
 # api_key  = ""             # local servers need none; a secret goes in NAGENT_API_KEY
 # trace    = ""             # a directory for every request and raw reply, 0600
+# api_key_file = "~/.config/nagent/keys/local"  # the key for the worker, which has no NAGENT_API_KEY; yours, 0600
 
 [model.main]
 name = "<gemini model id>"
@@ -136,6 +137,11 @@ insecure = false
 [telemetry.cloud_logging]  # Cloud Logging through the Vertex ADC
 enabled = false
 # project = "..."          # default: main's vertex profile's, or the one vertex profile's
+
+[worker]                   # the resident worker (manual 15.13, 15.14); read from this file alone
+# runbooks = "~/worker/runbooks"   # the runbook set; absolute or ~/ (a relative path is refused)
+[worker.env]               # replaces what `nagent worker install` reads from the login shell
+# PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # only PATH, LANG, LC_ALL, GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG, NO_PROXY; never a secret
 
 [approval]
 # trusted_projects = ["/path/to/repo"]  # full project trust — see the warning below
@@ -361,8 +367,9 @@ and third for the new session and reconnects the MCP servers, so a
 server started with the old id in its arguments or environment is
 restarted with the new one (gem-agent ADR-0071 addendum).
 
-The `NAGENT_STATE_DIR` environment variable relocates the state root
-(sessions and memory) for test/drill isolation. Two more environment
+The `NAGENT_STATE_DIR` environment variable relocates the whole state root
+(sessions, memory, work directories, the audit log, the worker's state) for
+test/drill isolation; the worker under launchd does not see it. Two more environment
 variables exist for debugging and are read directly, outside the config
 file: `NAGENT_MCP_STDERR=1` forwards MCP servers' stderr to the
 terminal, and `RUNEWIDTH_EASTASIAN` overrides the pinned width model
@@ -435,7 +442,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 |---|---|
 | `-p "<prompt>"` | one-shot mode: single turn, stdout, mutating tools denied (unless `--auto` — gem-agent ADR-0053); piped stdin is attached as nonce-wrapped data, never as prompt text (gem-agent ADR-0055); it is read to EOF, and a pipe still open after 2 s is announced on stderr (gem-agent ADR-0067) |
 | `--auto` | start in auto-approve mode (gem-agent ADR-0004); the only way to arm it in one-shot `-p`, where `[agent].auto_approve` is ignored (gem-agent ADR-0053) |
-| `--writable` | no lane ceiling — the default, stated. This is how a run steps out of a configured `"on"` or `"auto"`, per invocation and visibly (gem-agent ADR-0080) |
+| `--writable` | no lane ceiling — the default, stated. This is how a run steps out of a configured `read_only = true` or `read_only_auto = true`, per invocation and visibly (gem-agent ADR-0080) |
 | `--read-only` | cap the session at the `read` lane: nothing outside the session scratch may change. With `--no-sandbox` the refusal still reaches the file tools and any write- or operator-declaring `shell_exec`, but a read-lane declaration is bounded by nothing, and the startup line says so |
 | `--auto-read-only` | let the runtime tighten the ceiling from what you type. It arms the watcher only: the starting ceiling stays whatever `read_only` and the other two flags make it, so `--writable --auto-read-only` is the invocation that starts off *and* watches. Interactive only — in `-p` the ceiling is answered on the command line, never inferred from the prompt |
 | `--allow <names>` | per-run approval grants: tool names or `mcp__server__*` prefixes that never ask this run (repeatable or comma-separated; the Block floor still applies — gem-agent ADR-0053) |
@@ -447,7 +454,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
 | `--add-dir <path>` | add a directory outside the project as a `write` root (repeatable; joins `[directories].write`): the file tools and the write and operator lanes write it like the project, with its persistent names (`AGENTS.md`, `.mcp.json`, `.git/hooks`, …) protected the same way. Nothing in it is loaded — not its instruction files, MCP servers or skills (gem-agent ADR-0099) |
-| `--read-dir <path>` | add a directory as a `read` root (repeatable; joins `[directories].read`): the file tools and the read lane read it, even on an external volume or under `~/Library`; no lane writes it, the operator lane included. A path that is `/`, your home, holds the project or a credential location, lies in or holds a shared temporary directory or `/dev`, is `/Volumes` or `/Network` themselves (a directory inside them is fine; gem-agent ADR-0114), or (for `--add-dir`) lies under `~/Library` — other than a synced folder (a provider's account folder in `~/Library/CloudStorage` or below it, or iCloud Drive) — or holds the config file in use is refused, and the start stops with the reason; a path in `[directories]` that holds the project, is already covered or is not there now is skipped with a note instead (gem-agent ADR-0114); the same path given twice is one root |
+| `--read-dir <path>` | add a directory as a `read` root (repeatable; joins `[directories].read`): the file tools and the read lane read it, even on an external volume or under `~/Library`; no lane writes it, the operator lane included. A path that is `/`, your home, holds the project, lies in or holds `~/.config/nagent`, the state directory or a credential location, lies in or holds a shared temporary directory or `/dev`, is `/Volumes` or `/Network` themselves (a directory inside them is fine; gem-agent ADR-0114), or (for `--add-dir`) lies under `~/Library` — other than a synced folder (a provider's account folder in `~/Library/CloudStorage` or below it, or iCloud Drive) — or holds the config file in use, or (for `--add-dir`) lies in or holds one of nagent's protected places (the runbook sets, the files beside `--config`, the targets of the links directly inside the configuration or state directory — [approval](approval.md)) is refused, and the start stops with the reason; a path in `[directories]` that holds the project, is already covered, is not there now, or is a write root in or holding a protected place is skipped with a note instead (gem-agent ADR-0114); the same path given twice is one root |
 | `sessions` | list resumable sessions |
 | `workdirs` | list this project's session work directories; `workdirs clean [session-id]...` deletes them after asking (gem-agent ADR-0058, see [sessions](sessions.md)) |
 | `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker runbooks` checks the runbook set `[worker].runbooks` names, `worker reload` has the worker read it again, `worker ledger` lists the ledger and `show`, `approve`, `reject`, `cancel` and `retry` act on one entry (design §11); `worker run` is what launchd starts, and `worker exec` is what the worker starts for each child (the `-p` session narrowed to a runbook, ADR-0003) |
