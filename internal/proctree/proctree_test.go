@@ -1,6 +1,7 @@
 package proctree
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,9 +151,13 @@ func TestTheGroupOfALiveRecordedMemberIsStopped(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
-	tab, _ := Snapshot()
-	seen := Merge(nil, tab.Descendants(os.Getpid()), tab) // before /bin/sleep 63 exists
+	// Recorded once the subshell exists and before /bin/sleep 63 does.
+	var seen []Proc
+	waitFor(t, func() bool {
+		tab, _ := Snapshot()
+		seen = Merge(nil, tab.Descendants(os.Getpid()), tab)
+		return len(seen) >= 2
+	})
 	_ = cmd.Wait()
 	var late int
 	waitFor(t, func() bool {
@@ -164,7 +169,7 @@ func TestTheGroupOfALiveRecordedMemberIsStopped(t *testing.T) {
 		return err == nil
 	})
 	t.Cleanup(func() { _ = syscall.Kill(late, syscall.SIGKILL) })
-	tab, _ = Snapshot()
+	tab, _ := Snapshot()
 	unrecorded := tab[late]
 	for _, p := range seen {
 		if p.PID == late {
@@ -173,4 +178,41 @@ func TestTheGroupOfALiveRecordedMemberIsStopped(t *testing.T) {
 	}
 	Kill(seen, syscall.SIGKILL)
 	waitFor(t, func() bool { tab, _ := Snapshot(); return !tab.Alive(unrecorded) })
+}
+
+// C5, C3: which groups are signalled whole.
+func TestGroups(t *testing.T) {
+	at := time.Unix(1000, 0)
+	tab := Table{
+		10: {PID: 10, PPID: 1, PGID: 10, Start: at},                // a live leader
+		21: {PID: 21, PPID: 1, PGID: 20, Start: at},                // a member whose leader 20 has gone
+		30: {PID: 30, PPID: 1, PGID: 30, Start: at.Add(time.Hour)}, // pid 30 reused
+		50: {PID: 50, PPID: 1, PGID: 50, Start: at},                // the caller's own group
+	}
+	recs := []Proc{
+		{PID: 10, PGID: 10, Start: at},
+		{PID: 20, PGID: 20, Start: at},
+		{PID: 30, PGID: 30, Start: at},
+		{PID: 40, PGID: 40, Start: at}, // gone, group empty
+		{PID: 50, PGID: 50, Start: at},
+		{PID: 21, PGID: 20, Start: at}, // a member, not a leader
+	}
+	got := Groups(recs, tab, 50)
+	if !got[10] || !got[20] || got[30] || got[40] || got[50] || len(got) != 2 {
+		t.Fatalf("%v", got)
+	}
+	// A member alone is no leader: it never makes its group signalled.
+	if g := Groups([]Proc{{PID: 21, PGID: 20, Start: at}}, tab, 50); len(g) != 0 {
+		t.Fatalf("%v", g)
+	}
+	// Merge keeps live records and leaders whose group lives, drops the
+	// rest, leaders first.
+	kept := Merge(recs, nil, tab)
+	var pids []int
+	for _, p := range kept {
+		pids = append(pids, p.PID)
+	}
+	if fmt.Sprint(pids) != "[10 20 50 21]" {
+		t.Fatalf("kept %v", pids)
+	}
 }

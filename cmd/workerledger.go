@@ -39,20 +39,22 @@ func loadRunbookSet() (*runbook.Set, error) {
 
 // ledgerEvents reports the operator's moves of the ledger to the audit
 // log, as the worker reports its own (B1): who approved a task matters
-// most when it later does harm.
-func ledgerEvents(before, after ledger.Entry) {
+// most when it later does harm. Only the move the call itself made
+// (after.Moved) is reported (C9).
+func ledgerEvents(after ledger.Entry) {
 	sink, _ := workerSink()
 	if sink == nil {
 		return
 	}
 	defer sink.Shutdown()
-	if before.State != after.State {
-		last := after.History[len(after.History)-1]
-		sink.LedgerState(after.ID, after.Runbook, before.State, after.State, last.Reason, after.Attempts)
+	if after.Moved == nil {
+		return
 	}
-	if before.State == ledger.Review && (after.State == ledger.Queued || after.State == ledger.Rejected) {
+	last := *after.Moved
+	sink.LedgerState(after.ID, after.Runbook, last.From, last.To, last.Reason, after.Attempts)
+	if last.From == ledger.Review && (last.To == ledger.Queued || last.To == ledger.Rejected) {
 		verdict := "rejected"
-		if after.State == ledger.Queued {
+		if last.To == ledger.Queued {
 			verdict = "approved"
 		}
 		sink.IntakeEvaluation(after.ID, after.Runbook, "operator", verdict)
@@ -275,7 +277,7 @@ func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
-		ledgerEvents(before, e)
+		ledgerEvents(e)
 		fmt.Fprintf(cmd.OutOrStdout(), "%s is %s\n", e.ID, e.State)
 		if approve {
 			// Approved for the runbook on disk; the worker runs the set it
@@ -292,15 +294,11 @@ func runLedgerCancel(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	before, err := s.Get(args[0])
-	if err != nil {
-		return err
-	}
 	e, err := s.Cancel(args[0])
 	if err != nil {
 		return err
 	}
-	ledgerEvents(before, e)
+	ledgerEvents(e)
 	if e.State == ledger.Running {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s: the worker stops its run and marks it stopped\n", e.ID)
 	} else {
@@ -315,15 +313,11 @@ func runLedgerRetry(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	before, err := s.Get(args[0])
-	if err != nil {
-		return err
-	}
 	e, err := s.Retry(args[0])
 	if err != nil {
 		return err
 	}
-	ledgerEvents(before, e)
+	ledgerEvents(e)
 	fmt.Fprintf(cmd.OutOrStdout(), "%s is %s (attempt %d of %d)\n", e.ID, e.State, e.Attempts+1, e.MaxAttempts)
 	fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
 	return nil

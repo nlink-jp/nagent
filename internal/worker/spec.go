@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -47,13 +48,11 @@ func RunsDir(workerDir string) string { return filepath.Join(workerDir, "runs") 
 // Spec is what the worker hands its child (design §11.5): a copy of the
 // runbook as it was loaded, so a rewrite on disk does not reach the run.
 type Spec struct {
-	RunID   string `json:"run_id"`
-	Runbook string `json:"runbook"`
-	Kind    string `json:"kind"`
-	Body    string `json:"body"`
-	Hash    string `json:"hash"`
-	// BodyHash is BodyHash(Body), checked by the child (B7).
-	BodyHash string   `json:"body_hash"`
+	RunID    string   `json:"run_id"`
+	Runbook  string   `json:"runbook"`
+	Kind     string   `json:"kind"`
+	Body     string   `json:"body"`
+	Hash     string   `json:"hash"`
 	Criteria string   `json:"criteria,omitempty"`
 	Project  string   `json:"project"`
 	AddDirs  []string `json:"add_dirs,omitempty"`
@@ -94,15 +93,24 @@ type ChildInfo struct {
 	Stopped string `json:"stopped,omitempty"`
 }
 
-// BodyHash is the hash a child checks its runbook's body against.
-func BodyHash(body string) string {
-	sum := sha256.Sum256([]byte(body))
+// specBytes is spec.json as written: the same bytes every time for the
+// same spec, so the worker can hand the child their hash.
+func specBytes(s Spec) []byte {
+	b, _ := json.MarshalIndent(s, "", "  ")
+	return b
+}
+
+// SpecHash is the hash of spec.json as WriteSpec writes it. The worker
+// passes it on the child's command line, out of reach of whatever could
+// write the state directory, and the child refuses a spec that does not
+// hash to it — any field, not only the body (B7, C8).
+func SpecHash(s Spec) string {
+	sum := sha256.Sum256(specBytes(s))
 	return hex.EncodeToString(sum[:])
 }
 
 // WriteSpec creates the run's directory and its spec.
 func WriteSpec(runsDir string, s Spec) (string, error) {
-	s.BodyHash = BodyHash(s.Body)
 	if err := os.MkdirAll(runsDir, 0o700); err != nil {
 		return "", err
 	}
@@ -110,16 +118,13 @@ func WriteSpec(runsDir string, s Spec) (string, error) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", err
 	}
-	b, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return dir, writeAtomic(filepath.Join(dir, SpecFile), b, 0o600)
+	return dir, writeAtomic(filepath.Join(dir, SpecFile), specBytes(s), 0o600)
 }
 
-// ReadSpec reads a spec for a child, accepting only one the user owns,
-// mode 0600, as a regular file in a run directory under runsDir.
-func ReadSpec(path, runsDir string) (Spec, error) {
+// ReadSpec reads a spec, accepting only one the user owns, mode 0600, as
+// a regular file in a run directory under runsDir; with wantHash, only
+// one whose bytes hash to it (a child always passes it).
+func ReadSpec(path, runsDir, wantHash string) (Spec, error) {
 	real, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return Spec{}, err
@@ -150,6 +155,12 @@ func ReadSpec(path, runsDir string) (Spec, error) {
 	}
 	if more {
 		return Spec{}, fmt.Errorf("%s is larger than %d bytes", path, maxSpecBytes)
+	}
+	if wantHash != "" {
+		sum := sha256.Sum256(b)
+		if hex.EncodeToString(sum[:]) != wantHash {
+			return Spec{}, fmt.Errorf("%s does not match the hash the worker passed: it was changed after the worker wrote it", path)
+		}
 	}
 	var s Spec
 	if err := json.Unmarshal(b, &s); err != nil {
@@ -249,28 +260,54 @@ func ReadChildInfo(runDir string) (ChildInfo, error) {
 	return c, json.Unmarshal(b, &c)
 }
 
-// WatchDescendants rewrites descendants.json every interval with what
-// this process has started, until ctx ends (F4): the record the worker
-// stops them by when a SIGKILL leaves them behind (M3b).
-func WatchDescendants(ctx context.Context, runDir string, every time.Duration) {
-	// What was seen is kept while its group lives, so a backgrounded
-	// command whose shell has exited is still in the record (A2). A
-	// process that starts and is orphaned within one interval is not
-	// seen at all: the record is a backstop, not a guarantee.
-	var seen []proctree.Proc
-	write := func() {
-		t, err := proctree.Snapshot()
-		if err != nil {
-			return
-		}
-		seen = proctree.Merge(seen, t.Descendants(os.Getpid()), t)
-		if len(seen) > maxDescendants {
-			seen = seen[:maxDescendants]
-		}
-		b, _ := json.Marshal(seen)
-		_ = writeAtomic(filepath.Join(runDir, DescendantsFile), b, 0o600)
+// Descendants keeps descendants.json: what this process has started, as
+// the worker's SIGKILL backstop (F4, M3b). A shell command is added the
+// moment it starts (C2), and the whole tree is looked at every interval;
+// a record is kept while its process, or a leader's group, lives (A2).
+type Descendants struct {
+	runDir string
+	mu     sync.Mutex
+	seen   []proctree.Proc
+}
+
+// NewDescendants records into runDir.
+func NewDescendants(runDir string) *Descendants { return &Descendants{runDir: runDir} }
+
+// Add records pid (a shell command just started) and what is below it.
+func (d *Descendants) Add(pid int) {
+	t, err := proctree.Snapshot()
+	if err != nil {
+		return
 	}
-	write()
+	now := append([]proctree.Proc{}, t.Descendants(pid)...)
+	if p, ok := t[pid]; ok {
+		now = append(now, p)
+	}
+	d.record(now, t)
+}
+
+func (d *Descendants) look() {
+	t, err := proctree.Snapshot()
+	if err != nil {
+		return
+	}
+	d.record(t.Descendants(os.Getpid()), t)
+}
+
+func (d *Descendants) record(now []proctree.Proc, t proctree.Table) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seen = proctree.Merge(d.seen, now, t)
+	if len(d.seen) > maxDescendants {
+		d.seen = d.seen[:maxDescendants]
+	}
+	b, _ := json.Marshal(d.seen)
+	_ = writeAtomic(filepath.Join(d.runDir, DescendantsFile), b, 0o600)
+}
+
+// Watch looks at the tree every interval until ctx ends.
+func (d *Descendants) Watch(ctx context.Context, every time.Duration) {
+	d.look()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -278,7 +315,7 @@ func WatchDescendants(ctx context.Context, runDir string, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			write()
+			d.look()
 		}
 	}
 }

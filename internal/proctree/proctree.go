@@ -87,29 +87,25 @@ func (t Table) Alive(p Proc) bool {
 	return ok && !p.Start.IsZero() && q.Start.Equal(p.Start)
 }
 
-// Kill signals what is still running of procs: a whole group when one
-// of its recorded members is still that process in that group (a group
-// id is not reused while the group has a member, so the group is the one
-// recorded, even when its leader has gone — a backgrounded command
-// outlives the shell that led it, A2), otherwise each recorded process
-// that is still the same process. It returns how many signals were sent.
+// Kill signals what is still running of procs. A whole group is
+// signalled through its recorded leader (the process whose pid is the
+// group's id): while the leader is still that process, or after it has
+// exited while the group still has a member — a group id is not reused
+// while the group exists, so it is the group recorded, and a command the
+// leader put in the background is reached (A2, C5). The caller's own
+// group is never signalled whole. Every other recorded process is
+// signalled on its own if it is still the same process. It returns how
+// many signals were sent.
 func Kill(procs []Proc, sig syscall.Signal) int {
 	t, err := Snapshot()
 	if err != nil {
 		return 0
 	}
 	sent := 0
-	groups := map[int]bool{}
-	for _, p := range procs {
-		if p.PGID <= 1 || groups[p.PGID] {
-			continue
-		}
-		cur, ok := t[p.PID]
-		if ok && !p.Start.IsZero() && cur.Start.Equal(p.Start) && cur.PGID == p.PGID {
-			if syscall.Kill(-p.PGID, sig) == nil {
-				sent++
-			}
-			groups[p.PGID] = true
+	groups := Groups(procs, t, syscall.Getpgrp())
+	for g := range groups {
+		if syscall.Kill(-g, sig) == nil {
+			sent++
 		}
 	}
 	for _, p := range procs {
@@ -123,29 +119,65 @@ func Kill(procs []Proc, sig syscall.Signal) int {
 	return sent
 }
 
-// Merge adds what a fresh look found to what was seen before, and keeps
-// a process seen before for as long as it, or any process in its group,
-// still runs: a group whose leader has exited is still the run's (A2).
-func Merge(seen []Proc, now []Proc, t Table) []Proc {
-	alive := map[int]bool{} // groups with a live member in the table
+// Groups are the process groups Kill signals whole: each recorded
+// leader's, while the leader is still that process or, after it has
+// gone, while its group has a member — never the caller's own (self).
+func Groups(procs []Proc, t Table, self int) map[int]bool {
+	members := map[int]bool{}
 	for _, p := range t {
-		alive[p.PGID] = true
+		members[p.PGID] = true
+	}
+	groups := map[int]bool{}
+	for _, p := range procs {
+		if p.PID != p.PGID || p.PGID <= 1 || p.PGID == self || groups[p.PGID] || p.Start.IsZero() {
+			continue
+		}
+		cur, ok := t[p.PID]
+		switch {
+		case ok && cur.Start.Equal(p.Start) && cur.PGID == p.PGID:
+		case !ok && members[p.PGID]:
+		default:
+			continue
+		}
+		groups[p.PGID] = true
+	}
+	return groups
+}
+
+// Merge adds what a fresh look found to what was seen before. A record
+// is kept while its process runs, and a group leader's while its group
+// has a member: Kill reaches the group through it after the leader has
+// gone (A2). Nothing else is kept (C3). Leaders come first, so a cap cuts
+// the others.
+func Merge(seen []Proc, now []Proc, t Table) []Proc {
+	members := map[int]bool{}
+	for _, p := range t {
+		members[p.PGID] = true
 	}
 	key := func(p Proc) string { return fmt.Sprintf("%d@%d", p.PID, p.Start.UnixNano()) }
-	out := make([]Proc, 0, len(seen)+len(now))
 	have := map[string]bool{}
-	for _, p := range now {
-		if !have[key(p)] {
-			have[key(p)] = true
-			out = append(out, p)
+	var leaders, others []Proc
+	add := func(p Proc) {
+		if have[key(p)] {
+			return
+		}
+		have[key(p)] = true
+		if p.PID == p.PGID {
+			leaders = append(leaders, p)
+		} else {
+			others = append(others, p)
 		}
 	}
 	for _, p := range seen {
-		if have[key(p)] || (!t.Alive(p) && !alive[p.PGID]) {
-			continue
+		_, present := t[p.PID]
+		// A gone leader is kept while its group lives — unless its pid now
+		// names another process, which leads a group of its own.
+		if t.Alive(p) || (p.PID == p.PGID && !present && members[p.PGID]) {
+			add(p)
 		}
-		have[key(p)] = true
-		out = append(out, p)
 	}
-	return out
+	for _, p := range now {
+		add(p)
+	}
+	return append(leaders, others...)
 }

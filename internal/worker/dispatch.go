@@ -195,6 +195,7 @@ func (d *RunbookDispatcher) reload() ([]Schedule, []string) {
 	}
 	d.set, d.setErr = set, ""
 	d.settleMissing()
+	d.ingestLeft()
 	return schedulesOf(set), nil
 }
 
@@ -431,26 +432,49 @@ func (d *RunbookDispatcher) Cleanup() {
 			d.ledgerEvent(e, ne)
 		}
 	}
-	// A discovery that ended but was not ingested (F9).
-	for _, r := range recs {
-		if r.Kind != runbook.KindDiscovery || !ledger.ValidID(r.RunID) {
+	d.ingestLeft()
+	d.refresh()
+}
+
+// ingestLeft ingests every discovery run that reported tasks and was not
+// ingested — a worker died first (F9) — with the feeds and max_tasks of
+// the runbook the worker loaded, not those of the file on disk (A8,
+// F14). With no set loaded it waits for one (C6); a run whose runbook is
+// gone is closed with everything dropped.
+func (d *RunbookDispatcher) ingestLeft() {
+	if d.set == nil {
+		return
+	}
+	f, err := os.Open(d.runsDir())
+	if err != nil {
+		return
+	}
+	names, _ := f.Readdirnames(MaxRuns * 2)
+	_ = f.Close()
+	sort.Strings(names)
+	for _, id := range names {
+		if !ledger.ValidID(id) || (d.cur != nil && d.cur.info.RunID == id) {
 			continue
 		}
-		runDir := filepath.Join(d.runsDir(), r.RunID)
-		spec, err := ReadSpec(filepath.Join(runDir, SpecFile), d.runsDir())
-		if err != nil || d.set == nil {
+		runDir := filepath.Join(d.runsDir(), id)
+		if _, err := os.Lstat(filepath.Join(runDir, TasksFile)); err != nil {
 			continue
 		}
-		// feeds and max_tasks come from the runbook the worker loaded, not
-		// from the file on disk (A8, F14).
+		if _, err := os.Lstat(filepath.Join(runDir, IngestedFile)); err == nil {
+			continue
+		}
+		spec, err := ReadSpec(filepath.Join(runDir, SpecFile), d.runsDir(), "")
+		if err != nil {
+			continue
+		}
 		rb, ok := d.set.Find(spec.Runbook)
 		if !ok || rb.Head.Kind != runbook.KindDiscovery {
-			continue
+			spec.Feeds, spec.MaxTasks = nil, 0 // everything dropped
+		} else {
+			spec.Feeds, spec.MaxTasks = rb.Head.Feeds, rb.MaxTasks
 		}
-		spec.Feeds, spec.MaxTasks = rb.Head.Feeds, rb.MaxTasks
 		d.ingest(spec, runDir)
 	}
-	d.refresh()
 }
 
 // StopLeftovers stops the children a worker recorded, with what they
@@ -472,6 +496,12 @@ func StopLeftovers(workerDir string) {
 func (d *RunbookDispatcher) stopLeftover(r childRecord) {
 	if !ledger.ValidID(r.RunID) {
 		r.RunID = "" // never a path from an id that is not one (A8)
+	}
+	if r.PID == 0 && r.RunID != "" {
+		// Recorded before it started (C1): the child names itself.
+		if info, err := ReadChildInfo(filepath.Join(d.runsDir(), r.RunID)); err == nil {
+			r.PID, r.Start = info.PID, info.Start
+		}
 	}
 	t, err := proctree.Snapshot()
 	if err != nil {
@@ -693,6 +723,10 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	}
 	runDir, err := WriteSpec(d.runsDir(), spec)
 	if err == nil {
+		// Recorded before it starts, by run id: a worker that dies between
+		// the start and the record still finds it through the child.json
+		// the child writes first (C1).
+		d.recordPending(info)
 		var proc ChildProc
 		if proc, err = d.Launch(spec, runDir, stdin); err == nil {
 			d.cur = &active{info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
@@ -717,6 +751,11 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 		}
 	}
 	return true
+}
+
+func (d *RunbookDispatcher) recordPending(info RunInfo) {
+	b, _ := json.Marshal([]childRecord{{RunID: info.RunID, Runbook: info.Runbook, Kind: info.Kind, EntryID: info.EntryID}})
+	_ = writeAtomic(filepath.Join(d.Dir, childrenFile), b, 0o600)
 }
 
 func (d *RunbookDispatcher) recordChildren() {
@@ -775,6 +814,8 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	outcome, reason := StatusFailed, a.reason
 	switch {
 	case a.reason != "":
+	case info.Stopped != "":
+		reason = info.Stopped
 	case a.info.Kind == runbook.KindDiscovery && a.proc.ExitCode() == 0:
 		outcome = StatusDone
 	case a.info.Kind == runbook.KindDiscovery:
@@ -783,8 +824,6 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		outcome = StatusDone
 	case ok:
 		reason = "reported_failed"
-	case info.Stopped != "":
-		reason = info.Stopped
 	case a.proc.ExitCode() != 0:
 		reason = fmt.Sprintf("exit_%d", a.proc.ExitCode())
 	default:
@@ -818,6 +857,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 	lines, _ := ReadTasks(runDir)
 	accepted, dup, dropped := 0, 0, 0
 	var batch []ledger.New
+	inBatch := map[string]bool{} // a duplicate within this report
 	for i, l := range lines {
 		var s ledger.Submission
 		if i >= spec.MaxTasks || json.Unmarshal([]byte(l), &s) != nil {
@@ -829,11 +869,12 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 			dropped++
 			continue
 		}
-		if d.keys[s.Runbook+"\x00"+s.Key] {
+		k := s.Runbook + "\x00" + s.Key
+		if d.keys[k] || inBatch[k] {
 			dup++
 			continue
 		}
-		d.keys[s.Runbook+"\x00"+s.Key] = true
+		inBatch[k] = true
 		hash, attempts := "", 1
 		if d.set != nil {
 			if rb, ok := d.set.Find(s.Runbook); ok {
@@ -857,6 +898,9 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 		}
 		e := added[i]
 		accepted++
+		// Marked seen only once it is in: one the ledger refused is not a
+		// duplicate later (C4).
+		d.keys[e.Runbook+"\x00"+e.Key] = true
 		d.index[e.ID] = e
 		if d.Events != nil {
 			d.Events.LedgerState(e.ID, e.Runbook, "", e.State, "discovered", 0)

@@ -71,7 +71,7 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	return env
 }
 
-var flagExecSpec string
+var flagExecSpec, flagExecSpecHash string
 
 func init() {
 	exec := &cobra.Command{
@@ -79,6 +79,7 @@ func init() {
 		Hidden: true, Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerExec,
 	}
 	exec.Flags().StringVar(&flagExecSpec, "spec", "", "the run's spec.json")
+	exec.Flags().StringVar(&flagExecSpecHash, "spec-hash", "", "the hash of spec.json as the worker wrote it")
 	workerCmd.AddCommand(exec)
 }
 
@@ -89,7 +90,10 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	spec, err := worker.ReadSpec(flagExecSpec, worker.RunsDir(dir))
+	if flagExecSpecHash == "" {
+		return fmt.Errorf("--spec-hash is required: the worker passes the hash of the spec it wrote")
+	}
+	spec, err := worker.ReadSpec(flagExecSpec, worker.RunsDir(dir), flagExecSpecHash)
 	if err != nil {
 		return err
 	}
@@ -98,11 +102,6 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	// recording it can still find and stop it (A6).
 	if err := worker.WriteChildInfo(runDir, worker.ChildInfo{PID: os.Getpid(), Start: proctree.StartOf(os.Getpid())}); err != nil {
 		return err
-	}
-	// The body is the runbook as the worker loaded it: a spec rewritten
-	// on disk since does not run (B7).
-	if worker.BodyHash(spec.Body) != spec.BodyHash {
-		return fmt.Errorf("%s: the runbook's body does not match the hash the worker wrote", flagExecSpec)
 	}
 	if err := os.Chdir(spec.Project); err != nil {
 		return fmt.Errorf("project: %w", err)
@@ -117,13 +116,28 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGTERM)
 	defer stop()
+	// A child whose worker has died stops itself as on SIGTERM: a worker
+	// that died before recording it cannot stop it (C1).
+	ctx, orphaned := context.WithCancel(ctx)
+	defer orphaned()
+	go func(parentPID int) {
+		for ctx.Err() == nil {
+			if os.Getppid() != parentPID {
+				orphaned()
+				return
+			}
+			time.Sleep(time.Second)
+		}
+	}(os.Getppid())
+	rec := worker.NewDescendants(runDir)
 	watch, endWatch := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	wg.Add(1)
-	go func() { defer wg.Done(); worker.WatchDescendants(watch, runDir, time.Second) }()
+	go func() { defer wg.Done(); rec.Watch(watch, time.Second) }()
 	defer func() { endWatch(); wg.Wait() }()
 	cmd.SetContext(ctx)
 	w := newWorkerChild(spec, runDir)
+	w.rec = rec
 	err = runSession(cmd, nil, w.flags())
 	var cap *agent.RoundLimitError
 	if errors.As(err, &cap) {
@@ -139,6 +153,7 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 type workerChild struct {
 	spec     worker.Spec
 	runDir   string
+	rec      *worker.Descendants
 	declared map[string]bool
 	prefixes []string
 	servers  map[string]bool
@@ -218,6 +233,9 @@ func (w *workerChild) restrict(sess *liveSession) error {
 		drop = append(drop, t.Name)
 	}
 	sess.registry.Remove(drop...)
+	if w.rec != nil {
+		sess.registry.SetOnSpawn(w.rec.Add)
+	}
 	var missing []string
 	for n := range w.declared {
 		if !present[n] {

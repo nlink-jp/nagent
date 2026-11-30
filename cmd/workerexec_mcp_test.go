@@ -162,8 +162,8 @@ func TestWorkerChildDoesNotWriteTheConfiguredDirectories(t *testing.T) {
 	}
 }
 
-// B7: a spec whose body was rewritten on disk after the worker wrote it
-// does not run.
+// B7, C8: a spec rewritten on disk after the worker wrote it — any
+// field, here the tools — does not run.
 func TestWorkerChildRefusesARewrittenSpec(t *testing.T) {
 	e := newCharEnv(t)
 	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
@@ -175,11 +175,11 @@ func TestWorkerChildRefusesARewrittenSpec(t *testing.T) {
 	}
 	path := filepath.Join(runDir, worker.SpecFile)
 	b, _ := os.ReadFile(path)
-	b = []byte(strings.Replace(string(b), `"body": "Read."`, `"body": "Delete everything."`, 1))
+	b = []byte(strings.Replace(string(b), `"read_file"`, `"shell_exec"`, 1))
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	argv, _ := json.Marshal([]string{"worker", "exec", "--spec", path})
+	argv, _ := json.Marshal([]string{"worker", "exec", "--spec-hash", worker.SpecHash(spec), "--spec", path})
 	self, _ := os.Executable()
 	cmd := exec.Command(self, "-test.run=^$")
 	cmd.Dir = e.root
@@ -264,7 +264,7 @@ func TestWorkerChildEndsOnSIGTERMWithNothingLeft(t *testing.T) {
 	raw, _ := json.Marshal(turns)
 	script := filepath.Join(e.root, "script.json")
 	_ = os.WriteFile(script, raw, 0o600)
-	argv, _ := json.Marshal([]string{"worker", "exec", "--spec", filepath.Join(runDir, worker.SpecFile)})
+	argv, _ := json.Marshal([]string{"worker", "exec", "--spec-hash", worker.SpecHash(spec), "--spec", filepath.Join(runDir, worker.SpecFile)})
 	self, _ := os.Executable()
 	cmd := exec.Command(self, "-test.run=^$")
 	cmd.Dir = e.root
@@ -311,5 +311,128 @@ func TestWorkerChildEndsOnSIGTERMWithNothingLeft(t *testing.T) {
 	if tab, _ := proctree.Snapshot(); tab.Alive(sleep) {
 		_ = syscall.Kill(sleep.PID, syscall.SIGKILL)
 		t.Fatal("the shell command outlived the child's SIGTERM")
+	}
+}
+
+// startWorkerChild starts `worker exec` for spec, as the worker would,
+// from the given parent command (empty: this process).
+func startWorkerChild(t *testing.T, e charEnv, turns []scriptTurn, spec worker.Spec, wrap string) (*exec.Cmd, string) {
+	t.Helper()
+	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
+	spec.Project, spec.Config = e.project, e.config
+	runDir, err := worker.WriteSpec(runs, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(turns)
+	script := filepath.Join(e.root, "script-"+spec.RunID+".json")
+	_ = os.WriteFile(script, raw, 0o600)
+	argv, _ := json.Marshal([]string{"worker", "exec", "--spec-hash", worker.SpecHash(spec), "--spec", filepath.Join(runDir, worker.SpecFile)})
+	self, _ := os.Executable()
+	var env []string
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !strings.HasPrefix(k, "NAGENT_") && k != "HOME" {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "HOME="+e.home, charChildEnv+"=1", charScriptEnv+"="+script,
+		charRecordEnv+"="+filepath.Join(e.root, "calls-"+spec.RunID+".jsonl"), charArgsEnv+"="+string(argv))
+	var cmd *exec.Cmd
+	if wrap == "" {
+		cmd = exec.Command(self, "-test.run=^$")
+	} else {
+		// A parent that starts the child and then exits: the child is
+		// orphaned as when its worker dies.
+		cmd = exec.Command("/bin/sh", "-c", `"$0" -test.run='^$' </dev/null & echo $! > "$1"; `+wrap, self, filepath.Join(runDir, "childpid"))
+	}
+	cmd.Dir = e.root
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) })
+	return cmd, runDir
+}
+
+func sandboxOn(t *testing.T, e charEnv) {
+	t.Helper()
+	b, _ := os.ReadFile(e.config)
+	cfg := strings.Replace(string(b), "[sandbox]\nenabled = false", "[sandbox]\nenabled = true", 1)
+	if cfg == string(b) {
+		t.Fatal("could not turn the sandbox on")
+	}
+	_ = os.WriteFile(e.config, []byte(cfg), 0o600)
+}
+
+// C1: a child whose worker dies stops itself, and its shell command with
+// it.
+func TestWorkerChildStopsWhenItsWorkerDies(t *testing.T) {
+	e := newCharEnv(t)
+	sandboxOn(t, e)
+	turns := []scriptTurn{{Tool: "shell_exec", Args: map[string]any{"command": "/bin/sleep 301", "access": "read", "purpose": "wait"}}, {Text: "x"}}
+	spec := worker.Spec{RunID: "20261130T100000Z-0000f001", Runbook: "label", Kind: runbook.KindTask, Body: "Wait.", Criteria: "waited",
+		Tools: []string{"shell_exec"}, MaxTurns: 4}
+	parent, runDir := startWorkerChild(t, e, turns, spec, "sleep 3")
+	var child int
+	deadline := time.Now().Add(10 * time.Second)
+	for child == 0 && time.Now().Before(deadline) {
+		if b, err := os.ReadFile(filepath.Join(runDir, "childpid")); err == nil {
+			_, _ = fmt.Sscan(strings.TrimSpace(string(b)), &child)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if child == 0 {
+		t.Fatal("no child")
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(child, syscall.SIGKILL)
+		_ = exec.Command("/usr/bin/pkill", "-KILL", "-f", "/bin/sleep 301").Run()
+	})
+	_ = parent.Wait() // the parent exits after 3 s
+	deadline = time.Now().Add(10 * time.Second)
+	for syscall.Kill(child, 0) == nil && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if syscall.Kill(child, 0) == nil {
+		t.Fatal("the orphaned child kept running")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 301").Output(); len(out) > 0 {
+		_ = exec.Command("/usr/bin/pkill", "-KILL", "-f", "/bin/sleep 301").Run()
+		t.Fatal("its shell command kept running")
+	}
+}
+
+// C2, A6, A7: the real child names itself in child.json first, keeps
+// that through restrict, records a shell command the moment it starts —
+// so what it put in the background can be stopped after it exits — and
+// writes max_turns when it stops there.
+func TestWorkerChildRecordsItselfAndWhatItStarts(t *testing.T) {
+	e := newCharEnv(t)
+	sandboxOn(t, e)
+	turns := []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": "/bin/sleep 302 & exit 0", "access": "read", "purpose": "start"}},
+		{Tool: "shell_exec", Args: map[string]any{"command": "true", "access": "read", "purpose": "again"}},
+		{Tool: "shell_exec", Args: map[string]any{"command": "true", "access": "read", "purpose": "again"}},
+	}
+	spec := worker.Spec{RunID: "20261130T100000Z-0000f002", Runbook: "label", Kind: runbook.KindTask, Body: "Start.", Criteria: "started",
+		Tools: []string{"shell_exec"}, MaxTurns: 2}
+	cmd, runDir := startWorkerChild(t, e, turns, spec, "")
+	_ = cmd.Wait()
+	t.Cleanup(func() { _ = exec.Command("/usr/bin/pkill", "-KILL", "-f", "/bin/sleep 302").Run() })
+	info, err := worker.ReadChildInfo(runDir)
+	if err != nil || info.PID != cmd.Process.Pid || info.Start.IsZero() || info.SessionID == "" || info.Stopped != "max_turns" {
+		t.Fatalf("child.json %+v %v", info, err)
+	}
+	if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 302").Output(); len(out) == 0 {
+		t.Fatal("the background command did not run; the test needs it to")
+	}
+	// What the worker does at the run's end.
+	proctree.Kill(worker.ReadDescendants(runDir), syscall.SIGKILL)
+	time.Sleep(300 * time.Millisecond)
+	if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 302").Output(); len(out) > 0 {
+		t.Fatal("the background command was not in the record")
 	}
 }

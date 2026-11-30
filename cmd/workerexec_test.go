@@ -38,7 +38,7 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 	if err := os.WriteFile(scriptPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	argv, _ := json.Marshal([]string{"worker", "exec", "--spec", filepath.Join(runDir, worker.SpecFile)})
+	argv, _ := json.Marshal([]string{"worker", "exec", "--spec-hash", worker.SpecHash(spec), "--spec", filepath.Join(runDir, worker.SpecFile)})
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

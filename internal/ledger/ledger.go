@@ -118,6 +118,10 @@ type Entry struct {
 	History []Transition `json:"history,omitempty"`
 	// Finished is when it reached a state it does not leave.
 	Finished time.Time `json:"finished,omitempty"`
+	// Moved is the last transition the call that returned this entry
+	// made, nil if it made none. It is not stored: an entry read from
+	// disk does not have it, so a caller reports only its own move (C9).
+	Moved *Transition `json:"-"`
 }
 
 // Terminal reports whether the entry will not move again.
@@ -395,7 +399,9 @@ func (s *Store) Move(id string, from []string, to, reason string, mutate func(*E
 
 func (s *Store) transition(e *Entry, to, reason string) {
 	now := s.now()
-	e.History = append(e.History, Transition{At: now, From: e.State, To: to, Reason: reason})
+	tr := Transition{At: now, From: e.State, To: to, Reason: reason}
+	e.Moved = &tr
+	e.History = append(e.History, tr)
 	if len(e.History) > MaxHistory {
 		e.History = e.History[len(e.History)-MaxHistory:]
 	}
@@ -580,15 +586,16 @@ func (s *Store) Prune() (int, error) {
 			finished = append(finished, e)
 		}
 	}
-	// An entry directory a crash left without a readable entry.json is
-	// removed once it is a day old (A11).
+	// An entry directory a crash left behind — no entry.json, or one that
+	// is not JSON — is removed once it is a day old (A11). An entry that
+	// only failed to read now (a transient error) is not (C7).
 	if ids, err := s.ids(); err == nil {
 		known := map[string]bool{}
 		for _, e := range all {
 			known[e.ID] = true
 		}
 		for _, id := range ids {
-			if known[id] {
+			if known[id] || !s.leaked(id) {
 				continue
 			}
 			if st, err := os.Lstat(s.entryDir(id)); err == nil && s.now().Sub(st.ModTime()) > 24*time.Hour {
@@ -610,6 +617,20 @@ func (s *Store) Prune() (int, error) {
 		removed++
 	}
 	return removed, nil
+}
+
+// leaked reports an entry directory with no entry.json, or one whose
+// content is not JSON: what a crash between the directory and the file
+// leaves.
+func (s *Store) leaked(id string) bool {
+	b, err := readSmall(filepath.Join(s.entryDir(id), "entry.json"), maxEntryBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	return !json.Valid(b)
 }
 
 func finishedAt(e Entry) time.Time {

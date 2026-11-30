@@ -70,6 +70,17 @@ func helperChild() int {
 		signal.Ignore(syscall.SIGTERM)
 		grandchild()
 		time.Sleep(time.Hour)
+	case "bg":
+		// A shell command that puts something in the background and
+		// exits at once, recorded the moment it starts, as the real
+		// child's shell tool does (C2).
+		rec := NewDescendants(runDir)
+		c := exec.Command("/bin/sh", "-c", "/bin/sleep 65 & echo $! > "+filepath.Join(runDir, "bgpid"))
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if c.Start() == nil {
+			rec.Add(c.Process.Pid)
+			_ = c.Wait()
+		}
 	case "report":
 		// One for a runbook outside feeds first, so the check on ingest
 		// meets it before the count does.
@@ -695,6 +706,7 @@ func (d *RunbookDispatcher) oldestQueuedLocked() *ledger.Entry {
 type fakeSup struct {
 	Recorder
 	cleanups int
+	inits    int
 }
 
 func (f *fakeSup) Init() ([]Schedule, []string)                       { return nil, nil }
@@ -960,5 +972,154 @@ func TestPruneRuns(t *testing.T) {
 		if _, err := os.Stat(d); err != nil {
 			t.Fatalf("%s was removed: %v", d, err)
 		}
+	}
+}
+
+// A2, C2: what a run left in the background is stopped when the run
+// ends normally.
+func TestWhatARunLeftBehindIsStoppedAtItsEnd(t *testing.T) {
+	h := newHarness(t, nil, nil)
+	h.launch = helperLauncher(t)
+	h.set = testSet(h.dir, 50, rbTask("label", "bg"))
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	e := h.queue("label", "")
+	h.step(false, false)
+	waitFor(t, func() bool { h.step(false, false); return !h.d.Busy() })
+	b, err := os.ReadFile(filepath.Join(RunsDir(h.dir), h.entry(e.ID).Runs[0], "bgpid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	waitFor(t, func() bool { return syscall.Kill(pid, 0) != nil })
+}
+
+// C1: a child recorded only by run id (the worker died between the
+// record and the start) is found through its child.json and stopped.
+func TestCleanupStopsAChildRecordedOnlyByRunID(t *testing.T) {
+	h := newHarness(t, nil, nil)
+	h.launch = helperLauncher(t)
+	h.set = testSet(h.dir, 50, runbook.Runbook{Name: "tidy", Body: "hang", Idle: time.Minute, Head: runbook.Head{Kind: runbook.KindIdle}})
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	h.step(false, false)
+	h.awake += 2 * time.Minute
+	h.step(false, false)
+	if !h.d.Busy() {
+		t.Fatal("idle did not start")
+	}
+	a := h.d.cur
+	child := proctree.Proc{PID: a.proc.PID(), Start: a.proc.Start()}
+	_ = WriteChildInfo(a.runDir, ChildInfo{PID: child.PID, Start: child.Start})
+	h.d.recordPending(a.info) // as if the worker died before recording the pid
+	next := h.dispatcher(h.d.Ledger)
+	next.Init()
+	next.Cleanup()
+	if tab, _ := proctree.Snapshot(); tab.Alive(child) {
+		t.Fatal("the child recorded only by run id survived the cleanup")
+	}
+}
+
+// C4: a task the full ledger refused is not a duplicate later.
+func TestARefusedTaskIsNotADuplicateLater(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MaxTasks: 5, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, _ := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	ingestOne := func(runID string) {
+		dir, err := WriteSpec(RunsDir(h.dir), Spec{RunID: runID, Runbook: "find", Kind: runbook.KindDiscovery})
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _ := json.Marshal(ledger.Submission{Runbook: "label", Key: "k1", Body: "b"})
+		_ = AppendTask(dir, line)
+		h.d.mu.Lock()
+		h.d.ingest(Spec{RunID: runID, Runbook: "find", MaxTasks: 5, Feeds: []string{"label"}}, dir)
+		h.d.mu.Unlock()
+	}
+	// The ledger refuses the first: its directory cannot take a new entry.
+	if err := os.Chmod(h.d.Ledger.Dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	ingestOne("20261130T100000Z-0000d001")
+	if err := os.Chmod(h.d.Ledger.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ingestOne("20261130T100000Z-0000d002")
+	if all, _, _ := h.d.Ledger.List(); len(all) != 1 {
+		t.Fatalf("%d entries: the refused task was taken for a duplicate", len(all))
+	}
+}
+
+// C6: with no runbook set at start, a left discovery waits, and is
+// ingested once a set loads.
+func TestALeftDiscoveryWaitsForTheSet(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MaxTasks: 5, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, _ := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	dir, _ := WriteSpec(RunsDir(h.dir), Spec{RunID: "20261130T100000Z-0000e001", Runbook: "find", Kind: runbook.KindDiscovery})
+	line, _ := json.Marshal(ledger.Submission{Runbook: "label", Key: "k", Body: "b"})
+	_ = AppendTask(dir, line)
+	set := h.set
+	h.set = nil
+	next := h.dispatcher(h.d.Ledger)
+	next.Load = func() (*runbook.Set, error) { return nil, errors.New("does not load") }
+	next.Init()
+	next.Cleanup()
+	if all, _, _ := h.d.Ledger.List(); len(all) != 0 {
+		t.Fatal("ingested with no set")
+	}
+	next.Load = func() (*runbook.Set, error) { return set, nil }
+	next.Reload()
+	if all, _, _ := h.d.Ledger.List(); len(all) != 1 {
+		t.Fatalf("%d entries after the set loaded", len(all))
+	}
+}
+
+// C10: a discovery stopped at max_turns says so.
+func TestADiscoveryStoppedAtMaxTurns(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, f := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.step(false, false)
+	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{Stopped: "max_turns"})
+	f.children[0].code = 1
+	f.end(t, h, "")
+	if !h.ev.has("end find failed max_turns") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+}
+
+// A9: a worker that cannot take the lock does not load the set or touch
+// the ledger.
+func TestInitRunsOnlyUnderTheLock(t *testing.T) {
+	dir := t.TempDir()
+	l, _, err := AcquireLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Release()
+	sup := &fakeSup{}
+	(&Runner{Dir: dir, Dispatch: sup}).Run(context.Background())
+	if sup.inits != 0 || sup.cleanups != 0 {
+		t.Fatalf("%d inits, %d cleanups without the lock", sup.inits, sup.cleanups)
+	}
+}
+
+// C1: worker/children names the run before the child is started.
+func TestTheRunIsRecordedBeforeTheChildStarts(t *testing.T) {
+	h := newHarness(t, nil, nil)
+	var seen string
+	h.launch = func(spec Spec, runDir, stdin string) (ChildProc, error) {
+		b, _ := os.ReadFile(filepath.Join(h.dir, childrenFile))
+		seen = string(b)
+		return (&fakeLaunch{}).launch(spec, runDir, stdin)
+	}
+	h.set = testSet(h.dir, 50, rbTask("label", "x"))
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	e := h.queue("label", "")
+	h.step(false, false)
+	run := h.entry(e.ID).Runs[0]
+	if !strings.Contains(seen, run) {
+		t.Fatalf("worker/children at launch: %q", seen)
 	}
 }

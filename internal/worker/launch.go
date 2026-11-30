@@ -24,8 +24,8 @@ const CaffeinatePath = "/usr/bin/caffeinate"
 type ExecLauncher struct {
 	// Binary is the nagent the worker runs as (its stable path).
 	Binary string
-	// Args replaces "worker exec --spec <file>" in tests; the spec path
-	// is appended.
+	// Args replaces "worker exec" in tests; "--spec-hash <h> --spec
+	// <file>" is appended.
 	Args []string
 	// Env is extra environment for the child (tests).
 	Env []string
@@ -37,9 +37,12 @@ type ExecLauncher struct {
 func (l ExecLauncher) Launch(spec Spec, runDir, stdin string) (ChildProc, error) {
 	args := l.Args
 	if args == nil {
-		args = []string{"worker", "exec", "--spec"}
+		args = []string{"worker", "exec"}
 	}
-	cmd := exec.Command(l.Binary, append(append([]string{}, args...), filepath.Join(runDir, SpecFile))...)
+	// The spec's hash rides the command line, which nothing that writes
+	// the state directory can change (C8); the path comes last.
+	args = append(append([]string{}, args...), "--spec-hash", SpecHash(spec), "--spec", filepath.Join(runDir, SpecFile))
+	cmd := exec.Command(l.Binary, args...)
 	cmd.Dir = spec.Project
 	cmd.Env = append(sandbox.ChildEnv(os.Environ()), l.Env...)
 	cmd.Stdin = strings.NewReader(stdin)

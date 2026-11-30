@@ -318,3 +318,47 @@ func TestAddMany(t *testing.T) {
 		t.Fatalf("%d entries", len(list))
 	}
 }
+
+// C7: only an entry a crash left — no entry.json, or one that is not
+// JSON — is pruned; an entry that just cannot be read now is kept.
+func TestPruneRemovesOnlyLeakedEntries(t *testing.T) {
+	s, c := newStore(t)
+	missing := add(t, s, Review, 1)
+	broken := add(t, s, Review, 1)
+	unreadable := add(t, s, Review, 1)
+	_ = os.Remove(filepath.Join(s.Dir, missing.ID, "entry.json"))
+	_ = os.WriteFile(filepath.Join(s.Dir, broken.ID, "entry.json"), []byte("{not json"), 0o600)
+	_ = os.Chmod(filepath.Join(s.Dir, unreadable.ID, "entry.json"), 0o000)
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(s.Dir, unreadable.ID, "entry.json"), 0o600) })
+	old := c.t.Add(-48 * time.Hour)
+	for _, e := range []Entry{missing, broken, unreadable} {
+		_ = os.Chtimes(filepath.Join(s.Dir, e.ID), old, old)
+	}
+	if _, err := s.Prune(); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{missing.ID: false, broken.ID: false, unreadable.ID: true} {
+		_, err := os.Stat(filepath.Join(s.Dir, id))
+		if (err == nil) != want {
+			t.Errorf("%s: kept %v, want %v", id, err == nil, want)
+		}
+	}
+}
+
+// C9: an entry says which move the call that returned it made, and an
+// entry read from disk says none.
+func TestMovedIsTheCallsOwnMove(t *testing.T) {
+	s, _ := newStore(t)
+	e := add(t, s, Queued, 1)
+	e, _ = s.Start(e.ID, "r1")
+	if e.Moved == nil || e.Moved.From != Queued || e.Moved.To != Running {
+		t.Fatalf("%+v", e.Moved)
+	}
+	e, _ = s.Cancel(e.ID) // running: a request, no move
+	if e.Moved != nil {
+		t.Fatalf("a cancel of a running entry reported a move: %+v", e.Moved)
+	}
+	if got, _ := s.Get(e.ID); got.Moved != nil {
+		t.Fatal("an entry read from disk carried a move")
+	}
+}

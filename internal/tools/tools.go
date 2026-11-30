@@ -159,6 +159,8 @@ type Registry struct {
 	// counter: the goroutine holding the syscall is the child's, and
 	// the exit receipt is the parent's.
 	abandoned *atomic.Int64
+	// onSpawn is told each shell command's pid as it starts.
+	onSpawn func(pid int)
 }
 
 // New creates the registry. projectDir must exist; it is resolved to a
@@ -193,6 +195,18 @@ func New(projectDir string, execFn ExecFunc, shellTimeout time.Duration) (*Regis
 
 // ProjectDir returns the resolved project directory.
 func (r *Registry) ProjectDir() string { return r.projectDir }
+
+// SetOnSpawn names a function told the pid of every shell command as it
+// starts (a worker's child records it; design §11.5, C2). Set it before
+// the session runs.
+func (r *Registry) SetOnSpawn(f func(pid int)) { r.onSpawn = f }
+
+func (r *Registry) spawned() func(int) {
+	if r.onSpawn == nil && r.parent != nil {
+		return r.parent.spawned()
+	}
+	return r.onSpawn
+}
 
 // WorkDir returns the session work directory, or "" when none is set.
 func (r *Registry) WorkDir() string { return r.rootState().workDir }
@@ -1991,7 +2005,14 @@ func (r *Registry) shellExec() *Tool {
 			defer release()
 			out := newShellOutput(OutputCap, shellSpoolCap, open, noSave)
 			cmd.Stdout, cmd.Stderr = out, out
-			err = cmd.Run()
+			if err = cmd.Start(); err == nil {
+				// Told the moment it starts: a worker's child records it
+				// before it can put anything in the background (C2).
+				if f := r.spawned(); f != nil {
+					f(cmd.Process.Pid)
+				}
+				err = cmd.Wait()
+			}
 			out.Close()
 			result := out.String()
 			if cctx.Err() == context.DeadlineExceeded {
