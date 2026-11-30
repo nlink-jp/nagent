@@ -356,10 +356,24 @@ func classifyPath(p, projectDir, workDir string, added []sandbox.AddedRoot) (Ver
 		}
 		return Verdict{Tier: Block, OutsideRoots: true, Reason: outsideRootsReason("absolute path", workDir, len(added) > 0)}, true
 	}
-	if strings.Contains(p, "..") {
+	if hasParentSegment(p) {
 		return Verdict{Tier: Block, Reason: "path escapes the project directory"}, true
 	}
 	return Verdict{}, false
+}
+
+// hasParentSegment reports whether a relative path climbs: a ".."
+// segment, not the two characters anywhere. A file named `notes..md` or
+// `v1..2.txt` inside the project is an ordinary file; matching the
+// substring made every write to one a Block that always asked (manual
+// audit of v0.3.2).
+func hasParentSegment(p string) bool {
+	for _, seg := range strings.Split(filepath.ToSlash(p), "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // projectRelative returns p relative to the project when p is an
