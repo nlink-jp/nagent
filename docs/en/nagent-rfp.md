@@ -239,7 +239,7 @@ Reason: until it reaches parity, it grows without the stability contract the run
 
 ## Addendum A: creating and managing runbooks from the TUI (2026-11-30, draft)
 
-> Status: draft, awaiting the user's approval. The decisions to ask are A-Q1 to A-Q5
+> Status: draft. Decisions A-Q1 to A-Q5 were made by the user (2026-11-30; each the recommended option). The addendum awaits approval
 > Trigger: the user's points after Phase 3 step 2 (v0.3.1), 2026-11-30
 
 ### A.1 Problem Statement
@@ -283,13 +283,15 @@ The declaration is, at the same time, the only place that bounds what a child ca
   - The ledger's review and runbook management work from the TUI.
   - Step 2's hand-written runbooks run unchanged.
 
-### A.5 Decisions to ask the user
+### A.5 Decisions (the user's, 2026-11-30)
 
-- **A-Q1 Whether the model helps draft**: it helps (recommended: the operator asks in words and only approves a checked draft), or only a form that asks questions, with no model (simpler with no model involved, but the operator has to put together what to ask for).
-- **A-Q2 Whether hand-written runbooks stay**: they stay (recommended: useful for version control and experienced operators, with one format), or the TUI only.
-- **A-Q3 When**: before step 3 (recommended: adding evaluators' viewpoints can use the same screen), or after step 4.
-- **A-Q4 Who defines the list of "what it can do"**: a fixed list nagent defines (recommended: clear meaning, checkable), or sets the operator can define.
-- **A-Q5 How many earlier versions to keep**: the last 10 (recommended), or none (left to operators who use git).
+Each went to the recommended option. The options not chosen stay in each item.
+
+- **Decision A-Q1 Whether the model helps draft**: it helps (recommended: the operator asks in words and only approves a checked draft), or only a form that asks questions, with no model (simpler with no model involved, but the operator has to put together what to ask for).
+- **Decision A-Q2 Whether hand-written runbooks stay**: they stay (recommended: useful for version control and experienced operators, with one format), or the TUI only.
+- **Decision A-Q3 When**: before step 3 (recommended: adding evaluators' viewpoints can use the same screen), or after step 4.
+- **Decision A-Q4 Who defines the list of "what it can do"**: a fixed list nagent defines (recommended: clear meaning, checkable), or sets the operator can define.
+- **Decision A-Q5 How many earlier versions to keep**: the last 10 (recommended), or none (left to operators who use git).
 
 ## Discussion Log
 
