@@ -18,7 +18,10 @@ import (
 	"strings"
 )
 
-var repl = []struct{ re *regexp.Regexp; to string }{
+var repl = []struct {
+	re *regexp.Regexp
+	to string
+}{
 	{regexp.MustCompile(`gem-agent|lagent|nagent`), "PRODUCT"},
 	{regexp.MustCompile(`GEMAGENT|GEM_AGENT|LAGENT|NAGENT`), "PRODUCTENV"},
 	{regexp.MustCompile(`gemagent|gem_agent`), "PRODUCT"},
@@ -26,10 +29,14 @@ var repl = []struct{ re *regexp.Regexp; to string }{
 }
 
 func norm(s string) string {
-	for _, r := range repl { s = r.re.ReplaceAllString(s, r.to) }
+	for _, r := range repl {
+		s = r.re.ReplaceAllString(s, r.to)
+	}
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
-		if strings.TrimSpace(l) == "" { continue }
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
 		out = append(out, l)
 	}
 	return strings.Join(out, "\n") + "\n"
@@ -40,23 +47,38 @@ func key(d ast.Decl) string {
 	case *ast.FuncDecl:
 		if d.Recv != nil && len(d.Recv.List) > 0 {
 			t := d.Recv.List[0].Type
-			if s, ok := t.(*ast.StarExpr); ok { t = s.X }
-			if ix, ok := t.(*ast.IndexExpr); ok { t = ix.X }
-			if id, ok := t.(*ast.Ident); ok { return id.Name + "." + d.Name.Name }
+			if s, ok := t.(*ast.StarExpr); ok {
+				t = s.X
+			}
+			if ix, ok := t.(*ast.IndexExpr); ok {
+				t = ix.X
+			}
+			if id, ok := t.(*ast.Ident); ok {
+				return id.Name + "." + d.Name.Name
+			}
 		}
 		return d.Name.Name
 	case *ast.GenDecl:
 		var names []string
 		for _, sp := range d.Specs {
 			switch sp := sp.(type) {
-			case *ast.TypeSpec: names = append(names, sp.Name.Name)
-			case *ast.ValueSpec: for _, n := range sp.Names { names = append(names, n.Name) }
-			case *ast.ImportSpec: return "import"
+			case *ast.TypeSpec:
+				names = append(names, sp.Name.Name)
+			case *ast.ValueSpec:
+				for _, n := range sp.Names {
+					names = append(names, n.Name)
+				}
+			case *ast.ImportSpec:
+				return "import"
 			}
 		}
-		if len(names) == 0 { return d.Tok.String() }
+		if len(names) == 0 {
+			return d.Tok.String()
+		}
 		k := names[0]
-		if len(names) > 1 { k += "+" }
+		if len(names) > 1 {
+			k += "+"
+		}
 		return d.Tok.String() + "_" + k
 	}
 	return "unknown"
@@ -68,7 +90,10 @@ func main() {
 	for _, f := range os.Args[2:] {
 		fs := token.NewFileSet()
 		af, err := parser.ParseFile(fs, f, nil, 0)
-		if err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		base := filepath.Base(f)
 		var whole bytes.Buffer
 		cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent, Tabwidth: 8}
@@ -80,7 +105,9 @@ func main() {
 			whole.WriteString(txt)
 			k := key(d)
 			seen[k]++
-			if seen[k] > 1 { k = fmt.Sprintf("%s#%d", k, seen[k]) }
+			if seen[k] > 1 {
+				k = fmt.Sprintf("%s#%d", k, seen[k])
+			}
 			os.WriteFile(filepath.Join(out, "decls", base+"__"+k+".go"), []byte(txt), 0o644)
 		}
 		os.WriteFile(filepath.Join(out, base+".norm"), whole.Bytes(), 0o644)

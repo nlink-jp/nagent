@@ -23,7 +23,10 @@ type decl struct {
 	text      string
 }
 
-var repl = []struct{ re *regexp.Regexp; to string }{
+var repl = []struct {
+	re *regexp.Regexp
+	to string
+}{
 	{regexp.MustCompile(`github\.com/nlink-jp/(gem-agent|lagent)`), "MODULE"},
 	{regexp.MustCompile(`gem-agent|lagent`), "PRODUCT"},
 	{regexp.MustCompile(`GEM_AGENT|GEMAGENT|LAGENT`), "PRODUCTENV"},
@@ -119,17 +122,28 @@ func main() {
 		da, db := load(a, tests), load(b, tests)
 		ma, mb := map[string]decl{}, map[string]decl{}
 		for _, d := range da {
-			if _, dup := ma[d.key]; dup { d.key += "#" + d.file }
+			if _, dup := ma[d.key]; dup {
+				d.key += "#" + d.file
+			}
 			ma[d.key] = d
 		}
 		for _, d := range db {
-			if _, dup := mb[d.key]; dup { d.key += "#" + d.file }
+			if _, dup := mb[d.key]; dup {
+				d.key += "#" + d.file
+			}
 			mb[d.key] = d
 		}
 		var keys []string
 		seen := map[string]bool{}
-		for k := range ma { keys = append(keys, k); seen[k] = true }
-		for k := range mb { if !seen[k] { keys = append(keys, k) } }
+		for k := range ma {
+			keys = append(keys, k)
+			seen[k] = true
+		}
+		for k := range mb {
+			if !seen[k] {
+				keys = append(keys, k)
+			}
+		}
 		sort.Strings(keys)
 		var rep bytes.Buffer
 		same, diffN, onlyA, onlyB := 0, 0, 0, 0
