@@ -658,7 +658,10 @@ under launchd, where that variable does not exist; for it, name a key
 file with `api_key_file` (design §10.6). The file must be yours, mode
 0600 or stricter, and sit where the sandbox already denies reads —
 `~/.config/nagent/keys/`, a credential directory — so the read lane
-cannot reach it. Writing both `api_key` and `api_key_file` is an error;
+cannot reach it. Every link and `..` in the path is resolved first, and
+the real file must lie in a credential directory under the real home; a
+link from there to elsewhere, or a keys directory that is a link, is
+refused. Writing both `api_key` and `api_key_file` is an error;
 `NAGENT_API_KEY` still wins over the file.
 
 **The trace.** With `trace` (or `NAGENT_LLM_TRACE`) set, every attempt

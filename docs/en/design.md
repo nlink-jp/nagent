@@ -550,3 +550,17 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
   - one started by launchd that cannot take the lock ends with 75
 - **The function that builds the plist**: turning a Cellar path into the link, `EnvironmentVariables` limited to the fixed list, and the shape of `KeepAlive` and `ExitTimeOut`.
 - **On the machine**: the states of the table are actually produced, and `install` → `status` → `pause` → `resume` → `stop` → whether it stays stopped after being killed and restarted → `resume` → `stop` on a worker that does not respond (one stopped with `SIGSTOP`) → `uninstall` is checked the same way as with `tools/workerprobe`, cleanup included. That preflight's dialog is attached to the `nagent` identifier, and replacement by `brew upgrade` itself, are also checked here.
+
+### 10.12 What the pre-release review changed
+
+After the pre-release independent pass ([record](work/verification-phase3-step1-implementation-2026-11-30.md)), the following changed.
+
+- **How `api_key_file`'s place is checked** (§10.6): every link and `..` in the path is resolved, and the real file must lie in a credential directory under the real home — the same rule as the sandbox's denial; a `.ssh` anywhere in the path is not enough. It is opened without following a link, and its owner and mode are checked on what was opened. A test checks that this rule and the real read-lane profile never disagree.
+- **`clock_changed` is added to the miss reasons** (§10.4, §10.10): the wall clock ran ahead of the monotonic one but the kernel did not sleep (the clock was set forward). When the clock goes back, nothing still fires twice, and the heartbeat and `status` say the schedules are waiting for it to catch up.
+- **The wait after waking** (§10.4): a time that fell due during the wait is recorded as `late`. A worker started just after a wake (inside a DarkWake, say) waits the same way.
+- **A long outage**: when the count reaches the scan limit, the next tick carries on counting. Every missed time is counted, and the catch-up is the latest one. An interval cannot be shorter than a minute.
+- **The wait to change versions** (§10.9): the schedule is not evaluated while waiting; what falls due then is counted and caught up by the new version.
+- **The lock** (§10.3): `Held` does not take the lock; it judges by the holder's pid and start time alone (taking it made a worker starting at that moment find it held). The start time is read with `LC_ALL=C` and `TZ=UTC`.
+- **`status`**: only the running worker's heartbeat is shown as current; an earlier process's is shown only as the version that last ran. When launchd cannot be asked, it says so instead of taking the worker as not registered.
+- **`preflight`** (§10.7): typed by hand it also runs as launchd's one-shot job (listed from a terminal, the answer would be the terminal's). The job and its plist are always removed, on an interrupt or an error too. A directory where "Don't Allow" was pressed gets the way back.
+- **`install`**: checks the config by loading it without `NAGENT_*` and `GOOGLE_CLOUD_*`, as the worker will. Reading the login shell is bounded so that something it leaves running cannot hang it.

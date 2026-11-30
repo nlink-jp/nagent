@@ -16,7 +16,9 @@ All notable changes to this project are documented here. The format follows
   operator is there. The worker keeps its own schedule on the wall clock,
   records what it missed while asleep, stopped or not running and why,
   catches up once, starts nothing in the first 60 s after waking, and
-  restarts itself on a new version after `brew upgrade`. There are no
+  restarts itself on a new version when its link is repointed, as `brew
+  upgrade` does. Missed times carry a reason (`asleep`, `clock_changed`,
+  `stopped`, `not_running`, `previous_running`, `no_such_time`). There are no
   runbooks yet, so it starts nothing.
 - `[backend.<name>].api_key_file`: a kind=openai profile's key from a 0600
   file under `~/.config/nagent/keys/`, which read-lane commands cannot read

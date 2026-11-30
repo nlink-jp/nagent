@@ -2857,9 +2857,11 @@ ended until `resume`, including after your next login.
 **What `install` does.**
 
 - It writes `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`, naming
-  the stable path of nagent (`/opt/homebrew/bin/nagent` for Homebrew), so
-  `brew upgrade` does not break it: the worker finishes what it is doing and
-  restarts on the new version by itself.
+  the stable path of nagent (`/opt/homebrew/bin/nagent` for Homebrew), not
+  the versioned file behind it. When that link is repointed, as `brew
+  upgrade` does, the worker finishes what it is doing and restarts on the new
+  version by itself (measured by repointing a link the way Homebrew does;
+  `brew upgrade` itself is checked when this version is released).
 - launchd gives a program almost no environment (no `/opt/homebrew/bin` in
   `PATH`, no `LANG`), so `install` reads `PATH`, `LANG`, `LC_ALL`,
   `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY` from your
@@ -2883,7 +2885,9 @@ ended until `resume`, including after your next login.
   does not exist. Put the key in a file under `~/.config/nagent/keys/`, make it
   `chmod 600`, and name it with `api_key_file` in the profile
   ([15.2](#152-backendname--where-to-connect)). Commands in the `read` lane
-  cannot read that directory.
+  cannot read that directory. The file itself must be there: a link from there
+  to somewhere else, or a keys directory that is itself a link, is refused,
+  because the `read` lane could read the real file.
 - **When nagent itself is gone** (`brew uninstall nagent` before
   `nagent worker uninstall`), launchd keeps trying to start a program that
   is not there. Remove it by hand:
@@ -2896,6 +2900,15 @@ launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker
 rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
 ```
 
+- **After adding directories**, run `nagent worker preflight` (it runs under
+  launchd, as `install` does, so the answer is nagent's and not your
+  terminal's).
+- **If you pressed "Don't Allow"**, preflight says so for that directory. Allow
+  it in System Settings > Privacy & Security > Files and Folders if nagent is
+  listed there, then run `nagent worker preflight`. If it is not listed,
+  `tccutil reset SystemPolicyDocumentsFolder` (or `…DesktopFolder`,
+  `…DownloadsFolder`) clears that folder's answers for every app, and the
+  next preflight asks again.
 - An answer given to an access dialog stays with macOS after `uninstall`;
   macOS has no command to remove it for one program.
 
