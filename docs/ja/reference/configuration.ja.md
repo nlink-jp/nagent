@@ -424,6 +424,66 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `sessions` | 再開可能なセッション一覧 |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（gem-agent ADR-0074） |
+| `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
+
+## gem-agent か lagent から取り込む
+
+`nagent import gem-agent` と `nagent import lagent` は、旧い実行環境が積み上げたものを
+nagent の場所に写します（詳細設計 §4）。一覧は標準出力に出ます。`--dry-run` は一覧を
+出すだけで、何も書きません。
+
+| 写すもの | 写し元（gem-agent。lagent も同じ形） | 写し先 |
+|---|---|---|
+| 設定 | `~/.config/gem-agent/config.toml` | `~/.config/nagent/config.toml`（下の変換を通す） |
+| MCP サーバー | `~/.config/gem-agent/mcp.json` | `~/.config/nagent/mcp.json` |
+| 指示ファイル | `~/.config/gem-agent/{AGENTS,AGENT,CLAUDE,GEMINI}.md` | `~/.config/nagent/` |
+| スキル | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`。リンクにせず複写する（gem-agent ADR-0076）。リンクで置かれたスキルはリンク先から写し、スキルの中のリンクはたどらない |
+| リスクの規則 | `~/.config/gem-agent/risk-rules.md`、gem-agent の状態ディレクトリにあるプロジェクトの層 | nagent の同じ場所 |
+| 承認の方針と信頼 | `~/.config/gem-agent/policy.toml` | `~/.config/nagent/policy.toml`。`.gem-agent.toml`（`.lagent.toml`）の信頼の固定は外す。nagent が読むのは `.nagent.toml` だから |
+| メモリー | `<state>/memory/` | nagent の状態ディレクトリ |
+| 永続ファイルの写し | `<state>/<project>/persistent.json`・`added-persistent.json` | nagent の状態ディレクトリ。初めての起動で、永続ファイルのすべてが「新しい」と出ないようにする |
+
+写さないもの: transcript、作業ディレクトリ、使用記録、キャッシュ。旧い状態ディレクトリは
+`~/.local/state/gem-agent`（または `lagent`）です。`GEMAGENT_STATE_DIR`
+（`LAGENT_STATE_DIR`）で移していれば、その場所です。
+
+**規則。** 旧いディレクトリは読むだけです。nagent の側にすでにあるファイルは置き換えず、
+その項目は「写さない」として一覧に出ます。写したいときは、nagent の側のファイルを先に消します。
+同じ名前のスキルとメモリーも、nagent の側のものを残します。終了コードは、写さなかった項目が
+あっても 0 で、書き込みに失敗したときだけ 0 以外です。
+
+**変換。** nagent と共通の節（`[sandbox]`・`[agent]`・`[mcp]`・`[tui]`・`[telemetry]`・
+`[approval]`・`[hooks]`・`[directories]`）は、書かれたまま写ります。新しいファイルは、
+書く前に nagent 自身の読み込みで確かめ、権限は 0600 です。旧いファイルのコメントは写りません。
+
+- gem-agent: `[gcp]` と `[model].safety` は `[backend.gemini]`（`kind = "vertex"`）に、
+  `[model].name`・`thinking`・`context_window` は `[model.main]` に、`risk`・`summary`・
+  `librarian` とその `_thinking` は `[model.risk]`・`[model.summary]`・`[model.librarian]`
+  になります。書いていなかった項目は書かずに残すので、各用途の割り当ては gem-agent と同じです。
+- lagent: `[llm].provider`・`base_url`・`api_key` は `[backend.local]`（`kind = "openai"`）に、
+  `model` と `reasoning_effort` は `[model.main].name` と `thinking` に、`risk_model` と
+  `risk_reasoning_effort` は `[model.risk]` に、`[model].context_window` は
+  `[model.main].context_window` になります。lagent の評価器の既定は明示します:
+  `[model.risk].thinking = "none"`。`[mcp].advertise = "deferred"` は `"on-request"` に
+  なります。書いていなければ nagent の既定の `"all"` になり、一覧がそう知らせます。
+  `[approval].model_tier` には nagent のキーが無く、写しません。`--auto` のときは、Review の
+  呼び出しすべてをモデルが判定します。
+- 一覧には、移した値をすべて出します。`api_key` は名前だけで、値は出しません。
+
+**両方の取り込み。** 2 回目の取り込みは、`config.toml` があるので、自分のプロファイルだけを
+足します。ファイルの末尾に書き足し、ほかは変えません。足した結果が読み込めるときだけ足します。
+残りの設定は一覧に出し、新しいプロファイルで用途を動かすために書くキーも示します。
+
+**旧い実行環境の環境変数。** シェルに設定されているもの（`GEMAGENT_*`・`LAGENT_*`）の
+名前だけを出し、値は出しません。nagent はそれらを読まず、子プロセスの環境からも外さないので、
+旧い実行環境を使わなくなったら unset してください。
+
+**プロジェクト。** `.gem-agent.toml` か `.lagent.toml` があって `.nagent.toml` が無い
+プロジェクトでは、起動時に、そのファイルとコマンドを 1 行で知らせます。
+`nagent import --project` がそれを `.nagent.toml` に写します（両方あるときは実行環境の名前を
+付けます）。旧いファイルはそのまま残し、nagent が読み込めないファイルは書かず、プロジェクトの外へ
+出るリンクは読みません。nagent は `.nagent.toml` をプロジェクトのほかのファイルと同じく内容で
+固定するので、信頼したプロジェクトでは、次の起動で信頼するかを聞きます（gem-agent ADR-0074）。
 
 ## テレメトリ（gem-agent ADR-0035）
 

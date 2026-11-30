@@ -12,6 +12,14 @@ kind=openai のプロファイルでは、`web_search` と `web_fetch` は登録
 
 **設定ファイルに書いた API キーは、read レーンから読める。** 設定のディレクトリは、サンドボックスの read レーンのコマンドから読めるままなので、そこに書いた `[backend.<name>].api_key` は `cat` で読める。秘密にしたいキーは `NAGENT_API_KEY` で渡すこと。nagent はこれを読むが、子プロセスには渡さない。
 
+## gem-agent か lagent から移る
+
+```bash
+nagent import gem-agent --dry-run
+```
+
+nagent の場所に写すもの（設定はプロファイルと用途の形に変換する。MCP サーバ、指示ファイル、スキル、リスクの規則、承認の方針、メモリー、永続ファイルの写し）を一覧にして、何も書かない。`--dry-run` を外すと写す。旧い側のディレクトリは読むだけで、nagent の側にすでにあるファイルは置き換えない。続けて `nagent import lagent` を打つと、lagent のサーバが 2 つ目のプロファイルとして足される。プロジェクトでは、`nagent import --project` が `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す。[設定のリファレンス](docs/ja/reference/configuration.ja.md#gem-agent-か-lagent-から取り込む)を参照。
+
 ## ビルド
 
 ```bash

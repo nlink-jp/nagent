@@ -43,7 +43,8 @@ gem-agent ADR-0078）、`internal/mcpfilter`（`[mcp] exclude`
 アップロード）、`internal/uitext`（ja/en UI 文字列カタログ）、
 `internal/telemetry`（監査イベントのエクスポート）、`internal/hooks`（Claude Code の
 実測契約に沿う操作者フック — gem-agent ADR-0044/0069/0071）、`internal/workdir`（state ルート
-配下のセッション別作業ディレクトリ — gem-agent ADR-0058）、`internal/trustpin`
+配下のセッション別作業ディレクトリ — gem-agent ADR-0058）、`internal/importer`（`nagent import`:
+gem-agent と lagent の設定の変換とファイルの複写。nagent の側のものは置き換えない — 詳細設計 §4）、`internal/trustpin`
 （エージェント向けファイルの内容ピンと永続ファイル snapshot — gem-agent ADR-0074）、
 `internal/bounded`（他の全パッケージが使う上限付き読取/列挙/取得の原始関数 —
 gem-agent ADR-0073 §4）、`internal/inert`（外から来た文字列を端末に対して無害化する

@@ -440,6 +440,74 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `sessions` | list resumable sessions |
 | `workdirs` | list this project's session work directories; `workdirs clean [session-id]...` deletes them after asking (gem-agent ADR-0058, see [sessions](sessions.md)) |
 | `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (gem-agent ADR-0074) |
+| `import gem-agent\|lagent` | copy the older runtime's configuration and state into nagent's; `--dry-run` lists and writes nothing; `--project` copies this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` (see [below](#importing-from-gem-agent-or-lagent)) |
+
+## Importing from gem-agent or lagent
+
+`nagent import gem-agent` and `nagent import lagent` copy what the older
+runtime built up into nagent's places (design §4). The list goes to
+standard output; `--dry-run` prints it and writes nothing.
+
+| What | From (gem-agent; lagent likewise) | To |
+|---|---|---|
+| configuration | `~/.config/gem-agent/config.toml` | `~/.config/nagent/config.toml`, converted (below) |
+| MCP servers | `~/.config/gem-agent/mcp.json` | `~/.config/nagent/mcp.json` |
+| instruction files | `~/.config/gem-agent/{AGENTS,AGENT,CLAUDE,GEMINI}.md` | `~/.config/nagent/` |
+| skills | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`, copied, not linked (gem-agent ADR-0076); a skill reached through a link is copied from where it points, a link inside a skill is not followed |
+| risk rules | `~/.config/gem-agent/risk-rules.md`; gem-agent's per-project layer under its state root | the same places under nagent's |
+| approval policy and trust | `~/.config/gem-agent/policy.toml` | `~/.config/nagent/policy.toml`; the trust pin on `.gem-agent.toml` (or `.lagent.toml`) is left out, since nagent reads `.nagent.toml` |
+| memories | `<state>/memory/` | nagent's state root |
+| persistent-file snapshots | `<state>/<project>/persistent.json`, `added-persistent.json` | nagent's state root, so the first start does not report every persistent file as new |
+
+Not imported: transcripts, work directories, usage records and caches. The
+older state root is `~/.local/state/gem-agent` (or `lagent`), or where
+`GEMAGENT_STATE_DIR` (`LAGENT_STATE_DIR`) moves it.
+
+**The rules.** The older directories are only read. A file nagent already
+has is never replaced; that item is listed as not copied, and to import it
+you remove nagent's file first. A skill or a memory nagent has by the same
+name is left alone. The exit status is 0 even when items are not copied, and
+non-zero only when a write fails.
+
+**The conversion.** The sections the runtimes share with nagent (`[sandbox]`,
+`[agent]`, `[mcp]`, `[tui]`, `[telemetry]`, `[approval]`, `[hooks]`,
+`[directories]`) carry over as written. The new file is checked with
+nagent's own loader before it is written, and it is mode 0600. The older
+file's comments are not carried.
+
+- gem-agent: `[gcp]` and `[model].safety` become `[backend.gemini]`
+  (`kind = "vertex"`); `[model].name`, `thinking` and `context_window` become
+  `[model.main]`; `risk`, `summary`, `librarian` and their `_thinking` keys
+  become `[model.risk]`, `[model.summary]` and `[model.librarian]`. What was
+  not written stays unwritten, so each use resolves as it did.
+- lagent: `[llm].provider`, `base_url` and `api_key` become `[backend.local]`
+  (`kind = "openai"`); `model` and `reasoning_effort` become
+  `[model.main].name` and `thinking`; `risk_model` and `risk_reasoning_effort`
+  become `[model.risk]`; `[model].context_window` becomes
+  `[model.main].context_window`. lagent's judge default is written:
+  `[model.risk].thinking = "none"`. `[mcp].advertise = "deferred"` becomes
+  `"on-request"`; left unwritten, it is nagent's default `"all"`, and the
+  list says so. `[approval].model_tier` has no nagent key and is not carried:
+  with `--auto` the model judges every Review call.
+- The list prints every moved value; an `api_key` is named, never printed.
+
+**Both imports.** The second import finds `config.toml` there and adds its
+profile alone — appended to the file, which is otherwise left as it is, and
+only when the result still loads. The rest of its configuration is listed,
+with the keys to write to run a use on the new profile.
+
+**The older runtime's variables.** The import names the ones set in the
+shell (`GEMAGENT_*`, `LAGENT_*`), never their values. nagent does not read
+them and leaves them in a child's environment, so unset them once you stop
+using the older runtime.
+
+**A project.** At startup, a project with `.gem-agent.toml` or
+`.lagent.toml` and no `.nagent.toml` gets one line naming the file and the
+command. `nagent import --project` copies it to `.nagent.toml` (name the
+runtime when both are there); the older file is left as it is, a file
+nagent would not load is not written, and a link leaving the project is not
+read. nagent pins `.nagent.toml` like the project's other files, so in a
+trusted project the next start asks whether to trust it (gem-agent ADR-0074).
 
 ## Telemetry (gem-agent ADR-0035)
 

@@ -953,3 +953,18 @@ func TestShowRefusalReadsItsReason(t *testing.T) {
 		t.Fatalf("/show's refusal:\n%s", r.stderr)
 	}
 }
+
+// A project gem-agent configured and nagent has not: the start says so
+// once, with the command that copies the file (design §4.4), and the
+// file stays unread — its policy does not apply.
+func TestTheStartNamesAnOlderProjectFile(t *testing.T) {
+	e := newCharEnv(t)
+	if err := os.WriteFile(filepath.Join(e.project, ".gem-agent.toml"), []byte("[approval.tools]\nread_file = \"never\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := runCharacterize(t, e, []scriptTurn{{Text: "Hello."}}, nil, "--no-sandbox", "-p", "hi")
+	want := "note: this project has .gem-agent.toml, which nagent does not read — `nagent import --project` copies it to .nagent.toml"
+	if n := strings.Count(r.stderr, want); n != 1 {
+		t.Errorf("the notice appears %d times, want once:\n%s", n, r.stderr)
+	}
+}

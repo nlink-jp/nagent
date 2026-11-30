@@ -18,6 +18,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/approve"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/hooks"
+	"github.com/nlink-jp/nagent/internal/importer"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
 	"github.com/nlink-jp/nagent/internal/mediastore"
@@ -234,6 +235,11 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 	sess.projectCfg, projectMayLoosen, err = loadProjectConfig(sess.cfg, sess.projectDir, sess.grant)
 	if err != nil {
 		return admission{}, err
+	}
+	// A project gem-agent or lagent configured and nagent has not: the
+	// fact and the command, once per session (design §4.4).
+	if n := importer.ProjectNotice(sess.projectDir); n != "" {
+		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
 	// The MCP tool filter (gem-agent ADR-0077): what this session does not have.
 	// Built once — the reload re-derives what it removes, but the files

@@ -82,6 +82,15 @@ All notable changes to this project are documented here. The format follows
 - The RFP, architecture, detailed design and development plan (English and
   Japanese), and ADR-0001 (gem-agent and lagent are the starting points,
   pinned by commit).
+- `nagent import gem-agent|lagent [--dry-run]` copies the older runtime's
+  configuration (converted to profiles and uses), MCP servers, instruction
+  files, skills, risk rules, approval policy, memories and persistent-file
+  snapshots into nagent's places, listing every value it moved and every
+  item it left. The older directories are only read, a file nagent has is
+  never replaced, and the second import adds its profile beside the
+  first's. `nagent import --project` copies a project's `.gem-agent.toml`
+  or `.lagent.toml` to `.nagent.toml`, and the start names such a file
+  when `.nagent.toml` is missing (design §4).
 
 ### Security
 

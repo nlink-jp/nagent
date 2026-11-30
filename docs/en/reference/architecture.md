@@ -48,7 +48,9 @@ containment, relative path — Unicode-normalised, gem-agent ADR-0101), `interna
 string catalogs), `internal/telemetry` (audit-event export), `internal/hooks` (operator
 hooks on Claude Code's measured contracts — gem-agent ADR-0044/0069/0071),
 `internal/workdir` (the per-session work directory under the state root —
-gem-agent ADR-0058), `internal/trustpin` (content pins of the agent-facing files and the
+gem-agent ADR-0058), `internal/importer` (`nagent import`: gem-agent's and
+lagent's configuration converted and their files copied, never replacing
+nagent's — design §4), `internal/trustpin` (content pins of the agent-facing files and the
 persistent-file snapshot — gem-agent ADR-0074), `internal/bounded` (the capped
 read/list/capture primitives every other package uses — gem-agent ADR-0073 §4),
 `internal/inert` (the one predicate that makes outside text inert for a

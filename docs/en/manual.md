@@ -253,6 +253,27 @@ A template with a comment on every key is in the repository as
 name nagent does not know, it names that key at startup and stops. A typo is
 never silently ignored.
 
+**Coming from gem-agent or lagent.** `nagent import gem-agent` (or `lagent`)
+writes this file for you from the older runtime's, and copies its MCP
+servers, instruction files, skills, risk rules, approval policy and
+memories. `--dry-run` shows the list first and writes nothing:
+
+```sh
+nagent import gem-agent --dry-run
+nagent import gem-agent
+```
+
+The older runtime's files are only read, and a file nagent already has is
+never replaced: the list names it instead. Running the other import as well
+adds its server as a second profile (`[backend.gemini]` and
+`[backend.local]`). The list also says what changes: for lagent, the risk
+model keeps `thinking = "none"`, `[approval].model_tier` has no nagent key,
+and `advertise = "deferred"` is called `"on-request"`. The comments of the
+older file are not carried. In a project with `.gem-agent.toml` or
+`.lagent.toml`, `nagent import --project` copies it to `.nagent.toml`. The
+details are in the
+[configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
+
 ### 2.5 Check that it works
 
 In any directory, run it in the form that asks one question and exits.
@@ -739,6 +760,7 @@ there is a command for dealing with it, the line says so.
 | A line naming an MCP server | A server could not be started ([12.7](#127-when-something-is-wrong)) |
 | `note: changed since your previous session: …` | Instruction files, the git configuration or the like have changed since last time ([17.2](#172-the-layers-of-defence)) |
 | A line giving the size of the work directories | The work directories of past sessions exceed 10 MiB ([8.7](#87-work-directories)) |
+| `note: this project has .gem-agent.toml, which nagent does not read …` | The project was configured for gem-agent or lagent; `nagent import --project` copies the file to `.nagent.toml` ([2.4](#24-create-the-configuration-file)) |
 
 ### 4.10 Appearance and language
 

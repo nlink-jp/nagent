@@ -251,6 +251,26 @@ name = "<サーバが一覧に載せているモデルの ID>"
 nagent は起動時にその名前を示して止まります。打ち間違いが黙って無視される
 ことはありません。
 
+**gem-agent か lagent から移るとき。** `nagent import gem-agent`（または
+`lagent`）が、旧い設定からこのファイルを書きます。MCP サーバー、指示ファイル、
+スキル、リスクの規則、承認の方針、メモリーも写します。`--dry-run` を付けると、
+一覧を出すだけで何も書きません。
+
+```sh
+nagent import gem-agent --dry-run
+nagent import gem-agent
+```
+
+旧い側のファイルは読むだけです。nagent の側にすでにあるファイルは置き換えず、
+一覧にその名前を出します。もう一方も取り込むと、そのサーバーが 2 つ目の
+プロファイルとして足されます（`[backend.gemini]` と `[backend.local]`）。
+変わる点も一覧に出ます。lagent からなら、リスク評価のモデルは
+`thinking = "none"` のまま、`[approval].model_tier` には nagent のキーが無く、
+`advertise = "deferred"` は `"on-request"` という名前になります。旧いファイルの
+コメントは写りません。`.gem-agent.toml` か `.lagent.toml` のあるプロジェクトでは、
+`nagent import --project` がそれを `.nagent.toml` に写します。詳しくは
+[設定リファレンス](reference/configuration.ja.md#gem-agent-か-lagent-から取り込む)にあります。
+
 ### 2.5 動くことを確かめる
 
 適当なディレクトリで、1 回だけ質問して終わる形で動かします。
@@ -720,6 +740,7 @@ mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 | MCP サーバーの名前を挙げる行 | 起動できなかったサーバーがあります（[12.7](#127-調子が悪いとき)） |
 | `note: 前回のセッション以降に変更: …` | 前回から、指示ファイルや git の設定などが変わっています（[17.2](#172-守りの層)） |
 | 作業ディレクトリの大きさを示す行 | 過去のセッションの作業ディレクトリが 10 MiB を超えています（[8.7](#87-作業ディレクトリ)） |
+| `note: this project has .gem-agent.toml, which nagent does not read …` | gem-agent か lagent 用に設定されたプロジェクトです。`nagent import --project` がそのファイルを `.nagent.toml` に写します（[2.4](#24-設定ファイルを作る)） |
 
 ### 4.10 見た目と言語
 

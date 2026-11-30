@@ -12,6 +12,14 @@ On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP s
 
 **An API key in the config file is readable from the read lane.** The configuration directory stays readable to sandboxed read-lane commands, so a `[backend.<name>].api_key` written there can be read with `cat`. Pass a secret key with `NAGENT_API_KEY` instead: nagent reads it and never hands it to a child process.
 
+## Coming from gem-agent or lagent
+
+```bash
+nagent import gem-agent --dry-run
+```
+
+lists what would be copied into nagent's places — the configuration (converted to profiles and uses), the MCP servers, instruction files, skills, risk rules, approval policy, memories and persistent-file snapshots — and writes nothing; without `--dry-run` it copies. The older runtime's directories are only read, and a file nagent already has is never replaced. `nagent import lagent` after it adds lagent's server as a second profile. In a project, `nagent import --project` copies `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml`. See [the configuration reference](docs/en/reference/configuration.md#importing-from-gem-agent-or-lagent).
+
 ## Build
 
 ```bash

@@ -140,6 +140,10 @@ cmd/settings.go    /settings panel content + edits (gem-agent ADR-0009)
 internal/mention/  @-reference parsing, project-confined resolution, completion
 internal/instructions/ AGENTS.md / AGENT.md / CLAUDE.md / GEMINI.md discovery
                    (ancestor walk, stops at $HOME)
+internal/importer/ nagent import (design §4): converts gem-agent's / lagent's
+                   config.toml (tomlwrite.go writes it back; config.CheckText
+                   checks it), copies the rest, never replaces nagent's files;
+                   project.go is --project and the startup notice
 internal/trustpin/ content pins for the agent-facing files and the persistent-file
                    snapshot (gem-agent ADR-0074); cmd/pins.go applies them to the grant
 internal/sandbox/  SBPL profile generation per lane (read/write/operator), the
@@ -206,6 +210,17 @@ a new hook) is an architecture change and takes the same rows as a
 
 ### nagent
 
+- **`nagent import` writes only through its plan, and never over a file**
+  (design §4.3). Every write is a temporary file linked to its name
+  (`writeNew`: the link fails if the name was taken) or a temporary
+  directory renamed into place; the profile appended to an existing
+  config.toml checks the file is still the size the plan read. A new
+  item kind is planned in `Build` with its reason in the list, and a
+  converted config goes through `config.CheckText` before it is written.
+  The telemetry section is carried as written while nagent's
+  `[telemetry]` keeps gem-agent's shape; when step 9 gives it the
+  per-destination tables (design §6.1), the conversion maps `backend` to
+  them.
 - Behaviour differences between gem-agent and lagent are already settled in
   design §5 and the tables in `docs/work/appendix/`. Do not re-decide one
   while moving code; if a case is not covered, it is a design question.
