@@ -2,7 +2,7 @@
 
 > 基準のコミット: gem-agent 97eb24f（v0.110.1）、lagent 8c9ad65（ADR-0001）
 > 使い方: 基準のコミットより後に gem-agent か lagent に入った修正を 1 行ずつ書き、nagent に入れたか、入れないならその理由を書く。見つけ方は、両リポの `git log 97eb24f..` と `git log 8c9ad65..` を読む
-> 最後に読んだところ: gem-agent 29b88f9（v0.110.4）、lagent 10237de（v0.34.3）。2026-11-30、段 9 の途中
+> 最後に読んだところ: gem-agent 15071ef（v0.110.5）、lagent e2f4e39（v0.34.4）。2026-11-30、v0.1.1 のあと
 
 | 日付 | リポ | コミット | 修正 | nagent での扱い |
 |---|---|---|---|---|
@@ -26,3 +26,11 @@
 | 2026-11-30 | gem-agent・lagent | 0b5de93・10237de | リリースのコミット | 扱うものは無い |
 | 2026-11-30 | gem-agent | da1c77a | ランタイムが自動圧縮を切ったあと、`/settings` の `agent.auto_compact` の出どころを session にする（gem-agent#7。nagent が出した issue） | nagent が先に同じ形で直した（df58cfb）。gem-agent の直しも `startValues` に入れて `liveSource` を使う同じ形で、取り込むものは無い。テストも同じ 2 点（切れたら session、戻ったら設定の出どころ）を cmd/lagent_extras_test.go の TestSettingsAutoCompactProvenanceFollowsARuntimeSwitchOff で見ている |
 | 2026-11-30 | gem-agent | 29b88f9 | リリースのコミット | 扱うものは無い |
+| 2026-11-30 | gem-agent・lagent | fee13c1・096ffe3 | librarian の目録の MCP のパラメータ名を `tools.OneLine` で畳む（gem-agent#8）。lagent は畳む関数を `tools.OneLine` に移す | nagent が先に直した（段 11 の B2、ce394fe）。`tools.OneLine` も先に入っている。gem-agent#8 は nagent から出した issue |
+| 2026-11-30 | lagent | ddab298・75036d7・cb5b153・7008900 | 引数が `null` の呼び出しを拒む（lagent#4）、1 つの応答の大きさを 64 MiB で止める（lagent#5）、空の応答の聞き直しを再送だけに付ける（lagent#6）、往復の上限の確認の最近の呼び出しを 1 行に畳む（lagent#7） | nagent が先に直した（段 11 の A3・A4・B1・B3）。4 件とも nagent から出した issue。#5 の数え方は下の d8fda5c の行で揃えた |
+| 2026-11-30 | gem-agent・lagent | af19399・2a75b2b、60ffe74・30c2cb1 | スキルの説明文と argument-hint を、印字できる rune の 1 行に畳む（U+2028・U+0085・書式の rune を含む） | 取り込んだ（1d99e7d）。テストは skills_test.go の 2 本を移したもの。直す前のコードで落ちることを確かめた |
+| 2026-11-30 | gem-agent | a1ff35c | librarian の目録のパラメータ名を 64 rune で切る | 取り込んだ（6c3a4b7）。テストは librarian_test.go の TestLibrarianCatalogueClipsParameterNames。切りを外すと落ちることを確かめた |
+| 2026-11-30 | gem-agent・lagent | 6758f13・ad2d4d0、f60be71 | 往復の上限の証拠（記録する所で、呼び出しの名前と詳細をまとめて）、ループの詳細、評価器の理由、評価のエラーを 1 行に畳む | 取り込んだ（cc8a872）。段 11 の B3 は表示の側（`recentCallsText`）で畳んでいたが、記録する所で畳む上流の形も入れた（表示の側の畳みは残す）。テストは roundlimit_test.go の 3 本。直しを外すと 3 本とも落ちることを確かめた |
+| 2026-11-30 | gem-agent・lagent | 130ea65・d363612 | 運用者への呼び出しの報告（呼び出しと目的の行、自動承認の知らせ、one-shot の拒否の行、承認の画面の理由）を入口で 1 行に畳む。purposeText は空白の連なりを 1 つにする | 取り込んだ（41b9de3）。テストは surface_test.go・turn_test.go・autoapprove_test.go の 3 本。直す前のコードで 3 本とも落ちることを確かめた |
+| 2026-11-30 | lagent | d8fda5c | 応答の上限を、保持した本文と引数ではなくストリームの全バイトで数える（推論や空のツール呼び出しの塊も止まる）。TUI の思考の末尾を 8 KiB に抑える | 取り込んだ（294a85d）。段 11 の A4 の直しも「保持した分」を数えていて、同じ穴があった。テストは openai_test.go の TestChatStreamCountsEveryStreamByteAgainstTheCap（本文・引数・推論・空の呼び出しの 4 通り）と observability_test.go の TestThoughtTailIsBounded。直す前の数え方では推論と空の呼び出しの 2 通りと思考の末尾が落ちることを確かめた |
+| 2026-11-30 | gem-agent・lagent | 15071ef・e2f4e39 | リリースのコミット | 扱うものは無い |

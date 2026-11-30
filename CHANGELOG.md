@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+From gem-agent v0.110.5 and lagent v0.34.4:
+
+- A skill's description and argument hint fold to one line of printable
+  runes in the skills catalog and the `/skills` usage line: a Unicode line
+  separator, a bidi override or an `argument-hint: |` block no longer
+  reaches them as written.
+- The librarian's catalogue clips each MCP parameter name to 64 runes, as
+  it clips the description.
+- The model's text stays on one line where the runtime reports it: the
+  round-limit evidence and question (each call, the loop's detail, the
+  reviewer's reason, a review error), the call and purpose lines, the
+  auto-approved notice, the one-shot denial lines and the approval
+  prompt's reason. A newline in a command, a tool name or a reviewer's
+  reason no longer adds a line shaped like the runtime's own.
+- An OpenAI-compatible server's response is bounded by every byte of the
+  stream, not by the text and arguments kept, so a server streaming
+  reasoning or empty tool-call chunks without end is stopped at 64 MiB.
+  The live thought tail keeps its last 8 KiB.
+
 ## [0.1.1] - 2026-11-30
 
 ### Fixed

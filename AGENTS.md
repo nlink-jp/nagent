@@ -616,6 +616,20 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   baseline round. Fold before `firstSentence` or a clip; the nonce wrap
   does not stop it, since the forged line is inside the wrap like the real
   ones.
+  The model's own text is held to the same rule where it rides such a
+  line (gem-agent 6758f13, 130ea65): the activity trace and the loop's
+  detail are folded where they are recorded, the reviewer's reason and a
+  review error before they join the round-limit question, and the call
+  reports at their entrance — `surface.toolCall` and `autoApproved`,
+  `denyGate`, `ClipDetail`, and `decideAuto` for every auto reason. A
+  skill's description and argument hint fold the same way in
+  `internal/skills` (it does not import the tool registry). Only the
+  approval dialog shows a call as written.
+- **The OpenAI-compatible stream is bounded by the bytes read**
+  (`responseCap`, lagent d8fda5c), counted before a line is folded — not by
+  what the accumulator keeps, which let reasoning and empty tool-call
+  chunks run on. The TUI's thought tail keeps its last 8 KiB for the same
+  reason.
 - **The coverage table is a test** (`internal/archtest/coverage`, design
   §7.3): the table's go/ast extractor, moved into the test, runs on this
   tree, and `testdata/coverage.tsv` says per row what must be there (or
