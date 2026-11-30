@@ -14,6 +14,10 @@ kind=openai のプロファイルでは、`web_search` と `web_fetch` は登録
 
 **設定ファイルに書いた API キーは、read レーンから読める。** 設定のディレクトリは、サンドボックスの read レーンのコマンドから読めるままなので、そこに書いた `[backend.<name>].api_key` は `cat` で読める。秘密にしたいキーは `NAGENT_API_KEY` で渡すこと。nagent はこれを読むが、子プロセスには渡さない。
 
+## 監査ログ
+
+nagent は既定で、この機械に監査ログを書く。出来事（セッション、ツールの呼び出しとその結果、承認の判定、トークンの使用）ごとに 1 行の JSON を、`~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl` に書く。依頼の文、答え、ファイルの中身、思考は書かないが、**ツールの呼び出しの詳細と申告された目的は 300 文字まで書く。シェルコマンドなら、そのコマンド行が残る。** ディレクトリは本人だけが読める（0700、ファイルは 0600）。30 日より古いファイルは起動のときに消す。`[telemetry.local]` の `enabled = false` で止まる。`[telemetry.otlp]` と `[telemetry.cloud_logging]` で、同じ出来事を外にも送れる。[操作の手引きの 16 章](docs/ja/manual.ja.md#16-監査ログ)を参照。
+
 ## gem-agent か lagent から移る
 
 ```bash

@@ -14,6 +14,10 @@ On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP s
 
 **An API key in the config file is readable from the read lane.** The configuration directory stays readable to sandboxed read-lane commands, so a `[backend.<name>].api_key` written there can be read with `cat`. Pass a secret key with `NAGENT_API_KEY` instead: nagent reads it and never hands it to a child process.
 
+## Audit log
+
+nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
+
 ## Coming from gem-agent or lagent
 
 ```bash
