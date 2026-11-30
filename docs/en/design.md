@@ -701,7 +701,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 - After the child ends, the worker reads `tasks.jsonl` (bounded) and puts each one into the ledger after running it again through the same check function as `submit_task` (`feeds`, sizes, UTF-8, a count no more than `max_tasks`) (F14; the file is in the state directory, which an MCP server running outside the sandbox can write, so the tool's check alone is not trusted):
   - Not if the ledger has an entry with the same runbook and `key` (`duplicate`). Entries are kept until their retention ends (§11.9), so duplicates are found only within that period. `key` is chosen by a model that ingested text can steer, so the duplicate check is advisory only (claiming another entry's `key` gets an item dropped, and changing the `key` gets one through); it is not used for any safety decision (F14).
   - An entry starts in `review` (§11.10).
-  - Control characters are removed from `title`, `source` and `key` on ingest. `body` is kept as it is (it is passed as data).
+  - Text is kept as ingested. Terminal control characters are made inert when shown, by the streams to the terminal (gem-agent ADR-0093: one place, the output's entrance, not each place that shows it; changed during implementation on finding that removal at ingest went against that rule).
 - If the discovery child fails, what it already wrote to `tasks.jsonl` is still ingested (each line stands alone).
 
 ### 11.9 The ledger
