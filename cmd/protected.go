@@ -40,6 +40,7 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 	// --config may put outside the configuration home (pre-release
 	// review, #2): the approval policy and the risk rules.
 	if cfgPath != "" {
+		// A relative --config is made absolute by PlaceSpellings.
 		add(config.PolicyPath(cfgPath))
 		add(riskbook.BasePath(cfgPath))
 	}

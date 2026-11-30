@@ -161,3 +161,25 @@ func TestRunbookEnvCarriesTheProtectedPlaces(t *testing.T) {
 		t.Errorf("runbookEnv's places %v lack the set %s", env.Protected, set)
 	}
 }
+
+// A relative --config still protects the files beside it, by their
+// absolute names (automated review of 7c2674d).
+func TestProtectedPlacesOfARelativeConfig(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	places := protectedPlaces(sandbox.RootContext{}, "nagent.toml")
+	for _, want := range []string{"policy.toml", "risk-rules.md"} {
+		if !sandbox.InProtected(filepath.Join(dir, want), places) {
+			t.Errorf("places %v lack %s", places, filepath.Join(dir, want))
+		}
+	}
+	for _, p := range places {
+		if !filepath.IsAbs(p) {
+			t.Errorf("a relative place %q", p)
+		}
+	}
+}
+

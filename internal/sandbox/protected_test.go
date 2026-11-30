@@ -376,3 +376,50 @@ func TestLanesDenyReplacingALinkToAPlace(t *testing.T) {
 		t.Errorf("the configuration changed: %q", got)
 	}
 }
+
+// A link inside a link's target is an entry of its own, a loop ends, and
+// a relative place is made absolute (automated review of 7c2674d).
+func TestPlaceSpellingsFollowsChainsAndLoops(t *testing.T) {
+	dir, err := ResolveWriteDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real := filepath.Join(dir, "real")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// a -> b (relative), b -> real (absolute)
+	if err := os.Symlink(real, filepath.Join(dir, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("b", filepath.Join(dir, "a")); err != nil {
+		t.Fatal(err)
+	}
+	got := PlaceSpellings(filepath.Join(dir, "a/x"))
+	for _, want := range []string{filepath.Join(dir, "a"), filepath.Join(dir, "b"), filepath.Join(real, "x")} {
+		found := false
+		for _, g := range got {
+			found = found || g == want
+		}
+		if !found {
+			t.Errorf("PlaceSpellings(a/x) = %v, lacks %s", got, want)
+		}
+	}
+	// A loop ends.
+	if err := os.Symlink("loop2", filepath.Join(dir, "loop1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("loop1", filepath.Join(dir, "loop2")); err != nil {
+		t.Fatal(err)
+	}
+	if got := PlaceSpellings(filepath.Join(dir, "loop1/x")); len(got) == 0 {
+		t.Error("a loop gave no spelling")
+	}
+	// Relative input becomes absolute.
+	t.Chdir(dir)
+	got = PlaceSpellings("real/x")
+	if len(got) != 1 || got[0] != filepath.Join(real, "x") {
+		t.Errorf("PlaceSpellings(relative) = %v", got)
+	}
+}
+

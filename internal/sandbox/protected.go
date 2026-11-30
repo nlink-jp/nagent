@@ -72,19 +72,37 @@ func PlaceSpellings(place string) []string {
 	}
 	p := filepath.Clean(place)
 	if !filepath.IsAbs(p) {
-		return []string{p}
+		// A relative --config: the place is where this process finds it.
+		a, err := filepath.Abs(p)
+		if err != nil {
+			return []string{p}
+		}
+		p = a
+	}
+	split := func(s string) []string {
+		return strings.Split(strings.TrimPrefix(filepath.Clean(s), string(filepath.Separator)), string(filepath.Separator))
 	}
 	var out []string
 	cur := string(filepath.Separator)
-	comps := strings.Split(strings.TrimPrefix(p, string(filepath.Separator)), string(filepath.Separator))
-	for i, c := range comps {
-		if c == "" {
+	rest := split(p)
+	// One link at a time, the walk restarting on its target: a link
+	// inside another link's target is an entry of its own (automated
+	// review of 7c2674d). The hop limit stops a loop, as the kernel's
+	// own does.
+	for hops := 0; len(rest) > 0; {
+		c := rest[0]
+		rest = rest[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			cur = filepath.Dir(cur)
 			continue
 		}
 		next := filepath.Join(cur, c)
 		st, err := os.Lstat(next)
 		if err != nil {
-			cur = filepath.Join(append([]string{next}, comps[i+1:]...)...)
+			cur = filepath.Join(append([]string{next}, rest...)...)
 			break
 		}
 		if st.Mode()&os.ModeSymlink == 0 {
@@ -96,13 +114,17 @@ func PlaceSpellings(place string) []string {
 			parent = real
 		}
 		out = append(out, filepath.Join(parent, c))
-		target, err := filepath.EvalSymlinks(next)
-		if err != nil {
-			// A dangling link: its entry is the place's way in.
-			cur = filepath.Join(append([]string{next}, comps[i+1:]...)...)
+		target, err := os.Readlink(next)
+		if hops++; err != nil || hops > maxLinkHops {
+			// A link that cannot be followed: its entry is the way in.
+			cur = filepath.Join(append([]string{next}, rest...)...)
 			break
 		}
-		cur = target
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(cur, target)
+		}
+		rest = append(split(target), rest...)
+		cur = string(filepath.Separator)
 	}
 	out = append(out, ResolvePlace(cur))
 	var uniq []string
@@ -117,6 +139,10 @@ func PlaceSpellings(place string) []string {
 	}
 	return uniq
 }
+
+// maxLinkHops bounds PlaceSpellings' walk, as MAXSYMLINKS bounds the
+// kernel's.
+const maxLinkHops = 32
 
 // InProtected reports whether path lies in one of places. Case is
 // folded, as PersistentFile folds it: the default volume does, so a
