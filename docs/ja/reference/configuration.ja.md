@@ -138,7 +138,7 @@ enabled = false
 
 [worker]                   # 常駐の worker（manual 15.13・15.14）。このファイルからだけ読む
 # runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）
-[worker.env]               # `nagent worker install` がログインシェルから読むものを置き換える
+[worker.env]               # `nagent worker install` がログインシェルから読むものを、名前ごとに上書きする
 # PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # PATH・LANG・LC_ALL・GOOGLE_APPLICATION_CREDENTIALS・CLOUDSDK_CONFIG・NO_PROXY だけ。秘密は書かない
 
 [approval]

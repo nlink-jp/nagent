@@ -306,8 +306,9 @@ work directory and the approved lanes' cache, which lie in the state
 directory, are re-allowed. A file tool's write there is the operator's alone
 (`risk.Protect`), as for the persistent files, and is judged again where it
 lands, so a directory swapped for a link after the decision cannot move it.
-The `operator` lane may write them. Links deeper inside a place are not
-followed, and MCP servers run outside the sandbox.
+The `operator` lane may write them. A link deeper inside a place is not
+protected (what it leads to can be written), and MCP servers run outside
+the sandbox.
 
 **Memory writes never reach tier 2.** `save_memory` and `delete_memory`
 are Review-tier, so they would take the *uncertain* branch — but they

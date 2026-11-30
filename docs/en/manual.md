@@ -789,7 +789,7 @@ there is a command for dealing with it, the line says so.
 | Notice | Meaning |
 |---|---|
 | `sandbox: DISABLED — …` | The sandbox is not in effect: every command asks you ([17.3](#173-checking-the-state-of-the-sandbox)) |
-| `sandbox: enabled (read lane unverified on this machine — …)`, `sandbox: enabled (read_lane_prompts: …)` | The `read` lane could not be verified, or you asked for its commands to be approved too: every command asks you |
+| `sandbox: enabled (read lane unverified on this machine — …)`, `sandbox: enabled (read_lane_prompts: …)` | The `read` lane could not be verified, or you asked for its commands to be approved too: `read` lane commands go through approval like the others (they ask you, or under auto-approval the review judges them) |
 | `warning: sandbox unverified: …`, `warning: read lane disabled: …` | Which check failed, before one of the lines above |
 | `project trust: …` | The project's files were not loaded, or their content changed after you trusted them ([chapter 11](#11-project-instruction-files-and-trust)) |
 | A line naming an MCP server | A server could not be started ([12.7](#127-when-something-is-wrong)) |
@@ -2069,7 +2069,7 @@ not trusted.
 The first time you start interactively in a directory, it lists what would be
 loaded and asks ([3.2](#32-answer-the-trust-question)). The default
 answer is "no". A directory that carries none of these things is not asked
-about, and nothing is recorded for it.
+about, and no answer is recorded for it.
 
 - The answer is recorded per project in the `policy.toml` beside the
   configuration file in use (`~/.config/nagent/policy.toml`, or beside the
@@ -2355,7 +2355,7 @@ in `/mcp` with the reason, and `/mcp load <server>` overrides it.
 All that loading changes is what the model can see. How approval is handled
 does not change. A resumed session loads again what it had loaded, and warns
 about any server or tool that is no longer there; `/clear` goes back to the
-`preload` servers alone.
+`preload` servers and what `--allow` named at startup.
 
 ### 12.6 Large results and saved results
 
@@ -2444,7 +2444,9 @@ cp -R ~/.claude/skills/meeting-notes ~/.config/nagent/skills/meeting-notes
 - A global skill lives in nagent's configuration directory, which commands
   cannot write ([6.4](#64-the-three-lanes-of-a-shell-command)). A script in it
   that writes into its own directory fails; have it write into the project or
-  into `$NAGENT_WORK_DIR`.
+  into `$NAGENT_WORK_DIR`. A skill kept there as a link elsewhere is not
+  protected this way (only links directly inside the configuration directory
+  are): its scripts, and the model, can write where it leads.
 
 ### 13.2 Use a skill
 
@@ -2970,7 +2972,9 @@ The worker reads only the default configuration file,
 none of your shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables. `install` loads
 the file that way and refuses one that works only with them (a project or
 model given only by `NAGENT_PROJECT` or `NAGENT_MODEL`, say). The `runbooks`,
-`reload` and `ledger` commands read the same file. `NAGENT_STATE_DIR` does not
+`reload` and `ledger` commands read the same file, but with your shell's
+variables in effect, so what they accept the worker may still fail to load;
+`install` checks it as the worker does. `NAGENT_STATE_DIR` does not
 reach the worker either: run the `nagent worker` commands without it, or they
 look at another state directory than the worker's.
 
@@ -3471,7 +3475,7 @@ how you use it.
 | `-c`, `--continue` | Resume the last session of this project |
 | `--resume <ID>` | Resume the given session |
 | `--auto` | Start in auto-approve mode |
-| `--allow <name>` | For that start only, do not ask for the named tools. Repeat it, or separate with commas. Blocked commands, credential reads and what only you can answer ([6.5](#65-what-only-you-can-answer)) still ask |
+| `--allow <name>` | For that start only, do not ask for the named tools. Repeat it, or separate with commas. Blocked commands, credential reads and what only you can answer ([6.5](#65-what-only-you-can-answer)) still ask (in a one-shot run, they are denied) |
 | `--read-only` | Start in read-only mode |
 | `--writable` | For that start only, lift the read-only that the configuration sets |
 | `--auto-read-only` | Turn the read-only watcher ON (interactive only) |
@@ -3751,7 +3755,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 |---|---|
 | `install` says the worker runs without your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables and does not load that way | The worker reads only `~/.config/nagent/config.toml`. Write there what you now give with those variables (the project, the model) ([15.13](#1513-worker--the-resident-worker)) |
 | `status` says there is no runbook set, or that it has a fault | Check `[worker].runbooks`, then run `nagent worker runbooks`, which says where the fault is ([15.14](#1514-the-runbook-set-and-the-ledger)) |
-| Nothing ran at a scheduled time | `nagent worker status` lists missed times and why (asleep, stopped, not running) |
+| Nothing ran at a scheduled time | `nagent worker status` shows the latest worker events (the last eight, from today's and yesterday's local audit log), missed times and why among them (asleep, stopped, not running); older ones are in the log ([16.2](#162-the-local-log)) |
 | `install` or `preflight` stops at a directory, or says it is not permitted | macOS is asking, or was told "Don't Allow", whether nagent may open it. Answer the dialog; for "Don't Allow", see [15.13](#1513-worker--the-resident-worker) |
 | A discovered task does not run | It waits for your review: `nagent worker ledger`, then `approve` ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `nagent worker` commands show nothing of the running worker | `NAGENT_STATE_DIR` is set in your shell; the worker does not see it. Run the commands without it |

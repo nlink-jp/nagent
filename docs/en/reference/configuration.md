@@ -140,7 +140,7 @@ enabled = false
 
 [worker]                   # the resident worker (manual 15.13, 15.14); read from this file alone
 # runbooks = "~/worker/runbooks"   # the runbook set; absolute or ~/ (a relative path is refused)
-[worker.env]               # replaces what `nagent worker install` reads from the login shell
+[worker.env]               # overrides, name by name, what `nagent worker install` reads from the login shell
 # PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # only PATH, LANG, LC_ALL, GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG, NO_PROXY; never a secret
 
 [approval]
