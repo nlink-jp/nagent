@@ -81,6 +81,7 @@ Each step begins by adding its detailed design, running one independent pass ove
    - Completion:
      - The runtime enforces a runbook's head declarations: undeclared tools cannot be used, and a runbook set without a budget does not start.
      - A test confirms that each task runs in a new child process.
+     - The state triggers (when it goes idle, when the ledger reaches a state) are added to step 1's scheduler (design §10.1, decision P4).
 3. **Multi-view intake evaluation**
    - Build a test corpus of attack examples, and choose the evaluators' model by measurement.
    - The measurement calls paid models repeatedly. Before running it, estimate the number of calls and the cost, tell the operator, and get agreement (the organization's lesson: estimate before running a measurement that calls paid models repeatedly).

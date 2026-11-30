@@ -409,15 +409,15 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 
 ## 10. Phase 3 step 1 supplement: the resident process and the scheduler and triggers
 
-> Status: proposal (2026-11-30). It has been through one independent verification pass, and the findings were sorted and fixed ([record](work/verification-phase3-step1-design-2026-11-30.md)). Before the operator's approval. Evidence: [Phase 3 step 1 measurements](work/measurements-phase3-step1.md), cited by their row numbers L1–T4. What was not measured is marked "inferred".
+> Status: proposal (2026-11-30). It has been through one independent verification pass, and the findings were sorted and fixed ([record](work/verification-phase3-step1-design-2026-11-30.md)). Decisions P1–P5 were made by the operator (2026-11-30). Before the overall approval. Evidence: [Phase 3 step 1 measurements](work/measurements-phase3-step1.md), cited by their row numbers L1–T4. What was not measured is marked "inferred".
 
 ### 10.1 What this step builds and does not build
 
 - **Builds**: the resident supervisor (`nagent worker run`), registering with and removing from launchd (`nagent worker install`, `uninstall`), the controls (`nagent worker status|pause|resume|stop`), the mechanism that evaluates time triggers (the scheduler) and the saving of the schedule state, assembling the environment given to children, granting protected-folder access ahead of time (`nagent worker preflight`), and this step's telemetry events.
 - **Does not build** (step 2 on): the runbook format and loading, the ledger, actually starting discovery and task children and cleaning up after them, intake evaluation, budget, cutoff and notification.
 - The scheduler is built up to handing each fire to the interface of the thing it starts (`Dispatcher`). Step 1's `Dispatcher` only records the fire (plus a fake for tests); step 2 replaces it with one that starts a runbook's child. For the parts of §10.5 and §10.7 that concern children (holding off sleep, the cap on one run, checking permission along the chain of children), only the boundaries and rules are decided here; they are built in step 2.
-- **Decision P1**: the RFP's controls are the four `status|pause|resume|stop`. Leaving the process to launchd needs registering it, so `install` and `uninstall` are added (with `run`, which launchd starts, and `preflight`, which grants access ahead of time).
-- **Decision P4**: of the triggers in RFP §2, the state triggers (when it goes idle, when the ledger reaches a state) move to step 2, because both depend on "whether a child is running" and on the ledger. Once approved, this is added to step 2's completion criteria in the development plan.
+- **Decision P1** (the operator's decision, 2026-11-30): the RFP's controls are the four `status|pause|resume|stop`. Leaving the process to launchd needs registering it, so `install` and `uninstall` are added (with `run`, which launchd starts, and `preflight`, which grants access ahead of time).
+- **Decision P4** (the operator's decision, 2026-11-30): of the triggers in RFP §2, the state triggers (when it goes idle, when the ledger reaches a state) move to step 2, because both depend on "whether a child is running" and on the ledger. It has been added to step 2's completion criteria in the development plan.
 
 ### 10.2 The process and launchd
 
@@ -481,7 +481,7 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
   - `stopped`: `desired = stopped` held during that time (the time `desired` was written is kept beside `worker/desired`)
   - `asleep`: the kernel was asleep during that time (`kern.sleeptime`, `kern.waketime`)
   - `not_running`: none of the above; the worker was not running (the heartbeat was broken off)
-- After a miss, one catch-up fire is started for that schedule (`outcome = late`). **Decision P2**: whether one catch-up runs by default (like launchd's calendar, S3) or none does. Whether a runbook can choose is decided in step 2.
+- After a miss, one catch-up fire is started for that schedule (`outcome = late`). **Decision P2** (the operator's decision, 2026-11-30): one catch-up runs by default (like launchd's calendar, S3). Whether a runbook can choose is decided in step 2.
 - **No starting in a short DarkWake right after waking**: the worker runs during a DarkWake in the middle of sleep too (S6). From the edge of sleep (the gap between the wall clock and the monotonic clock) until it has been awake for 60 s straight on the monotonic clock, no new fires are started (they become `late`). This avoids starting work in a short DarkWake and then going to sleep with it (60 s is a value set from inference; the length of a DarkWake is measured again when this step is implemented).
 - **Clock jumps**: when the wall clock goes back, schedules before "the last scheduled time fired" are not fired (no double starts). When it goes forward, the gap is counted as missed fires.
 - **Daylight saving time**: a schedule at a local time that does not exist is not started that day and is `missed` (reason `no_such_time`). A time that appears twice is started once (judged by "the last scheduled time fired"). Japan has no daylight saving time, but this is decided as part of evaluating local time.
@@ -491,7 +491,7 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 
 - While a child runs, the system is kept from idle sleep: `/usr/bin/caffeinate -i -w <child's pid>` is started with the child (no cgo). Sleep from closing the lid is not held off. How far `caffeinate -i` works during a DarkWake or on battery has not been measured (measured in step 2).
 - In sleep a child only stops, and it carries on after waking (S1 was measured with a process that only waits). But sleep in the middle of a model or network call can break the connection and fail (inferred). That is handled as the child's failure.
-- The cap on one run of a child (apart from step 4's budget) counts awake time (Go's monotonic clock, S1), so that time asleep is not counted as time worked. **Decision P3**: count awake time or wall time.
+- The cap on one run of a child (apart from step 4's budget) counts awake time (Go's monotonic clock, S1), so that time asleep is not counted as time worked. **Decision P3** (the operator's decision, 2026-11-30): awake time is counted.
 - Children are started in a process group apart from the worker's. When the worker is killed, a child and its `caffeinate` can be left behind, so every start writes the pid and start time to `worker/children`, and when the worker starts it checks for leftovers and stops them (the pattern of the org knowledge "do not put a launchd daemon's binary in someone else's lifecycle").
 
 ### 10.6 The environment given to children
@@ -499,10 +499,10 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 - launchd's environment is minimal: no `/opt/homebrew/bin` in `PATH` and no `LANG` (L5). Passed on as it is, git and MCP server commands would not be found.
 - At `install`, only the variables on a fixed list of names are read from the user's login shell (printed by `$SHELL -l -c`), shown to the operator, and written into the plist's `EnvironmentVariables`. The list is limited to variables that hold no secrets: `PATH`, `LANG`, `LC_ALL`, `GOOGLE_APPLICATION_CREDENTIALS` (a file path), `CLOUDSDK_CONFIG`, `NO_PROXY`. What is written in `[worker].env` in the config is used instead.
 - **Secrets are not written into the plist.** A plist is a file anyone can read (org record: sensor-lens). Variables that can carry credentials, such as `HTTPS_PROXY`, are not on the list either.
-- **Decision P5**: where the worker's children get secrets (such as an OpenAI-compatible server's key). Today they are read from `NAGENT_API_KEY` or from `api_key` in the config, but under launchd there is no environment variable. Three options:
-  - (a) write it in `api_key` in the config (today's form; the manual warns it can be read by read-lane commands)
-  - (b) read it from the login keychain (readable while locked, K1; but whether a dialog appears when nagent reads it has not been measured)
-  - (c) name a 0600 key file in the config
+- **Decision P5** (the operator's decision, 2026-11-30): the worker's children read secrets (such as an OpenAI-compatible server's key) from a 0600 key file named in the config. Today's `NAGENT_API_KEY` does not reach them, since under launchd there is no environment variable.
+  - The config key is `[backend.<name>].api_key_file` (a path). If the file is not owned by the user or its mode is not 0600, it is not read and startup fails. Writing both `api_key` and `api_key_file` is also an error.
+  - The file is kept unreadable to read-lane commands (treated like a credential file: its path is added to the sandbox's list of credential paths). Whether that can be done is checked when implementing.
+  - Options not taken: `api_key` in the config (readable by read-lane commands), and the login keychain (readable while locked, but whether a dialog appears when nagent reads it was not measured; if one does, it blocks while nobody is there).
 - Children get the values above from the worker's environment. Everything else follows today's `-p` rules (the list of variables not passed to children, carried over from gem-agent and lagent).
 
 ### 10.7 Protected folders (TCC) and other permission dialogs
