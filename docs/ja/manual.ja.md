@@ -2664,9 +2664,10 @@ main の考える深さで使い、`/thinking` にも従います。どの表も
 | `context_window` | （自動） | モデルが一度に扱える大きさ（トークン。`main` のもの）。普通は書きません |
 
 main 以外の用途で何も書かなかったものは、main と同じもの（同じプロファイル、
-モデル、考える深さ）を使います。librarian は risk と同じものを使います。どれか
-1 つでも項目を書くと、その用途は専用の枠になります。書かなかった項目は main の
-値を使いますが、`thinking` だけはそのモデルの既定になります。各用途が何に
+モデル、考える深さ）を使います。librarian は risk と同じものを使います。`backend`・
+`name`・`thinking` のどれかを書くと、その用途は専用の枠になります。書かなかった項目は
+main の値を使いますが、`thinking` だけはそのモデルの既定になります。`context_window`
+だけでは枠になりません（表示する窓の大きさを上書きするだけで、読むのは main の分です）。各用途が何に
 割り当たったかは `/settings` で見られ、起動時の表示にも出ます。
 
 **考える深さをその場で変える。** ここで変わるのは main の深さで、main に
@@ -2720,7 +2721,7 @@ UV_CACHE_DIR  = "uv"
 | `shell_timeout_sec` | `120` | シェルコマンド 1 つの時間の上限（秒） |
 | `auto_approve` | `false` | 自動承認モードで始める。単発実行では効きません（[7.3](#73-自動承認モード)） |
 | `read_only` | `false` | 読み取り専用モードで始める（[7.5](#75-読み取り専用モード)） |
-| `read_only_auto` | `false` | 読み取り専用の監視を ON にして始める |
+| `read_only_auto` | `false` | 読み取り専用の監視を ON にして始める。単発実行（`-p`）では、`true` なら `read_only` と同じく読み取り専用で始める |
 | `auto_compact` | `true` | 会話が大きくなったら、自動で圧縮する（[8.4](#84-長い会話と圧縮)） |
 | `compact_at_pct` | `80` | 圧縮を始める割合（%） |
 
@@ -2795,6 +2796,9 @@ UV_CACHE_DIR  = "uv"
 読みますが、起動するコマンドには渡しません。設定ファイルのほうは、`read`
 レーンのコマンドから読めるままです。
 
+worker は、これらをどれも読みません。設定ファイルだけで動きます
+（[15.13](#1513-worker--常駐の-worker)）。
+
 ほかの環境変数は[付録 E](#付録-e-環境変数)にあります。
 
 ### 15.12 画面で設定を見る・変える
@@ -2847,15 +2851,23 @@ worker は、ログインしているあいだ、裏で自分で動く nagent �
 `[worker].runbooks` は絶対パスか `~/` で始まるパスで書きます。相対パスは断ります。
 worker とセッションとで、読む基準のディレクトリが違うためです。
 
+worker が読むのは、既定の設定ファイル `~/.config/nagent/config.toml` だけです。
+`--config` は無く、launchd はシェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数を渡しません。
+`install` はその形で設定を読み、それらが無いと読めない設定（プロジェクトやモデルを
+`NAGENT_PROJECT`・`NAGENT_MODEL` だけで与えているなど）を断ります。`runbooks`・
+`reload`・`ledger` のコマンドも、同じファイルを読みます。`NAGENT_STATE_DIR` も worker
+には届きません。`nagent worker` のコマンドは、それを設定せずに走らせてください。
+設定していると、worker とは別の状態のディレクトリを見ます。
+
 | コマンド | すること |
 |---|---|
 | `nagent worker install` | worker を launchd に登録して起動する |
-| `nagent worker status` | いま何をしているか、最近の出来事、次に打つコマンド |
+| `nagent worker status` | いま何をしているか、最近の出来事（手元の監査ログ（[16.2](#162-ローカルのログ)）から読む。そのログを切っていれば出ない）、次に打つコマンド |
 | `nagent worker pause` | 新しいことを始めない。動いている仕事は最後まで動く |
 | `nagent worker resume` | また始める。worker が動いていなければ起動する |
 | `nagent worker stop` | worker を止め、止めたままにする。応答しなくても止める |
 | `nagent worker uninstall` | launchd から外す。worker の状態は残す |
-| `nagent worker preflight` | worker が使うディレクトリを一覧し、macOS の許可の確認をいま出す |
+| `nagent worker preflight` | worker が使うディレクトリを一覧し、macOS の許可の確認をいま出す。`--dir <パス>`（繰り返せる）を付けると、それだけを一覧する |
 | `nagent worker runbooks` | 手順書セットを確かめ、手順書ごとのきっかけ・道具・上限を出す |
 | `nagent worker reload` | worker に手順書セットを読み直させる |
 | `nagent worker ledger` | 台帳（[15.14](#1514-手順書セットと台帳)）：一覧、`show`・`approve`・`reject`・`cancel`・`retry` |
@@ -2871,8 +2883,8 @@ worker は、`resume` するまで、次のログインのあとも止まった�
   nagent のパスは、版で変わらないリンク（Homebrew なら `/opt/homebrew/bin/nagent`）
   で、その先の版ごとのファイルではありません。`brew upgrade` のようにそのリンクが
   付け替えられると、worker は仕事を終えてから、新しい版で自分から起動し直します
-  （Homebrew と同じ形でリンクを付け替えて測りました。`brew upgrade` そのもので
-  確かめるのは、この版を出すときです）。
+  （Homebrew と同じ形でリンクを付け替えて測りました。`brew upgrade` そのものでは、
+  まだ測っていません）。
 - launchd は、起こすプログラムに環境変数をほとんど渡しません（`PATH` に
   `/opt/homebrew/bin` が無く、`LANG` も無い）。そこで `install` は、ログイン
   シェルから `PATH`・`LANG`・`LC_ALL`・`GOOGLE_APPLICATION_CREDENTIALS`・
@@ -2961,7 +2973,7 @@ max_turns = 30        # 省略すると [agent].max_turns
 max_attempts = 2      # 失敗したときに試す回数の合計
 
 [budget]
-tokens_per_run = 200000
+tokens_per_run = 200000   # 必須。まだ数えも止めもしない
 
 [done]
 criteria = "ラベルを付け、根拠を 1 行のコメントで残したら完了"
@@ -2976,8 +2988,25 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 | `task` | 台帳に待ちのタスクがあるとき。`cron`・`every` を書けば、その時刻にも本文だけのタスクを台帳に入れる | `[done].criteria` |
 
 どの手順書にも `description`・`project`・`tools`・`[limits].max_awake`・
-`[budget].tokens_per_run` が要ります。宣言に誤りが 1 つでもあると、手順書
+`[budget].tokens_per_run` が要ります。`tokens_per_run` は確かめて表示しますが、
+まだ何も数えず、止めもしません。実行を止めるのは `max_awake`・`max_turns`、
+そしてセットの `daily_runs` です。宣言に誤りが 1 つでもあると、手順書
 セット全体を使いません。`nagent worker runbooks` が、どこが悪いかを言います。
+
+ほかのキーと、確かめるときの上限は次のとおりです。
+
+- `add_dirs` と `read_dirs`: `project` のほかに、子が書いてよい、または読むだけの
+  ディレクトリ。
+- `[trigger].catch_up = false`（`cron` か `every` と一緒に）: 眠っていた・止めていた
+  ために逃した時刻のあと、1 回の取り戻しをしない。既定は `true`。
+- `max_awake` は 1 分から 4 時間。`every` と `idle_after` は 1 分以上。`cron` は 5 つの
+  欄。
+- `max_tasks` は 1 から 100。`max_attempts` は task の手順書だけで、1 から 5、書かなければ 1。
+- 1 つのセットに手順書は 64 まで、1 つは 64 KiB まで。手順書の本文は空にできません。
+- `report_result` と `submit_task` は子に渡すもので、宣言すると断ります。
+  `agentic_file_search` を宣言するときは、その中で使う道具も宣言します。
+  `list_files`・`list_tree`・`search_files`・`read_file`・`file_info`・`read_document`・
+  `summarize_file` です。
 
 **手順書がどう動くか。**
 
@@ -3015,7 +3044,7 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 | `nagent worker ledger` | 状態ごとの数と、終わっていないタスクの一覧 |
 | `nagent worker ledger show <id>` | 1 件の全部（タスクの文章、移り変わり、最後の結果） |
 | `nagent worker ledger approve <id>` | 審査中のタスクを承認する。待ち（`queued`）になり、空いたときに動く |
-| `nagent worker ledger reject <id> --reason <文>` | 審査中のタスクを却下する |
+| `nagent worker ledger reject <id> [--reason <文>]` | 審査中のタスクを却下する。理由は審査の記録に残る |
 | `nagent worker ledger cancel <id>` | 止める。待っていればすぐ、動いていれば worker がその子を止める |
 | `nagent worker ledger retry <id>` | 失敗し終えたタスクを、もう 1 回だけ待ちに戻す。審査を通っていないタスクは審査中に戻す |
 
@@ -3048,7 +3077,9 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 
 **記録。** `nagent worker status` が、手順書セット、台帳、最近の実行を出します。
 1 回の実行の記録（子の出力、結果）は状態ディレクトリの `worker/runs/<id>/` に
-30 日、台帳の終わったタスクは 90 日残ります。
+30 日残り、残すのは 2,000 回分か 1 GiB までで、古いものから消します。台帳の終わった
+タスクは 90 日、5,000 件まで残ります。終わっていないタスクが 1,000 件あるあいだは、
+新しいタスクを受け付けません。
 
 ## 16. 監査ログ
 
@@ -3073,7 +3104,11 @@ Cloud Logging や OpenTelemetry のコレクタにも送れます。送り先は
 | `telemetry.dropped` | このセッションで、ローカルのログに書けなかった出来事の数。終わりに 1 回 |
 | `import.done` | `nagent import` が写したものと写さなかったものの数 |
 | `worker.state` | worker が起動した・一時停止した・再開した・止まった・終わったことと、その理由（[15.13](#1513-worker--常駐の-worker)） |
-| `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた） |
+| `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻（状態で始まる手順書なら、そのきっかけも）、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた・時計が進められた・その日には無い時刻だった） |
+| `discovery.result` | 発見の実行が報告したもの。受け入れた・重複した・落としたタスクの数（[15.14](#1514-手順書セットと台帳)） |
+| `ledger.state` | 台帳の項目が動いたこと。どの項目と手順書か、どの状態からどの状態へか、理由、何回目か。あなた自身の承認・却下・取り消し・再試行も含みます |
+| `intake.evaluation` | 発見したタスクの審査。どの項目・手順書・審査役か、その判定 |
+| `run.start`、`run.end` | 手順書の子の実行が始まった・終わったこと。手順書、その種類、実行と項目、何回目か。終わりには結果、その理由、起きていた秒数、足りなかった道具。手順書の本文・タスクの文・要約は記録しません |
 
 **依頼の文、モデルの答え、読んだファイルの中身、モデルの思考は記録しません。**
 全文は、手元のセッションの記録にだけ残ります。
@@ -3098,7 +3133,7 @@ retain_days    = 30
 
 - 書き込みでセッションを待たせることはありません。その日のファイルが
   `max_file_bytes` に達したとき、または書くより速く出来事が来たときは、残りを
-  書かずに数えます。数は `/usage` に出て、セッションの最後の出来事にも入ります。
+  書かずに数えます。数は `/usage` に出て、`session.end` の直前の `telemetry.dropped` にも入ります。
 - 起動のとき、`retain_days` より古い日のファイルを消します。ディレクトリの
   ほかのものには触れません。
 - `enabled = false` で止まります。
@@ -3276,9 +3311,9 @@ nagent は起動しません。黙ってサンドボックスなしで動くこ�
 | `nagent "<依頼>"` | 対話を始めて、その依頼を最初に送る |
 | `nagent -p "<依頼>"` | 依頼を 1 つ実行して終わる（[10 章](#10-単発実行とパイプライン)） |
 | `nagent sessions [--all]` | 再開できるセッションの一覧。`--all` ですべてのプロジェクト |
-| `nagent trust [--accept]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
+| `nagent trust [--accept] [--config <パス>]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
 | `nagent workdirs` | このプロジェクトの、過去のセッションの作業ディレクトリの一覧 |
-| `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight` | 常駐の worker（[15.13](#1513-worker--常駐の-worker)） |
+| `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight [--dir <パス>]` | 常駐の worker（[15.13](#1513-worker--常駐の-worker)）。`nagent worker run` は launchd が起こすもので、自分では打ちません |
 | `nagent worker runbooks`、`reload`、`ledger`（`show`・`approve`・`reject`・`cancel`・`retry`） | 手順書セットと台帳（[15.14](#1514-手順書セットと台帳)） |
 | `nagent workdirs clean [ID…] [--yes]` | 作業ディレクトリを、確かめてから消す。ID は先頭の 4 文字以上でもよい。`--yes` で確かめずに消す |
 | `nagent import gem-agent\|lagent [--dry-run]` | gem-agent か lagent の設定と状態を、nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない（[付録 H](#付録-h-gem-agentlagent-から移るとき)） |
@@ -3294,7 +3329,7 @@ nagent は起動しません。黙ってサンドボックスなしで動くこ�
 | `-c`, `--continue` | このプロジェクトの最後のセッションを再開 |
 | `--resume <ID>` | 指定したセッションを再開 |
 | `--auto` | 自動承認モードで始める |
-| `--allow <名前>` | その起動だけ、挙げたツールを尋ねない。繰り返すか、コンマで区切る |
+| `--allow <名前>` | その起動だけ、挙げたツールを尋ねない。繰り返すか、コンマで区切る。止められたコマンド、資格情報の読み取り、あなたにしか答えられないもの（[6.5](#65-必ずあなたが答えるもの)）は、それでも尋ねる |
 | `--read-only` | 読み取り専用モードで始める |
 | `--writable` | 設定で読み取り専用にしてあるのを、その起動だけ外す |
 | `--auto-read-only` | 読み取り専用の監視を ON にする（対話のみ） |
@@ -3410,6 +3445,16 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 `[mcp].advertise = "on-request"` のときは、`find_tools` と `mcp_load` の
 2 つも加わります（[12.5](#125-ツールが多いとき)）。
 
+### worker の実行にだけあるもの
+
+| ツール | すること |
+|---|---|
+| `report_result` | task と idle の実行が、どう終わったかを報告する |
+| `submit_task` | discovery の実行が、見つけたタスクを台帳に報告する |
+
+手順書の子は、宣言しなくてもこれらを持ちます（[15.14](#1514-手順書セットと台帳)）。
+ふつうのセッションにはありません。
+
 ## 付録 D ファイルと置き場所
 
 ### 設定（`~/.config/nagent/`）
@@ -3470,6 +3515,8 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | `LC_ALL`、`LC_MESSAGES`、`LANG` | 画面の言語（`[tui].language = "auto"` のとき） |
 | `OTEL_EXPORTER_OTLP_HEADERS` | 監査ログの認証のヘッダー（`headers_file` が無いとき） |
 | `RUNEWIDTH_EASTASIAN` | 罫線などの記号の幅の数え方を変える（表示がずれるときの調整用） |
+| `GOOGLE_CLOUD_QUOTA_PROJECT` | GCS のバケットへの送りで、課金するプロジェクト。設定していなければ、その送りのあいだだけプロファイルの `project` を使う |
+| `SHELL` | `nagent worker install` が環境変数を読むログインシェル（[15.13](#1513-worker--常駐の-worker)） |
 
 ### nagent が、起動するコマンドに伝えるもの
 
@@ -3554,6 +3601,18 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | 「セッション記録の書き込みに失敗しました」と出た | ディスクの空きと、`~/.local/state/nagent/` に書けるかを確かめます。記録が止まったセッションは、完全な形では再開できません。nagent を起動し直します |
 | 音声や動画を添えたセッションが、後でエラーになる | バケットに置いたファイルが消されています。`/clear` で始め直すか、`/compact` でその添付より前を要約します |
 | 作業ディレクトリが溜まっている | `nagent workdirs clean` で消します（[8.7](#87-作業ディレクトリ)） |
+
+### worker
+
+| 症状 | 原因と対処 |
+|---|---|
+| `install` が、シェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数無しでは worker が設定を読めないと言う | worker が読むのは `~/.config/nagent/config.toml` だけです。それらの変数で与えているもの（プロジェクト、モデル）を、そこに書きます（[15.13](#1513-worker--常駐の-worker)） |
+| `status` が、手順書セットが無い、または誤りがあると言う | `[worker].runbooks` を確かめ、`nagent worker runbooks` を走らせます。どこが悪いかを言います（[15.14](#1514-手順書セットと台帳)） |
+| 予定の時刻に何も動かなかった | `nagent worker status` が、逃した時刻とその理由（眠っていた・止めていた・動いていなかった）を並べます |
+| `install` や `preflight` があるディレクトリで止まる、または許されていないと言う | macOS が、nagent がそこを開いてよいかを尋ねているか、「許可しない」と答えられています。ダイアログに答えます。「許可しない」のときは [15.13](#1513-worker--常駐の-worker) を見てください |
+| 見つけたタスクが動かない | あなたの審査を待っています。`nagent worker ledger` を見て、`approve` します（[15.14](#1514-手順書セットと台帳)） |
+| `nagent worker` のコマンドが、動いている worker のことを何も出さない | シェルに `NAGENT_STATE_DIR` が設定されています。worker はそれを見ません。設定せずにコマンドを走らせます |
+| `brew uninstall` の後も、launchd が nagent を起動しようとし続ける | 登録を手で外します（[15.13](#1513-worker--常駐の-worker)） |
 
 ## 付録 G 用語集
 

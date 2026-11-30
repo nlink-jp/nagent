@@ -472,8 +472,9 @@ notify = "bell"
 [telemetry.local]
 # One JSON line per event in ~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl
 # (directory 0700, files 0600). On by default. Past max_file_bytes a day's
-# further events are dropped and counted (/usage, and the session's last
-# event); files older than retain_days are removed at startup.
+# further events are dropped and counted (/usage, and a telemetry.dropped
+# event just before session.end); files older than retain_days are removed
+# at startup.
 enabled        = true
 max_file_bytes = 16777216   # 16 MiB a day
 retain_days    = 30

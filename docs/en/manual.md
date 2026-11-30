@@ -2774,8 +2774,10 @@ takes the same keys:
 
 A use other than main with nothing written is the same as main — the same
 profile, model and thinking depth; the librarian is the same as risk. Writing
-any key gives the use a slot of its own: the keys left out are main's, except
-`thinking`, which becomes that model's default. `/settings` shows what each
+`backend`, `name` or `thinking` gives the use a slot of its own: the keys left
+out are main's, except `thinking`, which becomes that model's default.
+`context_window` alone does not (it only overrides the window shown, and is
+read for main). `/settings` shows what each
 use resolved to, and the banner at startup lists them.
 
 **Changing the thinking depth on the spot.** These change main's depth, and
@@ -2831,7 +2833,7 @@ The details are in [chapter 9](#9-working-in-directories-outside-the-project).
 | `shell_timeout_sec` | `120` | The time limit for one shell command (seconds) |
 | `auto_approve` | `false` | Start in auto-approve mode. No effect in a one-shot run ([7.3](#73-auto-approve-mode)) |
 | `read_only` | `false` | Start in read-only mode ([7.5](#75-read-only-mode)) |
-| `read_only_auto` | `false` | Start with the read-only watcher ON |
+| `read_only_auto` | `false` | Start with the read-only watcher ON. In a one-shot run (`-p`), `true` starts it read-only, as `read_only` does |
 | `auto_compact` | `true` | Compact automatically when the conversation grows large ([8.4](#84-long-conversations-and-compaction)) |
 | `compact_at_pct` | `80` | The percentage at which compaction starts (%) |
 
@@ -2907,6 +2909,9 @@ can start without a configuration file (the location, if not given, is
 it and never passes it to the commands it starts, while the configuration
 file stays readable to `read` lane commands.
 
+The worker reads none of these: it runs on the configuration file alone
+([15.13](#1513-worker--the-resident-worker)).
+
 The other environment variables are in [Appendix E](#appendix-e-environment-variables).
 
 ### 15.12 Viewing and changing settings on screen
@@ -2960,15 +2965,24 @@ or a set with a fault, it keeps running, starts nothing, and `status` says so.
 refused, because the worker and a session would read it from different
 directories.
 
+The worker reads only the default configuration file,
+`~/.config/nagent/config.toml`: it has no `--config`, and launchd gives it
+none of your shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables. `install` loads
+the file that way and refuses one that works only with them (a project or
+model given only by `NAGENT_PROJECT` or `NAGENT_MODEL`, say). The `runbooks`,
+`reload` and `ledger` commands read the same file. `NAGENT_STATE_DIR` does not
+reach the worker either: run the `nagent worker` commands without it, or they
+look at another state directory than the worker's.
+
 | Command | What it does |
 |---|---|
 | `nagent worker install` | Register the worker with launchd and start it |
-| `nagent worker status` | What it is doing, recent events, and what to type next |
+| `nagent worker status` | What it is doing, recent events (read from the local audit log, [16.2](#162-the-local-log); with that log off, none), and what to type next |
 | `nagent worker pause` | Start nothing new; work already running finishes |
 | `nagent worker resume` | Start things again; starts the worker if it is not running |
 | `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
 | `nagent worker uninstall` | Remove it from launchd. Its state is kept |
-| `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now |
+| `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now. `--dir <path>` (repeatable) lists only those |
 | `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools and limits |
 | `nagent worker reload` | Have the worker read the runbook set again |
 | `nagent worker ledger` | The ledger ([15.14](#1514-the-runbook-set-and-the-ledger)): the list, `show`, `approve`, `reject`, `cancel`, `retry` |
@@ -2985,7 +2999,7 @@ ended until `resume`, including after your next login.
   the versioned file behind it. When that link is repointed, as `brew
   upgrade` does, the worker finishes what it is doing and restarts on the new
   version by itself (measured by repointing a link the way Homebrew does;
-  `brew upgrade` itself is checked when this version is released).
+  not yet measured with `brew upgrade` itself).
 - launchd gives a program almost no environment (no `/opt/homebrew/bin` in
   `PATH`, no `LANG`), so `install` reads `PATH`, `LANG`, `LC_ALL`,
   `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY` from your
@@ -3075,7 +3089,7 @@ max_turns = 30        # default [agent].max_turns
 max_attempts = 2      # total tries when it fails
 
 [budget]
-tokens_per_run = 200000
+tokens_per_run = 200000   # required; not yet counted or enforced
 
 [done]
 criteria = "Done once a label is set and a one-line comment gives the reason"
@@ -3090,8 +3104,27 @@ Read the issue, choose the one label that fits it, and set it.
 | `task` | Waiting tasks in the ledger. With `cron` or `every`, it also puts a body-only task into the ledger at those times | `[done].criteria` |
 
 Every runbook needs `description`, `project`, `tools`, `[limits].max_awake`
-and `[budget].tokens_per_run`. A single fault in any declaration keeps the
-whole set out of use; `nagent worker runbooks` says where.
+and `[budget].tokens_per_run`. `tokens_per_run` is checked and shown, but
+nothing counts or enforces it yet: what stops a run is `max_awake`,
+`max_turns`, and the set's `daily_runs`. A single fault in any declaration
+keeps the whole set out of use; `nagent worker runbooks` says where.
+
+The other keys, and the bounds the check holds a runbook to:
+
+- `add_dirs` and `read_dirs`: directories besides `project` that the child
+  may write, or only read.
+- `[trigger].catch_up = false` (with `cron` or `every`): after times missed
+  while asleep or stopped, do not run the one catch-up. The default is `true`.
+- `max_awake` is 1 minute to 4 hours; `every` and `idle_after` are at least
+  1 minute; `cron` has five fields.
+- `max_tasks` is 1 to 100. `max_attempts` is for task runbooks only, 1 to 5,
+  and 1 when not written.
+- A set holds at most 64 runbooks, each at most 64 KiB, and a runbook's body
+  may not be empty.
+- `report_result` and `submit_task` are given to the child; declaring them is
+  refused. Declaring `agentic_file_search` needs the tools it uses inside
+  declared too: `list_files`, `list_tree`, `search_files`, `read_file`,
+  `file_info`, `read_document` and `summarize_file`.
 
 **How a runbook runs.**
 
@@ -3133,7 +3166,7 @@ point of view arrive in a later release).
 | `nagent worker ledger` | Counts per state, and the tasks not finished |
 | `nagent worker ledger show <id>` | One task in full: its text, its history, the last result |
 | `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free |
-| `nagent worker ledger reject <id> --reason <text>` | Reject a task under review |
+| `nagent worker ledger reject <id> [--reason <text>]` | Reject a task under review. The reason is kept in the review's record |
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
 | `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
 
@@ -3168,8 +3201,10 @@ runbook does not need.
 
 **Records.** `nagent worker status` shows the runbook set, the ledger and
 recent runs. A run's record (the child's output, its result) stays 30 days
-in `worker/runs/<id>/` under the state directory; finished tasks stay 90
-days in the ledger.
+in `worker/runs/<id>/` under the state directory, and at most 2,000 runs or
+1 GiB are kept, the oldest going first. Finished tasks stay 90 days in the
+ledger, at most 5,000 of them; while 1,000 tasks are unfinished, no new one
+is taken in.
 
 ## 16. Audit logs
 
@@ -3195,7 +3230,11 @@ What is recorded is a **summary** of each event.
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
-| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on, or missed and why (asleep, stopped, not running, the previous run still going) |
+| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day) |
+| `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped ([15.14](#1514-the-runbook-set-and-the-ledger)) |
+| `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
+| `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
+| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt; at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the
@@ -3223,8 +3262,8 @@ retain_days    = 30
 
 - Writing never makes the session wait. When a day's file reaches
   `max_file_bytes`, or events come faster than they can be written, the rest
-  are not written and are counted: `/usage` shows the count, and the session's
-  last event carries it.
+  are not written and are counted: `/usage` shows the count, and a
+  `telemetry.dropped` event carries it, just before `session.end`.
 - At startup, day files older than `retain_days` are removed. Nothing else in
   the directory is touched.
 - `enabled = false` turns it off.
@@ -3414,9 +3453,9 @@ how you use it.
 | `nagent "<request>"` | Start an interactive session and send that request first |
 | `nagent -p "<request>"` | Run one request and exit ([chapter 10](#10-one-shot-runs-and-pipelines)) |
 | `nagent sessions [--all]` | List the sessions that can be resumed. `--all` for every project |
-| `nagent trust [--accept]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
+| `nagent trust [--accept] [--config <path>]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
 | `nagent workdirs` | List this project's work directories of past sessions |
-| `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight` | The resident worker ([15.13](#1513-worker--the-resident-worker)) |
+| `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight [--dir <path>]` | The resident worker ([15.13](#1513-worker--the-resident-worker)). `nagent worker run` is what launchd starts; you do not type it |
 | `nagent worker runbooks`, `reload`, `ledger` (`show`, `approve`, `reject`, `cancel`, `retry`) | The runbook set and the ledger ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
 | `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
@@ -3432,7 +3471,7 @@ how you use it.
 | `-c`, `--continue` | Resume the last session of this project |
 | `--resume <ID>` | Resume the given session |
 | `--auto` | Start in auto-approve mode |
-| `--allow <name>` | For that start only, do not ask for the named tools. Repeat it, or separate with commas |
+| `--allow <name>` | For that start only, do not ask for the named tools. Repeat it, or separate with commas. Blocked commands, credential reads and what only you can answer ([6.5](#65-what-only-you-can-answer)) still ask |
 | `--read-only` | Start in read-only mode |
 | `--writable` | For that start only, lift the read-only that the configuration sets |
 | `--auto-read-only` | Turn the read-only watcher ON (interactive only) |
@@ -3549,6 +3588,17 @@ MCP server tools are added under the name `mcp__<server>__<tool>`. With
 `[mcp].advertise = "on-request"`, the two tools `find_tools` and `mcp_load`
 are added as well ([12.5](#125-when-there-are-many-tools)).
 
+### Only in the worker's runs
+
+| Tool | What it does |
+|---|---|
+| `report_result` | A task or idle run reports how it ended |
+| `submit_task` | A discovery run reports a task it found, into the ledger |
+
+A runbook's child gets these without declaring them
+([15.14](#1514-the-runbook-set-and-the-ledger)); an ordinary session does not
+have them.
+
 ## Appendix D Files and locations
 
 ### Configuration (`~/.config/nagent/`)
@@ -3608,6 +3658,8 @@ sandbox ([17.3](#173-checking-the-state-of-the-sandbox)).
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | The language of the screen (with `[tui].language = "auto"`) |
 | `OTEL_EXPORTER_OTLP_HEADERS` | The authentication headers for audit logs (when there is no `headers_file`) |
 | `RUNEWIDTH_EASTASIAN` | Changes how the width of symbols such as box-drawing lines is counted (for adjusting when the display is misaligned) |
+| `GOOGLE_CLOUD_QUOTA_PROJECT` | The project billed for an upload to a GCS bucket. When it is not set, the profile's `project` is used for that upload alone |
+| `SHELL` | The login shell `nagent worker install` reads the environment from ([15.13](#1513-worker--the-resident-worker)) |
 
 ### What nagent passes to the commands it starts
 
@@ -3692,6 +3744,18 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | It said "session transcript write failed" | Check the free disk space and whether `~/.local/state/nagent/` can be written to. A session whose recording stopped cannot be resumed in full. Restart nagent |
 | A session with audio or video attached gives an error later | The file placed in the bucket has been deleted. Start over with `/clear`, or summarise everything before that attachment with `/compact` |
 | Work directories have piled up | Delete them with `nagent workdirs clean` ([8.7](#87-work-directories)) |
+
+### The worker
+
+| Symptom | Cause and what to do |
+|---|---|
+| `install` says the worker runs without your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables and does not load that way | The worker reads only `~/.config/nagent/config.toml`. Write there what you now give with those variables (the project, the model) ([15.13](#1513-worker--the-resident-worker)) |
+| `status` says there is no runbook set, or that it has a fault | Check `[worker].runbooks`, then run `nagent worker runbooks`, which says where the fault is ([15.14](#1514-the-runbook-set-and-the-ledger)) |
+| Nothing ran at a scheduled time | `nagent worker status` lists missed times and why (asleep, stopped, not running) |
+| `install` or `preflight` stops at a directory, or says it is not permitted | macOS is asking, or was told "Don't Allow", whether nagent may open it. Answer the dialog; for "Don't Allow", see [15.13](#1513-worker--the-resident-worker) |
+| A discovered task does not run | It waits for your review: `nagent worker ledger`, then `approve` ([15.14](#1514-the-runbook-set-and-the-ledger)) |
+| `nagent worker` commands show nothing of the running worker | `NAGENT_STATE_DIR` is set in your shell; the worker does not see it. Run the commands without it |
+| launchd keeps trying to start nagent after `brew uninstall` | Remove its entry by hand ([15.13](#1513-worker--the-resident-worker)) |
 
 ## Appendix G Glossary
 
