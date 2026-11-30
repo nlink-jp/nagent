@@ -579,32 +579,8 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 
 	if _, err := os.Stat(path); err == nil {
 		md, err := toml.DecodeFile(path, &cfg)
-		var unknown *toml.UnknownKeysError
-		if err != nil && !errors.As(err, &unknown) {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
-		}
-		// IsDefined tells us exactly which keys the file set, which is
-		// the only honest way to say "this came from the file" rather
-		// than "this happens to differ from the default".
-		for _, key := range trackedKeys {
-			if md.IsDefined(strings.Split(key, ".")...) {
-				cfg.note(key, FromFile)
-			}
-		}
-		for name := range cfg.Backend {
-			for _, field := range backendFields {
-				if md.IsDefined("backend", name, field) {
-					cfg.note("backend."+name+"."+field, FromFile)
-				}
-			}
-		}
-		if unknown != nil {
-			undecoded := unknown.Keys
-			keys := make([]string, len(undecoded))
-			for i, k := range undecoded {
-				keys[i] = k.String()
-			}
-			return nil, fmt.Errorf("unknown key(s) in %s: %s", path, strings.Join(keys, ", "))
+		if err := cfg.decoded(md, err, path); err != nil {
+			return nil, err
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
@@ -656,23 +632,96 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 		return nil, fmt.Errorf(`read-only-auto override must be "on" or "off" (got %q)`, ov.ReadOnlyAuto)
 	}
 
-	if err := cfg.validate(); err != nil {
-		return nil, err
-	}
-	uses, err := backend.Resolve(cfg.profiles(), map[backend.Purpose]backend.UseConfig{
-		backend.Main:      cfg.Model.Main.useConfig(),
-		backend.Risk:      cfg.Model.Risk.useConfig(),
-		backend.Summary:   cfg.Model.Summary.useConfig(),
-		backend.Librarian: cfg.Model.Librarian.useConfig(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	cfg.Uses = uses
-	if err := cfg.validateUses(); err != nil {
+	if err := cfg.settle(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// decoded finishes a decode of the file at path into c: the keys the
+// file set are recorded as its own, and an unknown key is an error.
+func (c *Config) decoded(md toml.MetaData, err error, path string) error {
+	var unknown *toml.UnknownKeysError
+	if err != nil && !errors.As(err, &unknown) {
+		return fmt.Errorf("parse %s: %w", path, err)
+	}
+	// IsDefined tells us exactly which keys the file set, which is
+	// the only honest way to say "this came from the file" rather
+	// than "this happens to differ from the default".
+	for _, key := range trackedKeys {
+		if md.IsDefined(strings.Split(key, ".")...) {
+			c.note(key, FromFile)
+		}
+	}
+	for name := range c.Backend {
+		for _, field := range backendFields {
+			if md.IsDefined("backend", name, field) {
+				c.note("backend."+name+"."+field, FromFile)
+			}
+		}
+	}
+	if unknown != nil {
+		undecoded := unknown.Keys
+		keys := make([]string, len(undecoded))
+		for i, k := range undecoded {
+			keys[i] = k.String()
+		}
+		return fmt.Errorf("unknown key(s) in %s: %s", path, strings.Join(keys, ", "))
+	}
+	return nil
+}
+
+// settle validates c and resolves the uses to their profiles.
+func (c *Config) settle() error {
+	if err := c.validate(); err != nil {
+		return err
+	}
+	uses, err := backend.Resolve(c.profiles(), map[backend.Purpose]backend.UseConfig{
+		backend.Main:      c.Model.Main.useConfig(),
+		backend.Risk:      c.Model.Risk.useConfig(),
+		backend.Summary:   c.Model.Summary.useConfig(),
+		backend.Librarian: c.Model.Librarian.useConfig(),
+	})
+	if err != nil {
+		return err
+	}
+	c.Uses = uses
+	return c.validateUses()
+}
+
+// CheckText reports whether text, as a config.toml, would load: the
+// same decode, profile defaults, validation and use resolution as Load,
+// without the environment and the flags, which belong to a run and not
+// to a file. nagent import checks the file it is about to write with it
+// (design §4.2), so what it writes is a file nagent starts with.
+func CheckText(text, name string) error {
+	cfg := defaults()
+	md, err := toml.Decode(text, &cfg)
+	if err := cfg.decoded(md, err, name); err != nil {
+		return err
+	}
+	cfg.applyProfileDefaults()
+	return cfg.settle()
+}
+
+// CheckProjectText reports whether text would load as a .nagent.toml:
+// the same strict decode as LoadProject.
+func CheckProjectText(text string) error {
+	var cfg ProjectConfig
+	_, err := toml.Decode(text, &cfg)
+	var unknown *toml.UnknownKeysError
+	if err != nil && !errors.As(err, &unknown) {
+		return fmt.Errorf("parse: %w", err)
+	}
+	if unknown != nil {
+		keys := make([]string, len(unknown.Keys))
+		for i, k := range unknown.Keys {
+			keys[i] = k.String()
+		}
+		return fmt.Errorf("unknown key(s): %s (%s carries [approval.tools] and [mcp].exclude only)",
+			strings.Join(keys, ", "), ProjectFileName)
+	}
+	return nil
 }
 
 func (u UseTable) useConfig() backend.UseConfig {
