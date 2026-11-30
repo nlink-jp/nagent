@@ -1035,51 +1035,132 @@ runs `-p` or the worker runs tasks, `nagent -c` therefore resumes one of those
 instead of the operator's last conversation. A worker task's transcript holds
 data from outside — a discovered task's text, tool results — and resuming it
 interactively carries that into a session with the operator's full approval
-powers. Found by the manual audit at v0.3.2. The user decided (2026-12-01):
-`-c` skips them; they are still recorded.
+powers. Found by the manual audit at v0.3.2. The independent pass on the first
+draft found two more defects of the same class, already in v0.3.2: the worker
+can fill the session listing past its cap (10,000), after which `-c` refuses
+in that project for good, and nothing removes the worker's transcripts; and
+`/learn` (the risk-rule learner) counts a call a one-shot or worker run denied
+— nobody there to ask — as a denial the operator typed, and takes its command
+as an example (`denyGate` returns `fromAllowlist=false`, so the record says
+`source: "operator"`; `internal/riskbook/aggregate.go`).
 
-### 13.2 The design
+The user's decisions (2026-12-01): `-c` skips one-shot and worker sessions,
+which are still recorded; the worker's transcripts go in a place of their own
+and are removed after 90 days; an unattended denial is recorded as such and
+`/learn` leaves it out.
 
-- **The header records where the session came from.** `session.Header` gains
-  `origin`: absent for an interactive session, `"one-shot"` for a `-p` start,
-  `"worker"` for a worker child. It is decided once, where the transcript is
-  opened (`runFlags.worker` set → `worker`; else `runFlags.prompt` set →
-  `one-shot`; else interactive), and written with the header. A resumed
-  session keeps the header it was recorded with: resuming a worker run with
-  `--resume` does not make it interactive, and `-c` keeps skipping it.
-- **`--continue` resumes the newest interactive session.**
-  `session.Latest` returns the newest transcript whose origin is absent. When
-  the project has only one-shot or worker transcripts, `-c` fails with the
-  existing "no previous session" error and adds that one-shot or worker
+### 13.2 Where a session came from
+
+- `session.Header` gains `origin`: absent for an interactive session,
+  `"one-shot"` for a `-p` start, `"worker"` for a worker child.
+- It is decided where `openSessionLog` is called, from what the start already
+  knows: `runFlags.worker` set → `worker`; else the one-shot test the start
+  already makes (`oneShot := fl.prompt != ""`) → `one-shot`; else interactive.
+- `openSessionLog` has two callers: the start (`openTranscript`) and `/clear`
+  (`cmd/live.go`). `/clear` reaches only the TUI and the plain REPL, so the
+  transcript it opens is **always interactive**, whatever session it left —
+  also after `--resume` opened a worker run.
+- A resumed session keeps the header it was recorded with: its origin belongs
+  to the run that began it. `--resume` of a worker run does not make it
+  interactive, and `nagent -c -p` appending an unattended run to an
+  interactive transcript does not change that transcript's origin. The
+  `resumed` record names the resuming run's origin, so a reader can tell.
+- No schema bump: a higher `SchemaVersion` would make an older nagent refuse
+  to resume the new transcripts at all (`session.go`). An unknown field is
+  ignored by older readers.
+- Rejected (the pass's F8): writing `"interactive"` explicitly. A transcript
+  without `origin` must count as interactive anyway (every one before v0.3.3),
+  so the explicit value would not change which way a missing value falls.
+
+### 13.3 What `--continue` resumes
+
+- `session.Latest` returns the newest transcript **with a conversation** whose
+  origin is absent.
+- The listing's cap is checked **first**: when the listing is cut, `-c`
+  refuses and asks for `--resume <id>`, as now, even when no interactive
+  session was found among what was read (otherwise the message would blame a
+  missing session for a cut listing).
+- When the project has only one-shot or worker transcripts, `-c` fails with
+  the existing "no previous session" error and adds that one-shot or worker
   sessions exist, which `nagent sessions` lists and `--resume <id>` reaches.
-  The rule is the same for `nagent -c -p`.
-- **`--resume <id>` reaches any session.** Naming a session is the operator's
-  choice; nothing about it changes.
-- **`nagent sessions` marks them.** A one-shot transcript is shown with `[-p]`,
-  a worker child's with `[worker]`, beside its id, in both the project's and
-  the all-projects listing.
-- **Transcripts written before v0.3.3 have no origin** and count as
-  interactive. A worker run recorded by v0.3.2 can still be what `-c` picks
-  until a newer interactive session exists. Telling those apart would mean
-  guessing from their content; this is left as it is and said in the manual
-  and the CHANGELOG.
-- The cap on the listing is unchanged: when the listing is cut, `-c` still
-  refuses and asks for `--resume <id>`.
+- `--resume <id>` reaches any session; nothing about it changes.
+- `nagent -c -p` follows the same rule.
+- The plain REPL with piped standard input (no `-p`) is an interactive start:
+  the manual already treats piped lines as typed input, and its transcript is
+  one `-c` resumes. The manual says so for cron use.
+- `session.List` is not filtered: `nagent sessions` and `/learn` read every
+  transcript in the project's directory (§13.5 handles `/learn`).
 
-### 13.3 Test design
+### 13.4 Where the worker's transcripts go, and how long they stay
+
+- A worker child writes its transcript in a subdirectory of the project's
+  session directory: `sessions/projects/<project>/worker/`. The project's
+  listing (`listDir`) skips directories, so worker transcripts are out of
+  `-c` and out of the listing's cap.
+- `--resume <id>`, the prefix match and the in-use check
+  (`findSessionFile`, `FindByPrefix`, `InUse`) also look in `worker/`.
+  `nagent sessions` lists them with `[worker]` (bounded like the main listing,
+  and saying so when cut).
+- **Only new transcripts go there; existing ones are not moved.**
+  gem-usage-lens keys each usage record by the file's path relative to the
+  sessions root and its byte offset (its README, "Records are keyed by file
+  … and byte offset"); a moved file would be read again under a new key and
+  counted twice. It walks the sessions root recursively (`**/*.jsonl`), so a
+  transcript under `worker/` is found as before. (Read in gem-usage-lens at
+  1a73047; nothing there changes, ADR-025.)
+- **Removed after 90 days.** A worker child, when it opens its transcript,
+  removes the transcripts in its project's `worker/` directory last written
+  more than 90 days ago (a bounded scan; only `*.jsonl` files it can name as
+  session files, never a link, never the one in use). 90 days is the ledger's
+  retention for finished tasks. gem-usage-lens never deletes the rows it has
+  ingested, so usage survives as long as it ingests within 90 days; the
+  manual says so.
+- One-shot transcripts stay in the project's directory (they are the
+  operator's own runs) and are not removed. A cron running `-p` every minute
+  could still fill the listing's cap; the message then names the cut listing
+  (§13.3), and the manual says to prune with `nagent sessions` or by hand.
+
+### 13.5 `/learn` and unattended denials
+
+- The gate that answers for nobody — `denyGate`, used for one-shot runs and
+  worker children — says so, and the agent records its decision with
+  `source: "unattended"` in `gate_decision` (not `operator`, not `allowlist`).
+- `riskbook.Scan` leaves out `unattended` records entirely: they are neither
+  typed decisions, nor session counts, nor examples.
+- It also leaves out transcripts whose origin is `one-shot` or `worker`.
+  Worker transcripts are out of `List` anyway once they are under `worker/`;
+  the origin check covers one-shot transcripts.
+- Records written before v0.3.3 keep `source: "operator"` and no origin;
+  `/learn` keeps counting them. The CHANGELOG says so.
+
+### 13.6 Test design
 
 - The origin written for each path: interactive, `-p`, a worker child (the
-  existing worker-child test harness).
-- `session.Latest` skips one-shot and worker transcripts newer than an
-  interactive one; a header without `origin` counts as interactive; with only
-  one-shot or worker transcripts, `-c` fails naming `--resume`.
-- `--resume <id>` reaches a worker transcript; resuming it keeps its origin,
-  so a following `-c` still skips it.
-- `nagent sessions` shows `[-p]` and `[worker]`.
-- Each fix gets a mutation check, as in every step.
+  worker-child harness in `cmd/workerexec_test.go`), with worker taking
+  precedence over the prompt; the transcript `/clear` opens is interactive,
+  after an interactive start and after `--resume` of a worker run.
+- `session.Latest`: skips one-shot transcripts newer than an interactive
+  one; a header without `origin` counts as interactive; a cut listing is
+  reported before "not found"; with only one-shot or worker transcripts, `-c`
+  fails naming `--resume`.
+- `session.List` still returns one-shot transcripts (the listing is not
+  filtered).
+- A worker child's transcript is written under `worker/`; `--resume <id>` and
+  the prefix match find it; `nagent sessions` shows `[-p]` and `[worker]` in
+  the project's and the all-projects listing.
+- Pruning: a worker transcript older than 90 days is removed, a newer one and
+  the one in use are kept, a link and a file not named as a session are left.
+- `/learn`: a `denyGate` denial is recorded `unattended`; `riskbook.Scan`
+  counts no `unattended` record and no transcript with an origin, and still
+  counts an operator's typed denial.
+- Each fix gets a mutation check.
 
-### 13.4 Documents
+### 13.7 Documents
 
-Manual §8.2 (`-c` and `nagent sessions`), §10 (one-shot runs are recorded and
-are not what `-c` resumes), §15.13 (the worker's runs are recorded the same
-way), the sessions reference, and the CHANGELOG (with the pre-v0.3.3 residual).
+Manual §8.2 (`-c`, `nagent sessions` and the marks), §10 (one-shot runs are
+recorded and are not what `-c` resumes; the piped REPL is), §15.13 and §15.14
+(the worker's transcripts under `worker/`, 90 days, gem-usage-lens), Appendix
+A (`-c`), Appendix F ("It cannot be resumed", a cut listing), the sessions
+reference, the help of `--continue` and of `nagent sessions` and its closing
+line, and the CHANGELOG (the pre-v0.3.3 residuals: transcripts without
+origin, and `/learn`'s past records).
