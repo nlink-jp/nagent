@@ -35,6 +35,14 @@ All notable changes to this project are documented here. The format follows
   mlx-serve with an unlisted model stops the start, the status line warns
   after 90 seconds of silence, and the system prompt does not tell the
   model it is Gemini.
+- Words the model reads, from lagent (design §5.5, decision 3): every cut
+  result names the way to the rest (`offset=N reads on`, a line window
+  ending on a whole line with `start_line=K reads on`, a long line's byte
+  window, "narrow the path or pattern" for a cut listing or search); a path
+  refused outside every root names `request_directory` when the session has
+  it, and so does the operator's refusal of such a write; a network client
+  failing silently in the read lane (`curl -s`) gets the read lane's note;
+  `file_info` and `read_file` say what they do with a credential file.
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

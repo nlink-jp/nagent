@@ -1781,7 +1781,14 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 				if denyReason != "" {
 					return a.deniedWithReason(denyReason), true, false, floorRan, nil
 				}
-				return a.deniedText(), true, false, floorRan, nil
+				text := a.deniedText()
+				// A path outside every root that the operator declined:
+				// the route to ask for its directory (design B-agent-17,
+				// from lagent 8c9ad65 internal/agent/agent.go:1563).
+				if d.Verdict.OutsideRoots {
+					text += a.registry.OutsideRootsRoute()
+				}
+				return text, true, false, floorRan, nil
 			}
 		}
 	}

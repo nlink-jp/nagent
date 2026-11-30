@@ -159,7 +159,7 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
       }
     },
     {
-      "Description": "Read a file inside the project and return its content. Pass start_line/end_line (1-based, inclusive) to read a window instead of the whole file — pair with search_files results (path:line) and prefer windows for large files: everything read here is replayed on every later round. Large reads are truncated. Pass offset/length (bytes) instead to read by position — a negative offset counts from the end; this reaches every byte of a long single-line file, such as a saved tool result. A credential file (.env, keys, credential stores) is read only with the operator's approval.",
+      "Description": "Read a file inside the project and return its content. Pass start_line/end_line (1-based, inclusive) to read a window instead of the whole file — pair with search_files results (path:line) and prefer windows for large files: everything read here is replayed on every later round. Large reads are truncated; the note at the end says where to read on. Pass offset/length (bytes) instead to read by position — a negative offset counts from the end; this reaches every byte of a long single-line file, such as a saved tool result. A credential file (.env, a private key, a token store) is read only with the operator's approval, every time.",
       "Name": "read_file",
       "Parameters": {
         "properties": {
@@ -191,7 +191,7 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
       }
     },
     {
-      "Description": "Report what a file IS without reading it into context: content-judged type (the `file` command's job — executables, archives, scripts, text/binary; the extension is shown but never trusted), size, mode, modified and created times, and MD5/SHA1/SHA256 hashes — the trio hash-lookup tools take. Pass paths (array) for a batch. Symlinks are reported with their target, not silently followed; directories get entry counts, no hashes.",
+      "Description": "Report what a file IS without reading it into context: content-judged type (the `file` command's job — executables, archives, scripts, text/binary; the extension is shown but never trusted), size, mode, modified and created times, and MD5/SHA1/SHA256 hashes — the trio hash-lookup tools take. Pass paths (array) for a batch. Symlinks are reported with their target, not silently followed; directories get entry counts, no hashes. A credential file (.env, a private key, a token store) asks the operator first.",
       "Name": "file_info",
       "Parameters": {
         "properties": {
@@ -766,7 +766,7 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
       }
     },
     {
-      "Description": "Read a file inside the project and return its content. Pass start_line/end_line (1-based, inclusive) to read a window instead of the whole file — pair with search_files results (path:line) and prefer windows for large files: everything read here is replayed on every later round. Large reads are truncated. Pass offset/length (bytes) instead to read by position — a negative offset counts from the end; this reaches every byte of a long single-line file, such as a saved tool result. A credential file (.env, keys, credential stores) is read only with the operator's approval.",
+      "Description": "Read a file inside the project and return its content. Pass start_line/end_line (1-based, inclusive) to read a window instead of the whole file — pair with search_files results (path:line) and prefer windows for large files: everything read here is replayed on every later round. Large reads are truncated; the note at the end says where to read on. Pass offset/length (bytes) instead to read by position — a negative offset counts from the end; this reaches every byte of a long single-line file, such as a saved tool result. A credential file (.env, a private key, a token store) is read only with the operator's approval, every time.",
       "Name": "read_file",
       "Parameters": {
         "properties": {
@@ -798,7 +798,7 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
       }
     },
     {
-      "Description": "Report what a file IS without reading it into context: content-judged type (the `file` command's job — executables, archives, scripts, text/binary; the extension is shown but never trusted), size, mode, modified and created times, and MD5/SHA1/SHA256 hashes — the trio hash-lookup tools take. Pass paths (array) for a batch. Symlinks are reported with their target, not silently followed; directories get entry counts, no hashes.",
+      "Description": "Report what a file IS without reading it into context: content-judged type (the `file` command's job — executables, archives, scripts, text/binary; the extension is shown but never trusted), size, mode, modified and created times, and MD5/SHA1/SHA256 hashes — the trio hash-lookup tools take. Pass paths (array) for a batch. Symlinks are reported with their target, not silently followed; directories get entry counts, no hashes. A credential file (.env, a private key, a token store) asks the operator first.",
       "Name": "file_info",
       "Parameters": {
         "properties": {

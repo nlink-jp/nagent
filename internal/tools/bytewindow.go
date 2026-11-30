@@ -131,5 +131,11 @@ func readBytes(f *os.File, w byteWindow) (string, error) {
 		end += int64(len(kept) - len(buf))
 		buf = kept
 	}
-	return string(buf) + fmt.Sprintf("\n[bytes %d–%d of %d%s]", start, end, size, clamped), nil
+	// The route to the rest rides the note (design B-tools-05; from lagent
+	// 8c9ad65, lagent ADR-0034 §3): the model is told where to read on.
+	route := ""
+	if end < size {
+		route = fmt.Sprintf(" — offset=%d reads on", end)
+	}
+	return string(buf) + fmt.Sprintf("\n[bytes %d–%d of %d%s%s]", start, end, size, clamped, route), nil
 }

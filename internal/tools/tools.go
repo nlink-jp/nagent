@@ -1246,7 +1246,9 @@ func readWindow(ctx context.Context, f io.Reader, start, end, cap int) (string, 
 	if cutLines > 0 {
 		// A line longer than the cap is shown cut; the reader is told
 		// (gem-agent ADR-0072 §4.5 — the cut was silent).
-		note += fmt.Sprintf("\n[%d line(s) longer than %d bytes were cut]", cutLines, cap)
+		// The route to the rest of a cut line: a line window cannot
+		// reach it, a byte window can (design B-tools-05; lagent ADR-0034 §3).
+		note += fmt.Sprintf("\n[%d line(s) longer than %d bytes were cut — offset/length reads a long line whole]", cutLines, cap)
 	}
 	if dropped > 0 {
 		// Lines of the window past the cap are not shown; said here,
@@ -1277,6 +1279,11 @@ func readWindowLines(ctx context.Context, f io.Reader, start, end, cap int) (con
 	var kept []string
 	keptBytes := 0
 	total := 0
+	// Whole lines only, so the window ends on a line and the rest of it
+	// is one start_line away (design B-tools-05; from lagent 8c9ad65,
+	// lagent ADR-0034 §3); the first line is kept even when it alone is
+	// past the cap (readLineCapped cuts it, and says so).
+	nextLine := 0
 	for {
 		if total%1024 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -1292,7 +1299,10 @@ func readWindowLines(ctx context.Context, f io.Reader, start, end, cap int) (con
 		}
 		total++
 		if total >= start && (end == 0 || total <= end) {
-			if keptBytes > cap {
+			if nextLine > 0 || (len(kept) > 0 && keptBytes+len(line) > cap) {
+				if nextLine == 0 {
+					nextLine = total
+				}
 				dropped++ // in the window, past the cap: counted, not shown
 				continue
 			}
@@ -1309,7 +1319,13 @@ func readWindowLines(ctx context.Context, f io.Reader, start, end, cap int) (con
 	if end == 0 || end > total {
 		end = total
 	}
+	if nextLine > 0 {
+		end = nextLine - 1
+	}
 	note = fmt.Sprintf("\n[showing lines %d–%d of %d]", start, end, total)
+	if nextLine > 0 {
+		note += fmt.Sprintf(" [start_line=%d reads on]", nextLine)
+	}
 	return strings.Join(kept, "\n"), note, cutLines, dropped, nil
 }
 
@@ -1421,7 +1437,7 @@ func (r *Registry) resolvePath(p string) (string, error) {
 	}
 	abs = filepath.Clean(abs)
 	if !withinAny(r.roots(), abs) {
-		return "", fmt.Errorf("path escapes the project directory: %s", p)
+		return "", fmt.Errorf("path escapes the project directory: %s%s", p, r.OutsideRootsRoute())
 	}
 	real, err := resolveExisting(abs)
 	if err != nil {
@@ -1452,6 +1468,22 @@ func truncate(s string, limit int) string {
 	}
 	cut := cutRunes(s, limit)
 	return cut + fmt.Sprintf("\n[output truncated: %d of %d bytes shown]", len(cut), len(s))
+}
+
+// narrowRoute is the route a navigation tool's cut names: these tools
+// have no paging, so the way to the rest is a narrower question (design
+// B-tools-05; from lagent 8c9ad65 internal/tools/allot.go:43, without
+// the allotment, which nagent does not take — J-tools-1).
+const narrowRoute = " — narrow the path or pattern to see the rest"
+
+// truncateNarrow is truncate with narrowRoute: the cut of a listing or
+// a search, whose rest is reached by asking for less.
+func truncateNarrow(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	cut := cutRunes(s, limit)
+	return cut + fmt.Sprintf("\n[output truncated: %d of %d bytes shown%s]", len(cut), len(s), narrowRoute)
 }
 
 // cutRunes truncates s to at most n bytes without splitting a UTF-8
@@ -1531,10 +1563,12 @@ func (r *Registry) readFile() *Tool {
 		Description: "Read a file inside the project and return its content. " +
 			"Pass start_line/end_line (1-based, inclusive) to read a window instead of the whole " +
 			"file — pair with search_files results (path:line) and prefer windows for large files: " +
-			"everything read here is replayed on every later round. Large reads are truncated. " +
+			"everything read here is replayed on every later round. Large reads are truncated; " +
+			"the note at the end says where to read on. " +
 			"Pass offset/length (bytes) instead to read by position — a negative offset counts " +
 			"from the end; this reaches every byte of a long single-line file, such as a saved tool result. " +
-			"A credential file (.env, keys, credential stores) is read only with the operator's approval.",
+			"A credential file (.env, a private key, a token store) is read only with the operator's " +
+			"approval, every time.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -1869,6 +1903,18 @@ func ShellLane(args map[string]any) sandbox.Lane {
 	return lane
 }
 
+// OutsideRootsRoute is what a refusal of a path outside every root adds
+// when the session has request_directory, so a model refused there has
+// a next step instead of ending in prose (design B-tools-11, B-agent-17;
+// from lagent 8c9ad65 internal/tools/tools.go:344, lagent ADR-0008 and
+// ADR-0046).
+func (r *Registry) OutsideRootsRoute() string {
+	if _, ok := r.Get("request_directory"); !ok {
+		return ""
+	}
+	return " — if the task needs it, call request_directory with its directory; the user answers"
+}
+
 // readLaneDeniedNote tells the model which lane to ask for when the
 // kernel refused something in the read lane.
 const readLaneDeniedNote = "\n[the read lane denied an operation — the sandbox allows no writes outside scratch, no network, no preference writes and no IPC-capable programs there; if the command must do one of those, call shell_exec again with access: \"write\" (or \"operator\" for the instruction/configuration files and credentials, which asks the user)]"
@@ -1970,13 +2016,20 @@ func (r *Registry) shellExec() *Tool {
 					// The hint reads the command's own words, not the
 					// runtime's note after them: a save that failed with
 					// "permission denied" is not the lane's refusal.
-					if r.Confined() && sandbox.DeniedHint(out.CommandText()) {
+					if r.Confined() {
 						// The read profile applies whether or not the lane
 						// was verified for unasked runs (review A-11).
-						switch lane {
-						case sandbox.LaneRead:
+						// A network client failing in the read lane is the
+						// lane's doing even when it printed nothing to say
+						// so (`curl -s`): the hint keys on the program as
+						// well as on the text, or the model retries the same
+						// lane until it gives up (design B-tools-08, from
+						// lagent 8c9ad65).
+						said := out.CommandText()
+						switch {
+						case lane == sandbox.LaneRead && (sandbox.DeniedHint(said) || needsNetwork(command)):
 							result += readLaneDeniedNote
-						case sandbox.LaneWrite:
+						case lane == sandbox.LaneWrite && sandbox.DeniedHint(said):
 							result += writeLaneDeniedNote
 						}
 					}

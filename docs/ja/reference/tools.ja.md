@@ -87,6 +87,13 @@ above are partial]`・`[interrupted — the tree above is partial]` —
 JSON です。200 KB で切れた通常の読み取りは、この経路を名指しします
 （`offset=N reads on`）。2 種類の窓は排他です。
 
+切ったときは、どれも残りへの道を書きます（設計 B-tools-05、lagent から）。
+末尾の手前で止まったバイトの窓は `— offset=N reads on` で終わります。上限を
+越えた行の窓は行の切れ目で止まり、`[start_line=K reads on]` を足します。
+上限より長い 1 行は切って `offset/length reads a long line whole` と書きます。
+出力の上限で切れた一覧と検索（`list_tree`、`search_files`、`file_info` の
+まとめて調べる形）は `narrow the path or pattern to see the rest` と書きます。
+
 資格情報名のファイルはオペレーターの yes があるときだけ読めます
 （gem-agent ADR-0085）: sandbox の資格情報一覧に一致するパス — 実パスで判定する
 ので `.env` へのリンクは `.env` の読取 — への `read_file`・

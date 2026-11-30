@@ -95,6 +95,14 @@ reach: a tool result saved to the work directory is typically a single
 line of JSON. A plain read cut at 200 KB names it (`offset=N reads on`).
 The two windows are exclusive.
 
+Every cut names the way to the rest (design B-tools-05, from lagent): a
+byte window that stops short of the end ends `— offset=N reads on`; a
+line window past the cap stops on a whole line and adds
+`[start_line=K reads on]`; a line too long for the cap is cut with
+`offset/length reads a long line whole`; and a listing or a search cut
+at the output cap (`list_tree`, `search_files`, a `file_info` batch)
+says `narrow the path or pattern to see the rest`.
+
 A credential-named file is read only with the operator's yes
 (gem-agent ADR-0085): `read_file`, `summarize_file`, `view_image`, `show_image`,
 `read_document` and `file_info` on a path matching the sandbox's credential list —

@@ -276,7 +276,7 @@ func (r *Registry) listTree() *Tool {
 			if n := rules.Note(); n != "" {
 				out = n + "\n" + out
 			}
-			return truncate(strings.TrimRight(out, "\n"), OutputCap), nil
+			return truncateNarrow(strings.TrimRight(out, "\n"), OutputCap), nil
 		},
 	}
 }
@@ -519,7 +519,7 @@ func (r *Registry) searchFiles() *Tool {
 			if n := rules.Note(); n != "" {
 				out = n + "\n" + out
 			}
-			return truncate(out, OutputCap), nil
+			return truncateNarrow(out, OutputCap), nil
 		},
 	}
 }
