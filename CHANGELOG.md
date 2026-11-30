@@ -66,6 +66,12 @@ All notable changes to this project are documented here. The format follows
 - Under `[mcp].advertise = "on-request"` the server catalog carries the
   first sentence of what each server says about itself at start (its
   `instructions`, clipped), from lagent (design B-cmd-06).
+- `/remember [global] <name> <fact>` and `/forget [global] <name>`, the
+  operator's own memory writes without approval, and `/clear` re-reads the
+  memories for the new conversation (design B-cmd-20; from lagent).
+  `/help` and completion list them, and `/compact` is described as the
+  older part, not half. A test pins that there is no `version`
+  subcommand (design §5.2).
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

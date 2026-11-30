@@ -1557,15 +1557,20 @@ written in a file but that you want it to know next time as well.
   settling in through memory. However, after you have answered `a` to
   `save_memory`, or when it is set to `"never"`, it is saved without asking.
   If you want to check each one, set `"always"`.
-- **It takes effect from the next time you start nagent.** At startup, all
-  the saved memories are loaded. `/clear` does not reload them. There is a
-  limit on the amount, and whatever did not fit is reported at startup.
+- **It takes effect from the next session.** At startup, all the saved
+  memories are loaded, and `/clear` loads them again for the new
+  conversation. There is a limit on the amount, and whatever did not fit is
+  reported at startup.
 - **The content is just a Markdown file.** You can open it yourself at any
   time and correct or delete it.
 
+You can also write one yourself: `/remember [global] <name> <fact>` saves it
+(the project's unless you say `global`), and `/forget [global] <name>` removes
+it. Neither asks for approval — you are the one approval would ask.
+
 `/memory` shows the memories saved now and where the files are. To delete one,
-ask the model to "delete the memory about …" (an approval comes up), or delete
-the file yourself.
+use `/forget`, ask the model to "delete the memory about …" (an approval comes
+up), or delete the file yourself.
 
 ### 8.7 Work directories
 
@@ -3028,6 +3033,8 @@ how you use it.
 | `/show <path>` | Show an image in the terminal |
 | `/usage` | The breakdown of tokens used in this session |
 | `/memory` | List the saved memories |
+| `/remember [global] <name> <fact>` | Save a memory yourself (the project's unless `global`) |
+| `/forget [global] <name>` | Remove a memory |
 | `/skills` | List the skills. `/skills reload` looks for them again |
 | `/skill <name> [extra instructions]` | Use a skill by name |
 | `/version` | The version, and the environment it is running in |

@@ -332,9 +332,12 @@ a capability and spent its concrete sentences on prohibitions.
   never read. The files are plain markdown: audit, edit, or delete
   them by hand whenever you like.
 - `/memory` lists what is stored right now, where the files live, and
-  the two ways to remove one — ask the agent to forget it, or delete
-  the file. It takes no arguments. A new save takes effect from the
-  next session.
+  the ways to remove one — `/forget`, asking the agent to forget it, or
+  deleting the file. It takes no arguments. `/remember [global] <name>
+  <fact>` and `/forget [global] <name>` are the operator's own writes,
+  with no approval (from lagent; design B-cmd-20). A new save takes
+  effect from the next session, or from `/clear`, which re-reads the
+  memories.
 
 ## Work directories: `nagent workdirs` (gem-agent ADR-0058, gem-agent ADR-0059)
 

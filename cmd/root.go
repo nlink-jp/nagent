@@ -877,8 +877,8 @@ func runDirectShell(ctx context.Context, registry *tools.Registry, ag *agent.Age
 // call: /skills reload swaps the list mid-session (gem-agent ADR-0039).
 func slashCompletions(getSkills func() []skills.Skill) func(string) []string {
 	commands := []string{
-		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/help", "/mcp", "/memory",
-		"/quit", "/read-dir", "/readonly", "/riskbook", "/settings", "/show", "/skill", "/skills",
+		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/forget", "/help", "/mcp", "/memory",
+		"/quit", "/read-dir", "/readonly", "/remember", "/riskbook", "/settings", "/show", "/skill", "/skills",
 		"/thinking", "/tools", "/usage", "/version",
 	}
 	return func(prefix string) []string {
@@ -1008,6 +1008,9 @@ type slashReloads struct {
 	// line is the path. dirs is /dirs (§8). nil reads as unknown.
 	addDir func(rest string, write bool) (string, bool)
 	dirs   func() string
+	// remember is /remember and /forget (design B-cmd-20): the whole
+	// line, the output and whether it is an error. nil reads as unknown.
+	remember func(input string) (string, bool)
 }
 
 func slashOutput(input string, ag *agent.Agent, registry *tools.Registry, mcpSummary []string, skillsList []skills.Skill, reload slashReloads, usage func() string, memoryInfo func() string, riskbookCmd func(args []string) (string, bool), version string, msgs *uitext.Messages, onClear func() string) (output string, isErr bool, quit bool) {
@@ -1200,6 +1203,13 @@ func slashOutput(input string, ag *agent.Agent, registry *tools.Registry, mcpSum
 		b.WriteString(versionLine(version))
 	case "/memory":
 		b.WriteString(memoryInfo())
+	case "/remember", "/forget":
+		if reload.remember == nil {
+			fmt.Fprintf(&b, msgs.UnknownCommandFmt, input)
+			return b.String(), true, false
+		}
+		out, isErr := reload.remember(input)
+		return out, isErr, false
 	case "/skills":
 		b.WriteString(skillsListing(skillsList))
 	case "/clear":

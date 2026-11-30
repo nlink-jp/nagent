@@ -617,6 +617,7 @@ func loadProject(sess *liveSession, cmd *cobra.Command, cl *cleanups, fl runFlag
 		fmt.Fprintf(sess.stderr, "warning: memory disabled: %v\n", err)
 	}
 	sess.memorySection = ""
+	sess.memBase = memBase
 	if memBase != "" {
 		sess.memorySection = memory.PromptSection(memories)
 	}
@@ -1244,7 +1245,11 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 		}
 		return note + "\n", false
 	}
-	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing}
+	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing,
+		remember: func(input string) (string, bool) {
+			out, isErr, _ := memorySlash(input, sess.memBase, sess.projectDir)
+			return out, isErr
+		}}
 
 	if op.resumedID != "" {
 		sess.sessionStartHooks("resume")

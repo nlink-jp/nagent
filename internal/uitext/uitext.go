@@ -571,12 +571,14 @@ var en = Messages{
   /add-dir <path>   add a directory outside the project, written like the project (this process only)
   /read-dir <path>  add a directory outside the project, read only (this process only)
   /dirs      list the project, the work directory and the added directories
-  /compact   summarise the older half of the conversation
+  /compact   summarise the older part of the conversation
   /settings  view and edit settings, with provenance
   /riskbook  view the risk rules; /riskbook learn drafts them from your answers
   /show <path>   draw an image in this terminal (the model uses show_image for the same thing)
   /usage     token statement for this session
   /memory    list persisted memories
+  /remember [global] <name> <fact>   save a memory (project scope unless global)
+  /forget [global] <name>            remove a memory
   /skills    list installed skills (/skills reload re-discovers)
   /skill <name> [args]   invoke a skill directly
   /version   version and platform
@@ -807,12 +809,14 @@ var ja = Messages{
   /add-dir <path>   プロジェクト外のディレクトリを、プロジェクトと同じく書ける形で足す（このプロセスの間だけ）
   /read-dir <path>  プロジェクト外のディレクトリを、読むだけの形で足す（このプロセスの間だけ）
   /dirs      プロジェクト・作業ディレクトリ・追加ディレクトリの一覧
-  /compact   会話の古い半分を要約
+  /compact   会話の古い部分を要約
   /settings  設定の表示と編集（出所つき）
   /riskbook  リスクルールの表示。/riskbook learn は回答記録から起草
   /show <path>   画像をこの端末に描く（モデルは同じことを show_image で行う）
   /usage     このセッションのトークン明細
   /memory    永続メモリの一覧
+  /remember [global] <name> <fact>   メモリを保存（global 指定が無ければ project）
+  /forget [global] <name>            メモリを削除
   /skills    インストール済みスキル一覧（/skills reload で再探索）
   /skill <name> [args]   スキルを直接起動
   /version   バージョンとプラットフォーム

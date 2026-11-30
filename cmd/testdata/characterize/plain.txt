@@ -23,12 +23,14 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
   /add-dir <path>   add a directory outside the project, written like the project (this process only)
   /read-dir <path>  add a directory outside the project, read only (this process only)
   /dirs      list the project, the work directory and the added directories
-  /compact   summarise the older half of the conversation
+  /compact   summarise the older part of the conversation
   /settings  view and edit settings, with provenance
   /riskbook  view the risk rules; /riskbook learn drafts them from your answers
   /show <path>   draw an image in this terminal (the model uses show_image for the same thing)
   /usage     token statement for this session
   /memory    list persisted memories
+  /remember [global] <name> <fact>   save a memory (project scope unless global)
+  /forget [global] <name>            remove a memory
   /skills    list installed skills (/skills reload re-discovers)
   /skill <name> [args]   invoke a skill directly
   /version   version and platform

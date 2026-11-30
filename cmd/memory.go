@@ -80,6 +80,57 @@ func registerMemoryTools(registry *tools.Registry, baseDir, projectDir string) e
 	})
 }
 
+// memorySlash handles the operator's own memory writes (design B-cmd-20,
+// from lagent 8c9ad65 cmd/memory.go:123, lagent ADR-0013 §3): /remember
+// saves, /forget removes. handled is false for any other input — /memory
+// is slashOutput's. The operator's own writes need no approval: the gate
+// exists for the model's proposals, and the operator is the one it would
+// ask.
+func memorySlash(input, baseDir, projectDir string) (out string, isErr bool, handled bool) {
+	fields := strings.Fields(input)
+	if len(fields) == 0 || (fields[0] != "/remember" && fields[0] != "/forget") {
+		return "", false, false
+	}
+	if baseDir == "" {
+		return "memory is disabled in this session (no home directory found at startup)\n", true, true
+	}
+	scope := memory.ScopeProject
+	args := fields[1:]
+	if len(args) > 0 && args[0] == "global" {
+		scope = memory.ScopeGlobal
+		args = args[1:]
+	}
+	if fields[0] == "/forget" {
+		if len(args) != 1 {
+			return "usage: /forget [global] <name> — /memory lists the names\n", true, true
+		}
+		path, err := memory.Delete(baseDir, projectDir, scope, args[0])
+		if err != nil {
+			return err.Error() + "\n", true, true
+		}
+		return fmt.Sprintf("forgot %s memory %q (%s) — gone from the next session or /clear on\n", scope, args[0], path), false, true
+	}
+	if len(args) < 2 {
+		return "usage: /remember [global] <name> <fact> — e.g. /remember staging-host The staging host is quokka-7\n", true, true
+	}
+	// The fact is the rest of the line as typed, not re-joined fields:
+	// spacing inside it is the operator's.
+	rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(input), fields[0]))
+	if scope == memory.ScopeGlobal {
+		rest = strings.TrimSpace(strings.TrimPrefix(rest, "global"))
+	}
+	fact := strings.TrimSpace(strings.TrimPrefix(rest, args[0]))
+	m, existed, err := memory.Save(baseDir, projectDir, scope, args[0], fact, memory.DefaultLimits())
+	if err != nil {
+		return err.Error() + "\n", true, true
+	}
+	verb := "remembered"
+	if existed {
+		verb = "updated"
+	}
+	return fmt.Sprintf("%s %s memory %q (%s) — recalled from the next session or /clear on\n", verb, m.Scope, m.Name, m.Path), false, true
+}
+
 // memoryListing renders /memory from a fresh disk read: what is stored
 // right now, which can differ from what this session loaded at startup
 // (the caveat is printed).
@@ -90,7 +141,7 @@ func memoryListing(baseDir, projectDir string) string {
 	mems, notes := memory.Load(baseDir, projectDir, memory.DefaultLimits())
 	var b strings.Builder
 	if len(mems) == 0 && len(notes) == 0 {
-		b.WriteString("no memories saved — the agent persists durable facts with save_memory (approval-gated)\n")
+		b.WriteString("no memories saved — /remember [global] <name> <fact> saves one; the agent proposes one with save_memory (approval-gated)\n")
 		b.WriteString(storageHint(baseDir))
 		return b.String()
 	}
@@ -107,7 +158,7 @@ func memoryListing(baseDir, projectDir string) string {
 		b.WriteString("  ⚠ " + n + "\n")
 	}
 	b.WriteString(storageHint(baseDir))
-	b.WriteString("memory is loaded into the prompt at session start — a new save takes effect next session\n")
+	b.WriteString("memory is loaded into the prompt at session start and on /clear — a new save takes effect from the next session or /clear\n")
 	return b.String()
 }
 
@@ -122,6 +173,6 @@ func storageHint(baseDir string) string {
 	b.WriteString("stored as plain markdown under:\n")
 	fmt.Fprintf(&b, "  %s/global/<name>.md             (every project)\n", baseDir)
 	fmt.Fprintf(&b, "  %s/projects/<project>/<name>.md (this project)\n", baseDir)
-	b.WriteString("to remove one: ask the agent to forget it (delete_memory, approval-gated), or delete the file\n")
+	b.WriteString("to remove one: /forget [global] <name>, ask the agent to forget it (delete_memory, approval-gated), or delete the file\n")
 	return b.String()
 }

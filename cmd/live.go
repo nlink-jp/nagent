@@ -15,6 +15,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/hooks"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
+	"github.com/nlink-jp/nagent/internal/memory"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/skills"
 	"github.com/nlink-jp/nagent/internal/telemetry"
@@ -81,6 +82,9 @@ type projectContent struct {
 	contextNotes   []string
 	skillsList     []skills.Skill
 	memorySection  string
+	// memBase is the memory root, "" when memory is off: /remember and
+	// /forget write there, and /clear re-reads it (design B-cmd-20).
+	memBase string
 }
 
 // mcpSet is the connected MCP servers and the filter they were connected
@@ -412,7 +416,25 @@ func (sess *liveSession) sessionEndHooks(reason string) {
 // the same sequence Claude Code produces. If a new transcript
 // cannot be opened the conversation is cleared in place, as before,
 // and the operator is told.
+// reloadMemory re-reads the memories into the system prompt's section,
+// for a new conversation (/clear; design B-cmd-20). A read that fails
+// leaves the section as it was: the warning was given at startup, and a
+// /clear must not lose what the session recalled over a transient read
+// error.
+func (sess *liveSession) reloadMemory() {
+	if sess.memBase == "" {
+		return
+	}
+	mems, _ := memory.Load(sess.memBase, sess.projectDir, memory.DefaultLimits())
+	sess.memorySection = memory.PromptSection(mems)
+}
+
 func (sess *liveSession) clear() string {
+	// The memories are re-read for the new conversation (design
+	// B-cmd-20, lagent ADR-0013 §5): what /remember saved, or another
+	// session wrote, is recalled from here on. Every path below rebuilds
+	// the system prompt from it.
+	sess.reloadMemory()
 	var notes []string
 	defer sess.surf.collectHookNotices(&notes)()
 	note := func(format string, a ...any) { notes = append(notes, fmt.Sprintf(format, a...)) }

@@ -234,12 +234,14 @@ in the input box as one message, never one LLM call per line.
 | `/add-dir <path>` | add a directory outside the project for this process, written like the project — the same rule and probes as `--add-dir`, no approval prompt (you typed it). The rest of the line is the path (spaces need no quoting; `~` is the home; a relative path is relative to the project). A path that resolves through a link adds nothing and names its real path — type that to add it. On a read root it raises it to write; a write root around read roots absorbs them. Stays across `/clear`, never written to a file: the note says how to keep it (gem-agent ADR-0099 §11) |
 | `/read-dir <path>` | the same, read only: the file tools and the read lane read it, no lane writes it |
 | `/dirs` | the project, the work directory and every added directory with its level and source (`flag`, `config`, `slash`, `request`); a bare `/add-dir` or `/read-dir` shows the same |
-| `/compact` | summarise the older half of the conversation now |
+| `/compact` | summarise the older part of the conversation now |
 | `/settings` | every setting with its provenance; edit policy, session toggles, and which MCP servers and functions this session has (gem-agent ADR-0077 — Enter opens a server, ←→ turns one on or off) |
 | `/riskbook` | the risk rules the auto-mode reviewer reads; `learn` drafts them from your answers (gem-agent ADR-0050) |
 | `/show <path>` | draw an image in the terminal: PNG or JPEG, up to 2 MiB; the path may hold spaces, be quoted, or be a file dragged into the window (gem-agent ADR-0091) |
 | `/usage` | the session's token statement (gem-agent ADR-0019) |
 | `/memory` | persisted memories, global + this project |
+| `/remember [global] <name> <fact>` | save a memory yourself, no approval |
+| `/forget [global] <name>` | remove a memory |
 | `/skills` | installed skills; `/skills reload` re-discovers them (gem-agent ADR-0039) |
 | `/skill <name> [args]` | invoke a skill directly, no extra model round |
 | `/version` | this build's version and platform, one line |
