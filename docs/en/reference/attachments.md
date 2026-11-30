@@ -4,8 +4,10 @@
 is parsed from what **you** type — never from model output or tool
 results — which is what makes the out-of-project exceptions below safe.
 Tab completes the path; anything that cannot be attached is reported
-rather than silently dropped, and attached content reaches the model
-isolated as untrusted data, exactly like tool output.
+rather than silently dropped — to you, and to the model as
+`[not attached: <path> — <reason>]`, so it never answers as if it had
+read a file it was not given (design B-agent-18) — and attached content
+reaches the model isolated as untrusted data, exactly like tool output.
 
 ## Files and directories
 
@@ -23,7 +25,14 @@ model:
 | Project file | `@docs/mock.png これを再現して` |
 | Anywhere (attachment extensions: images, documents, audio/video) | `@~/Desktop/スクリーンショット.png` |
 | Clipboard | Cmd+Ctrl+Shift+4, then `@clipboard ここがおかしい` |
+| Dropped on the terminal | an absolute or `~/` path to an image, with no `@`: `/Users/me/Desktop/shot.png what is wrong here?` |
 | Model-initiated | the `view_image` tool (project-confined, like `read_file`) |
+
+A file dropped on the terminal arrives as its path with spaces escaped
+(`スクリーンショット\ 2026-09-10.png`); a `\ ` is read as a space, with or
+without an `@`. Without an `@` only an image path is taken, at the start
+of the message or after a space, quote or bracket — a text file's path in
+prose stays prose (design B-mention-03, -04; from lagent).
 
 MIME is sniffed from bytes (a renamed binary is refused), images are
 capped at 8MB each and 4 per message, and a too-large image is refused

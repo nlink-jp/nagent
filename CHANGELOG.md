@@ -43,6 +43,11 @@ All notable changes to this project are documented here. The format follows
   it, and so does the operator's refusal of such a write; a network client
   failing silently in the read lane (`curl -s`) gets the read lane's note;
   `file_info` and `read_file` say what they do with a credential file.
+- An `@` reference that cannot be attached is told to the model as
+  `[not attached: <path> — <reason>]`, not only to the operator; an image
+  dropped on the terminal (an absolute or `~/` image path with no `@`)
+  attaches; and `\ ` in a path is read as a space (design B-agent-18,
+  B-mention-03, -04; from lagent).
 - A tool call whose arguments are not a JSON object is answered with the
   reason and not run, and the operator is told; a call the output limit
   cut is routed to split the work without dropping content (design §3.2,

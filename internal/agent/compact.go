@@ -201,6 +201,10 @@ func renderTranscript(msgs []llm.Message) string {
 					fmt.Fprintf(&b, "[user attached image %s (%d bytes)]\n", att.Ref, len(att.Data))
 					continue
 				}
+				if att.Kind == MissingAttachmentKind {
+					fmt.Fprintf(&b, "[the user's reference %s was not attached: %s]\n", att.Ref, att.Content)
+					continue
+				}
 				if att.Kind == summaryKind {
 					// The previous compaction's summary: already the
 					// compressed form, and its tail is where "what is
