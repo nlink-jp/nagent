@@ -2,7 +2,7 @@
 
 > 基準のコミット: gem-agent 97eb24f（v0.110.1）、lagent 8c9ad65（ADR-0001）
 > 使い方: 基準のコミットより後に gem-agent か lagent に入った修正を 1 行ずつ書き、nagent に入れたか、入れないならその理由を書く。見つけ方は、両リポの `git log 97eb24f..` と `git log 8c9ad65..` を読む
-> 最後に読んだところ: gem-agent 7fc2ad9（v0.110.2）、lagent 30686f6（v0.34.2）。2026-11-30、段 4 を始めたとき
+> 最後に読んだところ: gem-agent 09d0ee3、lagent 8d2da49。2026-11-30、段 6 を終えたあと
 
 | 日付 | リポ | コミット | 修正 | nagent での扱い |
 |---|---|---|---|---|
@@ -13,3 +13,7 @@
 | 2026-11-30 | gem-agent | 7ba4630・42271c6・83ff79d・d1333ef | 失敗で切れた自動圧縮が `/clear` で戻る（gem-agent#6）。運用者が入れ直したら失敗の回数を数え直す。運用者が自分で切ったときと入れ直したときは、それに従う | 段 6 で取り込んだ。段 6 の前に利用者が上流の形に合わせると決め、詳細設計 §5.4 の 3 行目を改めた（6abd56b）。テストは compact_test.go の TestAutoCompactGivesUpAfterRepeatedFailures に上流の確認を足したもの。直しの肝（Reset・Restart での入れ直し）を外すと落ち、戻すと通ることを確かめた |
 | 2026-11-30 | lagent | 6339164・2662209・65d351e・e0dc8b2 | 同じ自動圧縮の直しの lagent 版 | 上の行と一緒に扱う（gem-agent を正とする） |
 | 2026-11-30 | gem-agent・lagent | 7fc2ad9・30686f6 | リリースのコミット | 扱うものは無い |
+| 2026-11-30 | lagent | c92ce75 | サーバの instructions を 1 行に畳み、引用符で包んで目録に載せる（lagent#3） | nagent が先に直した（6002161）。lagent#3 は、その直しを受けて nagent から出した issue |
+| 2026-11-30 | gem-agent・lagent | 09d0ee3・0d6c39a | mcp_load が返すツールの一覧も、説明文の最初の 1 文を 1 行に畳む（lagent#3 から見つかった同じ形） | 取り込んだ。テストは mcpdesc_test.go の TestToolLineIsOneLine（直す前に落ち、直した後に通ることを確かめた） |
+| 2026-11-30 | gem-agent・lagent | 3d4819d・8d2da49 | 長すぎる MCP のツールの説明文を、文字の途中ではなく rune の境目で切る | 取り込んだ。テストは mcpdesc_test.go の TestLongToolDescriptionIsCutOnARune（直す前に落ち、直した後に通ることを確かめた） |
+| 2026-11-30 | gem-agent・lagent | da66267・f3fa536、cdc935a・570b4b8 | lint に gofmt の門を足し、ずれを整形する | 同じことを nagent でもした（435cd4e・cad483d。別のセッションからの依頼） |

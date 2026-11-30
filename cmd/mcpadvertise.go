@@ -532,7 +532,10 @@ func oneLine(s string) string {
 func toolLine(registry *tools.Registry, server, name string) string {
 	desc := ""
 	if t, ok := registry.Get(name); ok {
-		desc = firstSentence(strings.TrimPrefix(t.Description, "[MCP:"+server+"] "))
+		// Folded to one line first, so a description with a newline
+		// cannot add lines of its own to the list, such as a tool the
+		// server does not have (gem-agent 09d0ee3; lagent#3).
+		desc = firstSentence(oneLine(strings.TrimPrefix(t.Description, "[MCP:"+server+"] ")))
 	}
 	return fmt.Sprintf("  - %s: %s", name, clipRunes(desc, catalogSentenceCap))
 }

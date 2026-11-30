@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
@@ -70,9 +71,11 @@ func registerMCPTools(registry *tools.Registry, client mcpCaller, list []mcp.Too
 	for _, t := range list {
 		remoteName := t.Name
 		desc := "[MCP:" + client.Name() + "] " + t.Description
-		if len(desc) > maxToolDescLen {
-			desc = desc[:maxToolDescLen]
-		}
+		// Cut on a rune boundary: a byte cut could end the description
+		// inside a multi-byte character, and the model would get a broken
+		// one (or U+FFFD) where the text stops (gem-agent 3d4819d, after
+		// the pinned 97eb24f).
+		desc = string(bounded.CutRunes([]byte(desc), maxToolDescLen))
 		params := t.InputSchema
 		if params == nil {
 			params = map[string]any{"type": "object"}

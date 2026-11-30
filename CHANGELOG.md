@@ -100,6 +100,12 @@ All notable changes to this project are documented here. The format follows
   cleared; one the operator switched off in `/settings` stays off, and
   switching it back on there starts the count over (gem-agent#6; gem-agent
   7ba4630, 42271c6, 83ff79d and d1333ef; design §5.4, revised).
+- The list `mcp_load` returns folds each tool's description to one line
+  before its first sentence is taken, so a description with a newline
+  cannot add a line of its own, such as a tool the server does not have;
+  and an over-long MCP tool description is cut on a rune boundary rather
+  than inside a multi-byte character (gem-agent 09d0ee3 and 3d4819d, found
+  with lagent#3).
 - A response that ended on `stop` or `tool_calls`, the normal endings of an
   OpenAI-compatible server, is no longer reported as cut off; an empty
   response cut by `length` or stopped by `content_filter` explains itself.
