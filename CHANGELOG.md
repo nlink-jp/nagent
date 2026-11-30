@@ -44,7 +44,8 @@ All notable changes to this project are documented here. The format follows
   failing silently in the read lane (`curl -s`) gets the read lane's note;
   `file_info` and `read_file` say what they do with a credential file.
 - An `@` reference that cannot be attached is told to the model as
-  `[not attached: <path> — <reason>]`, not only to the operator; an image
+  `[not attached: <path>]` with the reason quoted as data, not only to the
+  operator; an image
   dropped on the terminal (an absolute or `~/` image path with no `@`)
   attaches; and `\ ` in a path is read as a space (design B-agent-18,
   B-mention-03, -04; from lagent).

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -28,6 +29,11 @@ func TestUnattachedReferenceIsToldToTheModel(t *testing.T) {
 	sent := mb.calls[0][len(mb.calls[0])-1]
 	if !strings.Contains(sent.Content, "[not attached: /nonexistent/dir/shot.png") {
 		t.Errorf("the model was not told: %q", sent.Content)
+	}
+	// The reason is an error's text and may quote the file: it rides
+	// inside the data tag, the fact outside it.
+	if !regexp.MustCompile(`\[not attached: /nonexistent/dir/shot\.png — the reason follows, quoted as data\]\n<tool_output_[0-9a-f]+>[^<]+</tool_output_[0-9a-f]+>`).MatchString(sent.Content) {
+		t.Errorf("the reason is not wrapped: %q", sent.Content)
 	}
 	if len(sent.Attachments) != 0 {
 		t.Errorf("a missing reference produced a wire attachment: %+v", sent.Attachments)

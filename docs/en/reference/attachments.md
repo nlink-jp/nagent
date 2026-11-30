@@ -5,8 +5,9 @@ is parsed from what **you** type — never from model output or tool
 results — which is what makes the out-of-project exceptions below safe.
 Tab completes the path; anything that cannot be attached is reported
 rather than silently dropped — to you, and to the model as
-`[not attached: <path> — <reason>]`, so it never answers as if it had
-read a file it was not given (design B-agent-18) — and attached content
+`[not attached: <path>]` with the reason quoted as data (an error's text
+can quote the file), so it never answers as if it had read a file it was
+not given (design B-agent-18) — and attached content
 reaches the model isolated as untrusted data, exactly like tool output.
 
 ## Files and directories

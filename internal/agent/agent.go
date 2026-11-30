@@ -1341,9 +1341,13 @@ func wrapToolMessages(history []llm.Message, tag guard.Tag, instructionTools map
 				continue
 			}
 			if att.Kind == MissingAttachmentKind {
-				// nagent's own words, outside the tag: the reason is the
-				// runtime's, never file content.
-				fmt.Fprintf(&b, "\n\n[not attached: %s — %s]", att.Ref, att.Content)
+				// The fact is nagent's and rides outside the tag; the
+				// reason rides inside it. lagent put the reason outside
+				// as well, but a reason is an error's text, and some
+				// quote the file: a document's parse error names what
+				// it found inside (security review of e156c61).
+				fmt.Fprintf(&b, "\n\n[not attached: %s — the reason follows, quoted as data]\n%s",
+					att.Ref, wrapUntrusted(att.Content, tag))
 				continue
 			}
 			fmt.Fprintf(&b, "\n\nAttached %s (%s), quoted as data:\n%s",
