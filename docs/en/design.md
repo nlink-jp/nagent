@@ -406,3 +406,147 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 - **A runbook's head declarations** (only the items are fixed here; the format is fixed in Phase 3 step 2): kind (discovery, idle, task), trigger, allowed tools, budget, completion criteria, stop conditions.
 - **The evaluator interface**: input is the ingested text (nonce-wrapped) and the runbooks' scope; output is a verdict (approve or reject), a reason and the viewpoint's name. They combine as "one rejection rejects", and an evaluator that does not answer also counts as a rejection.
 - **Telemetry**: the Phase 3 events in RFP §2 Telemetry are added step by step.
+
+## 10. Phase 3 step 1 supplement: the resident process and the scheduler and triggers
+
+> Status: proposal (2026-11-30). It has been through one independent verification pass, and the findings were sorted and fixed ([record](work/verification-phase3-step1-design-2026-11-30.md)). Before the operator's approval. Evidence: [Phase 3 step 1 measurements](work/measurements-phase3-step1.md), cited by their row numbers L1–T4. What was not measured is marked "inferred".
+
+### 10.1 What this step builds and does not build
+
+- **Builds**: the resident supervisor (`nagent worker run`), registering with and removing from launchd (`nagent worker install`, `uninstall`), the controls (`nagent worker status|pause|resume|stop`), the mechanism that evaluates time triggers (the scheduler) and the saving of the schedule state, assembling the environment given to children, granting protected-folder access ahead of time (`nagent worker preflight`), and this step's telemetry events.
+- **Does not build** (step 2 on): the runbook format and loading, the ledger, actually starting discovery and task children and cleaning up after them, intake evaluation, budget, cutoff and notification.
+- The scheduler is built up to handing each fire to the interface of the thing it starts (`Dispatcher`). Step 1's `Dispatcher` only records the fire (plus a fake for tests); step 2 replaces it with one that starts a runbook's child. For the parts of §10.5 and §10.7 that concern children (holding off sleep, the cap on one run, checking permission along the chain of children), only the boundaries and rules are decided here; they are built in step 2.
+- **Decision P1**: the RFP's controls are the four `status|pause|resume|stop`. Leaving the process to launchd needs registering it, so `install` and `uninstall` are added (with `run`, which launchd starts, and `preflight`, which grants access ahead of time).
+- **Decision P4**: of the triggers in RFP §2, the state triggers (when it goes idle, when the ledger reaches a state) move to step 2, because both depend on "whether a child is running" and on the ledger. Once approved, this is added to step 2's completion criteria in the development plan.
+
+### 10.2 The process and launchd
+
+- The domain is the logged-in user's `gui/<uid>`. The label is `jp.nlink.nagent.worker`. The plist is `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`.
+- `RunAtLoad = true`, `KeepAlive = {SuccessfulExit = false}`, `ExitTimeOut = 45` (seconds; longer than the 30 s that §10.3 waits for children. launchd's default is 20 s, per its documentation).
+  - A worker that ends with a nonzero code (75 included) or is killed is restarted; one that ends with 0 is not (L2, L6, L7).
+  - The 10-second restart interval counts from the previous start. A worker that has been running for a long time is restarted at once when it crashes. Only when it keeps falling right after starting does it come every 10 seconds (L1, L6, L7).
+- The first element of `ProgramArguments` is the binary's **stable path**. `install` looks up its own executable's path and, when it is inside the Homebrew Cellar (`…/Cellar/nagent/<version>/bin/nagent`), writes the link that points at it (`/opt/homebrew/bin/nagent`) instead. Repointing the link and deleting the file do not stop a running worker, and the next restart runs the new version (B1; measured by imitating its shape, not with `brew upgrade` itself). Overwriting it in place would kill it (B2), but Homebrew is taken to replace it by repointing the link (inferred; checked with `brew upgrade` itself when this step is implemented).
+- Standard output and standard error go to files under `worker/` in the state directory (`StandardOutPath`, `StandardErrorPath`).
+- **No two supervisors run at once.** The worker takes an exclusive lock (`flock`) on `worker/lock` in the state directory, and once it has it, writes its own pid and start time into that file.
+  - One started by launchd (`XPC_SERVICE_NAME` in its environment equals the label; L5) that cannot take the lock ends with exit code 75. launchd keeps restarting it, and it takes over when the lock is free. Ending with 0 would mean it is not restarted, and nothing would run even though `desired = running`.
+  - A `nagent worker run` typed by hand does not run while the worker is registered, and says to use `resume` (exit code 0). When it is not registered and the lock cannot be taken, it names the running one's pid and ends.
+- It does not run while the user is logged out (K3). This is accepted as RFP §7 says. `status` says "it does not run unless logged in".
+- **When the binary is gone** (`brew uninstall`, or in the middle of repointing the link): as §10.9 says, the worker does not stop but reports it. If launchd tries to restart it and the executable is gone, the start keeps failing. Then `nagent` itself is gone, so `uninstall` cannot be typed. The manual gives the steps: `launchctl bootout gui/<uid>/jp.nlink.nagent.worker` and deleting the plist.
+
+### 10.3 The controls: the desired state, and a stop that works from any state
+
+- `worker/desired` in the state directory holds the state the operator wants, one word (`running`, `paused`, `stopped`). It is written to a temporary file and renamed into place. `install` writes `running`.
+- **When it cannot be read**: when `desired` is missing, empty, an unknown word or unreadable, the worker behaves as `paused` (starts no new fires). It reports this in `status` and in telemetry (`worker.state` with `reason = desired_unreadable`). It does not fall to the side of starting work.
+- The worker rereads `desired` on a 1-second tick, and at once on `SIGUSR1`.
+- **Where signals go**: a signal is not sent to a guessed pid.
+  - While registered, it is sent with `launchctl kill <signal> gui/<uid>/jp.nlink.nagent.worker`. launchd knows the current pid, so a reused pid is never hit.
+  - While running by hand (not registered), it goes to the pid written in `worker/lock`. Before sending, the start time of that pid (`ps -o lstart=`) is checked against the one written in the lock. If they differ, nothing is sent, and it says "the worker is not running".
+- **`pause`**: sets `desired = paused` and tells the worker with `SIGUSR1`. New fires are not started, only recorded (`trigger.fired` with `outcome = paused`). Running children run to their end.
+- **`resume`**: sets `desired = running`. If the worker is not running, it starts it with `launchctl kickstart gui/<uid>/jp.nlink.nagent.worker`. If it is not registered, it says to type `nagent worker install`.
+- **`stop`**: sets `desired = stopped`, then sends `SIGTERM`.
+  - The worker tells its children to stop, waits for them to end (up to 30 s), and ends with exit code 0 (so it is not restarted; L2).
+  - If it has not ended within a set time (35 s), `stop` sends `SIGKILL`. A killed worker is restarted at once (L7), but it reads `desired` first and, finding `stopped`, ends with 0 without doing anything. That way even a worker that does not respond can be stopped.
+  - When `desired` could not be written, it stops the worker by removing it from launchd with `launchctl bootout`, and says so (it comes back at the next login; `resume` or `install` brings it back).
+- **When `SIGTERM` did not come from `stop`** (logout, `bootout`, a hand-typed `kill`): the worker stops its children and ends, but the exit code is decided by `desired`: 0 if `stopped`, 75 otherwise. That way it never stays stopped while `desired = running`.
+- The worker also reads `desired` when it starts. If `stopped`, it ends with 0 at once. Even when `RunAtLoad` starts it at every login, it stays stopped.
+- **`status`** shows the following on one screen:
+  - whether it is registered, and launchd's state (pid, number of starts, last exit reason; from `launchctl print`)
+  - `desired` (says so when it cannot be read)
+  - the worker's heartbeat (`worker/heartbeat`; written on every tick: pid, start time, the time, version, next scheduled fires, running children, and warnings (the binary is gone, `desired` cannot be read)). If the heartbeat's pid and start time do not match `worker/lock`, the heartbeat is treated as stale. If its time is old, it says "not responding".
+  - recent fires and missed fires (from the local telemetry log)
+- **What works from any state**: the expectation for each pair of state and control is set out in a table and checked by tests and on the machine (§10.11).
+
+| State \ control | `status` | `pause` | `resume` | `stop` |
+|---|---|---|---|---|
+| Not registered | Says not registered, suggests `install` | Writes `desired`, says not registered | Says not registered, suggests `install` | Writes `desired`, says not registered |
+| Running (running) | Shows everything | Stops new fires | No change | Stops children, ends with 0 |
+| Paused (paused) | Shows everything | No change | Resumes fires | Stops children, ends with 0 |
+| Stopped (stopped, launchd waiting) | Says it is stopped | Writes `desired` (does not start it) | Starts it with `kickstart` | No change |
+| Not responding (stale heartbeat) | Says it is not responding | Writes `desired`; takes effect when it responds again | Writes `desired` | `SIGKILL` at 35 s; restarts and ends with 0 |
+| Waiting to be restarted | Says it is waiting | Writes `desired` | Writes `desired` | Writes `desired`; ends with 0 even when started |
+| Waiting to replace the version (§10.9) | Says it is waiting | Stops new fires | No change | Stops children, ends with 0 (not 75) |
+| Running by hand | Says it is running by hand | Sends to the checked pid | Writes `desired` | Sends to the checked pid |
+
+### 10.4 The scheduler: the worker decides times itself
+
+- Time triggers do not use launchd's `StartCalendarInterval` or `StartInterval`; the worker reads the wall clock and decides (nagent ADR-0002).
+  - Why: `StartInterval` does not count time asleep (S4). `StartCalendarInterval` folds what was missed into one run (S3). Neither leaves a way to learn afterwards that a fire was delayed or dropped (S5).
+- It ticks at a short interval of 1 s and each time compares the wall clock (`time.Now().Round(0)`; Go's monotonic clock stops in sleep, S1) with the schedule. It does not sleep on one long timer until the next scheduled time. Whether the ticks themselves get coalesced and delayed has not been measured. A delay shows in each fire's record (`late`).
+- **Two ways to write a schedule**: set times (the five cron fields, evaluated in local time) and intervals (elapsed wall time, e.g. "every 6 hours"). They are written in a runbook's head declarations (step 2); step 1 builds only the types and the evaluation.
+- **Schedule state**: `worker/schedule.json` in the state directory holds, per schedule, "the last wall-clock time evaluated" and "the last scheduled time fired" (temporary file and rename).
+  - When a schedule first appears, it counts from that time. The time before `install` is not treated as missed.
+  - An interval schedule counts from the last scheduled time fired.
+- Every fire is recorded with its outcome: `on_time` (within 1 minute of the schedule), `late` (later than that), `paused`. One not started is `missed`.
+- **Missed fires**: on waking and when the worker starts, the number of scheduled fires from the last evaluated time to now is counted and recorded in `trigger.missed`. The reason is decided as follows.
+  - `stopped`: `desired = stopped` held during that time (the time `desired` was written is kept beside `worker/desired`)
+  - `asleep`: the kernel was asleep during that time (`kern.sleeptime`, `kern.waketime`)
+  - `not_running`: none of the above; the worker was not running (the heartbeat was broken off)
+- After a miss, one catch-up fire is started for that schedule (`outcome = late`). **Decision P2**: whether one catch-up runs by default (like launchd's calendar, S3) or none does. Whether a runbook can choose is decided in step 2.
+- **No starting in a short DarkWake right after waking**: the worker runs during a DarkWake in the middle of sleep too (S6). From the edge of sleep (the gap between the wall clock and the monotonic clock) until it has been awake for 60 s straight on the monotonic clock, no new fires are started (they become `late`). This avoids starting work in a short DarkWake and then going to sleep with it (60 s is a value set from inference; the length of a DarkWake is measured again when this step is implemented).
+- **Clock jumps**: when the wall clock goes back, schedules before "the last scheduled time fired" are not fired (no double starts). When it goes forward, the gap is counted as missed fires.
+- **Daylight saving time**: a schedule at a local time that does not exist is not started that day and is `missed` (reason `no_such_time`). A time that appears twice is started once (judged by "the last scheduled time fired"). Japan has no daylight saving time, but this is decided as part of evaluating local time.
+- **Previous run still going**: when the work of the same schedule's previous fire is still running, the next fire is not started and is recorded as `missed` (reason `previous_running`). It is not dropped silently (the opposite of S5).
+
+### 10.5 Sleep (the parts that concern children are built in step 2)
+
+- While a child runs, the system is kept from idle sleep: `/usr/bin/caffeinate -i -w <child's pid>` is started with the child (no cgo). Sleep from closing the lid is not held off. How far `caffeinate -i` works during a DarkWake or on battery has not been measured (measured in step 2).
+- In sleep a child only stops, and it carries on after waking (S1 was measured with a process that only waits). But sleep in the middle of a model or network call can break the connection and fail (inferred). That is handled as the child's failure.
+- The cap on one run of a child (apart from step 4's budget) counts awake time (Go's monotonic clock, S1), so that time asleep is not counted as time worked. **Decision P3**: count awake time or wall time.
+- Children are started in a process group apart from the worker's. When the worker is killed, a child and its `caffeinate` can be left behind, so every start writes the pid and start time to `worker/children`, and when the worker starts it checks for leftovers and stops them (the pattern of the org knowledge "do not put a launchd daemon's binary in someone else's lifecycle").
+
+### 10.6 The environment given to children
+
+- launchd's environment is minimal: no `/opt/homebrew/bin` in `PATH` and no `LANG` (L5). Passed on as it is, git and MCP server commands would not be found.
+- At `install`, only the variables on a fixed list of names are read from the user's login shell (printed by `$SHELL -l -c`), shown to the operator, and written into the plist's `EnvironmentVariables`. The list is limited to variables that hold no secrets: `PATH`, `LANG`, `LC_ALL`, `GOOGLE_APPLICATION_CREDENTIALS` (a file path), `CLOUDSDK_CONFIG`, `NO_PROXY`. What is written in `[worker].env` in the config is used instead.
+- **Secrets are not written into the plist.** A plist is a file anyone can read (org record: sensor-lens). Variables that can carry credentials, such as `HTTPS_PROXY`, are not on the list either.
+- **Decision P5**: where the worker's children get secrets (such as an OpenAI-compatible server's key). Today they are read from `NAGENT_API_KEY` or from `api_key` in the config, but under launchd there is no environment variable. Three options:
+  - (a) write it in `api_key` in the config (today's form; the manual warns it can be read by read-lane commands)
+  - (b) read it from the login keychain (readable while locked, K1; but whether a dialog appears when nagent reads it has not been measured)
+  - (c) name a 0600 key file in the config
+- Children get the values above from the worker's environment. Everything else follows today's `-p` rules (the list of variables not passed to children, carried over from gem-agent and lagent).
+
+### 10.7 Protected folders (TCC) and other permission dialogs
+
+- Under launchd, the first touch of a protected folder without permission (Documents, Desktop, Downloads, external drives and so on) brings up a dialog, and the call does not return until it is answered. Left unanswered it stayed blocked for at least 3 min 53 s (T1, T2). The dialog is for the binary's signing identifier (`nagent` for nagent) (T1).
+- Besides folders, other things can block on a dialog when nobody is there (inferred): Automation (Apple events), Contacts, Calendars, Photos, the Full Disk Access areas, and keychain items whose ACL does not include the program. MCP servers may touch these. Granting ahead of time covers only folders. The rest is stopped by the cap on one run in §10.5 (step 2).
+- **Granting ahead of time (`nagent worker preflight`)**: at the end of `install`, `nagent worker preflight` is started as a one-shot launchd job. It only lists each directory the worker will use (the runbook set's directory, the projects runbooks name, the roots in `[directories]`). The dialogs appear while the operator is there, so they can be answered on the spot.
+  - `install` waits up to 2 minutes for this job. If it has not ended, it removes the job with `launchctl bootout` and says which directory it stopped on.
+  - Since the answer is attached to the identifier, it is expected to cover the worker and its children too (inferred; checking it along the chain of children is step 2). Upgrading keeps the same identifier and Team ID, so the permission is expected to remain (inferred; checked after upgrading at step 1's first release).
+  - The operator can also type `nagent worker preflight` after adding runbooks.
+- **Timeout**: a child that still blocks on a dialog is ended by the cap in §10.5 and recorded as "may have stopped on a permission dialog" (step 2). `status` names a child that has been blocked for long.
+- A denied folder fails at once with `operation not permitted` (T3). This is handled as the child's failure.
+- `tccutil` cannot remove the permission records per identifier (T4). Whether they can be removed in System Settings has not been checked. `uninstall` leaves the records and says so. How to undo a press of "Don't Allow" is checked when this step is implemented and written in the manual.
+
+### 10.8 Keychain
+
+- Items in the login keychain (file-based) could be read while the screen was locked, by a tool on the item's ACL (`/usr/bin/security`) (K1). A program not on the ACL should bring up a dialog when it reads one (inferred), and as §10.7 says, that can block when nobody is there. The data-protection keychain appears not to be readable while locked (K2).
+- nagent itself reads the Vertex credentials from the ADC file and does not use the keychain. An OpenAI-compatible server's key is decided in P5.
+- An MCP server started by a child that uses the keychain can fail or block while the screen is locked or when a dialog appears. The worker does nothing special and records it as the child's failure (or its end at the cap). The manual says so.
+
+### 10.9 Replacing the version
+
+- On every tick the worker looks at where the link at the path in the plist points (the real file's path).
+  - When it points at a different file (`brew upgrade`), it stops starting new fires, waits for running children to end, and then ends with exit code 75. launchd restarts it on the new version (L6, L7, B1). If `stop` comes while it waits, it ends with 0 (the table in §10.3).
+  - When the link is gone or points nowhere (in the middle of repointing, `brew uninstall`), it does not end. It keeps running without stopping, and reports "the binary is gone" in its heartbeat and `status`. If it ended, launchd would keep trying to start it and failing. When the link comes back, the replacement above follows.
+- That way there is no version skew of an old supervisor starting children of a new version.
+- When the new version crashes right after starting, launchd keeps restarting it every 10 seconds (L1). The worker cannot stop it. `status` shows the number of starts and the last exit reason, so the operator can roll the version back or `uninstall`.
+
+### 10.10 Telemetry (step 1's share)
+
+- `worker.state`: `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`), the version.
+- `trigger.fired`: the trigger kind (`time`; step 2 adds `state` and `discovery`), the schedule's name, the runbook's name (from step 2), the scheduled time, the time fired, the delay in seconds, `outcome` (`on_time`, `late`, `paused`).
+- `trigger.missed`: the trigger kind, the schedule's name, the number missed, the start and end of the period missed, the reason (`asleep`, `not_running`, `stopped`, `previous_running`, `no_such_time`).
+- All are metadata only; no runbook content (RFP §2 Telemetry). They go to the local log, so `status` can read recent fires from it.
+
+### 10.11 Test design
+
+- **The scheduler**: the clocks (both the wall clock and the monotonic clock), the schedule state and the `Dispatcher` are injectable, and it is tested with fakes.
+  - Fires on schedule, misses across sleep and their reasons (`asleep`, `not_running`, `stopped`), the catch-up, a new schedule not counting the past as missed, `previous_running`, the record while `paused`, not starting within 60 s of waking, no double starts when the wall clock goes back, and daylight saving time's nonexistent times and times that appear twice
+- **The controls**: the part that calls launchd (`launchctl`'s bootstrap, bootout, kickstart, kill, print) and the part that looks up a pid's start time are injectable, and they are tested with fakes. Each row and each column of the table in §10.3 becomes one test. Besides that:
+  - `desired` missing, empty, an unknown word or unreadable leads to `paused`
+  - a heartbeat whose pid does not match the lock is taken as stale
+  - no signal is sent when the checked pid differs
+  - the exit code changes with where `SIGTERM` came from
+  - one started by launchd that cannot take the lock ends with 75
+- **The function that builds the plist**: turning a Cellar path into the link, `EnvironmentVariables` limited to the fixed list, and the shape of `KeepAlive` and `ExitTimeOut`.
+- **On the machine**: the states of the table are actually produced, and `install` → `status` → `pause` → `resume` → `stop` → whether it stays stopped after being killed and restarted → `resume` → `stop` on a worker that does not respond (one stopped with `SIGSTOP`) → `uninstall` is checked the same way as with `tools/workerprobe`, cleanup included. That preflight's dialog is attached to the `nagent` identifier, and replacement by `brew upgrade` itself, are also checked here.

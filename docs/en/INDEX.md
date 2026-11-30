@@ -11,7 +11,8 @@ Working material (translated from the Japanese record; the issue drafts are the 
 
 - [Coverage table](work/appendix/coverage-table.md), [settlement table: agent, session, llm](work/appendix/settlement-agent-session-llm.md), [settlement table: tools, config, screen, cmd](work/appendix/settlement-tools-config-ui.md)
 - [Test reconciliation](work/test-reconciliation.md), [upstream fixes taken in](work/upstream-fixes.md)
-- Verification records: [agentkit](work/appendix/verification-agentkit-2026-11-29.md), [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md)
+- Verification records: [agentkit](work/appendix/verification-agentkit-2026-11-29.md), [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md), [Phase 3 step 1 design](work/verification-phase3-step1-design-2026-11-30.md)
+- [Phase 3 step 1 measurements on the machine](work/measurements-phase3-step1.md)
 - [Issue drafts](work/issues/README.md)
 
 ## User manual
@@ -58,3 +59,4 @@ Project references:
 ## Architecture decision records
 
 - [`ADR-0001`](adr/0001-gem-agent-and-lagent-are-the-starting-points.md) — gem-agent and lagent are the starting points, pinned by commit (**Accepted**)
+- [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.md) — the worker decides times itself, and leaves launchd only to keep it running (**Proposed**)
