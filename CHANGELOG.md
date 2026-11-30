@@ -121,6 +121,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- An audit destination that cannot be built (an OTLP `headers_file` that
+  others can read, Cloud Logging without credentials) is off for the
+  session with one warning; the others — the local log included — carry
+  on, and a /clear does not leak a half-built one. Two sessions on the
+  same day share the local log's day cap.
 - The model's notes on the write lane name every file it denies inside the
   project, `.gem-agent.toml`, `AGENT.md` and `GEMINI.md` included.
 - Server and model text cannot add lines where the runtime writes one

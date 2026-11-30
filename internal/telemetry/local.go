@@ -144,6 +144,12 @@ func (l *localLog) write(line localLine) error {
 		}
 		l.f, l.day, l.size = f, line.day, info.Size()
 	}
+	// The file's size, not this process's count: two sessions open on
+	// the same day append to the same file, and the cap is the day's
+	// (pre-release review).
+	if info, err := l.f.Stat(); err == nil {
+		l.size = info.Size()
+	}
 	if l.size+int64(len(line.data)) > l.max {
 		return errDayFull
 	}

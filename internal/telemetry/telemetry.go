@@ -198,8 +198,20 @@ func New(ctx context.Context, cfg Config, res Resource, sessionID string, warn f
 		}
 		local = l
 	}
+	// A destination that cannot be built is off for the session and said
+	// once; the others carry on (pre-release review: a collector's bad
+	// headers_file took the local log down with it).
+	var said sync.Map
+	off := func(dest string, err error) {
+		if _, again := said.LoadOrStore(dest, true); !again {
+			sayWarning(warn, fmt.Sprintf("telemetry: %s is off for this session: %v", dest, err))
+		}
+	}
+	remote := false
 	build := func(ctx context.Context, sessionID string) (otellog.Logger, *sdklog.LoggerProvider, error) {
-		return newProvider(ctx, cfg, res, sessionID, local, warn)
+		logger, provider, r, err := newProvider(ctx, cfg, res, sessionID, local, warn, off)
+		remote = remote || r
+		return logger, provider, err
 	}
 	logger, provider, err := build(ctx, sessionID)
 	if err != nil {
@@ -209,7 +221,16 @@ func New(ctx context.Context, cfg Config, res Resource, sessionID string, warn f
 		return nil, err
 	}
 	return &Sink{logger: logger, provider: provider, sessionID: sessionID, build: build,
-		local: local, remote: cfg.OTLP.Enabled || cfg.CloudLogging.Enabled}, nil
+		local: local, remote: remote}, nil
+}
+
+// sayWarning hands msg to the caller's warn, or to stderr without one.
+func sayWarning(warn func(string), msg string) {
+	if warn == nil {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", msg)
+		return
+	}
+	warn(msg)
 }
 
 // SessionID is the session the sink's resource currently names — what
@@ -232,26 +253,36 @@ func (s *Sink) SessionID() string {
 // session id — once at startup, and again on every /clear. Each enabled
 // destination is one processor on the same provider, so every one gets
 // every event.
-func newProvider(ctx context.Context, cfg Config, r Resource, sessionID string, local *localLog, warn func(msg string)) (otellog.Logger, *sdklog.LoggerProvider, error) {
+//
+// A destination that cannot be built goes to off and is left out; only
+// when nothing at all is left is it an error. remote reports an outside
+// destination built.
+func newProvider(ctx context.Context, cfg Config, r Resource, sessionID string, local *localLog, warn func(msg string), off func(dest string, err error)) (otellog.Logger, *sdklog.LoggerProvider, bool, error) {
 	var procs []sdklog.Processor
+	remote := false
 	if local != nil {
 		procs = append(procs, &localProcessor{log: local, sessionID: sessionID, resource: map[string]string{
 			"service.version": r.Version, "project.dir": r.ProjectDir, "profile": r.Profile, "backend_kind": r.BackendKind,
 		}})
 	}
 	if cfg.OTLP.Enabled {
-		exp, err := newOTLPExporter(ctx, cfg.OTLP)
-		if err != nil {
-			return nil, nil, err
+		if exp, err := newOTLPExporter(ctx, cfg.OTLP); err != nil {
+			off("the OTLP collector", err)
+		} else {
+			procs = append(procs, sdklog.NewBatchProcessor(exp))
+			remote = true
 		}
-		procs = append(procs, sdklog.NewBatchProcessor(exp))
 	}
 	if cfg.CloudLogging.Enabled {
-		exp, err := newGCPExporter(ctx, cfg.CloudLogging.Project, r.Version, sessionID, r.ProjectDir)
-		if err != nil {
-			return nil, nil, fmt.Errorf("telemetry exporter: %w", err)
+		if exp, err := newGCPExporter(ctx, cfg.CloudLogging.Project, r.Version, sessionID, r.ProjectDir); err != nil {
+			off("Cloud Logging", fmt.Errorf("telemetry exporter: %w", err))
+		} else {
+			procs = append(procs, sdklog.NewBatchProcessor(exp))
+			remote = true
 		}
-		procs = append(procs, sdklog.NewBatchProcessor(exp))
+	}
+	if len(procs) == 0 {
+		return nil, nil, false, fmt.Errorf("no telemetry destination could be built")
 	}
 
 	res, err := resource.New(ctx,
@@ -273,7 +304,7 @@ func newProvider(ctx context.Context, cfg Config, r Resource, sessionID string, 
 	}
 	provider := sdklog.NewLoggerProvider(opts...)
 	otel.SetErrorHandler(warnOnceHandler(warn))
-	return provider.Logger("nagent"), provider, nil
+	return provider.Logger("nagent"), provider, remote, nil
 }
 
 // newOTLPExporter is the collector's exporter for the protocol.

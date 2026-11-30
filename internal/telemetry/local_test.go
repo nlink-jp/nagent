@@ -200,3 +200,68 @@ func TestNoDestinationIsNoSink(t *testing.T) {
 		t.Error("a nil sink reports a log")
 	}
 }
+
+// Two sessions writing the same day share one cap: the size is the
+// file's, not each process's count (pre-release review).
+func TestTwoLogsOnOneDayShareTheCap(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	open := func() *localLog {
+		l, err := openLocal(LocalConfig{Dir: dir, MaxFileBytes: 4096, RetainDays: 30}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	a, b := open(), open()
+	line := []byte(strings.Repeat("x", 99) + "\n")
+	for i := 0; i < 60; i++ {
+		for _, l := range []*localLog{a, b} {
+			l.put(localLine{day: "2026-03-01", data: line})
+			if err := l.flush(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	a.close(context.Background())
+	b.close(context.Background())
+	info, err := os.Stat(filepath.Join(dir, "2026-03-01.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > 4096 {
+		t.Errorf("the day's file is %d bytes, over the cap of 4096", info.Size())
+	}
+}
+
+// A destination that cannot be built is off and said once; the local log
+// carries on (pre-release review: a collector's bad headers_file took the
+// local log down with it).
+func TestABrokenDestinationLeavesTheLocalLog(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	headers := filepath.Join(t.TempDir(), "auth.json")
+	if err := os.WriteFile(headers, []byte(`{"Authorization":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var warnings []string
+	s, err := New(context.Background(), Config{
+		Local: LocalConfig{Enabled: true, Dir: dir, MaxFileBytes: 1 << 20, RetainDays: 30},
+		OTLP:  OTLPConfig{Enabled: true, Protocol: "http", Endpoint: "127.0.0.1:9", HeadersFile: headers},
+	}, Resource{}, "s1", func(m string) { warnings = append(warnings, m) })
+	if err != nil || s == nil {
+		t.Fatalf("the sink is gone: %v", err)
+	}
+	if err := s.Restart(context.Background(), "s2"); err != nil {
+		t.Fatal(err)
+	}
+	s.SessionStart("m", true, false, 0, nil)
+	s.Shutdown()
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "OTLP collector is off") {
+		t.Errorf("warnings = %q, want one naming the collector", warnings)
+	}
+	if s.Remote() {
+		t.Error("an unbuilt collector still counts as an outside destination")
+	}
+	if files := localFiles(dir); len(files) != 1 {
+		t.Errorf("the local log wrote %v", files)
+	}
+}
