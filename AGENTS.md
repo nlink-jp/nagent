@@ -322,7 +322,10 @@ a new hook) is an architecture change and takes the same rows as a
   opens from the root after the judge: a link swapped in after the answer
   would move the write (measured before the fix: a write judged ordinary
   landed in `.git/hooks`, `.claude/` and a place). A guarded landing must be
-  `Decision.Target`, compared with case folded.
+  `Decision.Target`, compared with case folded. `decide` judges a write's
+  name (`writtenName`: directory resolved, last component as written) as
+  well as its link target, and keeps the stricter — the rename replaces the
+  name.
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

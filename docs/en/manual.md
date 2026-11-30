@@ -1053,7 +1053,9 @@ Some things that are useful to know:
   on its path as it is when the call is made. If a directory on the way is
   replaced by a link before the write lands — by a program an earlier command
   left running, say — and the write would now land in one of the files above
-  or in nagent's own places, it is refused and nothing is written.
+  or in nagent's own places, it is refused and nothing is written. A link at
+  one of these names (an `AGENTS.md` kept as a link to another file, say) is
+  judged by its name too: writing it replaces the name.
 - **In any lane, a command cannot touch your terminal.** A command cannot type
   characters into nagent's input box or answer an approval dialog.
 - **`ps` and `top` do not work inside the sandbox.** This is a macOS

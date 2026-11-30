@@ -40,6 +40,11 @@ All notable changes to this project are documented here. The format follows
   a file only the operator may write, other than the one it was judged to
   write, is refused and nothing is written. This was in earlier versions for
   `.git/hooks` and `.claude/`.
+- Under auto-approval, or after `a` or `p`, a file kept under one of the
+  names only the operator may write (`AGENTS.md`, `.claude/…`, a runbook) as
+  a link to an ordinary project file was judged as that file, and a write
+  replaced it without asking (measured). The name a write replaces is now
+  judged as well as where the link leads.
 
 ## [0.3.1] - 2026-11-30
 

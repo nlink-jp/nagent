@@ -238,3 +238,42 @@ func TestWriteJudgeLetsAnOrdinaryRedirectThrough(t *testing.T) {
 		t.Errorf("result %q, y/notes.md %q (%v), want it written", out, got, err)
 	}
 }
+
+// A write replaces the name, so the name is judged as well as where a
+// link there leads: AGENTS.md, .claude/settings.json and a runbook kept
+// as links to an ordinary project file were each judged Safe, and the
+// write replaced them (automated review of a6a59a2, measured).
+func TestDecideJudgesTheNameAWriteReplaces(t *testing.T) {
+	a, reg := newAgent(t, &mockBackend{}, &approveAll{}, 5)
+	p := reg.ProjectDir()
+	for _, d := range []string{"docs", ".claude", "runbooks"} {
+		if err := os.MkdirAll(filepath.Join(p, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(p, "docs", "guide.md"), []byte("g"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{
+		"AGENTS.md":             "docs/guide.md",
+		".claude/settings.json": "../docs/guide.md",
+		"runbooks/x.md":         "../docs/guide.md",
+	} {
+		if err := os.Symlink(to, filepath.Join(p, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reg.SetProtected([]string{filepath.Join(p, "runbooks")})
+	for _, path := range []string{"AGENTS.md", ".claude/settings.json", "runbooks/x.md"} {
+		for _, tool := range []string{"write_file", "edit_file"} {
+			d := a.decide(llm.ToolCall{ID: "x", Name: tool, Args: map[string]any{"path": path, "content": "x", "old_string": "g", "new_string": "x"}})
+			if guardRank(d.Verdict) == 0 {
+				t.Errorf("%s %s: %+v, want it guarded", tool, path, d.Verdict)
+			}
+		}
+	}
+	// The link's own target is still an ordinary file to write.
+	if d := a.decide(llm.ToolCall{ID: "y", Name: "write_file", Args: map[string]any{"path": "docs/guide.md", "content": "x"}}); guardRank(d.Verdict) != 0 {
+		t.Errorf("docs/guide.md: %+v, want ordinary", d.Verdict)
+	}
+}

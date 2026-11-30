@@ -119,6 +119,24 @@ func (a *Agent) decide(tc llm.ToolCall) Decision {
 	}
 	v := risk.Classify(tc.Name, mutating, args, a.registry.ProjectDir(), a.registry.WorkDir(), a.registry.AddedDirs()...)
 	v = risk.Protect(v, tc.Name, args, a.registry.ProjectDir(), a.registry.WorkDir(), a.registry.Protected())
+	if name, ok := a.writtenName(tc); ok {
+		// A write replaces the name, not what a link there points at
+		// (replaceFile renames over it): AGENTS.md kept as a link to
+		// docs/guide.md was judged as docs/guide.md, an ordinary file,
+		// and the write replaced AGENTS.md (automated review of a6a59a2,
+		// measured). The name is judged too, its directory resolved, and
+		// the stricter verdict stands.
+		na := make(map[string]any, len(args))
+		for k, x := range args {
+			na[k] = x
+		}
+		na["path"] = name
+		nv := risk.Classify(tc.Name, mutating, na, a.registry.ProjectDir(), a.registry.WorkDir(), a.registry.AddedDirs()...)
+		nv = risk.Protect(nv, tc.Name, na, a.registry.ProjectDir(), a.registry.WorkDir(), a.registry.Protected())
+		if guardRank(nv) > guardRank(v) {
+			v = nv
+		}
+	}
 	if tc.Name == tools.ShellExecName && !a.registry.Confined() && v.Tier != risk.Block {
 		// Unconfined mode (--no-sandbox): the approval buys none of the
 		// lane's constraints, so it is not an ordinary write-lane call
@@ -171,6 +189,25 @@ func (a *Agent) writeJudge(tc llm.ToolCall, d Decision) tools.WriteJudge {
 		}
 		return nil
 	}
+}
+
+// writtenName is the name a write_file or edit_file call replaces: its
+// directory resolved as the file tools resolve it, its last component as
+// written. ok is false for other calls and for a path that does not
+// resolve (it fails at the open).
+func (a *Agent) writtenName(tc llm.ToolCall) (string, bool) {
+	if tc.Name != "write_file" && tc.Name != "edit_file" {
+		return "", false
+	}
+	p, _ := tc.Args["path"].(string)
+	if p == "" {
+		return "", false
+	}
+	dir, err := a.registry.RealPath(filepath.Dir(p))
+	if err != nil || dir == "" {
+		return "", false
+	}
+	return filepath.Join(dir, filepath.Base(p)), true
 }
 
 // guardRank orders verdicts by who may let the write happen: anyone
