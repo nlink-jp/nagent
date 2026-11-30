@@ -31,15 +31,15 @@
 
 ## 段 11 で見つかったもの
 
-> 状態: 未提出（利用者が文面を確かめるまで出さない）
+> 状態: 2026-11-30 に提出した（利用者が文面を確かめたあと）
 > 見つけた経緯: 2026-11-30、nagent のリリース前の独立した検証（`../verification-implementation-2026-11-30.ja.md`）。lagent の HEAD（10237de）と gem-agent の HEAD（29b88f9）で、同じ形が残っていることを確かめた
 
 | ファイル | 出す先 | 題 |
 |---|---|---|
-| [lagent-null-arguments.md](lagent-null-arguments.md) | nlink-jp/lagent（未提出） | A tool call whose arguments are `null` runs on the tool's defaults |
-| [lagent-response-unbounded.md](lagent-response-unbounded.md) | nlink-jp/lagent（未提出） | A streamed response from the server can grow without bound |
-| [lagent-empty-nudge-sticks.md](lagent-empty-nudge-sticks.md) | nlink-jp/lagent（未提出） | The nudge after an empty response rides every later round of the turn |
-| [lagent-recent-calls-newlines.md](lagent-recent-calls-newlines.md) | nlink-jp/lagent（未提出） | A command with newlines can add lines to the round question's recent calls |
-| [gem-agent-librarian-param-names.md](gem-agent-librarian-param-names.md) | nlink-jp/gem-agent（未提出） | An MCP tool's parameter names can add lines to the librarian catalogue |
+| [lagent-null-arguments.md](lagent-null-arguments.md) | [nlink-jp/lagent#4](https://github.com/nlink-jp/lagent/issues/4) | A tool call whose arguments are `null` runs on the tool's defaults |
+| [lagent-response-unbounded.md](lagent-response-unbounded.md) | [nlink-jp/lagent#5](https://github.com/nlink-jp/lagent/issues/5) | A streamed response from the server can grow without bound |
+| [lagent-empty-nudge-sticks.md](lagent-empty-nudge-sticks.md) | [nlink-jp/lagent#6](https://github.com/nlink-jp/lagent/issues/6) | The nudge after an empty response rides every later round of the turn |
+| [lagent-recent-calls-newlines.md](lagent-recent-calls-newlines.md) | [nlink-jp/lagent#7](https://github.com/nlink-jp/lagent/issues/7) | A command with newlines can add lines to the round question's recent calls |
+| [gem-agent-librarian-param-names.md](gem-agent-librarian-param-names.md) | [nlink-jp/gem-agent#8](https://github.com/nlink-jp/gem-agent/issues/8) | An MCP tool's parameter names can add lines to the librarian catalogue |
 
 文面は英語にした。公開リポで、第三者の利用者も読むためである。

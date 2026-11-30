@@ -60,4 +60,4 @@ high は無く、8 件。ここで検証を打ち切る（3 回目は保守者�
 | N7 | 低 | マーカーの中身が無効なときも「マーカーが無い」と出る | 直した。「無いか、絶対パスを書いていない」と言う |
 | N8 | 低 | 使用量のイベント（side call の分）は transcript があるときだけ出る。CHANGELOG の「すべての呼び出し」とずれる | 採らない（transcript が使えないのは、起動が警告して続ける縮退の状態）。CHANGELOG を「transcript が記録する呼び出し」に直した |
 
-上流への issue の文案（未提出）: lagent に 4 件（A3・A4・B1・B3）、gem-agent に 1 件（B2）。`issues/README.ja.md` の「段 11 で見つかったもの」。
+上流への issue: lagent に 4 件（A3 は lagent#4、A4 は lagent#5、B1 は lagent#6、B3 は lagent#7）、gem-agent に 1 件（B2 は gem-agent#8）。2026-11-30 に、利用者が文面を確かめたあとに提出した。文案は `issues/README.ja.md` の「段 11 で見つかったもの」。
