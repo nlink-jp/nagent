@@ -1020,3 +1020,66 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 - **Q12-3 Where "disabled" is recorded → `enabled = false` in the runbook's head** (as recommended).
 - **Q12-4 How differences are shown → a line diff of the file** (as recommended).
 - **Q12-5 G1 (protected places) → fix and release it as v0.3.2 before step 2b** (as recommended). The fix covers only §12.7's "protected places". Two passes before the release (the whole diff, then the fix diff).
+
+## 13. v0.3.3 supplement: which session `--continue` resumes
+
+### 13.1 The problem
+
+Every start records a transcript in the project's session directory: an
+interactive session, a one-shot run (`-p`), and each child the worker starts
+(`nagent worker exec` runs the same session code, narrowed to a runbook;
+confirmed in the code: `runSession` in `cmd/root.go`, `cmd/workerexec.go`).
+`--continue` takes the newest of the project's transcripts
+(`session.Latest`, `cmd/sessions.go` `resolveResume`). In a project where cron
+runs `-p` or the worker runs tasks, `nagent -c` therefore resumes one of those
+instead of the operator's last conversation. A worker task's transcript holds
+data from outside — a discovered task's text, tool results — and resuming it
+interactively carries that into a session with the operator's full approval
+powers. Found by the manual audit at v0.3.2. The user decided (2026-12-01):
+`-c` skips them; they are still recorded.
+
+### 13.2 The design
+
+- **The header records where the session came from.** `session.Header` gains
+  `origin`: absent for an interactive session, `"one-shot"` for a `-p` start,
+  `"worker"` for a worker child. It is decided once, where the transcript is
+  opened (`runFlags.worker` set → `worker`; else `runFlags.prompt` set →
+  `one-shot`; else interactive), and written with the header. A resumed
+  session keeps the header it was recorded with: resuming a worker run with
+  `--resume` does not make it interactive, and `-c` keeps skipping it.
+- **`--continue` resumes the newest interactive session.**
+  `session.Latest` returns the newest transcript whose origin is absent. When
+  the project has only one-shot or worker transcripts, `-c` fails with the
+  existing "no previous session" error and adds that one-shot or worker
+  sessions exist, which `nagent sessions` lists and `--resume <id>` reaches.
+  The rule is the same for `nagent -c -p`.
+- **`--resume <id>` reaches any session.** Naming a session is the operator's
+  choice; nothing about it changes.
+- **`nagent sessions` marks them.** A one-shot transcript is shown with `[-p]`,
+  a worker child's with `[worker]`, beside its id, in both the project's and
+  the all-projects listing.
+- **Transcripts written before v0.3.3 have no origin** and count as
+  interactive. A worker run recorded by v0.3.2 can still be what `-c` picks
+  until a newer interactive session exists. Telling those apart would mean
+  guessing from their content; this is left as it is and said in the manual
+  and the CHANGELOG.
+- The cap on the listing is unchanged: when the listing is cut, `-c` still
+  refuses and asks for `--resume <id>`.
+
+### 13.3 Test design
+
+- The origin written for each path: interactive, `-p`, a worker child (the
+  existing worker-child test harness).
+- `session.Latest` skips one-shot and worker transcripts newer than an
+  interactive one; a header without `origin` counts as interactive; with only
+  one-shot or worker transcripts, `-c` fails naming `--resume`.
+- `--resume <id>` reaches a worker transcript; resuming it keeps its origin,
+  so a following `-c` still skips it.
+- `nagent sessions` shows `[-p]` and `[worker]`.
+- Each fix gets a mutation check, as in every step.
+
+### 13.4 Documents
+
+Manual §8.2 (`-c` and `nagent sessions`), §10 (one-shot runs are recorded and
+are not what `-c` resumes), §15.13 (the worker's runs are recorded the same
+way), the sessions reference, and the CHANGELOG (with the pre-v0.3.3 residual).
