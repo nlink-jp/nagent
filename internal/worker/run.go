@@ -47,6 +47,9 @@ type Runner struct {
 	// WokeRecently reports a wake within the wake gate: a worker started
 	// then (as in a DarkWake) waits like one that saw the sleep (S6).
 	WokeRecently func() bool
+	// Notices are shown in the heartbeat from the start: something the
+	// command found before the loop, such as a config that does not load.
+	Notices []string
 	// Signals carries SIGTERM, SIGINT and SIGUSR1.
 	Signals <-chan os.Signal
 	Tick    time.Duration
@@ -97,7 +100,7 @@ func (r *Runner) Run(ctx context.Context) int {
 
 	statePath := filepath.Join(r.Dir, scheduleFile)
 	st, err := LoadState(statePath)
-	var notices []string
+	notices := append([]string(nil), r.Notices...)
 	if err != nil {
 		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
 		st = &State{}

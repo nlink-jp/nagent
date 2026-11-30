@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/bounded"
@@ -41,8 +43,15 @@ func CaptureLoginEnv(ctx context.Context, shell string) (map[string]string, erro
 	cmd := exec.CommandContext(ctx, shell, "-l", "-c", `printf '\036'; /usr/bin/env -0`)
 	cmd.Env = sandbox.ChildEnv(os.Environ())
 	cmd.Stdin = nil
+	// A login profile may start something in the background that keeps
+	// the output pipe open; the shell gets its own process group, the
+	// group is killed on timeout, and the wait for the pipe is bounded
+	// once the shell itself has ended (pre-release review: install hung).
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 2 * time.Second
 	out, more, err := bounded.CombinedOutput(cmd, 1<<20)
-	if err != nil {
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return nil, fmt.Errorf("%s -l: %w", shell, err)
 	}
 	if more {
@@ -84,6 +93,26 @@ func MergeEnv(login, configured map[string]string) (map[string]string, error) {
 		out[k] = v
 	}
 	return out, nil
+}
+
+// DeniedHint is the next step after macOS was told not to let nagent
+// open a directory: where the answer can be changed, and the reset that
+// clears that folder's answers for every app (T3, T4).
+func DeniedHint(dir, home string) string {
+	service := ""
+	for name, sub := range map[string]string{"SystemPolicyDocumentsFolder": "Documents", "SystemPolicyDesktopFolder": "Desktop", "SystemPolicyDownloadsFolder": "Downloads"} {
+		if p := home + "/" + sub; dir == p || strings.HasPrefix(dir, p+"/") {
+			service = name
+		}
+	}
+	if strings.HasPrefix(dir, "/Volumes/") {
+		service = "SystemPolicyRemovableVolumes"
+	}
+	hint := "macOS was told not to let nagent open " + dir + ". Allow it in System Settings > Privacy & Security > Files and Folders if nagent is listed there, then run `nagent worker preflight`"
+	if service != "" {
+		hint += "; if it is not listed, `tccutil reset " + service + "` clears that folder's answers for every app, and the next preflight asks again"
+	}
+	return hint
 }
 
 // PreflightResult is one directory listed by preflight.

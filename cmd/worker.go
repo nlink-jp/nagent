@@ -184,8 +184,15 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 	}
-	sink := workerSink()
+	sink, cfgErr := workerSink()
 	defer sink.Shutdown()
+	var notices []string
+	if cfgErr != nil {
+		// The worker keeps running on the local log, and says why its
+		// configured telemetry is not in use (pre-release review).
+		notices = append(notices, "the configuration does not load, so only the local log is written: "+cfgErr.Error())
+		fmt.Fprintln(cmd.ErrOrStderr(), notices[0])
+	}
 	exe, _ := os.Executable()
 	sig := make(chan os.Signal, 4)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT, syscall.SIGUSR1)
@@ -193,7 +200,7 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	r := &worker.Runner{
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: worker.Recorder{},
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
-		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(),
+		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
 	}
 	code := r.Run(context.Background())
 	if code != worker.ExitStopped {
@@ -217,15 +224,19 @@ func (e sinkEvents) TriggerMissed(m worker.Missed) {
 }
 
 // workerSink is the worker's telemetry, configured like a session's; a
-// config that does not load still keeps the local log (as import does).
-func workerSink() *telemetry.Sink {
+// config that does not load still keeps the local log (as import does),
+// and the reason is returned so the worker can say so.
+func workerSink() (*telemetry.Sink, error) {
 	tcfg, loaded := telemetry.Config{}, false
-	if path, err := config.DefaultPath(); err == nil {
-		if cfg, err := config.Load(path); err == nil {
-			if c, err := telemetryConfig(cfg); err == nil {
-				tcfg, loaded = c, true
-			}
-		}
+	var cfgErr error
+	if path, err := config.DefaultPath(); err != nil {
+		cfgErr = err
+	} else if cfg, err := config.Load(path); err != nil {
+		cfgErr = err
+	} else if c, err := telemetryConfig(cfg); err != nil {
+		cfgErr = err
+	} else {
+		tcfg, loaded = c, true
 	}
 	if !loaded {
 		if root, err := statedir.Root(); err == nil {
@@ -234,9 +245,9 @@ func workerSink() *telemetry.Sink {
 	}
 	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: rootCmd.Version}, session.NewID(), func(string) {})
 	if err != nil {
-		return nil
+		return nil, cfgErr
 	}
-	return sink
+	return sink, cfgErr
 }
 
 // sleptBetween reports whether the kernel's last sleep began between
@@ -290,14 +301,24 @@ func runWorkerPreflight(cmd *cobra.Command, _ []string) error {
 	}
 	report := flagPreflightReport
 	if report == "" {
-		// Run by hand: list here, so the dialogs name the program it runs
-		// under; the attended grant for the worker is install's job.
-		for _, d := range dirs {
-			t0 := time.Now()
-			err := worker.Preflight([]string{d}, os.DevNull)
-			fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", d, okOr(err), time.Since(t0).Round(time.Millisecond))
+		// Typed by hand: run the same one-shot launchd job install runs.
+		// Listed from the terminal, the answer would be the terminal
+		// app's, not nagent's (pre-release review).
+		if len(dirs) == 0 {
+			fmt.Fprintln(cmd.OutOrStdout(), "preflight: no directories to list yet ([directories] is empty)")
+			return nil
 		}
-		return nil
+		dir, err := workerDir()
+		if err != nil {
+			return err
+		}
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runPreflightJob(ctx, cmd.OutOrStdout(), worker.StablePath(exe), dir, dirs)
 	}
 	return worker.Preflight(dirs, report)
 }
@@ -334,9 +355,9 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := loadAsTheWorker(path)
 	if err != nil {
-		return fmt.Errorf("the worker runs on %s, which does not load: %w", path, err)
+		return fmt.Errorf("the worker runs on %s without your shell's NAGENT_* and GOOGLE_CLOUD_* variables, and it does not load that way: %w", path, err)
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -374,20 +395,33 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	spec := worker.PlistSpec{Program: program, Env: env, StdoutPath: filepath.Join(dir, "worker.out"), StderrPath: filepath.Join(dir, "worker.err")}
 	l := worker.Launchctl{UID: os.Getuid()}
-	if svc, err := l.Print(); err == nil && svc.Registered {
-		_ = l.Bootout()
+	svc, err := l.Print()
+	if err != nil {
+		return fmt.Errorf("launchd could not be asked about the worker (%w); run `nagent worker install` again", err)
+	}
+	if svc.Registered {
+		if err := l.Bootout(); err != nil {
+			return fmt.Errorf("the registered worker could not be removed first (%w); remove it with `launchctl bootout gui/%d/%s`, then run `nagent worker install` again", err, os.Getuid(), worker.Label)
+		}
+		if !waitUnregistered(l) {
+			return fmt.Errorf("launchd is still removing the previous worker; run `nagent worker install` again in a moment")
+		}
 	}
 	if err := os.WriteFile(plistPath, worker.RenderPlist(spec), 0o644); err != nil {
 		return err
 	}
 	if err := l.Bootstrap(plistPath); err != nil {
-		return err
+		return fmt.Errorf("%w — the plist is at %s; run `nagent worker install` again, or `nagent worker uninstall` to remove it", err, plistPath)
 	}
 	fmt.Fprintf(out, "registered with launchd: %s\n", plistPath)
 
 	w, r := cfg.Directories.Paths()
 	if dirs := append(w, r...); len(dirs) > 0 {
-		runPreflightJob(cmd.Context(), out, program, dir, dirs)
+		ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runPreflightJob(ctx, out, program, dir, dirs); err != nil {
+			return err
+		}
 	} else {
 		fmt.Fprintln(out, "preflight: no directories to list yet ([directories] is empty)")
 	}
@@ -395,44 +429,109 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
+// loadAsTheWorker loads the config without the shell's NAGENT_* and
+// GOOGLE_CLOUD_* variables, which launchd does not give the worker
+// (L5): a config that loads only with them would fail under launchd
+// (pre-release review). The variables are put back afterwards.
+func loadAsTheWorker(path string) (*config.Config, error) {
+	var saved [][2]string
+	for _, kv := range os.Environ() {
+		k, v, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(k, "NAGENT_") || strings.HasPrefix(k, "GOOGLE_CLOUD_") {
+			saved = append(saved, [2]string{k, v})
+			_ = os.Unsetenv(k)
+		}
+	}
+	defer func() {
+		for _, kv := range saved {
+			_ = os.Setenv(kv[0], kv[1])
+		}
+	}()
+	return config.Load(path)
+}
+
+// waitUnregistered waits a few seconds for launchd to finish removing a
+// job, so the next bootstrap does not fail on a half-removed one.
+func waitUnregistered(l worker.Launchctl) bool {
+	for i := 0; i < 20; i++ {
+		if svc, err := l.Print(); err == nil && !svc.Registered {
+			return true
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return false
+}
+
 // runPreflightJob starts preflight as a one-shot launchd job, so the
 // access dialogs name nagent and come up while the operator is here
 // (design §10.7), waits up to PreflightWait, and removes the job.
-func runPreflightJob(ctx context.Context, out io.Writer, program, dir string, dirs []string) {
+func runPreflightJob(ctx context.Context, out io.Writer, program, dir string, dirs []string) error {
 	report := filepath.Join(dir, "preflight.jsonl")
 	plist := filepath.Join(dir, "preflight.plist")
 	_ = os.Remove(report)
 	if err := os.WriteFile(plist, worker.RenderPreflightPlist(program, report, dirs), 0o600); err != nil {
-		fmt.Fprintf(out, "preflight: %v\n", err)
-		return
+		return fmt.Errorf("preflight: %w", err)
 	}
 	l := worker.Launchctl{UID: os.Getuid(), Label: worker.PreflightLabel}
+	// Whatever happens below — an interrupt included — the one-shot job
+	// and its plist are removed (pre-release review).
+	defer removePreflightJob(l, plist)
 	_ = l.Bootout()
 	fmt.Fprintf(out, "preflight: listing %d director(ies) under launchd — answer any access dialog now\n", len(dirs))
 	if err := l.Bootstrap(plist); err != nil {
-		fmt.Fprintf(out, "preflight: %v\n", err)
-		return
+		return fmt.Errorf("preflight: %w — run `nagent worker preflight` to try again", err)
 	}
+	interrupted, endedEarly := false, ""
 	deadline := time.Now().Add(worker.PreflightWait)
 	for time.Now().Before(deadline) {
 		if res, _ := worker.ReadPreflightReport(report); len(res) == len(dirs) {
 			break
 		}
+		// A job that ended before writing every line will not write more:
+		// say so instead of blaming an access dialog.
+		if svc, err := l.Print(); err == nil && svc.Registered && svc.PID == 0 && svc.Runs > 0 {
+			if res, _ := worker.ReadPreflightReport(report); len(res) < len(dirs) {
+				endedEarly = orNoneStr(svc.LastExit)
+				break
+			}
+		}
 		select {
 		case <-ctx.Done():
+			interrupted = true
 			deadline = time.Now()
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	_ = l.Bootout()
-	_ = os.Remove(plist)
 	res, _ := worker.ReadPreflightReport(report)
+	home, _ := os.UserHomeDir()
 	for _, r := range res {
 		fmt.Fprintf(out, "preflight: %s: %s (%s)\n", r.Dir, okOr(errOf(r.Error)), r.Took)
+		if strings.Contains(r.Error, "operation not permitted") {
+			fmt.Fprintln(out, "  "+worker.DeniedHint(r.Dir, home))
+		}
 	}
-	if len(res) < len(dirs) {
-		fmt.Fprintf(out, "preflight: stopped at %s, waiting for an access dialog; the job was removed — run `nagent worker install` again to retry\n", dirs[len(res)])
+	switch {
+	case len(res) == len(dirs):
+	case interrupted:
+		return fmt.Errorf("preflight interrupted at %s; the job was removed — run `nagent worker preflight` to try again", dirs[len(res)])
+	case endedEarly != "":
+		return fmt.Errorf("the preflight job ended early (last exit: %s) at %s; see %s and run `nagent worker preflight` again", endedEarly, dirs[len(res)], filepath.Join(dir, "worker.err"))
+	default:
+		fmt.Fprintf(out, "preflight: stopped at %s for %s, probably on an access dialog nobody answered; the job was removed — run `nagent worker preflight` to try again\n", dirs[len(res)], worker.PreflightWait)
 	}
+	return nil
+}
+
+func removePreflightJob(l worker.Launchctl, plist string) {
+	_ = l.Bootout()
+	_ = os.Remove(plist)
+}
+
+func orNoneStr(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
 }
 
 func errOf(s string) error {
@@ -445,9 +544,13 @@ func errOf(s string) error {
 func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
 	out := cmd.OutOrStdout()
 	l := worker.Launchctl{UID: os.Getuid()}
-	if svc, err := l.Print(); err == nil && svc.Registered {
+	svc, err := l.Print()
+	if err != nil {
+		return fmt.Errorf("launchd could not be asked about the worker (%w); nothing was removed — run `nagent worker uninstall` again", err)
+	}
+	if svc.Registered {
 		if err := l.Bootout(); err != nil {
-			return err
+			return fmt.Errorf("%w — remove it by hand: `launchctl bootout gui/%d/%s`, then `nagent worker uninstall`", err, os.Getuid(), worker.Label)
 		}
 		fmt.Fprintln(out, "removed from launchd")
 	} else {
@@ -459,6 +562,7 @@ func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
 		}
 	}
 	if dir, err := workerDir(); err == nil {
+		removePreflightJob(worker.Launchctl{UID: os.Getuid(), Label: worker.PreflightLabel}, filepath.Join(dir, "preflight.plist"))
 		fmt.Fprintf(out, "kept the worker's state in %s\n", dir)
 	}
 	fmt.Fprintln(out, "access-dialog answers given to nagent stay with macOS; tccutil cannot remove them per program")

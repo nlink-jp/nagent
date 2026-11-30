@@ -1,10 +1,12 @@
 package worker
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // What a login shell prints before the marker is ignored, and only the
@@ -56,5 +58,34 @@ func TestParsePrint(t *testing.T) {
 	s := ParsePrint("gui/503/jp.nlink.nagent.worker = {\n\tactive count = 1\n\tstate = running\n\tpid = 4242\n\truns = 3\n\tlast exit code = 75\n}\n")
 	if !s.Registered || s.PID != 4242 || s.Runs != 3 || s.LastExit != "75" {
 		t.Errorf("%+v", s)
+	}
+}
+
+// A login profile that leaves something running in the background must
+// not hang install (pre-release review): the capture returns once the
+// shell is done, with what it printed.
+func TestCaptureLoginEnvDoesNotWaitForBackgroundChildren(t *testing.T) {
+	shell := filepath.Join(t.TempDir(), "fakeshell")
+	script := "#!/bin/sh\nsleep 30 &\nprintf 'motd\\036PATH=/opt/x/bin\\000LANG=C\\000'\n"
+	if err := os.WriteFile(shell, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	env, err := CaptureLoginEnv(context.Background(), shell)
+	if took := time.Since(t0); took > 10*time.Second {
+		t.Fatalf("took %v", took)
+	}
+	if err != nil || env["PATH"] != "/opt/x/bin" || env["LANG"] != "C" {
+		t.Errorf("env %v err %v", env, err)
+	}
+}
+
+func TestDeniedHint(t *testing.T) {
+	h := DeniedHint("/Users/u/Documents/x", "/Users/u")
+	if !strings.Contains(h, "Files and Folders") || !strings.Contains(h, "tccutil reset SystemPolicyDocumentsFolder") || !strings.Contains(h, "nagent worker preflight") {
+		t.Errorf("%s", h)
+	}
+	if h := DeniedHint("/Users/u/src", "/Users/u"); strings.Contains(h, "tccutil") {
+		t.Errorf("a reset was suggested for an unknown folder: %s", h)
 	}
 }

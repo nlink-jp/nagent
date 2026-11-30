@@ -42,3 +42,21 @@ func TestParseKernTime(t *testing.T) {
 		t.Error("a zero time was read as a sleep")
 	}
 }
+
+// install loads the config as the worker will, without the shell's
+// NAGENT_* variables, and puts them back (pre-release review).
+func TestLoadAsTheWorker(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "config.toml")
+	body := "[backend.l]\nkind = \"openai\"\napi_key_file = \"/nonexistent/key\"\n[model.main]\nname = \"m\"\n"
+	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NAGENT_API_KEY", "sk-shell")
+	if _, err := loadAsTheWorker(cfg); err == nil {
+		t.Error("a key file the worker cannot read passed because the shell had NAGENT_API_KEY")
+	}
+	if os.Getenv("NAGENT_API_KEY") != "sk-shell" {
+		t.Error("NAGENT_API_KEY was not put back")
+	}
+}
