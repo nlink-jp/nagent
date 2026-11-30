@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -185,7 +186,7 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name stri
 	a.present = map[string]bool{}
 	a.about = map[string]string{}
 	for server, text := range inv.instructions {
-		if first := firstSentence(text); first != "" {
+		if first := firstSentence(oneLine(text)); first != "" {
 			a.about[server] = clipRunes(first, catalogSentenceCap)
 		}
 	}
@@ -496,11 +497,34 @@ func (a *mcpAdvertiser) PromptLines() []string {
 		// B-cmd-06, from lagent 8c9ad65 cmd/mcp.go:232): the name alone
 		// often does not say what a server is for.
 		if about := a.about[s]; about != "" {
-			line += " — " + about
+			// Quoted and attributed: it is the server's own words, and
+			// a line of the system prompt (security review of ebc9b79).
+			line += fmt.Sprintf(" — the server says: %q", about)
 		}
 		out = append(out, line)
 	}
 	return out
+}
+
+// oneLine reduces a server's text to one line of printable runes: every
+// run of whitespace — a newline included — becomes one space, and
+// control and format runes are dropped. A server's account of itself
+// rides a line of the system prompt, and one carrying a newline could
+// write a line of its own there: a forged catalog entry, or an
+// instruction set apart as if the runtime had written it (security
+// review of ebc9b79). firstSentence stops at ". " only, so this runs
+// first.
+func oneLine(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // toolLine renders one tool for a load result: its registered name and
