@@ -121,6 +121,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- From an OpenAI-compatible server: a tool call whose arguments are
+  `null` is refused like any other non-object instead of running on the
+  tool's defaults; a response that passes 64 MiB without ending is
+  stopped; and two profiles tracing into the same directory never write
+  over each other's files.
 - A slot on another profile than main's records its model retries in the
   transcript, as main and the slots on main's profile do.
 - A resume checks a compaction record against the history it rebuilt: the

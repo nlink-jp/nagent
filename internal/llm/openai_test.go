@@ -490,3 +490,41 @@ func TestChatStreamWaitsBeforeItRetries(t *testing.T) {
 		t.Errorf("the second request went out after %v — before the shortest wait of %v", waited, retryBase-retryJitter)
 	}
 }
+
+// Arguments of "null" decode without an error into a nil map: they are
+// refused like any other non-object, not run on the tool's defaults
+// (pre-release review).
+func TestChatStreamRefusesNullArguments(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sse(w,
+			`{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"shell_exec","arguments":"null"}}]},"finish_reason":null}]}`,
+			`{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+		)
+	}))
+	defer srv.Close()
+	resp, err := newTestBackend(t, srv, ProviderLMStudio).ChatStream(context.Background(), "", []Message{{Role: RoleUser, Content: "go"}}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tc := resp.ToolCalls[0]; tc.Args != nil || !strings.Contains(tc.ArgsError, "null") {
+		t.Fatalf("null arguments must be refused: %+v", tc)
+	}
+}
+
+// A response that never ends is stopped at the cap instead of growing
+// until the operator stops it.
+func TestChatStreamStopsAResponseOverTheCap(t *testing.T) {
+	chunk := strings.Repeat("x", 1<<20)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < (responseCap>>20)+2; i++ {
+			fmt.Fprintf(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":%q},\"finish_reason\":null}]}\n\n", chunk)
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	_, err := newTestBackend(t, srv, ProviderLMStudio).ChatStream(context.Background(), "", []Message{{Role: RoleUser, Content: "go"}}, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "without ending") {
+		t.Fatalf("err = %v, want the cap", err)
+	}
+}

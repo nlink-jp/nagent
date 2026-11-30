@@ -67,8 +67,9 @@ type OpenAI struct {
 	// is 0700 and each file 0600, as the transcript is.
 	traceDir string
 	// traceSeq numbers the trace files. A pointer, shared by the copies
-	// WithModel and WithThinking make: a slot on the same profile writes
-	// into the same directory, and two files must never share a name.
+	// WithModel and WithThinking make, and by every client in the process
+	// (traceCounter): two profiles may name the same directory, and two
+	// files must never share a name (pre-release review).
 	traceSeq *atomic.Int64
 	// thinking is the dial: its level rides every request as
 	// `reasoning_effort` when set (lagent ADR-0009, design §2.3), and
@@ -85,7 +86,7 @@ type OpenAI struct {
 const (
 	traceDirMode   = 0o700
 	traceFileMode  = 0o600
-	traceFileFlags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	traceFileFlags = os.O_WRONLY | os.O_CREATE | os.O_EXCL // never over another call's record
 )
 
 // Providers ContextWindow knows how to ask.
@@ -134,7 +135,7 @@ func NewOpenAI(baseURL, model, apiKey, provider, traceDir, thinking string, incl
 			ResponseHeaderTimeout: 10 * time.Minute,
 		}},
 		traceDir:        traceDir,
-		traceSeq:        &atomic.Int64{},
+		traceSeq:        &traceCounter,
 		thinking:        newThinking(thinking, mainThinkingKey),
 		includeThoughts: includeThoughts,
 		retries:         &atomic.Pointer[func(RetryEvent)]{},
@@ -259,6 +260,10 @@ func (e *APIError) Error() string {
 	}
 	return fmt.Sprintf("API error %d: %s", e.Status, body)
 }
+
+// traceCounter is the one sequence every client numbers its trace files
+// from.
+var traceCounter atomic.Int64
 
 // --- wire types --------------------------------------------------------
 
@@ -615,6 +620,12 @@ func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string)) (
 		if acc.fold(ch, onText, o.thoughtSink()) {
 			consumed = true
 		}
+		if acc.size > responseCap {
+			// A server that never stops would grow the response until the
+			// operator stopped it: the server's output is untrusted, and
+			// no answer a turn can use is this large (pre-release review).
+			return nil, consumed, fmt.Errorf("the server's response passed %d MiB without ending — stopped reading it", responseCap>>20)
+		}
 	}
 	if err := sc.Err(); err != nil {
 		return nil, consumed, fmt.Errorf("stream read: %w", err)
@@ -642,7 +653,14 @@ type accumulator struct {
 	byIdx  map[int]*partialCall
 	finish string
 	usage  *wireUsage
+	// size is the bytes of text and arguments held so far.
+	size int
 }
+
+// responseCap bounds what one response may hold — its text and every
+// tool call's arguments together. One line of the stream is already
+// capped at 16 MiB; this caps the lines summed.
+const responseCap = 64 << 20
 
 type partialCall struct {
 	id   string
@@ -670,6 +688,7 @@ func (a *accumulator) fold(ch streamChunk, onText, onThought func(string)) bool 
 		if c.Delta.Content != "" {
 			content = true
 			a.text.WriteString(c.Delta.Content)
+			a.size += len(c.Delta.Content)
 			if onText != nil {
 				onText(c.Delta.Content)
 			}
@@ -689,6 +708,7 @@ func (a *accumulator) fold(ch streamChunk, onText, onThought func(string)) bool 
 				pc.name += d.Function.Name
 			}
 			pc.args.WriteString(d.Function.Arguments)
+			a.size += len(d.Function.Arguments) + len(d.Function.Name)
 		}
 	}
 	return content
@@ -719,6 +739,11 @@ func (a *accumulator) response() (*Response, error) {
 			// The model's arguments were not a JSON object. Surface it
 			// to the model through the executor rather than guessing.
 			tc.ArgsError = fmt.Sprintf("arguments are not a JSON object: %v", err)
+		} else if args == nil {
+			// "null" decodes into a nil map without an error: the tool
+			// would run on its defaults, which ArgsError exists to
+			// prevent (pre-release review).
+			tc.ArgsError = "arguments are null, not a JSON object"
 		} else {
 			tc.Args = args
 		}

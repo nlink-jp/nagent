@@ -146,3 +146,33 @@ func TestTraceOffLeavesNothing(t *testing.T) {
 		t.Error("trace must be off when the profile names no directory")
 	}
 }
+
+// Two clients tracing into one directory — two kind=openai profiles may
+// name the same one — never write the same file (pre-release review).
+func TestTwoClientsNeverShareATraceFile(t *testing.T) {
+	dir := t.TempDir()
+	a, err := NewOpenAI("http://127.0.0.1:1/v1", "m", "", ProviderLMStudio, dir, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewOpenAI("http://127.0.0.1:1/v1", "m", "", ProviderLMStudio, dir, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 20; i++ {
+		for _, c := range []*OpenAI{a, b} {
+			req, resp, err := c.traceFiles()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range []*os.File{req, resp} {
+				if seen[f.Name()] {
+					t.Fatalf("%s written twice", f.Name())
+				}
+				seen[f.Name()] = true
+				_ = f.Close()
+			}
+		}
+	}
+}
