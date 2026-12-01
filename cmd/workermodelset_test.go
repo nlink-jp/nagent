@@ -104,7 +104,10 @@ func TestWorkerChildStopsOnAChangedSet(t *testing.T) {
 		if info, _ := worker.ReadChildInfo(runDir); info.Stopped != tc.reason {
 			t.Fatalf("%s: %+v", tc.reason, info)
 		}
-		if !strings.Contains(r.stderr, tc.words) {
+		// It says what the worker does with each kind of run, not only
+		// a ledger task's review (found on the real machine: a timed run
+		// is stopped).
+		if !strings.Contains(r.stderr, tc.words) || !strings.Contains(r.stderr, bounceSettles) {
 			t.Fatalf("%s: %s", tc.reason, r.stderr)
 		}
 	}
@@ -129,7 +132,7 @@ func TestWorkerChildStopsOnAChangedMCPServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, runDir := runWorkerChildProc(t, e, reportTurns, spec, "")
-	if r.status == 0 || strings.TrimSpace(r.calls) != "" || !strings.Contains(r.stderr, "alpha") {
+	if r.status == 0 || strings.TrimSpace(r.calls) != "" || !strings.Contains(r.stderr, "alpha") || !strings.Contains(r.stderr, bounceSettles) {
 		t.Fatalf("status %d, calls %q\n%s", r.status, r.calls, r.stderr)
 	}
 	if info, _ := worker.ReadChildInfo(runDir); info.Stopped != worker.ReasonMCPChanged {

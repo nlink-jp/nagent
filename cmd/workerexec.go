@@ -285,6 +285,12 @@ func (w *workerChild) adjust(sess *liveSession) error {
 	return nil
 }
 
+// bounceSettles is what the worker does with a run the child stopped
+// before the work (design §14.6, §14.13.2): it settles the entry by its
+// kind, not the child, which does not know whether an approval stands
+// behind it.
+const bounceSettles = "the worker sends a task from the ledger back to review and stops a timed run, and the runbook runs again once it is confirmed as it is now"
+
 // useModelSet applies the spec's model set to cfg after comparing each
 // use's destination with the one the worker loaded. A mismatch is
 // recorded in child.json and returned; the configuration is left as it
@@ -296,13 +302,13 @@ func (w *workerChild) useModelSet(cfg *config.Config) error {
 	}
 	a, ok := cfg.ModelSet(name)
 	if !ok {
-		return w.stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model set %q the runbook %q runs on is not in the configuration any more; nothing was run, and the worker sends the work back to review", name, w.spec.Runbook))
+		return w.stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model set %q the runbook %q runs on is not in the configuration any more; nothing was run: %s", name, w.spec.Runbook, bounceSettles))
 	}
 	if changes := destChanges(w.spec.Dests, useDests(a)); len(changes) > 0 {
-		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run, and the worker sends the work back to review", name, w.spec.Runbook, strings.Join(changes, "; ")))
+		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run: %s", name, w.spec.Runbook, strings.Join(changes, "; "), bounceSettles))
 	}
 	if changed := w.mcpChanged(); len(changed) > 0 {
-		return w.stopped(worker.ReasonMCPChanged, fmt.Errorf("the MCP server definition(s) of %s changed since the worker loaded the runbook %q; nothing was run, and the worker sends the work back", strings.Join(changed, ", "), w.spec.Runbook))
+		return w.stopped(worker.ReasonMCPChanged, fmt.Errorf("the MCP server definition(s) of %s changed since the worker loaded the runbook %q; nothing was run: %s", strings.Join(changed, ", "), w.spec.Runbook, bounceSettles))
 	}
 	return cfg.UseModelSet(name)
 }
