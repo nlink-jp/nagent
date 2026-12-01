@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/nlink-jp/toml"
@@ -26,15 +27,19 @@ type Config struct {
 	// Backend holds the [backend.<name>] profiles and Model the
 	// [model.<use>] tables (design §2.1). Uses is their resolved
 	// assignment, filled by LoadWithOverrides (internal/backend).
-	Backend   map[string]BackendConfig `toml:"backend"`
-	Model     ModelConfig              `toml:"model"`
-	Sandbox   SandboxConfig            `toml:"sandbox"`
-	Agent     AgentConfig              `toml:"agent"`
-	MCP       MCPConfig                `toml:"mcp"`
-	TUI       TUIConfig                `toml:"tui"`
-	Telemetry TelemetryConfig          `toml:"telemetry"`
-	Approval  ApprovalConfig           `toml:"approval"`
-	Hooks     HooksConfig              `toml:"hooks"`
+	Backend map[string]BackendConfig `toml:"backend"`
+	Model   ModelConfig              `toml:"model"`
+	// Models are the named model sets, [models.<set>.<use>] (design
+	// §14.2): each complete in itself, resolved against the profiles as
+	// written, never the environment's.
+	Models    map[string]ModelConfig `toml:"models"`
+	Sandbox   SandboxConfig          `toml:"sandbox"`
+	Agent     AgentConfig            `toml:"agent"`
+	MCP       MCPConfig              `toml:"mcp"`
+	TUI       TUIConfig              `toml:"tui"`
+	Telemetry TelemetryConfig        `toml:"telemetry"`
+	Approval  ApprovalConfig         `toml:"approval"`
+	Hooks     HooksConfig            `toml:"hooks"`
 	// Directories are the operator's added roots (gem-agent ADR-0099 §3).
 	Directories DirectoriesConfig `toml:"directories"`
 	// Worker is the Phase 3 worker's own settings (design §10.6).
@@ -48,6 +53,14 @@ type Config struct {
 
 	// Uses is the resolved assignment of profiles to the four uses.
 	Uses backend.Assignment `toml:"-"`
+
+	// SetUses is each named model set's resolved assignment (design
+	// §14.2); UseModelSet puts one in place of Uses.
+	SetUses map[string]backend.Assignment `toml:"-"`
+
+	// asWritten is the profiles before the environment touched them: the
+	// named sets resolve against it (design §14.2, D2).
+	asWritten map[string]backend.Profile
 
 	// Notes are facts startup reports and nothing else does: an
 	// environment variable that was set but did not apply (design §2.4).
@@ -685,6 +698,29 @@ func Load(path string) (*Config, error) {
 // (strict decode): a typo like [modle] silently ignored would surface as
 // a confusing runtime failure far from its cause.
 func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
+	return loadWith(path, ov, os.Getenv)
+}
+
+// LoadAsWorker reads the config as the worker under launchd does (design
+// §14.3): with none of the NAGENT_* and GOOGLE_CLOUD_* variables, which
+// launchd does not give it, and no flag. The process's environment is
+// read, never changed.
+func LoadAsWorker(path string) (*Config, error) {
+	return loadWith(path, Overrides{}, WorkerGetenv(os.Getenv))
+}
+
+// WorkerGetenv is getenv with the NAGENT_* and GOOGLE_CLOUD_* names
+// unset, as launchd starts the worker (manual 15.13).
+func WorkerGetenv(getenv func(string) string) func(string) string {
+	return func(k string) string {
+		if strings.HasPrefix(k, "NAGENT_") || strings.HasPrefix(k, "GOOGLE_CLOUD_") {
+			return ""
+		}
+		return getenv(k)
+	}
+}
+
+func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, error) {
 	cfg := defaults()
 
 	if _, err := os.Stat(path); err == nil {
@@ -697,7 +733,8 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 	}
 
 	cfg.applyProfileDefaults()
-	if err := applyEnv(&cfg); err != nil {
+	cfg.asWritten = cfg.profiles()
+	if err := applyEnv(&cfg, getenv); err != nil {
 		return nil, err
 	}
 
@@ -793,22 +830,99 @@ func oldShapeHint(keys []string) string {
 	return ""
 }
 
-// settle validates c and resolves the uses to their profiles.
+// settle validates c and resolves the uses to their profiles: [model.*]
+// against the profiles as the environment left them, each named set
+// against the profiles as written (design §14.2).
 func (c *Config) settle() error {
 	if err := c.validate(); err != nil {
 		return err
 	}
-	uses, err := backend.Resolve(c.profiles(), map[backend.Purpose]backend.UseConfig{
-		backend.Main:      c.Model.Main.useConfig(),
-		backend.Risk:      c.Model.Risk.useConfig(),
-		backend.Summary:   c.Model.Summary.useConfig(),
-		backend.Librarian: c.Model.Librarian.useConfig(),
-	})
+	uses, err := backend.Resolve(c.profiles(), c.Model.useConfigs())
 	if err != nil {
 		return err
 	}
 	c.Uses = uses
-	return c.validateUses()
+	if err := c.validateUses(); err != nil {
+		return err
+	}
+	return c.settleSets()
+}
+
+// modelSetName is what a model set's name may be (design §14.2).
+var modelSetName = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
+
+// DefaultModelSet is the reserved name of [model.*] (design §14.4).
+const DefaultModelSet = "default"
+
+// settleSets resolves every named set; one that does not resolve is a
+// configuration error naming it (decision Q14-3).
+func (c *Config) settleSets() error {
+	profiles := c.asWritten
+	if profiles == nil {
+		profiles = c.profiles()
+	}
+	c.SetUses = map[string]backend.Assignment{}
+	for _, name := range c.ModelSetNames() {
+		table := "models." + name
+		switch {
+		case name == DefaultModelSet:
+			return fmt.Errorf("[models.%s]: %q is reserved for [model.*] and cannot name a model set", name, DefaultModelSet)
+		case !modelSetName.MatchString(name):
+			return fmt.Errorf("[models.%s]: a model set's name takes lowercase letters, digits and -, at most 32", name)
+		case c.Models[name].Main == (UseTable{}):
+			return fmt.Errorf("[%s] has no main: a model set is complete in itself and takes nothing from [model.*] — write [%s.main]", table, table)
+		}
+		uses, err := backend.ResolveTable(table, profiles, c.Models[name].useConfigs())
+		if err != nil {
+			return err
+		}
+		if err := checkContextWindow(table, uses); err != nil {
+			return err
+		}
+		c.SetUses[name] = uses
+	}
+	return nil
+}
+
+// ModelSetNames are the named sets, sorted.
+func (c *Config) ModelSetNames() []string {
+	names := make([]string, 0, len(c.Models))
+	for name := range c.Models {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// ModelSet is the resolved assignment of a set: [model.*]'s for
+// "default", false for a name the configuration does not define.
+func (c *Config) ModelSet(name string) (backend.Assignment, bool) {
+	if name == DefaultModelSet {
+		return c.Uses, true
+	}
+	a, ok := c.SetUses[name]
+	return a, ok
+}
+
+// UseModelSet puts the set's uses in place of [model.*]'s (design §14.6).
+// Everything else stays as loaded, Cloud Logging's project included
+// (decision Q14-5b); "default" changes nothing.
+func (c *Config) UseModelSet(name string) error {
+	a, ok := c.ModelSet(name)
+	if !ok {
+		return fmt.Errorf("the configuration defines no model set %q", name)
+	}
+	c.Uses = a
+	return nil
+}
+
+func (m ModelConfig) useConfigs() map[backend.Purpose]backend.UseConfig {
+	return map[backend.Purpose]backend.UseConfig{
+		backend.Main:      m.Main.useConfig(),
+		backend.Risk:      m.Risk.useConfig(),
+		backend.Summary:   m.Summary.useConfig(),
+		backend.Librarian: m.Librarian.useConfig(),
+	}
 }
 
 // CheckText reports whether text, as a config.toml, would load: the
@@ -928,12 +1042,12 @@ func (c *Config) profiles() map[string]backend.Profile {
 // variable for main's level (lagent 8c9ad65 LAGENT_REASONING_EFFORT); it
 // applies to a kind=openai main only, and a word the level does not take
 // is an error naming the variable, not the key it would have set.
-func applyEnv(cfg *Config) error {
-	if v := os.Getenv("NAGENT_MODEL"); v != "" {
+func applyEnv(cfg *Config, getenv func(string) string) error {
+	if v := getenv("NAGENT_MODEL"); v != "" {
 		cfg.Model.Main.Name = v
 		cfg.note("model.main.name", FromEnv+":NAGENT_MODEL")
 	}
-	project := firstEnv("NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT")
+	project := firstEnv(getenv, "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT")
 	if len(cfg.Backend) == 0 && project != "" {
 		cfg.Backend = map[string]BackendConfig{implicitProfile: {Kind: string(backend.Vertex), Location: "global", Safety: "default"}}
 	}
@@ -953,7 +1067,7 @@ func applyEnv(cfg *Config) error {
 		{"NAGENT_API_KEY", "api_key", backend.OpenAI, func(b *BackendConfig, v string) { b.APIKey = v }},
 		{"NAGENT_LLM_TRACE", "trace", backend.OpenAI, func(b *BackendConfig, v string) { b.Trace = v }},
 	} {
-		v := os.Getenv(e.env)
+		v := getenv(e.env)
 		if v == "" {
 			continue
 		}
@@ -971,7 +1085,7 @@ func applyEnv(cfg *Config) error {
 	if ok {
 		cfg.Backend[name] = b
 	}
-	if v := os.Getenv("NAGENT_REASONING_EFFORT"); v != "" {
+	if v := getenv("NAGENT_REASONING_EFFORT"); v != "" {
 		switch {
 		case !ok || b.Kind != string(backend.OpenAI):
 			what := "no main profile could be told"
@@ -989,10 +1103,10 @@ func applyEnv(cfg *Config) error {
 	return nil
 }
 
-func firstEnv(names ...string) string {
+func firstEnv(getenv func(string) string, names ...string) string {
 	out := ""
 	for _, n := range names {
-		if v := os.Getenv(n); v != "" {
+		if v := getenv(n); v != "" {
 			out = v
 		}
 	}
@@ -1227,10 +1341,19 @@ func (c *Config) validateUses() error {
 	// context length, so main's window must be written (lagent 8c9ad65
 	// internal/config/config.go:708). Only main's: the window is what
 	// compaction and the gauge measure, and they measure main.
-	if m := c.Uses.Main; m.Profile.Kind == backend.OpenAI && m.Profile.Provider == "openai" && m.ContextWindow == 0 {
-		return fmt.Errorf("[model.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", m.Profile.Name)
+	if err := checkContextWindow("model", c.Uses); err != nil {
+		return err
 	}
 	return c.resolveCloudLogging()
+}
+
+// checkContextWindow is validateUses's rule for one table's uses: each
+// named set is held to it too (design §14.2, D4).
+func checkContextWindow(table string, a backend.Assignment) error {
+	if m := a.Main; m.Profile.Kind == backend.OpenAI && m.Profile.Provider == "openai" && m.ContextWindow == 0 {
+		return fmt.Errorf("[%s.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", table, m.Profile.Name)
+	}
+	return nil
 }
 
 // resolveCloudLogging finds the project Cloud Logging writes to when
