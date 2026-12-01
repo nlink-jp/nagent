@@ -679,7 +679,7 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	}
 	// The runbooks it holds until the operator confirms them (§14.13.6).
 	for _, rb := range d.set.Runbooks {
-		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) || !(rb.Timed() || rb.Head.Kind != runbook.KindTask) {
+		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) || (!rb.Timed() && rb.Head.Kind == runbook.KindTask) {
 			continue
 		}
 		notes = append(notes, "the runbook "+rb.Name+" is held until confirmed as it is: `nagent worker runbooks confirm "+rb.Name+"`, or /runbook confirm in a session")
