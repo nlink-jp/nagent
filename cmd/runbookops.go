@@ -96,9 +96,11 @@ func (t runbookTarget) plan(op, name string, newRaw, setTOML []byte) (*runbookPl
 		p.Write.PrevSet = runbook.RawHash(old)
 	}
 	p.Write.Overlay = ov
-	if before, err := runbook.Load(t.Dir, t.Env); err == nil {
-		p.Before = before
+	before, err := t.before()
+	if err != nil {
+		return nil, err
 	}
+	p.Before = before
 	after, err := runbook.LoadWith(t.Dir, t.Env, ov)
 	if err != nil {
 		return nil, err
@@ -145,12 +147,25 @@ func (t runbookTarget) planEnabled(name string, on bool) (*runbookPlan, error) {
 	if on {
 		op = opEnable
 	}
-	if string(next) == string(old) {
-		state := "disabled"
-		if on {
-			state = "enabled"
+	// "Already" is what loading says, not whether the text edit changed
+	// the bytes: a head the edit cannot read (enabled = false with a
+	// comment, say) is disabled and the edit leaves it alone (pre-release
+	// pass 2, #1).
+	before, err := t.before()
+	if err != nil {
+		return nil, err
+	}
+	if before != nil {
+		if rb, ok := before.Find(name); ok && rb.Disabled != on {
+			state := "disabled"
+			if on {
+				state = "enabled"
+			}
+			return nil, fmt.Errorf("%s is already %s", name, state)
 		}
-		return nil, fmt.Errorf("%s is already %s", name, state)
+	}
+	if string(next) == string(old) {
+		return nil, fmt.Errorf("%s: the head's enabled line could not be changed safely; edit it by hand (enabled = false as the head's first line)", name)
 	}
 	p, err := t.plan(op, name, next, nil)
 	if err != nil {
@@ -163,6 +178,23 @@ func (t runbookTarget) planEnabled(name string, on bool) (*runbookPlan, error) {
 		return nil, fmt.Errorf("%s: the head's enabled line could not be changed safely; edit it by hand (enabled = false as the head's first line)", name)
 	}
 	return p, nil
+}
+
+// before is the set on disk for a plan: nil when there is none yet or it
+// does not load as a set (a change may be what fixes it). Any other
+// failure — the set's lock held past its wait — stops the plan: shown
+// without the set as it is, a removal would render nothing and a budget
+// change "none" (pre-release pass 2, #3).
+func (t runbookTarget) before() (*runbook.Set, error) {
+	set, err := runbook.Load(t.Dir, t.Env)
+	var inv *runbook.Invalid
+	switch {
+	case err == nil:
+		return set, nil
+	case errors.As(err, &inv), runbookSetMissing(t):
+		return nil, nil
+	}
+	return nil, err
 }
 
 func (t runbookTarget) planRemove(name string) (*runbookPlan, error) {

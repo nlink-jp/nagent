@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -211,5 +212,58 @@ func TestPlanEnabledChecksTheResult(t *testing.T) {
 	}
 	if _, err := tg.planEnabled("label", false); err == nil || !strings.Contains(err.Error(), "could not be changed safely") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// "Already" is what loading says (pre-release pass 2, #1): a head the
+// text edit cannot read is disabled, enabling it is refused as unsafe —
+// never answered "already enabled" — and disabling it is "already".
+func TestPlanEnabledJudgesTheStateByLoading(t *testing.T) {
+	tg, proj := opsTarget(t)
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, head := range []string{"enabled = false # paused", "enabled\t=\tfalse"} {
+		raw := strings.Replace(string(opsRunbook(proj, "")), "+++\nkind", "+++\n"+head+"\nkind", 1)
+		if err := os.WriteFile(filepath.Join(tg.Dir, "label.md"), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tg.planEnabled("label", true); err == nil || !strings.Contains(err.Error(), "could not be changed safely") {
+			t.Errorf("%q: enable: %v", head, err)
+		}
+		if _, err := tg.planEnabled("label", false); err == nil || !strings.Contains(err.Error(), "already disabled") {
+			t.Errorf("%q: disable: %v", head, err)
+		}
+	}
+}
+
+// A plan is not made from a set it could not read (pre-release pass 2,
+// #3): the set's lock held past its wait stops it.
+func TestAPlanNeedsTheSetAsItIs(t *testing.T) {
+	tg, proj := opsTarget(t)
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	saved := runbook.LockWait
+	runbook.LockWait = 100 * time.Millisecond
+	t.Cleanup(func() { runbook.LockWait = saved })
+	lock, err := os.Open(filepath.Join(tg.Dir, runbook.LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	for name, plan := range map[string]func() (*runbookPlan, error){
+		"remove": func() (*runbookPlan, error) { return tg.planRemove("label") },
+		"budget": func() (*runbookPlan, error) { return tg.planBudget(9, 9) },
+		"enable": func() (*runbookPlan, error) { return tg.planEnabled("label", false) },
+	} {
+		if _, err := plan(); !errors.Is(err, runbook.ErrLocked) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
