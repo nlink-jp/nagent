@@ -218,7 +218,7 @@ func (r runbookSlash) list(t runbookTarget) {
 		if rb.Disabled {
 			state = " — " + m.RbDisabledMark
 		}
-		r.say(m.RbListLineFmt, rb.Name, r.render.kindText(rb.Head.Kind), r.render.whenText(rb), runbook.Fingerprint(rb.Hash), state)
+		r.say(m.RbListLineFmt, rb.Name, r.render.kindText(rb.Head.Kind), r.render.setName(rb.ModelSet), r.render.whenText(rb), runbook.Fingerprint(rb.Hash), state)
 	}
 }
 

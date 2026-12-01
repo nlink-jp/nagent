@@ -81,7 +81,7 @@ func (w workerScreen) runbookRow(rb runbook.Runbook) tui.WorkerRow {
 		// Whether it is in use first: the line is cut at the screen's
 		// width, and the state at its end was cut away (measured on the
 		// real machine, step 2b).
-		Text: whole(fmt.Sprintf("%s — %s — %s — %s", rb.Name, state, rb.Head.Kind, w.render.whenText(rb))),
+		Text: whole(fmt.Sprintf("%s — %s — %s — %s — %s", rb.Name, state, rb.Head.Kind, w.render.setName(rb.ModelSet), w.render.whenText(rb))),
 		Actions: []tui.WorkerAction{
 			{Key: "v", Label: m.WorkerActView, Command: "/runbook show " + rb.Name},
 			toggle,

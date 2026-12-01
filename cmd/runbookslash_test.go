@@ -61,7 +61,7 @@ func TestRunbookSlashCommands(t *testing.T) {
 	rec.emitted = nil
 	s.run(ctx, "/runbook list")
 	s.run(ctx, "/runbook show label")
-	if !strings.Contains(rec.said(), "1 runbooks") || !strings.Contains(rec.said(), "label — "+m.RbKindTask) || !strings.Contains(rec.said(), m.RbAsItIs) {
+	if !strings.Contains(rec.said(), "1 runbooks") || !strings.Contains(rec.said(), "label — "+m.RbKindTask+" — model set default (the configuration's [model.*]) — ") || !strings.Contains(rec.said(), m.RbAsItIs) {
 		t.Fatalf("%s", rec.said())
 	}
 	s.run(ctx, "/runbook disable label")

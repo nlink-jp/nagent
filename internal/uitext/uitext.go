@@ -596,7 +596,7 @@ type Messages struct {
 	RbNoSetFmt          string // %s dir
 	RbSetInvalidFmt     string // %s dir
 	RbSetFmt            string // %s dir, %d runbooks, %d tokens, %d runs
-	RbListLineFmt       string // %s name, %s kind, %s when, %s fingerprint, %s state
+	RbListLineFmt       string // %s name, %s kind, %s model set, %s when, %s fingerprint, %s state
 	RbNoDraftFmt        string // %d number
 	RbNoRunbookFmt      string // %s name
 	RbNoDrafts          string
@@ -995,7 +995,7 @@ keys:
 	RbNoSetFmt:                  "No runbook set yet (%s). Ask for a runbook in the conversation, or write one there by hand.",
 	RbSetInvalidFmt:             "The runbook set %s does not load; the worker keeps the set it has:",
 	RbSetFmt:                    "runbook set %s: %d runbooks; a day, %d tokens and %d runs",
-	RbListLineFmt:               "  %s — %s — %s — %s%s",
+	RbListLineFmt:               "  %s — %s — %s — %s — %s%s",
 	RbNoDraftFmt:                "There is no draft #%d in this session (/runbook drafts lists them).",
 	RbNoRunbookFmt:              "The set has no runbook %s.",
 	RbNoDrafts:                  "This session has no drafts.",
@@ -1380,7 +1380,7 @@ var ja = Messages{
 	RbNoSetFmt:                  "手順書のセットはまだありません（%s）。会話で手順書を頼むか、そこに手で書いてください。",
 	RbSetInvalidFmt:             "手順書のセット %s は読み込めません。worker はいまのセットのまま動きます：",
 	RbSetFmt:                    "手順書のセット %s：%d 件、1 日に %d トークン・%d 回",
-	RbListLineFmt:               "  %s — %s — %s — %s%s",
+	RbListLineFmt:               "  %s — %s — %s — %s — %s%s",
 	RbNoDraftFmt:                "このセッションに下書き #%d はありません（/runbook drafts で一覧できます）。",
 	RbNoRunbookFmt:              "セットに手順書 %s はありません。",
 	RbNoDrafts:                  "このセッションに下書きはありません。",

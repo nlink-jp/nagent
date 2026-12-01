@@ -16,6 +16,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
@@ -130,9 +131,22 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)
 		}
 		fmt.Fprintf(out, "  limits:  %s awake, %d turns, %d attempts; %d tokens a run\n", r.Awake, r.MaxTurns, r.Attempts, r.Head.Budget.TokensPerRun)
+		// Which models it runs on and where its data goes (design §14.9).
+		writeModels(out, r, "  models:  ")
 		fmt.Fprintf(out, "  version: %s\n", runbook.Fingerprint(r.Hash))
 	}
 	return nil
+}
+
+// writeModels writes a runbook's model set and each use's destination,
+// the first line after lead and the rest under it (design §14.9).
+func writeModels(out io.Writer, r runbook.Runbook, lead string) {
+	lines := runbookRenderer{msgs: uitext.For(uitext.EN)}.modelLines(r)
+	fmt.Fprintln(out, lead+lines[0])
+	pad := strings.Repeat(" ", len(lead)+2)
+	for _, l := range lines[1:] {
+		fmt.Fprintln(out, pad+l)
+	}
 }
 
 func triggerText(r runbook.Runbook) string {
@@ -236,6 +250,18 @@ func ledgerShow(out io.Writer, id string) error {
 		}
 	}
 	fmt.Fprintf(out, "ingested: %s; attempts %d of %d\n", e.Ingested.Local().Format(time.DateTime), e.Attempts, e.MaxAttempts)
+	// The runbook's set as the set on disk has it now: an entry back in
+	// review because where its data goes changed is approved with the new
+	// destinations in sight (design §14.9, D3).
+	if !e.Terminal() {
+		if set, err := loadRunbookSet(); err != nil {
+			fmt.Fprintf(out, "models: the runbook set does not load now: %s\n", one(err.Error()))
+		} else if rb, ok := set.Find(e.Runbook); ok {
+			writeModels(out, rb, "models (as the runbook is now): ")
+		} else {
+			fmt.Fprintf(out, "models: the runbook set has no runbook %q\n", e.Runbook)
+		}
+	}
 	if e.CancelRequested {
 		fmt.Fprintln(out, "a cancel was asked for")
 	}
@@ -292,6 +318,7 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 	}
 	e := before
 	hash := ""
+	var approvedRb runbook.Runbook
 	if approve {
 		// The approval is for the runbook as it is now: a later change
 		// sends the entry back to review (F8).
@@ -307,7 +334,7 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 			// Its entries are held (design §12.6, G5).
 			return fmt.Errorf("the runbook %q is disabled: enable it before approving its tasks", e.Runbook)
 		}
-		hash = rb.Hash
+		hash, approvedRb = rb.Hash, rb
 	}
 	e, err = s.Decide(id, ledger.Decision{Name: "operator", Approved: approve, Reason: reason}, hash)
 	if err != nil {
@@ -319,6 +346,7 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 		// Approved for the runbook on disk; the worker runs the set it
 		// loaded, and sends the task back to review if they differ (B4).
 		fmt.Fprintf(out, "approved for %s as it is now (version %s); if you changed it since the worker last loaded it, run `nagent worker reload`\n", e.Runbook, runbook.Fingerprint(hash))
+		fmt.Fprintln(out, runbookRenderer{msgs: uitext.For(uitext.EN)}.modelsShort(approvedRb))
 	}
 	fmt.Fprintln(out, workerController(dir).Notify().String())
 	return nil
