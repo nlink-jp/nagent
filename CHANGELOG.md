@@ -37,6 +37,11 @@ All notable changes to this project are documented here. The format follows
 - The telemetry event `runbook.change`; `discovery.result` counts tasks
   sent to a runbook turned off.
 
+### Fixed
+
+- A worker started without a runbook set kept saying "the runbook set is
+  not in use" after it loaded one.
+
 ### Changed
 
 - **Approvals bind to a runbook's fingerprint**: its bytes, the tools it
