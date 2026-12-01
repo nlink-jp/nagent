@@ -1352,7 +1352,7 @@ origin, and `/learn`'s past records).
 
 ### 14.13 Runs are bound to what the operator confirmed (supplement, M2)
 
-> Status: draft, revised after one independent pass (2026-12-01; V1–V12, each fix carrying its number; [record](work/verification-addendumB-design-2026-12-01.md)). Grounds: the first pre-release pass of addendum B, M2 ([record](work/verification-v0.5.0-2026-12-01.md)); the user decided to bind these runs to the fingerprint the operator saw, and Q14-6 to Q14-9 (§14.13.9). What was confirmed by reading the code says "confirmed in the code".
+> Status: approved (2026-12-01), revised after one independent pass (V1–V12, each fix carrying its number; [record](work/verification-addendumB-design-2026-12-01.md)). Grounds: the first pre-release pass of addendum B, M2 ([record](work/verification-v0.5.0-2026-12-01.md)); the user decided to bind these runs to the fingerprint the operator saw, and Q14-6 to Q14-9 (§14.13.9). What was confirmed by reading the code says "confirmed in the code".
 
 #### 14.13.1 The holes
 
