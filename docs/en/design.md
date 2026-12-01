@@ -1234,3 +1234,118 @@ A (`-c`), Appendix F ("It cannot be resumed", a cut listing), the sessions
 reference, the help of `--continue` and of `nagent sessions` and its closing
 line, and the CHANGELOG (the pre-v0.3.3 residuals: transcripts without
 origin, and `/learn`'s past records).
+
+## 14. RFP addendum B supplement: the model a worker's child uses
+
+> Status: draft (2026-12-01). One independent pass has been run and its findings applied (D1–D16, each fix carrying its number; [record](work/verification-addendumB-design-2026-12-01.md)); the user decided Q14-1 to Q14-5 (§14.12). Awaiting the user's approval. Grounds: RFP addendum B (approved 2026-12-01), decisions B-Q1 to B-Q3. What was confirmed by reading the code says "confirmed in the code".
+
+### 14.1 What this builds and does not build
+
+- **Builds**: named model sets in the configuration; a runbook naming one (`model_set`); the reserved name `default`; the child running on the named set and stopping, without calling any backend, on a set that changed since the worker loaded it; the set and where data goes in the rendering, the drafting tools, the listings, the ledger and the telemetry; where data goes in the fingerprint; a load of the configuration that applies no environment variable, used wherever a runbook's power is judged and by the child.
+- **Does not build**: choosing a set in an interactive session (`--config` is enough), showing money, separate configuration files for children (RFP B.3), the evaluators' models of step 3 (step 3's design decides whether they use these sets).
+
+### 14.2 The configuration: named model sets
+
+- A set is `[models.<set>.<use>]`, with `<use>` one of `main`, `risk`, `summary`, `librarian`, each taking the keys of `[model.<use>]` (`backend`, `name`, `thinking`, `context_window`):
+
+  ```toml
+  [models.local.main]
+  backend = "local"
+  name = "google/gemma-4-26b-a4b"
+  ```
+
+- A set is complete in itself: it inherits nothing from `[model.*]`, and a set without `main` is an error (D8). It resolves by design §2.2's rules with `backend.Resolve` (confirmed in the code: `settle` in `internal/config`): an unwritten use follows main, the librarian follows risk, and a use on a profile of another kind than main's must write `name`. `Resolve` takes the table's name for its errors, so an error names `models.<set>.<use>`, not `[model.main]` or `NAGENT_MODEL` (D8).
+- The other use rules `validateUses` holds `[model.*]` to (confirmed in the code: `config.go` `validateUses`) hold each set too — an `openai` main with `provider = "openai"` must write `context_window` (D4).
+- A set's name takes lowercase letters, digits and `-`, at most 32. `default` is reserved and refused as a set's name.
+- Every set is resolved when the configuration loads; a set that does not resolve is a configuration error naming the set and the use, as a fault in `[model.*]` is (decision Q14-3).
+- **The environment variables never reach a set (D2)**. `applyEnv` overrides main's model and rewrites main's *profile* — its project, location, base URL, provider, API key and trace (confirmed in the code). A set naming the same profile would take those values. So sets are resolved against the profiles as written, copied before `applyEnv` runs; `[model.*]` alone is resolved against the profiles after it.
+- **Where telemetry goes does not follow a set (D4)**. Cloud Logging's project is derived from main's profile (confirmed in the code: `resolveCloudLogging`). It is decided once from `[model.*]` and is not re-derived when a child applies its set (decision Q14-5b).
+- `/settings` and the startup lines are unchanged: an interactive session runs on `[model.*]`.
+
+### 14.3 Reading the configuration as the worker does
+
+- Under launchd the worker has none of the shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables (manual 15.13); a session at a terminal has them, so the same file resolves `[model.*]` differently in the two (confirmed in the code: `applyEnv`).
+- `internal/config` gains `LoadAsWorker(path)`: the same decode, defaults, validation and resolution as `Load`, with `applyEnv` reading an environment in which the `NAGENT_*` and `GOOGLE_CLOUD_*` names are unset. It reads the environment through a function passed in, and never changes the process's environment (`applyEnv` and `firstEnv` are the only readers of those names; confirmed in the code).
+- `loadAsTheWorker` (`cmd/worker.go`), which unsets the variables in the process and sets them back, is replaced by it.
+- Every load whose result decides a runbook's power or where its data goes uses it: `loadRunbookSet` (the worker, `nagent worker runbooks|reload|ledger`, `/ledger`), `defaultRunbookTarget` (the TUI's writes, rendering and drafting), `install`, `preflight`, **and the child itself (D2)**: `resolveRun` loads with `LoadAsWorker` when the session is a worker's child.
+- **The child's environment (D2)**: the worker already drops `NAGENT_*` from a child's environment (confirmed in the code: `sandbox.ChildEnv`); it also drops `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL`, which the Vertex client reads to change where it sends (confirmed in the code: genai's client reads it). A worker run by hand in the foreground (`nagent worker run`) then gives its children what launchd gives them.
+
+### 14.4 The runbook names its set
+
+- The head key is `model_set` (decision Q14-1): `model_set = "local"`. It matches every other name of the thing in the design (`ModelSet`, `model_set` in the telemetry) and reads as one set, not a list.
+- Accepted: a set the worker's configuration (read as in §14.3) defines, or `default`. Anything else is a fault in that runbook's declaration, and the whole set is invalid (step 2's rule), naming the runbook and the item.
+- Not written, it is `default`: the configuration's `[model.*]`. Step 2's and step 2b's runbooks load unchanged (decision A-Q2), though their fingerprints change once (§14.5).
+- `runbook.Env` gains `ModelSets func(name string) ([]UseDest, bool)` (each use's name and destination), supplied by `cmd` from §14.3's load. `internal/runbook` imports neither `internal/config` nor `internal/backend` (as now).
+- `Runbook` gains `ModelSet` (the name; `default` when not written) and `Dests` (each use's resolved destination, §14.5).
+
+### 14.5 Where data goes, in the fingerprint (decision B-Q3)
+
+- A use's **destination** (decisions Q14-2, Q14-5):
+  - for `vertex`: the project, the location, and — for main — the `bucket` audio and video attachments are uploaded through (confirmed in the code: `mediaUpload` uses main's profile's bucket), "none" when not set;
+  - for `openai`: the base URL's scheme, host and port. Scheme and host are lowercased, a default port is written out (443, 80), IPv6 keeps its brackets; userinfo (`user:pass@`), the path and the query are left out and never shown (D10). Any other difference counts as a change — the safe side.
+- The fingerprint (design §12.2a) gains, after the shell's lane, the set's name and the four uses' destinations in the order main, risk, summary, librarian. A use that rides another (design §2.2) has that use's destination. The librarian is not used by a worker's child (its tools are all shown, `Advertise = "all"`; confirmed in the code: `adjust`), but its destination stays in the fingerprint, the safe side (D15).
+- Not in it: the model's name, the thinking level, the context window, the profile's name, the API key, `safety`, `trace`, the provider. They change the cost or the judge's quality, not where data goes (RFP B.3).
+- A profile renamed in `[backend.*]` with the same destination changes nothing; a set renamed changes the runbook's bytes, and so the fingerprint.
+- The fingerprint's version string goes from `nagent runbook fingerprint 1` to `2`: upgrading changes every runbook's fingerprint once, and approved entries that have not started go back to review once (said in the CHANGELOG and the manual, as step 2b's upgrade did). `set.toml` is unchanged; the set's fingerprint (design §12.6, G10) is built from the runbooks' as before.
+
+### 14.6 The child runs on the set
+
+- `worker.Spec` gains `ModelSet` (the name) and `Dests` (the destinations the worker resolved when it loaded the set).
+- The child loads its configuration with `LoadAsWorker` (§14.3). `workerChild.adjust` (confirmed in the code: it runs after `resolveRun` and before any client is built; it gains an error return) applies the set with `config.(*Config).UseModelSet(name)`, which puts the set's resolved uses in place of `[model.*]`'s and leaves everything else — Cloud Logging's project included — as loaded. `default` changes nothing.
+- The child then compares each use's destination with `Spec.Dests`. If the set is gone, or a destination differs, it does not run (decision Q14-4): it calls no backend, records `model_set_missing` or `model_set_changed` in `child.json`'s `Stopped`, says on its standard error which use changed and how (the destinations without userinfo), and exits non-zero.
+- A configuration that does not load at all — a set that does not resolve is one (Q14-3) — ends the child before `adjust`, as today (D7): its reason is `exit_<n>`, with the error on standard error. The worker's own reload of the set fails on the same configuration and keeps the set it had.
+- **The worker on those two reasons (D1, decision Q14-4)**: the attempt is not counted. The entry goes back to review with the reason itself (`model_set_changed` or `model_set_missing`), and the worker reloads the runbook set at once, as `nagent worker reload` would. After the reload the runbook's fingerprint has the new destinations, so a later approval binds to them; a set that is gone makes the set invalid, and the worker keeps the one it had and says why. A timed runbook's fire with nothing approved behind it (a body-only task) is treated the same way. Nothing falls back to another set or to `default` (RFP B.2).
+- **A backend that cannot be reached (D12)**: nothing falls back. Main unreachable ends the run with the backend's error (its exit code). The risk use unreachable makes the ladder's model tier fail closed: in a child every call that rises to it is denied, as in any `-p` run (confirmed in the code: `decideAuto` returns not approved on every uncertain path, and an unattended run denies what would ask), and recorded in the transcript; the run ends as its report says.
+
+### 14.7 The rendering (added to design §12.5)
+
+- **Item 4b, after "what it can do": which models it runs on and where data goes.**
+  - The set's name (`default` written as "the configuration's [model.*]").
+  - For each use: the profile's name, its kind, the model, the thinking level ("the model's default" when not written) and its destination (§14.5): for Vertex "project P, location L" and, for main, "attachments uploaded to bucket B"; for an OpenAI-compatible server "scheme://host:port". The librarian's line says it is not used by a worker's child (D15).
+  - When the risk use is on an `openai` profile, the notice that local models have been measured approving MCP writes they should not have (`internal/backend`'s startup note, now in the uitext catalogues).
+  - When the resolved tools hold `web_search` and main is not on Vertex, or `web_fetch` and summary is not, that the tool is not available on this set (D9: judged on the resolved tools, as §12.5 item 5 is; confirmed in the code: `webClients` builds them only then).
+- **Item 5 (what it cannot do)** is unchanged.
+- **Item 6 (where findings go)**: each target runbook's set and all its distinct destinations, beside its power (D5): a discovery on a local set still sends what it ingests wherever its targets run, to any of their uses.
+- **Item 11 (the summary)**: the set's name and the distinct destinations.
+- Set names, profile names and base URLs pass the same one-line folding as other text, and destinations are never clipped (§12.13). A configuration that does not load is said as the reason nothing can be shown.
+
+### 14.8 Drafting (added to design §12.3)
+
+- `runbook_options` adds the sets: `default` and each named set, with each use's kind, destination, model and thinking level, and §14.7's two notices where they apply.
+- `propose_runbook` gains `model_set`. The tool's schema lists the names as an enum built when the tool is registered; it is a hint only, and the name is checked against §14.3's load when the tool is called (D14). A draft always writes it, `default` included (RFP B.2); a draft without it is refused with the names it can take.
+- `runbook.Draft` gains `ModelSet`; `Bytes` writes `model_set = "…"` after `project`; `CheckDraft` compares it.
+
+### 14.9 Listings, the ledger, checks and telemetry
+
+- `/runbook`, the `/worker` screen's runbook rows and `nagent worker runbooks` show the set's name; `nagent worker runbooks` also shows each use's destination.
+- **The ledger (D3)**: `nagent worker ledger show`, `approve` and `/ledger` show the entry's runbook's set and its destinations as the set on disk has them now, so an entry back in review because its destinations changed is approved with the new ones in sight. An entry back for `model_set_changed` or `model_set_missing` says so in its history.
+- `nagent worker install` checks the set names as the worker will (§14.3's load makes the check the worker's).
+- `run.start` gains `model_set`. The child's `session.start` already carries each use's profile and model (confirmed in the code: `telemetryUses`). `run.end` carries `model_set_missing` and `model_set_changed`, and `ledger.state` the move back to review with that reason.
+
+### 14.10 Documents
+
+- The manual's 15.14 (the `model_set` key, `default`, where data goes in the fingerprint, the upgrade; after changing the configuration, check with `nagent worker runbooks`; a removed or renamed set makes the set invalid, a reload keeps the earlier set and a restarted worker starts nothing — D11), 15.15 (item 4b, the drafting, the ledger), 15.13 (`[models.*]` beside `[worker]`; the child's environment), the configuration reference (`[models.<set>.<use>]`; the environment variables apply to `[model.*]` only; Cloud Logging follows `[model.*]`), the CHANGELOG (the second fingerprint change), README. RFP addendum B's destination (B-Q3) gains `bucket` and the scheme and port (Q14-2, Q14-5).
+
+### 14.11 Test design
+
+- Configuration: a set resolves by §2.2's rules and is complete in itself (a set without `main` is an error); a set that does not resolve, a set breaking `validateUses`, and the name `default` are configuration errors naming `models.<set>.<use>`; the environment variables change `[model.*]` and its profile and never a set, even one naming main's profile; Cloud Logging's project does not follow a set.
+- `LoadAsWorker`: with `NAGENT_MODEL`, `NAGENT_PROJECT` and `GOOGLE_CLOUD_PROJECT` set, it resolves as if they were not, and the process's environment is unchanged, also while another goroutine reads it. The child loads with it (its transcript's uses match the file, not the environment), and the worker's child environment holds no `GOOGLE_CLOUD_*` or `GOOGLE_VERTEX_BASE_URL`.
+- The runbook: an unknown `model_set` makes the set invalid; none and `default` load to `[model.*]`; a runbook written with `model_set` and one naming the same set load alike.
+- The fingerprint changes on: a set's backend switched from a local server to Vertex; a Vertex project, location or main's bucket changed; an OpenAI-compatible scheme, host or port changed; `default`'s (`[model.*]`'s) destination changed; the `model_set` value changed. It does not change on: the model's name, the thinking level, the API key, a profile renamed with the same destination, a base URL's path or userinfo. Approved queued entries go back to review exactly on the former.
+- The child (a real child process, as `TestWorkerChildIsNarrowedToTheRunbook`): it runs on the named set's backends (fake backends recording which one main's and the risk use's calls reach); a set removed after the worker loaded, and one whose destination changed, stop it with `model_set_missing` and `model_set_changed`, calling no backend; `default` runs as today; an unreachable risk backend denies, falling back to nothing.
+- The worker: on those two reasons the attempt is not counted, the entry goes to review with that reason, and the set is reloaded; a timed fire is treated the same; `run.start`'s `model_set` and `run.end`'s reasons.
+- Saving: a configuration changed between the rendering and the answer refuses the save (the fingerprint shown is compared, §12.6's compare-and-set).
+- The rendering: item 4b in both languages, with the bucket and the librarian's note; the local risk notice; the web tool notice judged on resolved tools (`tools = ["web_search"]` too); item 6's targets' sets and all their destinations; the summary; userinfo never shown.
+- The ledger: `show` and `approve` show the set and destinations.
+- `install` and `nagent worker runbooks`: they check and show the set.
+- Drafting: `runbook_options` lists the sets; a draft without `model_set` is refused; a name not in the configuration is refused at call time though the enum held it; the round trip holds `model_set`.
+- On the real machine: a runbook naming a set on the local server runs under the worker under launchd using only the local server (no call to a paid model in the child's transcript or the usage records); switching that set's backend to Vertex without a reload stops the next run with `model_set_changed`, sends the entry back to review without counting an attempt, and the reloaded set shows the new destination.
+
+### 14.12 Decisions asked and made (2026-12-01, decided by the user)
+
+- **Q14-1 The head key's name → `model_set`** (recommended after the pass, D16: it matches the design's other names and reads as one set). Not chosen: `models` (matches `[models.<set>]` but reads as a list), `model` (reads as a model's name).
+- **Q14-2 An OpenAI-compatible destination → scheme, host and port** (as recommended). Not chosen: the host alone (RFP B.2's first wording), under which another port on the same host — another server — would send nothing back. RFP B.2 and B.3 are corrected to match.
+- **Q14-3 A set that does not resolve → a configuration error** (as recommended). Not chosen: an error only for the runbooks naming it.
+- **Q14-4 A child whose set changed or is gone since the worker loaded it → it does not run; the attempt is not counted, the entry goes back to review, the set is reloaded** (as recommended, with D1). Not chosen: a failed attempt (the same failure repeats up to the cap and the approved work is lost without review); running on the configuration as it is now and recording the change (the approval would not bind to where the data goes).
+- **Q14-5 Main's `bucket` → a destination, in the fingerprint and the rendering** (as recommended, D6; a fault at the RFP's level, corrected there). Not chosen: leaving it out and not expanding attachments in a child.
+- **Q14-5b Cloud Logging's project → decided once from `[model.*]`, never by a set** (as recommended, D4).
