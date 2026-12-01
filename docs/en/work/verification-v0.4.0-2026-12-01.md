@@ -33,6 +33,23 @@ The development build ran as the launchd worker, and the TUI was driven inside t
 - Cleaned up: the worker was installed again from Homebrew, and the runbook set and the check's project were removed by full path, one by one. The ledger entry and the run's and sessions' records stay in the state directory and go after their set days.
 - The user's point: a worker's child runs only on the default configuration's (`config.toml`) model, so a conversation on the local model still leads to unattended runs on a paid one. The specification needs another look (left as an item outside step 2b).
 
+## Pass 2 (the fixes' diff, 636c645 to 305c728; one verifier; no high)
+
+Most fixes closed their findings; the verifier itself saw the tests fail with nine of the fixes removed.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| 1 | medium (measured; a regression) | Pass 1's fix answered "already enabled" for a runbook whose head says `enabled = false # paused` or uses tabs, so it could not be enabled again | Fixed: "already" is what loading says, and a head the edit cannot change is refused as unsafe (35242dd) |
+| 2 | low to medium | A worker locked out of its set at start, with no set to keep, ran nothing until a reload was asked for | Fixed: in that case alone it tries again every 30 seconds (5969f03) |
+| 3 | low | A plan took a set it could not read for the lock as no set, and rendered short | Fixed: no plan is made from a set not read for a reason other than absence or faults (35242dd) |
+| 4 | low (measured) | Below 22 columns the rendering was not folded | Fixed: folded down to 6 cells (d1758d9) |
+| 5 | low (inferred) | A set on a volume without flock no longer loaded | Fixed: a reader reads unlocked there, as before (8fa73b0) |
+| 6 | low | Restore read the version once for its mark and once for the plan | Fixed: the mark comes from the bytes the plan read (8fa73b0). The race between two reads cannot be reproduced in a test, so no removal checks it |
+| 7 | low (documents) | The design said only a server's description is clipped | Fixed |
+| 8 | low (inferred) | A terminal drawing ambiguous characters wide could still wrap a line | Fixed: each grapheme is counted the wider way (d1758d9) |
+
+Of the two tests called weak, the fold test now checks the body arrives whole and measures apart from the code under test (measuring with the same function had let a removal of the ambiguous-width count through).
+
 ## Removal checks
 
 Over 120 removals were tried across step 2b's implementation and its fixes, and every one was caught. Those not caught at first had their tests strengthened: the fingerprint's MCP part, the intake for a disabled runbook, the tools and lane handed to the spec, the draft's round trip, the doubled cap check (made one), pruning `.history`, comparing `set.toml`, the feeds section, quoting arguments, the `/worker` rows. A removal that did not change the behaviour (the continuation mark: both branches used the same value) was remade in a form that means something. A removal made to wait an hour timed the whole check out; the removal left in the file was put back by hand, and it was checked again with a short wait (the mutation tool now bounds each test run).
