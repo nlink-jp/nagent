@@ -107,17 +107,15 @@ func Scan(dir, projectDir string) (Report, error) {
 	rep.Partial = more
 	sessions := 0
 	for _, m := range metas {
-		if m.Header.Origin != "" {
-			// A one-shot run or a worker's child had nobody to ask; its
-			// decisions are not the operator's (design §13.5).
-			continue
-		}
-		sessions++
-		if err := rep.scanOne(m.Path); err != nil {
+		attended, err := rep.scanOne(m.Path, m.Header.Origin == "")
+		if err != nil {
 			// One unreadable transcript is a gap in the evidence, not a
 			// failure of the command: count it, keep going.
 			rep.Unreadable++
 			continue
+		}
+		if attended {
+			sessions++
 		}
 		rep.Scanned++
 	}
@@ -125,10 +123,32 @@ func Scan(dir, projectDir string) (Report, error) {
 	return rep, nil
 }
 
-func (r *Report) scanOne(path string) error {
+// scanOne reads one transcript's decisions, those of its attended
+// stretches only (design §13.5): a transcript begins attended when its
+// header has no origin, and each resumed record switches to the
+// resuming run's origin — `nagent -c -p` appends an unattended stretch
+// to an interactive transcript, `--resume` of a -p run an attended one
+// to a one-shot transcript (pre-release review of v0.3.3, A-F7). A
+// resumed record written before v0.3.3 names no origin and counts as
+// attended, as every transcript of that time does. It reports whether
+// the transcript had an attended stretch.
+func (r *Report) scanOne(path string, attendedAtStart bool) (bool, error) {
 	approved := map[string]bool{}
 	denied := map[string]bool{}
-	return session.Scan(path, func(kind string, ts time.Time, data json.RawMessage) error {
+	attended, any := attendedAtStart, attendedAtStart
+	err := session.Scan(path, func(kind string, ts time.Time, data json.RawMessage) error {
+		if kind == session.KindResumed {
+			var rec struct {
+				Origin string `json:"origin"`
+			}
+			_ = json.Unmarshal(data, &rec)
+			attended = rec.Origin == "" || rec.Origin == "interactive"
+			any = any || attended
+			return nil
+		}
+		if !attended {
+			return nil
+		}
 		switch kind {
 		case "gate_decision":
 			var rec gateRecord
@@ -179,6 +199,7 @@ func (r *Report) scanOne(path string) error {
 		}
 		return nil
 	})
+	return any, err
 }
 
 func (r *Report) stats(key, tool string) *KeyStats {

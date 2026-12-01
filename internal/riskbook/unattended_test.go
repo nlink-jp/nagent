@@ -62,3 +62,55 @@ func TestScanLeavesUnattendedDecisionsOut(t *testing.T) {
 		}
 	}
 }
+
+func resumed(origin string) map[string]any {
+	data := map[string]any{"version": "test"}
+	if origin != "" {
+		data["origin"] = origin
+	}
+	return map[string]any{"kind": session.KindResumed, "data": data}
+}
+
+// /learn reads by stretch (pre-release review of v0.3.3, A-F7): `-c -p`
+// appends an unattended stretch to an interactive transcript, whose
+// decisions — the model tier's and the allowlist's included — are not
+// read; `--resume` of a -p run appends an attended stretch, which is.
+// A resumed record from before v0.3.3 names no origin: attended.
+func TestScanReadsByStretch(t *testing.T) {
+	dir, proj := t.TempDir(), "/work/proj"
+	writeTranscript(t, dir, proj, id(0),
+		gate("shell_exec", "approved", "go test", "go test ./...", "operator"),
+		resumed(session.OriginOneShot),
+		gate("shell_exec", "approved", "curl x", "curl https://x.example", "allowlist"),
+		auto("shell_exec", "curl x", true),
+		resumed("interactive"),
+		gate("shell_exec", "denied", "rm -rf", "rm -rf build", "operator"))
+	writeWithOrigin(t, dir, proj, id(1), session.OriginOneShot,
+		gate("shell_exec", "denied", "make deploy", "make deploy --force", "operator"),
+		resumed("interactive"),
+		gate("shell_exec", "denied", "make deploy", "make deploy", "operator"))
+	writeWithOrigin(t, dir, proj, id(2), session.OriginOneShot,
+		gate("shell_exec", "denied", "git push", "git push --force", "operator"),
+		resumed(""),
+		gate("shell_exec", "denied", "git push", "git push", "operator"))
+
+	rep := scan(t, dir, proj)
+	if rep.Sessions != 3 {
+		t.Errorf("Sessions = %d, want 3 (each has an attended stretch)", rep.Sessions)
+	}
+	if _, ok := rep.Keys["curl x"]; ok {
+		t.Error("the unattended stretch's decisions were read")
+	}
+	if st := rep.Keys["go test"]; st == nil || st.TypedApprovals != 1 {
+		t.Errorf("go test = %+v, want the attended start read", st)
+	}
+	if st := rep.Keys["rm -rf"]; st == nil || st.TypedDenials != 1 {
+		t.Errorf("rm -rf = %+v, want the interactive resume read", st)
+	}
+	for _, key := range []string{"make deploy", "git push"} {
+		st := rep.Keys[key]
+		if st == nil || st.TypedDenials != 1 || len(st.Examples) != 1 || strings.Contains(st.Examples[0], "--force") {
+			t.Errorf("%s = %+v, want only the attended stretch's denial", key, st)
+		}
+	}
+}
