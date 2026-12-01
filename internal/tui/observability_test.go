@@ -295,3 +295,32 @@ func TestThoughtTailIsBounded(t *testing.T) {
 		t.Errorf("tail is %d bytes (cap %d), valid=%v", len(m.thoughtTail), thoughtTailKept, utf8.ValidString(m.thoughtTail))
 	}
 }
+
+// A strict question — saving a runbook — is not answered by a digit: one
+// typed into the input box as it appears must not be "save". Only the
+// arrows and Enter answer it, and its hint offers no digits (pre-release
+// pass 1, #3).
+func TestStrictAskTakesNoDigit(t *testing.T) {
+	m, _ := runningModel(t)
+	resp := make(chan int, 1)
+	next, _ := m.Update(AskRequest{Question: "save?", Options: []string{"Do not save", "Save"}, Resp: resp, Strict: true})
+	m = next.(Model)
+	if strings.Contains(m.View(), "1-9") {
+		t.Error("the strict question's hint offers digits")
+	}
+	m.askAt = time.Time{}
+	m = press(m, runeMsg("2"))
+	select {
+	case got := <-resp:
+		t.Fatalf("a digit answered a strict question: %d", got)
+	default:
+	}
+	if m.phase != phaseAsk {
+		t.Fatal("the question closed on a digit")
+	}
+	m = press(m, tea.KeyMsg{Type: tea.KeyRight})
+	m = press(m, tea.KeyMsg{Type: tea.KeyEnter})
+	if got := <-resp; got != 1 {
+		t.Fatalf("arrow + Enter = %d", got)
+	}
+}

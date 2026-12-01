@@ -2688,7 +2688,7 @@ func (m Model) updateAsk(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEsc, tea.KeyCtrlC:
 		answer = -1
 	default:
-		if r := msg.String(); len(r) == 1 && r[0] >= '1' && r[0] <= '9' {
+		if r := msg.String(); !req.Strict && len(r) == 1 && r[0] >= '1' && r[0] <= '9' {
 			if i := int(r[0] - '1'); i < n {
 				answer = i
 			}
@@ -2795,7 +2795,11 @@ func (m Model) askView() string {
 	if hiddenOpts > 0 {
 		b.WriteString("\n" + m.st.warn.Render(fmt.Sprintf(m.msgs.AskHiddenFmt, hiddenOpts)))
 	}
-	b.WriteString("\n" + m.st.hint.Render(m.msgs.AskHint))
+	hint := m.msgs.AskHint
+	if m.ask != nil && m.ask.Strict {
+		hint = m.msgs.AskHintStrict
+	}
+	b.WriteString("\n" + m.st.hint.Render(hint))
 	return m.liveView() + "\n" + m.st.box.Render(b.String()) + "\n" + m.footer() + "\n"
 }
 

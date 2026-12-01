@@ -280,3 +280,31 @@ func TestSurfaceFoldsTheModelsTextToOneLine(t *testing.T) {
 		t.Errorf("want the call, its purpose and the notice (4 newlines), got %d:\n%q", n, w.String())
 	}
 }
+
+// askStrict sends a strict question; ask does not (pre-release pass 1, #3).
+func TestSurfaceAskStrict(t *testing.T) {
+	rec := recorder{got: make(chan tea.Msg, 4)}
+	p := tea.NewProgram(rec, tea.WithInput(nil), tea.WithOutput(io.Discard), tea.WithoutRenderer())
+	done := make(chan struct{})
+	go func() { _, _ = p.Run(); close(done) }()
+	defer func() { p.Quit(); <-done }()
+	s := &surface{w: io.Discard, msgs: uitext.For(uitext.EN)}
+	s.setProgram(p)
+	for _, strict := range []bool{true, false} {
+		ask := s.ask
+		if strict {
+			ask = s.askStrict
+		}
+		if _, err := ask(context.Background(), "q", []string{"a", "b"}); err != nil {
+			t.Fatal(err)
+		}
+		for m := range rec.got {
+			if r, ok := m.(tui.AskRequest); ok {
+				if r.Strict != strict {
+					t.Fatalf("strict %v sent %v", strict, r.Strict)
+				}
+				break
+			}
+		}
+	}
+}

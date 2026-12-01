@@ -209,3 +209,14 @@ func TestRunbookSlashNamesTheWorkersSet(t *testing.T) {
 	}
 	_ = runbook.SetFile
 }
+
+// The desk asks through the strict question (pre-release pass 1, #3).
+func TestTheDeskAsksStrictly(t *testing.T) {
+	src, err := os.ReadFile("startup.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "wireRunbookDesk(sess, rs.cfgPath, sess.surf.askStrict)") {
+		t.Fatal("the runbook desk does not ask through askStrict")
+	}
+}

@@ -321,6 +321,17 @@ func (s *surface) contextWindow(tokens int, assumed bool) {
 // typed-ahead input in one buffer while the other blocks (AGENTS.md
 // gotcha; review round 3).
 func (s *surface) ask(ctx context.Context, question string, options []string) (int, error) {
+	return s.askWith(ctx, question, options, false)
+}
+
+// askStrict is ask for a question whose "yes" writes: in the TUI only
+// the arrows and Enter answer it (tui.AskRequest.Strict); the plain REPL
+// already takes a typed number and Enter.
+func (s *surface) askStrict(ctx context.Context, question string, options []string) (int, error) {
+	return s.askWith(ctx, question, options, true)
+}
+
+func (s *surface) askWith(ctx context.Context, question string, options []string, strict bool) (int, error) {
 	if s.ended.Load() {
 		return 0, errAskDeclined
 	}
@@ -329,7 +340,7 @@ func (s *surface) ask(ctx context.Context, question string, options []string) (i
 	}
 	if p := s.prog.Load(); p != nil {
 		resp := make(chan int, 1)
-		p.Send(tui.AskRequest{Question: question, Options: options, Resp: resp})
+		p.Send(tui.AskRequest{Question: question, Options: options, Resp: resp, Strict: strict})
 		idx := <-resp
 		if idx < 0 {
 			return 0, errAskDeclined

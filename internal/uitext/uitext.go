@@ -163,6 +163,8 @@ type Messages struct {
 	// AskTitleFmt / AskHint: the ask_user dialog (gem-agent ADR-0036).
 	AskTitleFmt string // %s = the model's question
 	AskHint     string
+	// AskHintStrict: a question whose "yes" writes, answered by the arrows and Enter only.
+	AskHintStrict string
 	// AskHiddenFmt discloses %d wrapped question lines the box could
 	// not show (review round 3 — never answer what you have not read).
 	AskHiddenFmt string
@@ -660,6 +662,7 @@ var en = Messages{
 	InterruptStuckWarn:      "⚠ tool ignores cancel — one more Ctrl+C quits nagent (the session is saved)",
 	AskTitleFmt:             "question: %s",
 	AskHint:                 "←→/Tab select · 1-9 pick directly · Enter confirm · Esc declines",
+	AskHintStrict:           "←→/Tab select · Enter confirm · Esc declines",
 	AskHiddenFmt:            "⚠ +%d lines hidden — enlarge the terminal, or Esc to decline (the model can re-ask briefly)",
 	RoundLimitAskFmt:        "round limit reached: %d rounds used (hard cap %d) — %s. Continue?",
 	RoundLoopAskFmt:         "possible loop: the same call keeps repeating (%s) — %s. Continue?",
@@ -1027,6 +1030,7 @@ var ja = Messages{
 	InterruptStuckWarn:      "⚠ ツールがキャンセルに応答しません — もう一度 Ctrl+C で nagent を終了します（セッションは保存済み）",
 	AskTitleFmt:             "質問: %s",
 	AskHint:                 "←→/Tab 選択 · 1-9 で即決定 · Enter 決定 · Esc 回答しない",
+	AskHintStrict:           "←→/Tab で選択・Enter で確定・Esc で断る",
 	AskHiddenFmt:            "⚠ +%d 行が非表示 — 端末を広げるか、Esc で辞退（モデルは短く聞き直せます）",
 	RoundLimitAskFmt:        "ラウンド上限に到達: %d ラウンド消費（絶対上限 %d）— %s。続行しますか？",
 	RoundLoopAskFmt:         "ループの疑い: 同一コールが反復しています（%s）— %s。続行しますか？",

@@ -21,6 +21,11 @@ type AskRequest struct {
 	Question string
 	Options  []string
 	Resp     chan int
+	// Strict takes an answer only from the arrows and Enter: no digit
+	// answers it. For a question whose "yes" writes (saving a runbook,
+	// design §12.4, G2), a digit typed into the input box when the
+	// question appears must not be the answer (pre-release pass 1, #3).
+	Strict bool
 }
 
 // StreamUpdate is turn observability from the backend (gem-agent ADR-0033):
