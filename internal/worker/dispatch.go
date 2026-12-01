@@ -98,6 +98,9 @@ const (
 	// gone or changed since the set was loaded (design §14.6).
 	ReasonModelSetMissing = ledger.ReasonModelSetMissing
 	ReasonModelSetChanged = ledger.ReasonModelSetChanged
+	// ReasonModelSetHeld is a fire missed because its runbook is held
+	// after its model set moved and the set did not reload.
+	ReasonModelSetHeld = "model_set_held"
 )
 
 // Bounds of the dispatcher (design §11.5, §11.9).
@@ -139,6 +142,8 @@ type childRecord struct {
 }
 
 type active struct {
+	// day is the local day it started, whose run count it took.
+	day     string
 	info    RunInfo
 	spec    Spec
 	runDir  string
@@ -176,6 +181,12 @@ type RunbookDispatcher struct {
 	// reloadNow: a child found its model set changed or gone; the set is
 	// read again before anything else starts (design §14.6, D1).
 	reloadNow bool
+	// bounced holds a runbook whose child found its model set changed or
+	// gone: while the set in use stays — its reload failed — the runbook
+	// is held, as a disabled one is, rather than started to stop again at
+	// every fire (first pre-release pass of addendum B, L1). A reload that
+	// succeeds clears it.
+	bounced   map[string]bool
 	cur       *active
 	waiting   []Fire
 	ledgerNow bool // whose turn the slot is: ledger after a fire
@@ -235,6 +246,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
+	d.bounced = nil
 	d.settleMissing()
 	d.ingestLeft()
 	return schedulesOf(set), nil
@@ -384,6 +396,12 @@ func (d *RunbookDispatcher) Fire(f Fire) {
 	}
 	rb, ok := d.set.Find(f.Schedule)
 	if !ok || rb.Disabled {
+		return
+	}
+	if d.setHeld(rb.Name) {
+		if d.Events != nil {
+			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: ReasonModelSetHeld})
+		}
 		return
 	}
 	if rb.Head.Kind == runbook.KindDiscovery {
@@ -625,6 +643,9 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	if d.set == nil {
 		return append(notes, "the runbook set is not in use, so nothing starts: "+d.setErr)
 	}
+	for _, name := range sortedNames(d.bounced) {
+		notes = append(notes, "the runbook "+name+" is held: its model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or the runbook, then `nagent worker reload`")
+	}
 	if paused {
 		d.dropWaiting()
 		d.idleOn = false
@@ -675,7 +696,13 @@ func (d *RunbookDispatcher) held(e ledger.Entry) bool {
 		return false
 	}
 	rb, ok := d.set.Find(e.Runbook)
-	return ok && rb.Disabled
+	return ok && (rb.Disabled || d.setHeld(rb.Name))
+}
+
+// setHeld reports whether a runbook is held because its child found its
+// model set changed or gone and the set has not reloaded since.
+func (d *RunbookDispatcher) setHeld(name string) bool {
+	return d.bounced[name]
 }
 
 func (d *RunbookDispatcher) dropWaiting() {
@@ -714,7 +741,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		d.ledgerNow = true
 		d.idleOn = false
 		rb, ok := d.set.Find(f.Schedule)
-		if !ok || rb.Disabled {
+		if !ok || rb.Disabled || d.setHeld(rb.Name) {
 			return false
 		}
 		late := now.Sub(f.Scheduled)
@@ -782,7 +809,7 @@ func (d *RunbookDispatcher) idle(now time.Time, awake time.Duration) bool {
 		return false
 	}
 	for _, rb := range d.set.Runbooks {
-		if rb.Head.Kind != runbook.KindIdle || rb.Disabled || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
+		if rb.Head.Kind != runbook.KindIdle || rb.Disabled || d.setHeld(rb.Name) || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
 			continue
 		}
 		d.idleDone[rb.Name] = true
@@ -824,7 +851,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 		d.recordPending(info)
 		var proc ChildProc
 		if proc, err = d.Launch(spec, runDir, stdin); err == nil {
-			d.cur = &active{info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
+			d.cur = &active{day: d.now().Local().Format("2006-01-02"), info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
 				feeds: rb.Head.Feeds, maxTask: rb.MaxTasks}
 			d.recordChildren()
 			if d.Events != nil {
@@ -932,6 +959,15 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		// Not an attempt: the work did not start. The entry is reviewed
 		// again, against the set as it is now (design §14.6, D1).
 		d.reloadNow = true
+		if d.bounced == nil {
+			d.bounced = map[string]bool{}
+		}
+		d.bounced[a.info.Runbook] = true
+		// Nor a run of the day's: a set left broken must not use up the
+		// day's runs (L1).
+		if day, n := d.runsToday(d.now()); day == a.day && n > 0 {
+			_ = writeAtomic(filepath.Join(d.Dir, runsTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n-1), 0o600)
+		}
 		if a.info.EntryID != "" {
 			before := d.index[a.info.EntryID]
 			if ne, err := d.Ledger.BackToReview(a.info.EntryID, reason); err == nil {
@@ -1096,4 +1132,13 @@ func (d *RunbookDispatcher) Summary() string {
 		}
 	}
 	return strings.Join(parts, ", ")
+}
+
+func sortedNames(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

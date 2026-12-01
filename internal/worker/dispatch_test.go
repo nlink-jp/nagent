@@ -1522,3 +1522,54 @@ func TestExecLauncherEnv(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 }
+
+// A run that bounced does not use up the day's runs, and while the set
+// does not reload its runbook is held rather than started to bounce at
+// every fire; a reload that succeeds lets it run (first pre-release pass
+// of addendum B, L1).
+func TestABouncedRunbookIsHeldUntilTheSetReloads(t *testing.T) {
+	rb := rbTask("label", "x")
+	h, f := newFakeHarness(t, 50, rb)
+	h.set.Fingerprint = "set-1"
+	h.d.Reload()
+	first := h.queue("label", "")
+	h.step(false, false)
+	if _, n := h.d.runsToday(h.now); n != 1 {
+		t.Fatalf("runs %d", n)
+	}
+	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{PID: 1, Stopped: ReasonModelSetMissing})
+	f.end(t, h, "")
+	if _, n := h.d.runsToday(h.now); n != 0 {
+		t.Fatalf("the bounced run was counted: %d", n)
+	}
+	// The reload fails: the set in use stays, and so does the hold.
+	h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("set invalid") }
+	if !h.d.RetryLoad(h.now) {
+		t.Fatal("no reload asked for")
+	}
+	h.d.Reload()
+	second := h.queue("label", "")
+	notes := h.d.Step(h.now, h.awake, false, false)
+	if len(f.started) != 1 || !strings.Contains(strings.Join(notes, "\n"), "the runbook label is held") {
+		t.Fatalf("started %d, notes %q", len(f.started), notes)
+	}
+	if h.d.couldStart() {
+		t.Fatal("a held runbook's entry counts as work to start")
+	}
+	h.d.Fire(Fire{Schedule: "label", Kind: KindTime, Scheduled: h.now})
+	if !h.ev.has("missed label " + ReasonModelSetHeld) {
+		t.Fatalf("%v", h.ev.lines)
+	}
+	if got := h.entry(first.ID); got.State != ledger.Review {
+		t.Fatalf("%+v", got)
+	}
+	// A reload that succeeds ends the hold.
+	h.set = testSet(h.dir, 50, rb)
+	h.set.Fingerprint = "set-2"
+	h.d.Load = func() (*runbook.Set, error) { return h.set, nil }
+	h.d.Reload()
+	h.step(false, false)
+	if len(f.started) != 2 || f.started[1].EntryID != second.ID {
+		t.Fatalf("%+v", f.started)
+	}
+}
