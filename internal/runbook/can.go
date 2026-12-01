@@ -131,8 +131,39 @@ func field(h hash.Hash, b []byte) {
 // each of its uses sends data (design §14.5), and the definition of
 // every MCP server it names in the project it runs in.
 func (c *checker) fingerprint(rb Runbook) string {
+	defs := c.mcpDefs(rb)
+	return fingerprintWith(rb, defs)
+}
+
+// mcpDefs is, for each MCP server rb names, the bytes of its definitions
+// the fingerprint takes (nil without Env.MCPDefinition).
+func (c *checker) mcpDefs(rb Runbook) map[string][]byte {
+	out := map[string][]byte{}
+	for _, srv := range MCPServers(rb.Tools) {
+		var def []byte
+		if c.env.MCPDefinition != nil {
+			def = c.env.MCPDefinition(rb.Project, srv)
+		}
+		out[srv] = def
+	}
+	return out
+}
+
+// FingerprintVersion names the fingerprint's form (design §12.2a,
+// §14.5): a confirmation records it, so a change of form is told apart
+// from a change of the runbook (§14.13.5).
+const FingerprintVersion = "2"
+
+// DefHash is the sha256 of an MCP server's definition bytes as the
+// fingerprint takes them: what a child compares (design §14.13.3).
+func DefHash(def []byte) string {
+	sum := sha256.Sum256(def)
+	return hex.EncodeToString(sum[:])
+}
+
+func fingerprintWith(rb Runbook, defs map[string][]byte) string {
 	h := sha256.New()
-	field(h, []byte("nagent runbook fingerprint 2"))
+	field(h, []byte("nagent runbook fingerprint "+FingerprintVersion))
 	field(h, rb.Raw)
 	field(h, []byte(strings.Join(rb.Tools, "\n")))
 	field(h, []byte(rb.ShellLane))
@@ -143,11 +174,7 @@ func (c *checker) fingerprint(rb Runbook) string {
 	}
 	for _, srv := range MCPServers(rb.Tools) {
 		field(h, []byte(srv))
-		var def []byte
-		if c.env.MCPDefinition != nil {
-			def = c.env.MCPDefinition(rb.Project, srv)
-		}
-		field(h, def)
+		field(h, defs[srv])
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
@@ -156,11 +183,14 @@ func (c *checker) fingerprint(rb Runbook) string {
 // runbook's name and fingerprint, in name order.
 func setFingerprint(set *Set, setRaw []byte) string {
 	h := sha256.New()
-	field(h, []byte("nagent runbook set fingerprint 1"))
+	field(h, []byte("nagent runbook set fingerprint 2"))
 	field(h, setRaw)
 	for _, r := range set.Runbooks {
 		field(h, []byte(r.Name))
 		field(h, []byte(r.Hash))
+		// The confirmations, normalized: the names in the set with the
+		// fingerprint each was confirmed at (design §14.13.4, V9).
+		field(h, []byte(set.Confirmed[r.Name].Fingerprint))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

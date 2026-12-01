@@ -1,0 +1,206 @@
+package runbook
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func (f *fixture) confirmNow(name string) *Set {
+	f.t.Helper()
+	set, err := Load(f.set, f.canEnv())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	rb, _ := set.Find(name)
+	out, err := Apply(f.set, f.canEnv(), Write{Want: map[string]string{name: rb.Hash}, Confirm: []string{name}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return out
+}
+
+func (f *fixture) mustLoad() *Set {
+	f.t.Helper()
+	set, err := Load(f.set, f.canEnv())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return set
+}
+
+// .confirmed records what the operator confirmed; the set's fingerprint
+// follows it, and Apply returns the fingerprint a fresh load gives
+// (design §14.13.4, V9).
+func TestConfirmations(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	f.write("tidy.md", idle())
+	before := f.mustLoad()
+	if len(before.Confirmed) != 0 || len(before.Unconfirmed()) != 2 {
+		t.Fatalf("%+v", before.Confirmed)
+	}
+	got := f.confirmNow("label")
+	fresh := f.mustLoad()
+	rb, _ := fresh.Find("label")
+	if !fresh.IsConfirmed(rb) || got.Fingerprint != fresh.Fingerprint || fresh.Fingerprint == before.Fingerprint {
+		t.Fatalf("returned %s, fresh %s, before %s", got.Fingerprint, fresh.Fingerprint, before.Fingerprint)
+	}
+	c := fresh.Confirmed["label"]
+	if c.Fingerprint != rb.Hash || c.Elements.File != RawHash(rb.Raw) || c.Elements.FingerprintVersion != FingerprintVersion || c.ConfirmedAt.IsZero() {
+		t.Fatalf("%+v", c)
+	}
+	if u := fresh.Unconfirmed(); len(u) != 1 || u[0].Name != "tidy" {
+		t.Fatalf("%+v", u)
+	}
+	if st, _ := os.Lstat(filepath.Join(f.set, ConfirmedFile)); st == nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("%v", st)
+	}
+
+	// A write that does not confirm leaves the record; a change to the
+	// file makes the runbook unconfirmed again.
+	next := f.text(strings.Replace(taskWith(`can = ["read_project"]`), "Do the work.", "Do the work well.", 1))
+	out, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": next}}, Prev: map[string]string{"label": RawHash(rb.Raw)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nrb, _ := out.Find("label"); out.IsConfirmed(nrb) || out.Confirmed["label"].Fingerprint != rb.Hash || out.Fingerprint != f.mustLoad().Fingerprint {
+		t.Fatal("a write without Confirm changed the record, or the fingerprints differ")
+	}
+	// What changed: the body.
+	nrb, _ := out.Find("label")
+	if ch := Changes(out.Confirmed["label"].Elements, nrb.Elements); len(ch) != 1 || ch[0].What != "body" {
+		t.Fatalf("%+v", ch)
+	}
+	// Removing drops the name.
+	out, err = Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": nil}}, Prev: map[string]string{"label": RawHash(next)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := out.Confirmed["label"]; ok || out.Fingerprint != f.mustLoad().Fingerprint {
+		t.Fatalf("%+v", out.Confirmed)
+	}
+	if _, ok := f.mustLoad().Confirmed["label"]; ok {
+		t.Fatal("the removed runbook's confirmation stayed on disk")
+	}
+	// A budget change keeps the fingerprint a fresh load gives.
+	f.confirmNow("tidy")
+	out, err = Apply(f.set, f.canEnv(), Write{Overlay: Overlay{SetTOML: SetTOML(2000, 9)}, PrevSet: RawHash([]byte(setTOML))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fr := f.mustLoad(); out.Fingerprint != fr.Fingerprint || len(fr.Confirmed) != 1 {
+		t.Fatalf("%s %s %+v", out.Fingerprint, fr.Fingerprint, fr.Confirmed)
+	}
+}
+
+// Confirm needs the shown fingerprint, and refuses one that went stale.
+func TestConfirmRefusesAStaleRender(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	if _, err := Apply(f.set, f.canEnv(), Write{Confirm: []string{"label"}}); err == nil {
+		t.Fatal("confirmed without a shown fingerprint")
+	}
+	if _, err := Apply(f.set, f.canEnv(), Write{Want: map[string]string{"label": "stale"}, Confirm: []string{"label"}}); err == nil {
+		t.Fatal("confirmed a stale render")
+	}
+	if _, err := os.Lstat(filepath.Join(f.set, ConfirmedFile)); err == nil {
+		t.Fatal("a refused confirm wrote")
+	}
+}
+
+// A file that does not decode counts as nothing and is rewritten; a link,
+// another link to it, or a loose mode make the set invalid (V8).
+func TestConfirmedFileFaults(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	p := filepath.Join(f.set, ConfirmedFile)
+	for _, bad := range []string{"not json", `{"version": 9, "runbooks": {}}`, `{"version": 1, "runbooks": {}}` + strings.Repeat(" ", MaxConfirmedBytes)} {
+		if err := os.WriteFile(p, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := f.mustLoad()
+		if len(set.Confirmed) != 0 || set.ConfirmedNote == "" {
+			t.Fatalf("%q: %+v %q", bad[:min(len(bad), 20)], set.Confirmed, set.ConfirmedNote)
+		}
+	}
+	// Any write rewrites it, a budget change too.
+	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{SetTOML: SetTOML(1000, 6)}, PrevSet: RawHash([]byte(setTOML))}); err != nil {
+		t.Fatal(err)
+	}
+	if set := f.mustLoad(); set.ConfirmedNote != "" {
+		t.Fatalf("not rewritten: %q", set.ConfirmedNote)
+	}
+	f.confirmNow("label")
+	if set := f.mustLoad(); set.ConfirmedNote != "" || len(set.Confirmed) != 1 {
+		t.Fatalf("not recorded: %q", set.ConfirmedNote)
+	}
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.mustLoad()
+	for _, tc := range []struct {
+		name  string
+		setup func()
+		undo  func()
+		want  string
+	}{
+		{"loose", func() { _ = os.Chmod(p, 0o664) }, func() { _ = os.Chmod(p, 0o600) }, "writable by group"},
+		{"hard link", func() { _ = os.Link(p, filepath.Join(f.root, "other")) }, func() { _ = os.Remove(filepath.Join(f.root, "other")) }, "more than one link"},
+		{"symlink", func() {
+			_ = os.Rename(p, filepath.Join(f.root, "real"))
+			_ = os.Symlink(filepath.Join(f.root, "real"), p)
+		}, func() { _ = os.Remove(p); _ = os.Rename(filepath.Join(f.root, "real"), p) }, "symbolic link"},
+	} {
+		tc.setup()
+		if _, err := Load(f.set, f.canEnv()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{SetTOML: SetTOML(1, 1)}, PrevSet: RawHash([]byte(setTOML))}); err == nil {
+			t.Errorf("%s: Apply wrote over it", tc.name)
+		}
+		tc.undo()
+	}
+}
+
+// Two confirmations at once are both kept: the record is read and
+// written under the lock.
+func TestConfirmationsAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	f.write("tidy.md", idle())
+	set := f.mustLoad()
+	var wg sync.WaitGroup
+	for _, n := range []string{"label", "tidy"} {
+		rb, _ := set.Find(n)
+		wg.Add(1)
+		go func(n, h string) {
+			defer wg.Done()
+			if _, err := Apply(f.set, f.canEnv(), Write{Want: map[string]string{n: h}, Confirm: []string{n}, Now: time.Now()}); err != nil {
+				t.Error(err)
+			}
+		}(n, rb.Hash)
+	}
+	wg.Wait()
+	if got := f.mustLoad(); len(got.Unconfirmed()) != 0 {
+		t.Fatalf("%+v", got.Confirmed)
+	}
+}
+
+func TestChanges(t *testing.T) {
+	was := Elements{FingerprintVersion: "1", ModelSet: "default", Dests: map[string]string{"main": "a"}, MCP: map[string]string{"gh": "x"}, Body: "b", File: "f"}
+	now := Elements{FingerprintVersion: "2", ModelSet: "local", Dests: map[string]string{"main": "b"}, MCP: map[string]string{"gh": "y", "jira": "z"}, Body: "b", File: "g"}
+	var got []string
+	for _, c := range Changes(was, now) {
+		got = append(got, c.What+":"+c.Key+":"+c.Was+">"+c.Now)
+	}
+	if strings.Join(got, ",") != "fingerprint_version::1>2,model_set::default>local,dest:main:a>b,mcp:gh:x>y,mcp:jira:>z" {
+		t.Fatalf("%v", got)
+	}
+	if ch := Changes(Elements{File: "a", Body: "b"}, Elements{File: "c", Body: "b"}); len(ch) != 1 || ch[0].What != "file" {
+		t.Fatalf("%+v", ch)
+	}
+}

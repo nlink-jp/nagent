@@ -61,6 +61,10 @@ type Write struct {
 	// Want is, for each runbook written, the fingerprint shown: power
 	// that changed since (an MCP server redefined) refuses the save.
 	Want map[string]string
+	// Confirm names the runbooks whose shown fingerprint (Want) this
+	// write records as confirmed: chosen by the operation, never by Want
+	// alone (design §14.13.4, V12).
+	Confirm []string
 	// Now names the earlier versions; zero means time.Now.
 	Now time.Time
 }
@@ -125,7 +129,22 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 			return nil, fmt.Errorf("%w: %s is not the version shown", ErrChanged, SetFile)
 		}
 	}
-	set, err := load(dir, env, w.Overlay)
+	// The confirmations as they are, read under the lock (§14.13.4).
+	cc := &checker{env: env}
+	if cc.env.UID == 0 {
+		cc.env.UID = os.Getuid()
+	}
+	confirmed, note := cc.readConfirmed(dir)
+	if len(cc.problems) > 0 {
+		return nil, &Invalid{Dir: dir, Problems: cc.problems}
+	}
+	next := map[string]Confirmation{}
+	for n, c := range confirmed {
+		next[n] = c
+	}
+	ov := w.Overlay
+	ov.Confirmed = next
+	set, err := load(dir, env, ov)
 	if err != nil {
 		return nil, err
 	}
@@ -138,6 +157,26 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	for _, n := range w.Confirm {
+		rb, ok := set.Find(n)
+		if !ok || w.Want[n] == "" || rb.Hash != w.Want[n] {
+			return nil, fmt.Errorf("%w: %s cannot be confirmed as shown", ErrChanged, n)
+		}
+		next[n] = Confirmation{Fingerprint: rb.Hash, ConfirmedAt: now.UTC(), Elements: rb.Elements}
+	}
+	// Names the set no longer has are dropped (§14.13.4).
+	inSet := map[string]bool{}
+	for _, rb := range set.Runbooks {
+		inSet[rb.Name] = true
+	}
+	for n := range next {
+		if !inSet[n] {
+			delete(next, n)
+		}
+	}
+	writeConfirmed := note != "" || len(w.Confirm) > 0 || len(next) != len(confirmed)
+	set.Confirmed, set.ConfirmedNote = next, ""
+	set.Fingerprint = setFingerprint(set, set.setRaw)
 	// set.toml first: a new set whose runbook landed and whose set.toml did
 	// not would not load, and the operator would be told nothing was
 	// written (pre-release pass 1, #8). A runbook without its set.toml is
@@ -163,6 +202,17 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 			}
 		}
 		pruneVersions(root, n)
+	}
+	// Last: a runbook written whose confirmation then fails to write is
+	// held, the safe side.
+	if writeConfirmed {
+		raw, err := encodeConfirmed(next)
+		if err != nil {
+			return nil, err
+		}
+		if err := replace(root, ConfirmedFile, raw); err != nil {
+			return nil, fmt.Errorf("%s: %w", ConfirmedFile, err)
+		}
 	}
 	return set, nil
 }

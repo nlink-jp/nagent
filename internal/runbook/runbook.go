@@ -167,6 +167,11 @@ type Runbook struct {
 	// written, and Dests its uses as loaded (design §14.4).
 	ModelSet string
 	Dests    []UseDest
+	// MCPDefs is, per named MCP server, the hash of the definitions the
+	// fingerprint took: the child compares them (design §14.13.3).
+	MCPDefs map[string]string
+	// Elements is what a confirmation of this version records (§14.13.4).
+	Elements Elements
 	Project  string
 	AddDirs  []string
 	ReadDirs []string
@@ -203,6 +208,33 @@ type Set struct {
 	// Skipped counts the entries that are neither set.toml nor a *.md
 	// runbook: not read, only counted (design §11.2).
 	Skipped int
+	// Confirmed is .confirmed: what the operator last confirmed of each
+	// runbook (design §14.13.4). ConfirmedNote says why it was taken as
+	// empty, when it did not decode.
+	Confirmed     map[string]Confirmation
+	ConfirmedNote string
+	// setRaw is set.toml's bytes, for the fingerprint again after Apply
+	// records confirmations.
+	setRaw []byte
+}
+
+// IsConfirmed reports whether rb's fingerprint is the one last confirmed
+// for it (design §14.13.2).
+func (s *Set) IsConfirmed(rb Runbook) bool {
+	c, ok := s.Confirmed[rb.Name]
+	return ok && c.Fingerprint == rb.Hash
+}
+
+// Unconfirmed are the set's runbooks, not disabled, whose fingerprint is
+// not the confirmed one.
+func (s *Set) Unconfirmed() []Runbook {
+	var out []Runbook
+	for _, rb := range s.Runbooks {
+		if !rb.Disabled && !s.IsConfirmed(rb) {
+			out = append(out, rb)
+		}
+	}
+	return out
 }
 
 // Find returns the runbook with this name.
@@ -313,6 +345,8 @@ func Load(dir string, env Env) (*Set, error) {
 type Overlay struct {
 	Runbooks map[string][]byte
 	SetTOML  []byte
+	// Confirmed, when not nil, stands for .confirmed (design §14.13.4).
+	Confirmed map[string]Confirmation
 }
 
 // LoadWith checks the set in dir as it would be after the change ov: the
@@ -429,9 +463,18 @@ func load(dir string, env Env, ov Overlay) (*Set, error) {
 	// A set with no runbooks is valid: the worker starts nothing, and
 	// the last runbook can be removed (design §12.6, G12).
 	c.crossCheck(set)
+	if ov.Confirmed != nil {
+		set.Confirmed = ov.Confirmed
+	} else if exists {
+		set.Confirmed, set.ConfirmedNote = c.readConfirmed(real)
+	}
+	if set.Confirmed == nil {
+		set.Confirmed = map[string]Confirmation{}
+	}
 	if len(c.problems) > 0 {
 		return nil, &Invalid{Dir: real, Problems: c.problems}
 	}
+	set.setRaw = setRaw
 	set.Fingerprint = setFingerprint(set, setRaw)
 	return set, nil
 }
@@ -617,7 +660,13 @@ func (c *checker) parse(dir, file string, raw []byte) (Runbook, bool) {
 	}
 	c.head(&rb, md)
 	rb.Disabled = rb.Head.Enabled != nil && !*rb.Head.Enabled
-	rb.Hash = c.fingerprint(rb)
+	defs := c.mcpDefs(rb)
+	rb.Hash = fingerprintWith(rb, defs)
+	rb.MCPDefs = map[string]string{}
+	for srv, def := range defs {
+		rb.MCPDefs[srv] = DefHash(def)
+	}
+	rb.Elements = elementsOf(rb)
 	return rb, len(c.problems) == before
 }
 
