@@ -390,6 +390,11 @@ func Reopen(dir, projectDir, id string) (*Logger, error) {
 		return nil, err
 	} else if pst, err := os.Lstat(path); err != nil || !os.SameFile(fst, pst) {
 		_ = f.Close()
+		if err == nil && pst.Mode()&os.ModeSymlink != 0 {
+			// A transcript is nagent's own file; one replaced by a link
+			// is not resumed through it (pass 2, #3).
+			return nil, fmt.Errorf("session %s is a symbolic link (%s); nagent does not resume a transcript through a link", id, path)
+		}
 		return nil, fmt.Errorf("session %s was removed while it was being opened", id)
 	}
 	// Tail repair (gem-agent ADR-0021): a crash's torn last line must cost one
@@ -970,6 +975,12 @@ func removeIfOld(dfd int, name string, keep time.Duration, now time.Time) bool {
 	}
 	var opened unix.Stat_t
 	if unix.Fstat(fd, &opened) != nil || opened.Dev != st.Dev || opened.Ino != st.Ino {
+		return false
+	}
+	// Judged again under the lock: a resume that opened, wrote and closed
+	// it between the first look and the lock made it new again (pass 2,
+	// #2).
+	if now.Sub(time.Unix(opened.Mtim.Sec, opened.Mtim.Nsec)) < keep {
 		return false
 	}
 	return unix.Unlinkat(dfd, name, 0) == nil

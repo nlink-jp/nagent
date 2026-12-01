@@ -353,3 +353,53 @@ func TestPruneWorkerLeavesAFifo(t *testing.T) {
 		t.Errorf("the FIFO is gone: %v", err)
 	}
 }
+
+// A resume that wrote between the sweep's first look and its lock made
+// the transcript new again: it is kept (pass 2, #2).
+func TestPruneWorkerKeepsATranscriptWrittenAfterItWasJudged(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenWorker(dir, "/proj"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(projectSubdir(dir, "/proj"), WorkerSubdir, NewID()+".jsonl")
+	writeOld(t, path, time.Now().Add(-2*WorkerKeep))
+	pruneJudged = func(string) {
+		// What a resume does: append, close; the inode stays the same.
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString("{}\n")
+		_ = f.Close()
+	}
+	defer func() { pruneJudged = nil }()
+	if n, _ := PruneWorker(dir, "/proj", WorkerKeep, time.Now()); n != 0 {
+		t.Errorf("removed %d, want the freshly written transcript kept", n)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the transcript is gone: %v", err)
+	}
+}
+
+// A transcript replaced by a link is refused with a message that says so
+// (pass 2, #3).
+func TestReopenRefusesALinkedTranscriptPlainly(t *testing.T) {
+	dir := t.TempDir()
+	id := record(t, dir, "/proj", "", time.Now())
+	path := filepath.Join(projectSubdir(dir, "/proj"), id+".jsonl")
+	moved := filepath.Join(t.TempDir(), id+".jsonl")
+	if err := os.Rename(path, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, path); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Reopen(dir, "/proj", id)
+	if err == nil {
+		_ = l.Close()
+		t.Fatal("resumed a transcript through a link")
+	}
+	if !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("error %q does not say it is a link", err)
+	}
+}

@@ -1121,9 +1121,13 @@ and are removed after 90 days; an unattended denial is recorded as such and
   A-F1, measured a capped scan leaving old files for good), only `*.jsonl`
   files it can name as session files, never a link; the directory is opened
   without following a link (A-F3), and each file is locked, checked to be
-  the file judged and removed while locked, so one in use or being resumed is
-  never removed (A-F4; `Reopen` checks the file it locked is still the one at
-  the path). 90 days is the ledger's
+  the file judged and judged old again under the lock — a resume that wrote
+  and closed it between the first look and the lock made it new (pass 2, #2)
+  — and removed while locked, so one in use or being resumed is never removed
+  (A-F4; `Reopen` checks the file it locked is still the one at the path, and
+  refuses a transcript replaced by a link, saying so). A resume that meets the
+  sweep's short lock fails "in use", on a transcript about to be removed
+  (pass 2, #4, accepted). 90 days is the ledger's
   retention for finished tasks. gem-usage-lens never deletes the rows it has
   ingested, so usage survives as long as it ingests within 90 days; the
   manual says so.
@@ -1150,7 +1154,12 @@ and are removed after 90 days; an unattended denial is recorded as such and
   stretch to an interactive transcript, and its model-tier and allowlist
   decisions are not read; `--resume` of a one-shot run appends an attended
   stretch, which is. A transcript counts toward the sessions when it has an
-  attended stretch. Worker transcripts are out of `List` anyway.
+  attended stretch, and only those are counted as the sessions `/learn`
+  shows and records (pass 2, #1). Worker transcripts are out of `List`
+  anyway, so a worker run continued interactively with `--resume` is not
+  read either: it stays among the worker's records. Reading every one-shot
+  transcript whole to find its stretches costs a full read where a header
+  sufficed before (pass 2, #5, accepted).
 - Records written before v0.3.3 keep `source: "operator"` and no origin;
   `/learn` keeps counting them. The CHANGELOG says so.
 
