@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/nlink-jp/nagent/internal/mcp"
@@ -34,10 +35,36 @@ func defsIn(path, scope, server string) ([]mcpDef, []mcp.ServerConfig) {
 			continue
 		}
 		sc := servers[n]
-		defs = append(defs, mcpDef{Scope: scope, Command: strings.TrimSpace(sc.Command + " " + strings.Join(sc.Args, " "))})
+		defs = append(defs, mcpDef{Scope: scope, Command: commandText(sc)})
 		raw = append(raw, sc)
 	}
 	return defs, raw
+}
+
+// commandText shows what a definition runs, as written: the command and
+// each argument (quoted when a space or quote would hide where it ends),
+// the names of the environment variables it sets — never their values
+// (design §12.2a) — and a transport the child does not run.
+func commandText(sc mcp.ServerConfig) string {
+	parts := []string{quoteArg(sc.Command)}
+	for _, a := range sc.Args {
+		parts = append(parts, quoteArg(a))
+	}
+	s := strings.Join(parts, " ")
+	if len(sc.Env) > 0 {
+		s += " (env: " + strings.Join(sortedKeys(sc.Env), ", ") + ")"
+	}
+	if sc.Type != "" && sc.Type != "stdio" {
+		s += " (transport " + quoteArg(sc.Type) + ": not run by nagent)"
+	}
+	return s
+}
+
+func quoteArg(a string) string {
+	if a == "" || strings.ContainsAny(a, " \t\"'\\") {
+		return strconv.Quote(a)
+	}
+	return a
 }
 
 func (v sessionMCPView) childDefs(project, server string) []mcpDef {
@@ -47,12 +74,17 @@ func (v sessionMCPView) childDefs(project, server string) []mcpDef {
 }
 
 // chosen is the definition a session in project would run: the
-// project's entry wins a name (cmd/mcp.go).
+// project's entry wins a name (cmd/mcp.go). A project's entry is named
+// with its project: the same text in two projects can be two programs
+// (a relative command, an argument read against the project).
 func (v sessionMCPView) chosen(project string, readsProject bool, server string) string {
 	if readsProject {
 		if _, raw := defsIn(filepath.Join(project, ".mcp.json"), "project", server); len(raw) > 0 {
 			b, _ := json.Marshal(raw[0])
-			return "project " + string(b)
+			if real, err := filepath.EvalSymlinks(project); err == nil {
+				project = real
+			}
+			return "project " + project + " " + string(b)
 		}
 	}
 	if _, raw := defsIn(v.globalPath, "global", server); len(raw) > 0 {

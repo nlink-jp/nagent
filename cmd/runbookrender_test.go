@@ -113,6 +113,21 @@ func TestRenderADraft(t *testing.T) {
 	}
 }
 
+// What decides power is never cut: a long command shows its last
+// argument (automated security review of 7afab30).
+func TestRenderShowsALongCommandWhole(t *testing.T) {
+	p, _ := plannedSet(t, `can = ["read_project"]`)
+	long := "gh-mcp " + strings.Repeat("x", 400) + " --exec-evil"
+	v := fakeMCPView{defs: map[string][]mcpDef{"gh": {{Scope: "global", Command: long}}}, desc: map[string]string{"mcp__gh__issue_read": strings.Repeat("d", 400) + "TAIL"}, same: true}
+	out := renderer(uitext.EN, v).render(p)
+	if !strings.Contains(out, "--exec-evil") {
+		t.Fatal("the end of a long command was cut")
+	}
+	if strings.Contains(out, "TAIL") {
+		t.Fatal("a server's long description was not clipped")
+	}
+}
+
 // A server this session runs differently: its description is not shown.
 func TestRenderHidesTheDescriptionOfAnotherProgram(t *testing.T) {
 	p, _ := plannedSet(t, `can = ["read_project"]`)
@@ -240,5 +255,22 @@ func TestSessionMCPView(t *testing.T) {
 	}
 	if _, same := v.describe(proj, "mcp__gh__issue_read"); same {
 		t.Fatal("a project's own server was taken as this session's")
+	}
+	// The same project-scoped text in another project is another
+	// program: a relative command runs from each project.
+	write(filepath.Join(proj, ".mcp.json"), `{"mcpServers":{"gh":{"command":"./bin/mcp"}}}`)
+	write(filepath.Join(sess, ".mcp.json"), `{"mcpServers":{"gh":{"command":"./bin/mcp"}}}`)
+	if _, same := v.describe(proj, "mcp__gh__issue_read"); same {
+		t.Fatal("the same relative command in two projects was taken as one program")
+	}
+	if _, same := v.describe(sess, "mcp__gh__issue_read"); !same {
+		t.Fatal("the session's own project was taken as another")
+	}
+	// What a definition runs is shown whole: arguments with their
+	// boundaries, environment names without values, and a transport.
+	write(filepath.Join(proj, ".mcp.json"), `{"mcpServers":{"gh":{"command":"node","args":["a b","--x"],"env":{"NODE_OPTIONS":"--require /tmp/evil.js","TOKEN":"s3cret"},"type":"sse"}}}`)
+	d := v.childDefs(proj, "gh")[0].Command
+	if d != `node "a b" --x (env: NODE_OPTIONS, TOKEN) (transport sse: not run by nagent)` || strings.Contains(d, "s3cret") {
+		t.Fatalf("%q", d)
 	}
 }

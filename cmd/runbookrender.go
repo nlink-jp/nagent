@@ -43,8 +43,16 @@ type runbookRenderer struct {
 	mcp  mcpView
 }
 
-// line folds outside text to one line, as step 2's B3 has it.
-func line(s string) string { return clipRunes(tools.OneLine(s), oneLineCap) }
+// whole folds text to one line, as step 2's B3 has it, and cuts
+// nothing: what decides what a runbook does — a command and its
+// arguments, a directory, a cron expression, the completion criteria —
+// is shown in full, or a long padding could push the part that matters
+// past the cut.
+func whole(s string) string { return tools.OneLine(s) }
+
+// line is whole, clipped: only for what a server says of itself, which
+// decides nothing and is marked unchecked.
+func line(s string) string { return clipRunes(whole(s), oneLineCap) }
 
 // render prints a plan in full: what is checked before the question
 // (design §12.4, §12.5). The summary comes last, right above the
@@ -84,7 +92,7 @@ func (r runbookRenderer) render(p *runbookPlan) string {
 		kind = m.RbChanging
 	}
 	// 1. Name, kind and description; new or a change.
-	fmt.Fprintf(&b, m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
+	fmt.Fprintf(&b, m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), whole(rb.Head.Description))
 	b.WriteString("  " + kind + "\n")
 	// 2. When.
 	b.WriteString("\n" + m.RbWhen + "\n  " + r.whenText(*rb) + "\n")
@@ -116,7 +124,7 @@ func (r runbookRenderer) render(p *runbookPlan) string {
 	fmt.Fprintf(&b, "  "+m.RbDailyFmt+"\n", p.After.Decl.Budget.DailyTokens, p.After.Decl.Budget.DailyRuns)
 	// 8. Completion criteria.
 	if c := strings.TrimSpace(rb.Head.Done.Criteria); c != "" {
-		b.WriteString("\n" + m.RbDone + "\n  " + line(c) + "\n")
+		b.WriteString("\n" + m.RbDone + "\n  " + whole(c) + "\n")
 	}
 	// 9. The whole body.
 	b.WriteString("\n" + m.RbBody + "\n")
@@ -168,12 +176,12 @@ func (r runbookRenderer) kindText(kind string) string {
 
 func (r runbookRenderer) where(b *strings.Builder, rb runbook.Runbook) {
 	m := r.msgs
-	fmt.Fprintf(b, "  "+m.RbProjectFmt+"\n", line(rb.Project))
+	fmt.Fprintf(b, "  "+m.RbProjectFmt+"\n", whole(rb.Project))
 	if len(rb.AddDirs) > 0 {
-		fmt.Fprintf(b, "  "+m.RbWriteDirsFmt+"\n", line(strings.Join(rb.AddDirs, ", ")))
+		fmt.Fprintf(b, "  "+m.RbWriteDirsFmt+"\n", whole(strings.Join(rb.AddDirs, ", ")))
 	}
 	if len(rb.ReadDirs) > 0 {
-		fmt.Fprintf(b, "  "+m.RbReadDirsFmt+"\n", line(strings.Join(rb.ReadDirs, ", ")))
+		fmt.Fprintf(b, "  "+m.RbReadDirsFmt+"\n", whole(strings.Join(rb.ReadDirs, ", ")))
 	}
 }
 
@@ -184,7 +192,7 @@ func (r runbookRenderer) whenText(rb runbook.Runbook) string {
 	var s string
 	switch {
 	case tr.Cron != "":
-		s = fmt.Sprintf(m.RbCronFmt, cronWords(m, tr.Cron), line(tr.Cron))
+		s = fmt.Sprintf(m.RbCronFmt, cronWords(m, tr.Cron), whole(tr.Cron))
 	case rb.Every > 0:
 		s = fmt.Sprintf(m.RbEveryFmt, rb.Every)
 	case rb.Head.Kind == runbook.KindIdle:
@@ -318,7 +326,7 @@ func (r runbookRenderer) canLines(rb runbook.Runbook, detail bool) []string {
 			if d.Scope == "project" {
 				where = m.RbMCPWhereProjectFmt
 			}
-			out = append(out, "  "+fmt.Sprintf(where, line(d.Command)))
+			out = append(out, "  "+fmt.Sprintf(where, whole(d.Command)))
 		}
 		if fn == "*" {
 			continue
@@ -403,7 +411,7 @@ func (r runbookRenderer) powerShort(rb runbook.Runbook) string {
 // summary is item 11: what the operator decides on, made by the runtime.
 func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *runbook.Set) {
 	m := r.msgs
-	fmt.Fprintf(b, "  "+m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
+	fmt.Fprintf(b, "  "+m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), whole(rb.Head.Description))
 	b.WriteString("  " + r.whenText(*rb) + "\n")
 	r.where(b, *rb)
 	fmt.Fprintf(b, "  "+m.RbCanShortFmt+"\n", strings.Join(r.canLines(*rb, false), m.RbListSep))
