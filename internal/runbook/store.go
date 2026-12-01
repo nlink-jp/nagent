@@ -137,6 +137,15 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 	if now.IsZero() {
 		now = time.Now()
 	}
+	// set.toml first: a new set whose runbook landed and whose set.toml did
+	// not would not load, and the operator would be told nothing was
+	// written (pre-release pass 1, #8). A runbook without its set.toml is
+	// not a set; a set.toml without the runbook is an empty one.
+	if w.SetTOML != nil {
+		if err := replace(root, SetFile, w.SetTOML); err != nil {
+			return nil, err
+		}
+	}
 	for _, n := range names {
 		if prev[n] != nil {
 			if err := keepVersion(root, n, prev[n], now); err != nil {
@@ -144,7 +153,7 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 			}
 		}
 		if raw := w.Runbooks[n]; raw != nil {
-			if err := replace(root, n+".md", raw); err != nil {
+			if err := replaceRunbook(root, n+".md", raw); err != nil {
 				return nil, fmt.Errorf("%s: %w", n, err)
 			}
 		} else if prev[n] != nil {
@@ -153,11 +162,6 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 			}
 		}
 		pruneVersions(root, n)
-	}
-	if w.SetTOML != nil {
-		if err := replace(root, SetFile, w.SetTOML); err != nil {
-			return nil, err
-		}
 	}
 	return set, nil
 }
@@ -192,6 +196,10 @@ func readNoFollow(root *os.Root, name string, limit int) ([]byte, error) {
 	}
 	return raw, nil
 }
+
+// replaceRunbook is replace for a runbook's file; a test fails it to see
+// what a failure between two writes leaves.
+var replaceRunbook = replace
 
 // replace writes name through a new temporary file and a rename: the
 // rename replaces a link at name instead of following it.
@@ -245,7 +253,16 @@ func keepVersion(root *os.Root, name string, raw []byte, now time.Time) error {
 	if err := realDir(root, d); err != nil {
 		return err
 	}
-	f, err := root.OpenFile(filepath.Join(d, now.UTC().Format(versionLayout)+".md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
+	// After the newest kept, whatever the clock said: a save whose time
+	// was read before another's took the lock would otherwise list as
+	// older than the version it replaced (pre-release pass 1, #6).
+	at := now.UTC()
+	if vs := versionNames(root, name); len(vs) > 0 {
+		if newest, err := time.Parse(versionLayout, strings.TrimSuffix(vs[len(vs)-1], ".md")); err == nil && !at.After(newest) {
+			at = newest.Add(time.Nanosecond)
+		}
+	}
+	f, err := root.OpenFile(filepath.Join(d, at.Format(versionLayout)+".md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}

@@ -384,3 +384,58 @@ func TestSetEnabledEdges(t *testing.T) {
 		t.Fatalf("enabling an enabled runbook changed it: %q", on)
 	}
 }
+
+// A save whose time was read before another's still lists after the
+// version it replaced (pre-release pass 1, #6).
+func TestEarlierVersionsKeepTheirOrder(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	late := time.Date(2026, 12, 1, 10, 0, 1, 0, time.UTC)
+	early := late.Add(-time.Second)
+	first := f.raw("label.md")
+	second := f.text(taskWith(`can = ["read_project"]`) + "two")
+	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": second}}, Prev: map[string]string{"label": RawHash(first)}, Now: late}); err != nil {
+		t.Fatal(err)
+	}
+	third := f.text(taskWith(`can = ["read_project"]`) + "three")
+	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": third}}, Prev: map[string]string{"label": RawHash(second)}, Now: early}); err != nil {
+		t.Fatal(err)
+	}
+	newest, _ := ReadVersion(f.set, "", "label", 1, 0)
+	if string(newest) != string(second) {
+		t.Fatalf("the newest earlier version is %q", newest)
+	}
+}
+
+// set.toml is written before the runbook: a new set never holds a runbook
+// without its set.toml (pre-release pass 1, #8).
+func TestApplyWritesSetTOMLFirst(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.root, "new")
+	saved := replaceRunbook
+	replaceRunbook = func(*os.Root, string, []byte) error { return errors.New("the disk is full") }
+	t.Cleanup(func() { replaceRunbook = saved })
+	_, err := Apply(dir, f.canEnv(), Write{Overlay: Overlay{SetTOML: SetTOML(1000, 5), Runbooks: map[string][]byte{"label": f.text(taskWith(`can = ["read_project"]`))}}})
+	if err == nil {
+		t.Fatal("a write into a directory succeeded")
+	}
+	if _, err := os.Stat(filepath.Join(dir, SetFile)); err != nil {
+		t.Fatalf("set.toml was not written first: %v", err)
+	}
+}
+
+// The earlier version is copied before the new one replaces it: when the
+// copy fails, the runbook on disk is left as it was (§12.6, G6).
+func TestApplyKeepsTheRunbookWhenTheCopyFails(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	old := f.raw("label.md")
+	f.write(HistoryDir, "not a directory")
+	_, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": f.text(taskWith(`can = ["edit_project"]`))}}, Prev: map[string]string{"label": RawHash(old)}})
+	if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("got %v", err)
+	}
+	if string(f.raw("label.md")) != string(old) {
+		t.Fatal("the runbook was replaced although its earlier version was not kept")
+	}
+}
