@@ -190,6 +190,12 @@ func (r *Runner) Run(ctx context.Context) int {
 			return ExitStopped
 		}
 
+		if rt, ok := r.Dispatch.(LoadRetrier); ok && sup != nil && rt.RetryLoad(r.now()) {
+			fresh, notes := sup.Reload()
+			sched.Schedules = keepValid(fresh, &notes)
+			setNotes = notes
+		}
+
 		var hbNotices []string
 		hbNotices = append(hbNotices, notices...)
 		hbNotices = append(hbNotices, setNotes...)

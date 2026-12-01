@@ -1355,3 +1355,45 @@ func TestTheSetsNoticeFollowsAReload(t *testing.T) {
 		sig <- syscall.SIGTERM
 	})
 }
+
+// A worker whose set could not be read at start because its lock was
+// held, with no set to keep, reads it again on its own (pre-release pass
+// 2, #2); any other failure waits for a reload.
+func TestALockedOutStartIsRetried(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	set := h.set
+	set.Fingerprint = "fp-set"
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Load = func() (*runbook.Set, error) { return nil, runbook.ErrLocked }
+	h.d.Reload()
+	now := time.Now()
+	if !h.d.RetryLoad(now) || h.d.RetryLoad(now.Add(time.Second)) {
+		t.Fatal("not retried, or retried before its spacing")
+	}
+	other, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	other.d = other.dispatcher(other.d.Ledger)
+	other.d.Load = func() (*runbook.Set, error) { return nil, errors.New("invalid") }
+	other.d.Reload()
+	if other.d.RetryLoad(now) {
+		t.Fatal("a set with faults was retried on its own")
+	}
+	// Through the runner: the start's load is locked out, the next one
+	// reads the set, with no reload asked for.
+	h.d = h.dispatcher(h.d.Ledger)
+	calls := 0
+	h.d.Load = func() (*runbook.Set, error) {
+		calls++
+		if calls == 1 {
+			return nil, runbook.ErrLocked
+		}
+		return set, nil
+	}
+	_ = WriteDesired(h.dir, Running, time.Now())
+	runFor(t, &Runner{Dir: h.dir, Dispatch: h.d}, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { fp, _ := h.d.SetState(); return fp == "fp-set" })
+		sig <- syscall.SIGTERM
+	})
+	if h.d.RetryLoad(now.Add(time.Hour)) {
+		t.Fatal("retried with a set loaded")
+	}
+}

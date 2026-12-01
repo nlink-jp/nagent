@@ -36,6 +36,16 @@ type Supervisor interface {
 	Refresh()
 }
 
+// LoadRetrier is a Supervisor whose set could not be read for a reason
+// that passes — the set's lock held past its wait — with no set to keep:
+// the worker asks it again on its own (pre-release pass 2, #2).
+type LoadRetrier interface {
+	RetryLoad(now time.Time) bool
+}
+
+// retryLoadEvery spaces the retries.
+const retryLoadEvery = 30 * time.Second
+
 // SetReporter is a Supervisor that says which runbook set it runs, for
 // the heartbeat (design §12.6, G10).
 type SetReporter interface {
@@ -154,6 +164,9 @@ type RunbookDispatcher struct {
 	// reloadErr is why the last load failed, "" after one that did not
 	// (G10).
 	reloadErr string
+	// lockedOut: no set loaded because its lock was held (RetryLoad).
+	lockedOut bool
+	lastRetry time.Time
 	cur       *active
 	waiting   []Fire
 	ledgerNow bool // whose turn the slot is: ledger after a fire
@@ -199,6 +212,7 @@ func (d *RunbookDispatcher) Reload() ([]Schedule, []string) {
 func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []string) {
 	if err != nil {
 		d.reloadErr = err.Error()
+		d.lockedOut = d.set == nil && errors.Is(err, runbook.ErrLocked)
 		if d.set == nil {
 			d.setErr = err.Error()
 			return nil, []string{"the runbook set is not in use: " + err.Error()}
@@ -206,7 +220,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 		// The set in use stays (design §11.2).
 		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
 	}
-	d.set, d.setErr, d.reloadErr = set, "", ""
+	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.settleMissing()
 	d.ingestLeft()
 	return schedulesOf(set), nil
@@ -236,6 +250,18 @@ func schedulesOf(set *runbook.Set) []Schedule {
 		out = append(out, sc)
 	}
 	return out
+}
+
+// RetryLoad implements LoadRetrier: true when no set is loaded because
+// the lock was held, at most once per retryLoadEvery.
+func (d *RunbookDispatcher) RetryLoad(now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.lockedOut || now.Sub(d.lastRetry) < retryLoadEvery {
+		return false
+	}
+	d.lastRetry = now
+	return true
 }
 
 // SetState implements SetReporter.
