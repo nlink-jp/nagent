@@ -275,7 +275,7 @@ func (e runSink) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }
 func (e runSink) RunStart(r worker.RunInfo) {
-	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt)
+	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, r.ModelSet)
 }
 func (e runSink) RunEnd(r worker.RunInfo, outcome, reason string, awake time.Duration, missing int) {
 	e.s.RunEnd(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, outcome, reason, int64(awake/time.Second), missing)

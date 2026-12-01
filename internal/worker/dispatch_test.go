@@ -1405,3 +1405,120 @@ func TestALockedOutStartIsRetried(t *testing.T) {
 		t.Fatal("retried with a set loaded")
 	}
 }
+
+// A child that found its model set changed or gone did not start the
+// work: the attempt is not counted, the entry goes back to review with
+// that reason, nothing else starts on that set, and the set is reloaded
+// (design §14.6, D1, decision Q14-4).
+func TestModelSetChangedSendsTheWorkBack(t *testing.T) {
+	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing} {
+		rb := rbTask("label", "x")
+		rb.ModelSet = "local"
+		rb.Dests = []runbook.UseDest{{Use: "main", Dest: "openai origin=http://localhost:1234"}}
+		timed := rbTask("report", "x")
+		timed.Every = time.Hour
+		h, f := newFakeHarness(t, 50, rb, timed)
+		first := h.queue("label", "")
+		second := h.queue("label", "")
+		h.step(false, false)
+		e, other := first, second
+		if len(f.started) == 1 && f.started[0].EntryID == second.ID {
+			e, other = second, first
+		}
+		if len(f.started) != 1 || f.started[0].ModelSet != "local" || len(f.started[0].Dests) != 1 || f.started[0].Dests[0].Dest != rb.Dests[0].Dest {
+			t.Fatalf("%+v", f.started)
+		}
+		if !h.ev.has("start label") {
+			t.Fatal(h.ev.lines)
+		}
+		runDir := filepath.Join(RunsDir(h.dir), f.started[0].RunID)
+		if err := WriteChildInfo(runDir, ChildInfo{PID: 1, Stopped: reason}); err != nil {
+			t.Fatal(err)
+		}
+		f.children[0].code = 1
+		f.end(t, h, "")
+		got := h.entry(e.ID)
+		if got.State != ledger.Review || got.LastReason != reason || got.Attempts != 0 || got.ApprovedHash != "" {
+			t.Fatalf("%s: %+v", reason, got)
+		}
+		if !h.ev.has("ledger label running>review "+reason) || !h.ev.has("end label failed "+reason) {
+			t.Fatalf("%v", h.ev.lines)
+		}
+		if len(f.started) != 1 || h.entry(other.ID).State != ledger.Queued {
+			t.Fatal("another entry started on the set that sent the run back")
+		}
+		if !h.d.RetryLoad(h.now) || h.d.RetryLoad(h.now) {
+			t.Fatal("the set is not reloaded exactly once")
+		}
+		h.d.Reload()
+		h.step(false, false)
+		if len(f.started) != 2 {
+			t.Fatal("nothing started after the reload")
+		}
+		f.end(t, h, StatusDone)
+
+		// A timed fire, with nothing approved behind it, goes back too.
+		h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+		h.step(false, false)
+		spec := f.started[len(f.started)-1]
+		if spec.Runbook != "report" {
+			t.Fatalf("%+v", spec)
+		}
+		_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), spec.RunID), ChildInfo{PID: 1, Stopped: reason})
+		f.end(t, h, "")
+		all, _, _ := h.d.Ledger.List()
+		found := false
+		for _, x := range all {
+			if x.Runbook == "report" {
+				found = x.State == ledger.Review && x.Attempts == 0 && x.LastReason == reason
+			}
+		}
+		if !found {
+			t.Fatalf("%s: the timed entry: %+v", reason, all)
+		}
+	}
+}
+
+// Any other stop is an attempt as before.
+func TestOtherStopsStillCount(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	e := h.queue("label", "")
+	h.step(false, false)
+	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{PID: 1, Stopped: "max_turns"})
+	f.end(t, h, "")
+	if got := h.entry(e.ID); got.State != ledger.Failed || got.Attempts != 1 || h.d.RetryLoad(h.now) {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// The child's environment holds none of the runtime's own variables and
+// nothing that changes where its Vertex client sends (design §14.3, D2).
+func TestExecEnv(t *testing.T) {
+	got := strings.Join(ExecEnv([]string{"PATH=/bin", "NAGENT_MODEL=m", "NAGENT_API_KEY=k", "GOOGLE_CLOUD_PROJECT=p", "GOOGLE_CLOUD_LOCATION=l",
+		"GOOGLE_VERTEX_BASE_URL=http://x", "GOOGLE_APPLICATION_CREDENTIALS=/c", "HOME=/h"}), " ")
+	if got != "PATH=/bin GOOGLE_APPLICATION_CREDENTIALS=/c HOME=/h" {
+		t.Fatalf("%q", got)
+	}
+}
+
+// The launcher gives the child ExecEnv's environment.
+func TestExecLauncherEnv(t *testing.T) {
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "shell-project")
+	t.Setenv("GOOGLE_VERTEX_BASE_URL", "http://elsewhere")
+	runs := filepath.Join(t.TempDir(), "runs")
+	spec := Spec{RunID: "20261130T100000Z-0000cc01", Runbook: "x", Kind: runbook.KindTask, Project: t.TempDir()}
+	runDir, err := WriteSpec(runs, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := ExecLauncher{Binary: "/bin/sh", Args: []string{"-c", "env", "sh"}, NoCaffeinate: true}
+	c, err := l.Launch(spec, runDir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-c.Done()
+	out, _ := os.ReadFile(filepath.Join(runDir, StdoutFile))
+	if !strings.Contains(string(out), "PATH=") || strings.Contains(string(out), "GOOGLE_CLOUD_PROJECT") || strings.Contains(string(out), "GOOGLE_VERTEX_BASE_URL") {
+		t.Fatalf("%s", out)
+	}
+}

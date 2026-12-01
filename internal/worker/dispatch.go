@@ -69,6 +69,8 @@ type RunInfo struct {
 	Kind    string
 	EntryID string
 	Attempt int
+	// ModelSet is the set the child runs on (design §14.9).
+	ModelSet string
 }
 
 // ChildProc is a started child.
@@ -92,6 +94,10 @@ const (
 	ReasonNoResult    = "no_result"
 	ReasonInterrupted = "interrupted"
 	ReasonCancelled   = "cancelled"
+	// The child stopped before calling any backend: its model set is
+	// gone or changed since the set was loaded (design §14.6).
+	ReasonModelSetMissing = ledger.ReasonModelSetMissing
+	ReasonModelSetChanged = ledger.ReasonModelSetChanged
 )
 
 // Bounds of the dispatcher (design §11.5, §11.9).
@@ -167,6 +173,9 @@ type RunbookDispatcher struct {
 	// lockedOut: no set loaded because its lock was held (RetryLoad).
 	lockedOut bool
 	lastRetry time.Time
+	// reloadNow: a child found its model set changed or gone; the set is
+	// read again before anything else starts (design §14.6, D1).
+	reloadNow bool
 	cur       *active
 	waiting   []Fire
 	ledgerNow bool // whose turn the slot is: ledger after a fire
@@ -257,11 +266,16 @@ func schedulesOf(set *runbook.Set) []Schedule {
 	return out
 }
 
-// RetryLoad implements LoadRetrier: true when no set is loaded because
-// the lock was held, at most once per retryLoadEvery.
+// RetryLoad implements LoadRetrier: true when a child found its model
+// set changed or gone, and when no set is loaded because the lock was
+// held, at most once per retryLoadEvery.
 func (d *RunbookDispatcher) RetryLoad(now time.Time) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.reloadNow {
+		d.reloadNow = false
+		return true
+	}
 	if !d.lockedOut || now.Sub(d.lastRetry) < retryLoadEvery {
 		return false
 	}
@@ -599,6 +613,10 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	if d.cur != nil {
 		d.watch(awake)
 	}
+	if d.reloadNow {
+		// Nothing starts on the set that sent the run back.
+		return notes
+	}
 	if now.Sub(d.pruned) > time.Hour {
 		d.pruned = now
 		_, _ = d.Ledger.Prune()
@@ -781,8 +799,9 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	runID := ledger.NewID(d.now())
 	spec := Spec{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, Body: rb.Body, Hash: rb.Hash,
 		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
-		Tools: rb.Tools, ShellLane: rb.ShellLane, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config}
-	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind}
+		Tools: rb.Tools, ShellLane: rb.ShellLane, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config,
+		ModelSet: rb.ModelSet, Dests: rb.Dests}
+	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, ModelSet: rb.ModelSet}
 	stdin := ""
 	if e != nil {
 		ne, err := d.Ledger.Start(e.ID, runID)
@@ -905,10 +924,26 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	default:
 		reason = ReasonNoResult
 	}
-	if a.info.Kind == runbook.KindDiscovery {
+	setGone := a.reason == "" && (reason == ReasonModelSetChanged || reason == ReasonModelSetMissing)
+	if a.info.Kind == runbook.KindDiscovery && !setGone {
 		d.ingest(a.spec, a.runDir)
 	}
-	if a.info.EntryID != "" {
+	if setGone {
+		// Not an attempt: the work did not start. The entry is reviewed
+		// again, against the set as it is now (design §14.6, D1).
+		d.reloadNow = true
+		if a.info.EntryID != "" {
+			before := d.index[a.info.EntryID]
+			if ne, err := d.Ledger.BackToReview(a.info.EntryID, reason); err == nil {
+				if ne.Terminal() {
+					delete(d.index, ne.ID)
+				} else {
+					d.index[ne.ID] = ne
+				}
+				d.ledgerEvent(before, ne)
+			}
+		}
+	} else if a.info.EntryID != "" {
 		before := d.index[a.info.EntryID]
 		if ne, err := d.Ledger.Finish(a.info.EntryID, outcome == StatusDone, reason); err == nil {
 			if ne.Terminal() {

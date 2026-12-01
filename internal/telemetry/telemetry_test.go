@@ -343,7 +343,7 @@ func TestRunbookEvents(t *testing.T) {
 	s.TriggerFired("state", "ledger", "label", "ledger", time.Time{}, at, 0, "on_time")
 	s.DiscoveryResult("find", "r1", 5, 1, 1, 2, 1)
 	s.LedgerState("e1", "label", "queued", "running", "", 1)
-	s.RunStart("label", "task", "r2", "e1", 1)
+	s.RunStart("label", "task", "r2", "e1", 1, "local")
 	s.RunEnd("label", "task", "r2", "e1", 1, "failed", "awake_cap", 1200, 2)
 	s.RunbookChange("label", "change", "fp-new", "fp-old", true)
 	for i, want := range []struct {
@@ -353,7 +353,7 @@ func TestRunbookEvents(t *testing.T) {
 		{"trigger.fired", map[string]string{"kind": "state", "schedule": "ledger", "runbook": "label", "cause": "ledger", "fired_at": "2026-12-01T10:00:00Z", "late_sec": "0", "outcome": "on_time"}},
 		{"discovery.result", map[string]string{"runbook": "find", "run_id": "r1", "reported": "5", "accepted": "1", "duplicate": "1", "dropped": "2", "runbook_disabled": "1"}},
 		{"ledger.state", map[string]string{"id": "e1", "runbook": "label", "from": "queued", "to": "running", "reason": "", "attempts": "1"}},
-		{"run.start", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1"}},
+		{"run.start", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "model_set": "local"}},
 		{"run.end", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "outcome": "failed", "reason": "awake_cap", "awake_sec": "1200", "missing_tools": "2"}},
 		{"runbook.change", map[string]string{"runbook": "label", "op": "change", "fingerprint": "fp-new", "previous": "fp-old", "loaded": "true"}},
 	} {

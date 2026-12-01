@@ -124,15 +124,18 @@ const DefaultModelSet = "default"
 // one line: it alone of these goes into the fingerprint. The rest is for
 // showing; none of it holds a secret.
 type UseDest struct {
-	Use      string // main, risk, summary, librarian
-	Profile  string
-	Kind     string // vertex or openai
-	Model    string
-	Thinking string
-	Dest     string
+	Use      string `json:"use"` // main, risk, summary, librarian
+	Profile  string `json:"profile"`
+	Kind     string `json:"kind"` // vertex or openai
+	Model    string `json:"model"`
+	Thinking string `json:"thinking,omitempty"`
+	Dest     string `json:"dest"`
 	// Project, Location and Bucket (main's) for vertex; Origin
 	// (scheme://host:port) for openai.
-	Project, Location, Bucket, Origin string
+	Project  string `json:"project,omitempty"`
+	Location string `json:"location,omitempty"`
+	Bucket   string `json:"bucket,omitempty"`
+	Origin   string `json:"origin,omitempty"`
 }
 
 // Runbook is one loaded, checked runbook. Paths are the real ones and

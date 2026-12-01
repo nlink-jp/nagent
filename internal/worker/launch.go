@@ -18,6 +18,23 @@ import (
 // CaffeinatePath is the system's caffeinate (design §10.5; M1).
 const CaffeinatePath = "/usr/bin/caffeinate"
 
+// ExecEnv is a child's environment (design §14.3, D2): the runtime's own
+// variables are dropped (sandbox.ChildEnv), and so are GOOGLE_CLOUD_*
+// and GOOGLE_VERTEX_BASE_URL, which would change where its Vertex
+// client sends. A worker run by hand then gives its children what
+// launchd gives them.
+func ExecEnv(env []string) []string {
+	var out []string
+	for _, kv := range sandbox.ChildEnv(env) {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "GOOGLE_CLOUD_") || name == "GOOGLE_VERTEX_BASE_URL" {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 // ExecLauncher starts `nagent worker exec` for a run, in its own process
 // group, with caffeinate holding off idle sleep while it runs (design
 // §11.5).
@@ -44,7 +61,7 @@ func (l ExecLauncher) Launch(spec Spec, runDir, stdin string) (ChildProc, error)
 	args = append(append([]string{}, args...), "--spec-hash", SpecHash(spec), "--spec", filepath.Join(runDir, SpecFile))
 	cmd := exec.Command(l.Binary, args...)
 	cmd.Dir = spec.Project
-	cmd.Env = append(sandbox.ChildEnv(os.Environ()), l.Env...)
+	cmd.Env = append(ExecEnv(os.Environ()), l.Env...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := newCappedFile(filepath.Join(runDir, StdoutFile), MaxStdout)
 	if err != nil {

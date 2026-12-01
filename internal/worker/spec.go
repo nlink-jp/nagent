@@ -17,6 +17,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/pathid"
 	"github.com/nlink-jp/nagent/internal/proctree"
+	"github.com/nlink-jp/nagent/internal/runbook"
 )
 
 // The files of one run, in worker/runs/<run-id>/ (design §11.5).
@@ -68,6 +69,11 @@ type Spec struct {
 	// Config is the configuration file the worker loaded ("" for the
 	// default), so the child reads the same one.
 	Config string `json:"config,omitempty"`
+	// ModelSet is the model set the child runs on, and Dests its uses
+	// as the worker loaded them: the child stops, calling no backend, if
+	// the configuration now sends data elsewhere (design §14.6).
+	ModelSet string            `json:"model_set,omitempty"`
+	Dests    []runbook.UseDest `json:"dests,omitempty"`
 }
 
 // Result is result.json, written by report_result (design §11.7).
