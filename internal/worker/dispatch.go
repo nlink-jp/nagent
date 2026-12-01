@@ -500,17 +500,30 @@ func (d *RunbookDispatcher) Cleanup() {
 		if len(e.Runs) > 0 && ledger.ValidID(e.Runs[len(e.Runs)-1]) {
 			runID = e.Runs[len(e.Runs)-1]
 		}
-		done := false
+		done, setGone := false, ""
 		if runID != "" {
 			runDir := filepath.Join(d.runsDir(), runID)
 			// A child the worker started but had not recorded yet (it died
 			// in between) names itself in child.json (A6).
-			if info, err := ReadChildInfo(runDir); err == nil && info.PID > 0 {
+			info, err := ReadChildInfo(runDir)
+			if err == nil && info.PID > 0 {
 				d.stopLeftover(childRecord{RunID: runID, PID: info.PID, Start: info.Start})
+			}
+			if info.Stopped == ReasonModelSetChanged || info.Stopped == ReasonModelSetMissing {
+				setGone = info.Stopped
 			}
 			if res, ok, _ := ReadResult(runDir); ok {
 				done = res.Status == StatusDone
 			}
+		}
+		if setGone != "" {
+			// It stopped before doing the work, as finish would have
+			// settled it had the worker lived (first pre-release pass of
+			// addendum B, L3).
+			if ne, err := d.Ledger.BackToReview(id, setGone); err == nil {
+				d.ledgerEvent(e, ne)
+			}
+			continue
 		}
 		reason := ledger.ReasonWorkerRestarted
 		if done {

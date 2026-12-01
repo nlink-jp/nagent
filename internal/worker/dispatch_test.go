@@ -1573,3 +1573,26 @@ func TestABouncedRunbookIsHeldUntilTheSetReloads(t *testing.T) {
 		t.Fatalf("%+v", f.started)
 	}
 }
+
+// A worker that dies after its child stopped on a moved model set, and
+// before settling the run, settles it at start as finish would have:
+// back to review, the attempt not counted (first pre-release pass of
+// addendum B, L3).
+func TestCleanupSendsABouncedRunBack(t *testing.T) {
+	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing} {
+		h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+		e := h.queueN("label", "", 1)
+		h.step(false, false)
+		// No PID: nothing on this machine is taken for the fake child.
+		_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{Stopped: reason})
+		if err := os.Remove(filepath.Join(h.dir, childrenFile)); err != nil {
+			t.Fatal(err)
+		}
+		next := h.dispatcher(h.d.Ledger)
+		next.Cleanup()
+		got := h.entry(e.ID)
+		if got.State != ledger.Review || got.Attempts != 0 || got.LastReason != reason {
+			t.Fatalf("%s: %+v", reason, got)
+		}
+	}
+}
