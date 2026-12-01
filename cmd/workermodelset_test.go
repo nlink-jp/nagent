@@ -13,6 +13,8 @@ import (
 const altSet = `
 [models.alt.main]
 name = "alt-model"
+[models.alt.risk]
+name = "alt-judge"
 `
 
 // setSpec is a task spec on the named set, with the destinations the
@@ -53,6 +55,13 @@ func TestWorkerChildRunsOnItsModelSet(t *testing.T) {
 		calls := recordedCalls(t, r.calls)
 		if len(calls) == 0 || calls[0].Model != model {
 			t.Fatalf("%s: the child ran on %+v", set, calls)
+		}
+		// Every use is the set's: the session's record names the risk
+		// use's model too.
+		parts := strings.Split(r.transcripts, "--- transcript ")
+		last := parts[len(parts)-1]
+		if judge := strings.Contains(last, `"model":"alt-judge"`); judge != (set == "alt") || !strings.Contains(last, `"model":"`+model+`"`) {
+			t.Fatalf("%s: the risk use is not the set's:\n%s", set, r.transcripts)
 		}
 		if info, _ := worker.ReadChildInfo(runDir); info.Stopped != "" {
 			t.Fatalf("%s: %+v", set, info)

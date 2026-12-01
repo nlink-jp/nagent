@@ -90,6 +90,15 @@ func TestRenderModelSets(t *testing.T) {
 		t.Errorf("item 6 does not give the target's set:\n%s", item6)
 	}
 
+	// Judged on the resolved tools: web_search named in tools too (D9).
+	p, err = tg.planSave("fix", fixRunbook(proj, "tools = [\"web_search\"]\nmodel_set = \"local\""), 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out = r.render(p); !strings.Contains(out, "web_search is not available on this set") || strings.Contains(out, "web_fetch is not available") {
+		t.Errorf("tools = [web_search]:\n%s", out)
+	}
+
 	// Without the web tools there is nothing to say about them.
 	p, err = tg.planSave("fix", fixRunbook(proj, "can = [\"read_project\"]\nmodel_set = \"local\""), 0, 0)
 	if err != nil {
