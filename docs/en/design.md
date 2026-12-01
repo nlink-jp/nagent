@@ -1349,3 +1349,30 @@ origin, and `/learn`'s past records).
 - **Q14-4 A child whose set changed or is gone since the worker loaded it → it does not run; the attempt is not counted, the entry goes back to review, the set is reloaded** (as recommended, with D1). Not chosen: a failed attempt (the same failure repeats up to the cap and the approved work is lost without review); running on the configuration as it is now and recording the change (the approval would not bind to where the data goes).
 - **Q14-5 Main's `bucket` → a destination, in the fingerprint and the rendering** (as recommended, D6; a fault at the RFP's level, corrected there). Not chosen: leaving it out and not expanding attachments in a child.
 - **Q14-5b Cloud Logging's project → decided once from `[model.*]`, never by a set** (as recommended, D4).
+
+### 14.13 Runs without a ledger approval are bound to what was confirmed (supplement, M2)
+
+> Status: draft (2026-12-01). Grounds: the first pre-release pass of addendum B, M2 ([record](work/verification-v0.5.0-2026-12-01.md)); the user decided to bind these runs to the fingerprint the operator saw. What was confirmed by reading the code says "confirmed in the code".
+
+**The hole.** A task the ledger runs is bound to the fingerprint the operator approved it against (`ApprovedHash`, F8), and §14.6 sends it back to review when its set's destination moves. A run that no ledger approval stands behind — a discovery's or an idle runbook's, and a timed task's fire (`Timed` entries count as reviewed; confirmed in the code: `Entry.Reviewed`) — is bound to nothing: its approval was the save, but nothing records what the save showed. After `§14.6`'s reload, or the operator's own `nagent worker reload`, such a runbook runs on the new destinations unapproved. The same hole is older than §14: a server redefined in `.mcp.json`, or an upgrade that changes the `can` list, changes the fingerprint (§12.2a) without a save, and such a runbook runs with the new power.
+
+**The rule.** The worker starts a run that no approved ledger entry stands behind only when the runbook's fingerprint is the one the operator last **confirmed** for it. Otherwise the runbook is **unconfirmed** and held, as a disabled one is (§12.6, G5): nothing starts it, a fire is missed with the reason `unconfirmed`, and a timed entry already queued stays queued and does not start. A task from the ledger approved against the current fingerprint runs as before: `ledger approve` is a confirmation of the version it binds to (it shows the set and destinations, §14.9).
+
+**What records a confirmation.**
+
+- `<set>/.confirmed`: a JSON object of runbook name → fingerprint, written only under the set's lock by `runbook.Apply` (§12.6), as `set.toml` is. It is nagent's own, like `.lock` and `.history/`: the same ownership and mode checks (§11.2), never a link. Not there: nothing is confirmed. A file that does not read or decode makes the set invalid, naming it.
+- A write that shows a runbook and is answered "yes" records the fingerprint shown (`Write.Want`, §12.6) as confirmed: saving, enabling, restoring. Removing a runbook drops its entry; names the set no longer has are dropped at each write. Disabling records nothing (a disabled runbook does not run).
+- **`/runbook confirm <name>`** (new): renders the runbook as `/runbook show` does — item 4b's set and destinations included — with the line that the worker holds it because its power or destinations changed since it was last confirmed, and asks "Confirm this runbook as it is now and have the worker reload?" ("Do not confirm" first and the default, §12.4's question). On "yes" it records the fingerprint shown under the lock, refusing when it changed since it was shown (the same compare-and-set, §12.6). Only at a terminal (G8): never from the drafting tools, the worker or its children.
+- The set's fingerprint (§12.6, G10) takes `.confirmed`'s bytes too, so a confirmation reaches the worker by the reload `runbookWritten` asks for, and "in effect" is said as for any write.
+
+**What is shown.**
+
+- `/runbook`, the `/worker` screen's runbook rows and `nagent worker runbooks` say "unconfirmed" beside such a runbook; the screen's row offers confirming (running `/runbook confirm <name>`, since it renders and asks).
+- The worker's heartbeat names each unconfirmed runbook the worker holds and the command to confirm it (`nagent worker status` prints it).
+- `runbook.change` gains the operation `confirm`; `trigger.missed` the reason `unconfirmed`.
+
+**Upgrading.** A set from v0.4.0 has no `.confirmed`, so after the upgrade every discovery, idle and timed runbook is held until confirmed once — the cost of closing the hole, said in the CHANGELOG and the manual. Tasks in the ledger are not held: §14.5's fingerprint change already sends approved ones back to review once.
+
+**Not changed.** Ledger approvals (F8); disabled runbooks (G5); §14.6's bounce, which still sends a ledger task back to review. §14.13 adds no way for the worker or a child to write the set.
+
+**Test design.** `.confirmed` read with the set (missing, valid, malformed, a link, wrong mode); the set's fingerprint follows it; `Apply` records the shown fingerprint on save, enable and restore, drops it on remove, keeps others; `/runbook confirm` renders, asks with "no" first, records and refuses a stale render; a discovery, an idle runbook and a timed fire are held when unconfirmed (fires missed as `unconfirmed`, a queued timed entry not started) and run once confirmed; a ledger task approved against the current fingerprint runs although the runbook is unconfirmed; a destination moved in the configuration leaves a timed runbook held after the reload; the heartbeat, `/runbook`, the screen and `nagent worker runbooks` say unconfirmed; `runbook.change` `confirm`.
