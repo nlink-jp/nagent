@@ -33,6 +33,12 @@ func loadRunbookSet() (*runbook.Set, error) {
 	if err != nil {
 		return nil, err
 	}
+	return workerSet(cfg, path)
+}
+
+// workerSet is the runbook set cfg, loaded from path, names (design
+// §11.2): errNoRunbooks for the default place not made yet.
+func workerSet(cfg *config.Config, path string) (*runbook.Set, error) {
 	dir := cfg.Worker.RunbooksDir()
 	if cfg.Worker.Runbooks == "" {
 		// The default set that does not exist yet is "no set" (design

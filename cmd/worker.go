@@ -451,6 +451,12 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return fmt.Errorf("the worker runs on %s without your shell's NAGENT_* and GOOGLE_CLOUD_* variables, and it does not load that way: %w", path, err)
 	}
+	// The runbook set as the worker will load it: an invalid one would
+	// start nothing, and its runbooks' directories could not be asked
+	// about now (design §14.9; first pre-release pass of addendum B, M1).
+	if _, err := workerSet(cfg, path); err != nil && !errors.Is(err, errNoRunbooks) {
+		return fmt.Errorf("the runbook set does not load as the worker will load it, so the worker would start nothing: %w — `nagent worker runbooks` lists the problems; fix them, then run `nagent worker install` again", err)
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -486,7 +492,9 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	spec := worker.PlistSpec{Program: program, Env: env, StdoutPath: filepath.Join(dir, "worker.out"), StderrPath: filepath.Join(dir, "worker.err")}
-	l := worker.Launchctl{UID: os.Getuid()}
+	// Through workerLaunchd, which tests replace: no test reaches the
+	// launchd of the machine it runs on.
+	l := workerLaunchd()
 	svc, err := l.Print()
 	if err != nil {
 		return fmt.Errorf("launchd could not be asked about the worker (%w); run `nagent worker install` again", err)
@@ -524,7 +532,7 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 
 // waitUnregistered waits a few seconds for launchd to finish removing a
 // job, so the next bootstrap does not fail on a half-removed one.
-func waitUnregistered(l worker.Launchctl) bool {
+func waitUnregistered(l worker.Launchd) bool {
 	for i := 0; i < 20; i++ {
 		if svc, err := l.Print(); err == nil && !svc.Registered {
 			return true

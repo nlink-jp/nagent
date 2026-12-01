@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/worker"
 )
 
 // `nagent worker runbooks`, `ledger show` and `ledger approve` say which
@@ -55,5 +58,36 @@ func TestListingsAndTheLedgerShowTheModelSet(t *testing.T) {
 	_, _ = st.Cancel(e.ID)
 	if out, _ = runCmd(t, "worker", "ledger", "show", e.ID); strings.Contains(out, "models") {
 		t.Fatalf("%s", out)
+	}
+}
+
+// install refuses a runbook set the worker would not load — here a
+// runbook naming a model set the configuration lost — before it touches
+// launchd (design §14.9; first pre-release pass of addendum B, M1).
+func TestInstallRefusesASetTheWorkerWouldNotLoad(t *testing.T) {
+	tg, proj := opsTargetWith(t, modelSetsConfig)
+	p, err := tg.planSave("label", fixRunbook(proj, "can = [\"read_project\"]\nmodel_set = \"local\""), 1000, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := config.DefaultPath()
+	raw, _ := os.ReadFile(path)
+	cut := strings.Replace(string(raw), "[models.local.main]\nbackend = \"local\"\nname = \"local-model\"\n", "", 1)
+	if cut == string(raw) {
+		t.Fatal("the fixture did not change")
+	}
+	if err := os.WriteFile(path, []byte(cut), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCmd(t, "worker", "install")
+	if err == nil || !strings.Contains(err.Error(), "runbook set does not load as the worker will load it") || !strings.Contains(err.Error(), `model_set "local"`) {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	plist, _ := worker.PlistPath()
+	if _, err := os.Lstat(plist); err == nil {
+		t.Fatal("a plist was written for a set the worker would not load")
 	}
 }
