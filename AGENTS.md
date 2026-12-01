@@ -69,10 +69,13 @@ cmd/surface.go     where operator-facing output goes: the TUI program while it r
 cmd/frontends.go   runOneShot, buildBanner, runTUI, runPlain
 cmd/cleanups.go    the teardown stack: pushed as startup sets things up, run last-first once
 cmd/modelclient.go modelClient + newModelClient, the seam the characterization tests replace
-internal/config/   strict-decode TOML + env/flag precedence
+internal/config/   strict-decode TOML + env/flag precedence; [models.<set>.<use>] resolved
+                   against the profiles as written (SetUses, UseModelSet); LoadAsWorker
+                   reads through a getenv with NAGENT_* / GOOGLE_CLOUD_* unset (§14.2-§14.3)
 internal/backend/  backend profiles and their assignment to the four uses (main, risk,
                    summary, librarian) — pure; gem-agent's slot rule plus the backend
-                   axis (design §2.2)
+                   axis (design §2.2); ResolveTable names the table in errors; dest.go
+                   is where a use sends data (§14.5)
 internal/llm/      Backend interface + Vertex AI impl (thought signatures, backoff) + OpenAI-compatible impl (openai.go, from lagent 8c9ad65: SSE, argument deltas, ArgsError, trace)
 internal/agent/    tool-calling loop, approval dispatch, nonce wrapping, history,
                    compaction (compact.go, gem-agent ADR-0006)
@@ -145,7 +148,9 @@ internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set 
                    tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root).
                    Step 2b (§12): can.go (the can words, the fingerprint), store.go (Apply
                    under the set's .lock, .history, ReadVersion, SetEnabled), draft.go
-                   (a draft's bytes and the round trip); LoadWith loads with an overlay
+                   (a draft's bytes and the round trip); LoadWith loads with an overlay.
+                   model_set → Runbook.ModelSet/Dests via Env.ModelSets; fingerprint 2
+                   holds the set's name and each use's Dest (§14.4-§14.5)
 internal/proctree/ the process table (sysctl kern.proc.all): descendants of a child, and kills
                    checked against each process's start time (design §11.5, F4)
 internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per task; every
@@ -252,6 +257,20 @@ a new hook) is an architecture change and takes the same rows as a
   start), and `workerChild.restrict` (after `registerTools`, before the
   agent caches its declarations). A new tool registered later than
   `restrict` would escape the declaration.
+- **The child's models are decided in `adjust`, before any client**
+  (design §14.6): `resolveRun` loads with `LoadAsWorkerWithOverrides`,
+  `adjust` compares `useDests` of the spec's set with `Spec.Dests` and stops
+  with `model_set_missing` / `model_set_changed` in child.json, then
+  `UseModelSet`. Anything that reads `cfg.Uses` before `adjust` would see
+  `[model.*]`. The worker takes those two reasons back to review uncounted
+  (`ledger.BackToReview`) and sets `reloadNow`, which `RetryLoad` hands the
+  runner. Tests that start a child give the spec destinations
+  (`asTheWorkerWrites`), as the worker always does.
+- **Every load that judges a runbook reads as the worker does**:
+  `loadRunbookSet`, `defaultRunbookTarget`, install, preflight and the child
+  use `config.LoadAsWorker`. A new path that judges a runbook's power or
+  destinations with `config.Load` would let the shell's variables change
+  what is shown or approved.
 - **Worker commands write to the terminal through the inert streams**
   (`workerCmd.PersistentPreRun`, gem-agent ADR-0093): the ledger holds
   outside text. Tests that touch launchd replace `workerLaunchd`; none may

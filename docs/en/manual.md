@@ -2816,6 +2816,30 @@ error.
 `risk` lowers the cost of review, but the quality of the judgement changes
 too. A cheap model is not certain to review safely.
 
+**Model sets for the worker.** The worker's runbooks can run on other models
+than your sessions. A set is written as `[models.<set>.<use>]`, with the same
+four uses and keys as `[model.*]`, and a runbook names it with `model_set`
+([15.14](#1514-the-runbook-set-and-the-ledger)):
+
+```toml
+[models.local.main]
+backend = "local"
+name = "google/gemma-4-26b-a4b"
+```
+
+- A set is complete in itself: it takes nothing from `[model.*]`, and a set
+  without `main` is an error. Within it the uses resolve as above: an
+  unwritten use is main, and the librarian is risk.
+- A set's name takes lowercase letters, digits and `-`, at most 32 of them.
+  `default` is reserved: it means `[model.*]`.
+- Every set is checked when the configuration loads. One that does not
+  resolve stops nagent from starting, as a fault in `[model.*]` does.
+- The environment variables ([15.11](#1511-settings-from-the-environment))
+  never reach a set, even one that names main's profile.
+- Cloud Logging's project ([16.3](#163-sending-to-cloud-logging)) follows
+  `[model.*]`, never a set.
+- A session always runs on `[model.*]`; `/settings` and the banner show that.
+
 ### 15.4 [sandbox] — the sandbox
 
 | Key | Default | What it is |
@@ -2933,8 +2957,9 @@ can start without a configuration file (the location, if not given, is
 it and never passes it to the commands it starts, while the configuration
 file stays readable to `read` lane commands.
 
-The worker reads none of these: it runs on the configuration file alone
-([15.13](#1513-worker--the-resident-worker)).
+They set `[model.*]` and main's profile only; no model set takes them
+([15.3](#153-modeluse--the-models)). The worker reads none of these: it runs
+on the configuration file alone ([15.13](#1513-worker--the-resident-worker)).
 
 The other environment variables are in [Appendix E](#appendix-e-environment-variables).
 
@@ -2995,9 +3020,11 @@ The worker reads only the default configuration file,
 none of your shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables. `install` loads
 the file that way and refuses one that works only with them (a project or
 model given only by `NAGENT_PROJECT` or `NAGENT_MODEL`, say). The `runbooks`,
-`reload` and `ledger` commands read the same file, but with your shell's
-variables in effect, so what they accept the worker may still fail to load;
-`install` checks it as the worker does. `NAGENT_STATE_DIR` does not
+`reload`, `ledger` and `preflight` commands, and `/runbook`, `/ledger` and
+`/worker` in a session, read it the same way, so what they show is what the
+worker loads. The worker's runs get none of those variables either, nor
+`GOOGLE_VERTEX_BASE_URL`, also when you run the worker by hand with
+`nagent worker run`. `NAGENT_STATE_DIR` does not
 reach the worker either: run the `nagent worker` commands without it, or they
 look at another state directory than the worker's.
 
@@ -3010,7 +3037,7 @@ look at another state directory than the worker's.
 | `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
 | `nagent worker uninstall` | Remove it from launchd. Its state is kept |
 | `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now. `--dir <path>` (repeatable) lists only those |
-| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools and limits |
+| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools, limits, model set and where each use sends data |
 | `nagent worker reload` | Have the worker read the runbook set again |
 | `nagent worker ledger` | The ledger ([15.14](#1514-the-runbook-set-and-the-ledger)): the list, `show`, `approve`, `reject`, `cancel`, `retry` |
 
@@ -3225,6 +3252,16 @@ tools = ["mcp__github-read__list_issues"]
   `edit_file`, `web_search` and `web_fetch`. A project's AGENTS.md, `.mcp.json` and skills
   load only when the project is trusted (`nagent trust`).
 
+**Which models it runs on.** `model_set` in the head names one of the
+configuration's model sets ([15.3](#153-modeluse--the-models)): write
+`model_set = "local"` after `project`. Without it, or with
+`model_set = "default"`, the runbook runs on `[model.*]`. A name the
+configuration does not define makes the whole set invalid, naming the
+runbook. So after changing the configuration, check with `nagent worker
+runbooks`: removing or renaming a set a runbook names makes the set invalid;
+a reload keeps the set the worker had, and a worker started afresh starts
+nothing until it is fixed.
+
 **The ledger.** A discovered task enters the ledger under review
 (`review`). In this release, you are the reviewer (evaluators for each
 point of view arrive in a later release).
@@ -3232,23 +3269,39 @@ point of view arrive in a later release).
 | Command | What it does |
 |---|---|
 | `nagent worker ledger` | Counts per state, and the tasks not finished |
-| `nagent worker ledger show <id>` | One task in full: its text, its history, the last result |
+| `nagent worker ledger show <id>` | One task in full: its text, its history, the last result, and for a task not finished its runbook's model set and destinations as they are now |
 | `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free |
 | `nagent worker ledger reject <id> [--reason <text>]` | Reject a task under review. The reason is kept in the review's record |
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
 | `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
 
 An approval is for the runbook as it is then: its **fingerprint**, made from
-the file's bytes, the tools `can` and `tools` give it, its shell's lane, and
-the definitions of the MCP servers it names (in the global list and in the
+the file's bytes, the tools `can` and `tools` give it, its shell's lane, its
+model set's name and where each of the set's uses sends data, and the
+definitions of the MCP servers it names (in the global list and in the
 project's `.mcp.json`, as written; the values of their environment variables
-go into the fingerprint and are never shown or recorded). Change any of them
-afterwards — edit the runbook, upgrade to a nagent whose `can` list differs,
-replace a server in `.mcp.json` — and the task goes back to review before it
-runs. Remove a runbook and its waiting tasks fail (`runbook_missing`).
+go into the fingerprint and are never shown or recorded). Where a use sends
+data is, on Vertex AI, the project and location — and for main the bucket
+attachments are uploaded to — and on an OpenAI-compatible server its scheme,
+host and port (never the user name, password, path or query of the URL).
+Change any of them afterwards — edit the runbook, upgrade to a nagent whose
+`can` list differs, replace a server in `.mcp.json`, point a set at another
+server — and the task goes back to review before it runs. The model's name,
+the thinking level, the API key and the profile's name are not in it: they
+change the cost or the judgement, not where the data goes. Remove a runbook
+and its waiting tasks fail (`runbook_missing`).
+
+A run whose model set is gone, or whose uses send data elsewhere than when the
+worker loaded the set, does not do the work: it calls no model and ends
+`model_set_missing` or `model_set_changed`, and its task goes back to review
+with that reason, the attempt not counted. The worker reloads the set at
+once, so your next approval binds to the new destinations, which `nagent
+worker ledger show` shows.
 
 Upgrading to v0.4.0 changes every runbook's fingerprint, so tasks you
-approved and that have not started yet go back to review once.
+approved and that have not started yet go back to review once. Upgrading to
+v0.5.0 changes them once more (the model set joins the fingerprint), with the
+same effect.
 
 **Turning a runbook off.** `enabled = false` as the first line of the head
 keeps a runbook in the set but out of use (`/runbook disable` writes it):
@@ -3309,8 +3362,9 @@ weekday at 8, list the new issues in this repository and label each" — and
 the model drafts a runbook. Nothing is written until you answer "Save".
 
 1. The model looks at what a runbook may declare, the MCP functions of the
-   servers in your global list, and the runbooks there are
-   (`runbook_options`), then drafts one (`propose_runbook`). nagent checks
+   servers in your global list, the model sets, and the runbooks there are
+   (`runbook_options`), then drafts one (`propose_runbook`), always naming
+   its model set (`default` included). nagent checks
    the draft with the whole set as it would be, and numbers it: **draft #1**.
    A draft never changes; a corrected one is a new number.
 2. When you want it saved, the model asks (`save_runbook`), or you type
@@ -3328,8 +3382,12 @@ and the directories; **what it can do** (the meanings of the `can` words; each
 MCP function with where its server is defined, the command it runs, the names
 of its environment variables, and the server's own description, marked
 unchecked — not shown when this session's server of that name is another
-program); **what it cannot do**, worked out from the tools; for a discovery,
-**where its findings go** and with what power; the limits; the completion
+program); **which models it runs on and where its data goes** (the model
+set, and for each use its profile, model, thinking level and destination,
+with a notice when tool calls are judged by a local model and when a web tool
+needs Vertex AI); **what it cannot do**, worked out from the tools; for a
+discovery, **where its findings go**, with what power and on which models'
+destinations; the limits; the completion
 criteria; **the whole body**; the line diff from the version on disk; and a
 short summary last, with the fingerprint's first 12 characters.
 
@@ -3354,7 +3412,7 @@ short summary last, with the fingerprint's first 12 characters.
 
 | Command | What it does |
 |---|---|
-| `/runbook` | The runbooks: kind, when, fingerprint, and those turned off |
+| `/runbook` | The runbooks: kind, model set, when, fingerprint, and those turned off |
 | `/runbook show <name>`, `show #<n>` | Print a runbook as above, or a draft of this session |
 | `/runbook drafts` | This session's drafts |
 | `/runbook save #<n>` | Save a draft: print it and ask |
@@ -3371,8 +3429,8 @@ Each change is asked about and written the same way. In the TUI these
 commands run like a turn: Ctrl+C stops one, and the screen stays live while
 it waits for your answer.
 
-**The `/worker` screen.** Three sections: the runbooks (name, kind, when,
-whether in use), the ledger (tasks not finished, and the latest failed ones),
+**The `/worker` screen.** Three sections: the runbooks (name, whether in
+use, kind, model set, when), the ledger (tasks not finished, and the latest failed ones),
 and the worker (its state, what it is asked to be, its next scheduled time,
 and whether it runs the set on disk). Move with ↑↓; the keys of the row act on
 it, as shown under the list. An action that writes asks on a row of its own:
@@ -3408,7 +3466,7 @@ What is recorded is a **summary** of each event.
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
 | `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new and earlier fingerprints, and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
-| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt; at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
+| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set; at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the
@@ -3763,7 +3821,7 @@ Behaviour worth knowing:
 
 | Tool | What it does |
 |---|---|
-| `runbook_options` | What a runbook may declare, the MCP functions of the global list's servers, and the runbooks there are |
+| `runbook_options` | What a runbook may declare, the MCP functions of the global list's servers, the model sets, and the runbooks there are |
 | `propose_runbook` | Draft a runbook. Writes nothing; nagent checks it and numbers it |
 | `save_runbook` | Ask you whether to save a draft. Only your answer saves |
 

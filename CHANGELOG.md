@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Model sets for the worker.** `[models.<set>.<use>]` names a set of
+  models, complete in itself, and a runbook runs on one with
+  `model_set = "<set>"`; without it, or with `default`, it runs on
+  `[model.*]`. Each set is checked when the configuration loads, and the
+  environment variables never reach one (manual 15.3, 15.14).
+- The runbook's rendering says which models it runs on and where its data
+  goes: for each use its profile, model, thinking level and destination
+  (a Vertex AI project and location, and main's bucket; an
+  OpenAI-compatible server's scheme, host and port). `runbook_options`
+  lists the sets, `propose_runbook` requires `model_set`, and
+  `nagent worker runbooks`, `ledger show`, `ledger approve`, `/runbook`
+  and the `/worker` screen show the set (manual 15.15).
+- `run.start` carries the model set.
+
+### Changed
+
+- **Where a runbook's data goes is in its fingerprint**: its model set's
+  name and each use's destination; the model's name, thinking level, API
+  key and profile's name are not. Upgrading changes every fingerprint once
+  more, so approved tasks that have not started go back to review once.
+- A worker's child runs on its runbook's model set. If the set is gone, or
+  a use now sends data elsewhere than when the worker loaded it, the child
+  calls no model and ends `model_set_missing` or `model_set_changed`; its
+  task goes back to review with that reason, the attempt not counted, and
+  the worker reloads the set.
+- The worker's commands (`runbooks`, `reload`, `ledger`, `preflight`),
+  `/runbook`, `/ledger`, `/worker` and the worker's child read the
+  configuration as the worker under launchd does, with none of the shell's
+  `NAGENT_*` or `GOOGLE_CLOUD_*` variables. A child's environment also
+  drops `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL`.
+
 ## [0.4.0] - 2026-12-01
 
 ### Added
