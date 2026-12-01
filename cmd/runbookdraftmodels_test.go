@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -114,5 +115,40 @@ func TestDraftModelSetRoundTrip(t *testing.T) {
 	}
 	if _, _, _, err := draftFromArgs(map[string]any{"model_set": 1.0}); err == nil {
 		t.Fatal("a number was taken as a set's name")
+	}
+}
+
+// A configuration changed between the rendering and the answer refuses
+// the save: the fingerprint shown is compared under the lock (design
+// §12.6, §14.11).
+func TestSaveRefusesAChangedDestination(t *testing.T) {
+	d, rec, proj := deskForWith(t, modelSetsConfig)
+	path, _ := config.DefaultPath()
+	d.target = func() (runbookTarget, error) {
+		cfg, err := config.LoadAsWorker(path)
+		if err != nil {
+			return runbookTarget{}, err
+		}
+		return targetFor(config.DefaultRunbooks(), cfg, path), nil
+	}
+	local := taskDraft(proj, "Label it.")
+	local.ModelSet = "local"
+	if _, err := d.propose(local, 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	asked := d.ask
+	d.ask = func(ctx context.Context, q string, options []string) (int, error) {
+		raw, _ := os.ReadFile(path)
+		moved := strings.Replace(string(raw), "LocalHost:1234", "LocalHost:4321", 1)
+		if err := os.WriteFile(path, []byte(moved), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return asked(ctx, q, options)
+	}
+	if got := d.save(context.Background(), 1, false); strings.HasPrefix(got, "saved") {
+		t.Fatalf("saved over a changed destination: %q\n%v", got, rec.emitted)
+	}
+	if !strings.Contains(strings.Join(rec.emitted, "\n"), "Nothing was written") {
+		t.Fatalf("%v", rec.emitted)
 	}
 }
