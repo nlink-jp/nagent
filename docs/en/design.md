@@ -1237,7 +1237,7 @@ origin, and `/learn`'s past records).
 
 ## 14. RFP addendum B supplement: the model a worker's child uses
 
-> Status: draft (2026-12-01). One independent pass has been run and its findings applied (D1–D16, each fix carrying its number; [record](work/verification-addendumB-design-2026-12-01.md)); the user decided Q14-1 to Q14-5 (§14.12). Awaiting the user's approval. Grounds: RFP addendum B (approved 2026-12-01), decisions B-Q1 to B-Q3. What was confirmed by reading the code says "confirmed in the code".
+> Status: approved (2026-12-01). One independent pass has been run and its findings applied (D1–D16, each fix carrying its number; [record](work/verification-addendumB-design-2026-12-01.md)); the user decided Q14-1 to Q14-5 (§14.12). Grounds: RFP addendum B (approved 2026-12-01), decisions B-Q1 to B-Q3. What was confirmed by reading the code says "confirmed in the code".
 
 ### 14.1 What this builds and does not build
 
