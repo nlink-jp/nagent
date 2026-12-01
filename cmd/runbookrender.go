@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -201,6 +202,11 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	for _, l := range r.canLines(*rb, true) {
 		b.WriteString("  " + l + "\n")
 	}
+	// 4b. Which models it runs on, and where its data goes (§14.7).
+	b.WriteString("\n" + m.RbModels + "\n")
+	for _, l := range r.modelLines(*rb) {
+		b.WriteString("  " + l + "\n")
+	}
 	// 5. What it cannot do.
 	b.WriteString("\n" + m.RbCannot + "\n")
 	for _, l := range r.cannotLines(*rb) {
@@ -212,6 +218,8 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 		for _, f := range rb.Head.Feeds {
 			if fr := r.runbookOf(p.After, f); fr != nil {
 				fmt.Fprintf(&b, "  "+m.RbFeedFmt+"\n", f, r.powerShort(*fr))
+				// Wherever its targets run, to any of their uses (D5).
+				b.WriteString("    " + r.modelsShort(*fr) + "\n")
 			}
 		}
 	}
@@ -513,10 +521,12 @@ func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *r
 	r.where(b, *rb)
 	fmt.Fprintf(b, "  "+m.RbCanShortFmt+"\n", strings.Join(r.canLines(*rb, false), m.RbListSep))
 	fmt.Fprintf(b, "  "+m.RbCannotShortFmt+"\n", strings.Join(r.cannotLines(*rb), m.RbListSep))
+	b.WriteString("  " + r.modelsShort(*rb) + "\n")
 	if rb.Head.Kind == runbook.KindDiscovery {
 		for _, f := range rb.Head.Feeds {
 			if fr := r.runbookOf(set, f); fr != nil {
 				fmt.Fprintf(b, "  "+m.RbFeedFmt+"\n", f, r.powerShort(*fr))
+				b.WriteString("    " + r.modelsShort(*fr) + "\n")
 			}
 		}
 	}
@@ -524,6 +534,101 @@ func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *r
 		b.WriteString("  " + m.RbDisabledMark + "\n")
 	}
 	fmt.Fprintf(b, "  "+m.RbFingerprintFmt+"\n", runbook.Fingerprint(rb.Hash))
+}
+
+// setName is a model set's name as shown: default is [model.*].
+func (r runbookRenderer) setName(name string) string {
+	if name == "" || name == runbook.DefaultModelSet {
+		return fmt.Sprintf(r.msgs.RbModelSetFmt, runbook.DefaultModelSet) + " (" + r.msgs.RbModelSetDefault + ")"
+	}
+	return fmt.Sprintf(r.msgs.RbModelSetFmt, whole(name))
+}
+
+// destText is where a use sends data, in words (§14.5): never the
+// userinfo, path or query of a base URL, which the destination does not
+// hold.
+func (r runbookRenderer) destText(d runbook.UseDest) string {
+	m := r.msgs
+	if d.Kind == "openai" {
+		return fmt.Sprintf(m.RbDestOpenAIFmt, whole(d.Origin))
+	}
+	s := fmt.Sprintf(m.RbDestVertexFmt, whole(d.Project), whole(d.Location))
+	if d.Bucket != "" {
+		s += fmt.Sprintf(m.RbDestBucketFmt, whole(d.Bucket))
+	}
+	return s
+}
+
+func (r runbookRenderer) useName(use string) string {
+	m := r.msgs
+	switch use {
+	case "main":
+		return m.RbUseMain
+	case "risk":
+		return m.RbUseRisk
+	case "summary":
+		return m.RbUseSummary
+	case "librarian":
+		return m.RbUseLibrarian
+	}
+	return whole(use)
+}
+
+// useDest is the named use of rb's set.
+func useDest(rb runbook.Runbook, use string) (runbook.UseDest, bool) {
+	for _, d := range rb.Dests {
+		if d.Use == use {
+			return d, true
+		}
+	}
+	return runbook.UseDest{}, false
+}
+
+// modelLines is item 4b (§14.7): the set, each use with its model and
+// destination, and what follows from them.
+func (r runbookRenderer) modelLines(rb runbook.Runbook) []string {
+	m := r.msgs
+	if len(rb.Dests) == 0 {
+		return []string{m.RbModelsUnknown}
+	}
+	out := []string{r.setName(rb.ModelSet)}
+	for _, d := range rb.Dests {
+		thinking := m.RbThinkingDefault
+		if d.Thinking != "" {
+			thinking = whole(d.Thinking)
+		}
+		out = append(out, fmt.Sprintf(m.RbUseFmt, r.useName(d.Use), whole(d.Profile), whole(d.Kind), whole(d.Model), thinking, r.destText(d)))
+	}
+	if d, ok := useDest(rb, "risk"); ok && d.Kind == "openai" {
+		out = append(out, m.RbRiskLocal)
+	}
+	// Judged on the resolved tools, as item 5 is (D9): the web tools are
+	// built only on Vertex AI.
+	for _, w := range []struct{ tool, use string }{{"web_search", "main"}, {"web_fetch", "summary"}} {
+		if !slices.Contains(rb.Tools, w.tool) {
+			continue
+		}
+		if d, ok := useDest(rb, w.use); ok && d.Kind != "vertex" {
+			out = append(out, fmt.Sprintf(m.RbWebUnavailableFmt, w.tool, w.use))
+		}
+	}
+	return out
+}
+
+// modelsShort is item 4b in short, for a feeds target and the summary:
+// the set and every distinct destination of its uses.
+func (r runbookRenderer) modelsShort(rb runbook.Runbook) string {
+	m := r.msgs
+	if len(rb.Dests) == 0 {
+		return m.RbModelsUnknown
+	}
+	var dests []string
+	for _, d := range rb.Dests {
+		if t := r.destText(d); !slices.Contains(dests, t) {
+			dests = append(dests, t)
+		}
+	}
+	return fmt.Sprintf(m.RbModelsShortFmt, r.setName(rb.ModelSet), strings.Join(dests, m.RbListSep))
 }
 
 // diff writes the line diff of two versions, each line in the gutter

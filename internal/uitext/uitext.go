@@ -552,42 +552,59 @@ type Messages struct {
 	RbRunLimitsFmt       string // %s awake, %d turns, %d attempts, %d tokens
 	RbDailyFmt           string // %d tokens, %d runs
 	RbFingerprintFmt     string // %s fingerprint head
-	RbDisabledMark       string
-	RbRemoveFmt          string // %s name, %s name
-	RbDisableFmt         string // %s name
-	RbBudgetFmt          string // %s before, %s after
-	RbBudgetValFmt       string // %d tokens, %d runs
-	RbNone               string
-	RbAskSave            string
-	RbAskChange          string
-	RbDontSave           string
-	RbSave               string
-	RbDontChange         string
-	RbChangeIt           string
-	RbNotChanged         string
-	RbNotWrittenFmt      string // %v reason
-	RbWrittenFmt         string // %s what, %s fingerprint
-	RbInEffect           string
-	RbNotInEffectFmt     string // %s reason
-	RbSetName            string
-	RbAsItIs             string
-	RbNotAtTerminal      string
-	RbUsage              string
-	LedgerUsage          string
-	WorkerUsage          string
-	RbOtherConfigFmt     string // %s config, %s its set, %s the worker's set
-	RbNoSetFmt           string // %s dir
-	RbSetInvalidFmt      string // %s dir
-	RbSetFmt             string // %s dir, %d runbooks, %d tokens, %d runs
-	RbListLineFmt        string // %s name, %s kind, %s when, %s fingerprint, %s state
-	RbNoDraftFmt         string // %d number
-	RbNoRunbookFmt       string // %s name
-	RbNoDrafts           string
-	RbDraftLineFmt       string // %d number, %s name, %d bytes
-	RbNoHistoryFmt       string // %s name
-	RbHistoryLineFmt     string // %d number, %s time, %s version
-	RbRestoreHintFmt     string // %s name
-	RbRestoringFmt       string // %d number, %s version, %s name
+	// The model set and where data goes (nagent design §14.7).
+	RbModels            string
+	RbModelSetFmt       string // %s set name
+	RbModelSetDefault   string
+	RbUseFmt            string // %s use, %s profile, %s kind, %s model, %s thinking, %s destination
+	RbUseMain           string
+	RbUseRisk           string
+	RbUseSummary        string
+	RbUseLibrarian      string
+	RbThinkingDefault   string
+	RbDestVertexFmt     string // %s project, %s location
+	RbDestBucketFmt     string // %s bucket
+	RbDestOpenAIFmt     string // %s origin
+	RbRiskLocal         string
+	RbWebUnavailableFmt string // %s tool, %s use
+	RbModelsShortFmt    string // %s set, %s destinations
+	RbModelsUnknown     string
+	RbDisabledMark      string
+	RbRemoveFmt         string // %s name, %s name
+	RbDisableFmt        string // %s name
+	RbBudgetFmt         string // %s before, %s after
+	RbBudgetValFmt      string // %d tokens, %d runs
+	RbNone              string
+	RbAskSave           string
+	RbAskChange         string
+	RbDontSave          string
+	RbSave              string
+	RbDontChange        string
+	RbChangeIt          string
+	RbNotChanged        string
+	RbNotWrittenFmt     string // %v reason
+	RbWrittenFmt        string // %s what, %s fingerprint
+	RbInEffect          string
+	RbNotInEffectFmt    string // %s reason
+	RbSetName           string
+	RbAsItIs            string
+	RbNotAtTerminal     string
+	RbUsage             string
+	LedgerUsage         string
+	WorkerUsage         string
+	RbOtherConfigFmt    string // %s config, %s its set, %s the worker's set
+	RbNoSetFmt          string // %s dir
+	RbSetInvalidFmt     string // %s dir
+	RbSetFmt            string // %s dir, %d runbooks, %d tokens, %d runs
+	RbListLineFmt       string // %s name, %s kind, %s when, %s fingerprint, %s state
+	RbNoDraftFmt        string // %d number
+	RbNoRunbookFmt      string // %s name
+	RbNoDrafts          string
+	RbDraftLineFmt      string // %d number, %s name, %d bytes
+	RbNoHistoryFmt      string // %s name
+	RbHistoryLineFmt    string // %d number, %s time, %s version
+	RbRestoreHintFmt    string // %s name
+	RbRestoringFmt      string // %d number, %s version, %s name
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -935,6 +952,22 @@ keys:
 	RbRunLimitsFmt:              "one run: %s awake, %d turns, %d attempts, %d tokens",
 	RbDailyFmt:                  "the set, a day: %d tokens, %d runs",
 	RbFingerprintFmt:            "fingerprint %s",
+	RbModels:                    "Which models it runs on, and where its data goes",
+	RbModelSetFmt:               "model set %s",
+	RbModelSetDefault:           "the configuration's [model.*]",
+	RbUseFmt:                    "%s: profile %s (%s), model %s, thinking %s — %s",
+	RbUseMain:                   "main (the work)",
+	RbUseRisk:                   "risk (judges tool calls)",
+	RbUseSummary:                "summary (summarize_file, web_fetch)",
+	RbUseLibrarian:              "librarian (not used by a worker's child)",
+	RbThinkingDefault:           "the model's default",
+	RbDestVertexFmt:             "Vertex AI, project %s, location %s",
+	RbDestBucketFmt:             "; attachments are uploaded to the bucket %s",
+	RbDestOpenAIFmt:             "the OpenAI-compatible server %s",
+	RbRiskLocal:                 "tool calls are judged by a local model: local models have been measured approving MCP writes they should not have",
+	RbWebUnavailableFmt:         "%s is not available on this set: it needs %s on Vertex AI",
+	RbModelsShortFmt:            "models: %s — %s",
+	RbModelsUnknown:             "the worker's configuration does not load, so which models it runs on and where its data goes cannot be shown",
 	RbDisabledMark:              "disabled: not started, and its tasks are held",
 	RbRemoveFmt:                 "remove %s — the file is kept as an earlier version (/runbook history %s)",
 	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
@@ -1304,6 +1337,22 @@ var ja = Messages{
 	RbRunLimitsFmt:              "1 回の実行：起きている時間 %s・%d ターン・%d 回まで・%d トークン",
 	RbDailyFmt:                  "セット全体で 1 日：%d トークン・%d 回",
 	RbFingerprintFmt:            "指紋 %s",
+	RbModels:                    "どのモデルで動き、データがどこへ行くか",
+	RbModelSetFmt:               "モデルの組 %s",
+	RbModelSetDefault:           "設定の [model.*]",
+	RbUseFmt:                    "%s：プロファイル %s（%s）・モデル %s・思考 %s — %s",
+	RbUseMain:                   "main（作業）",
+	RbUseRisk:                   "risk（道具の呼び出しの判定）",
+	RbUseSummary:                "summary（summarize_file・web_fetch の要約）",
+	RbUseLibrarian:              "librarian（worker の子は使わない）",
+	RbThinkingDefault:           "モデルの既定",
+	RbDestVertexFmt:             "Vertex AI・プロジェクト %s・ロケーション %s",
+	RbDestBucketFmt:             "・添付はバケット %s へアップロード",
+	RbDestOpenAIFmt:             "OpenAI 互換サーバ %s",
+	RbRiskLocal:                 "道具の呼び出しはローカルモデルが判定する：ローカルモデルは、承認すべきでない MCP の書き込みを承認したことが測られている",
+	RbWebUnavailableFmt:         "%s はこの組では使えない：%s が Vertex AI である必要がある",
+	RbModelsShortFmt:            "モデル：%s — %s",
+	RbModelsUnknown:             "worker の設定が読み込めないため、どのモデルで動き、データがどこへ行くかを示せない",
 	RbDisabledMark:              "使わない：起動されず、タスクは保留される",
 	RbRemoveFmt:                 "%s を削除する — ファイルは以前の版として残る（/runbook history %s）",
 	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",

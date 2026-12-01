@@ -19,13 +19,20 @@ import (
 // project to run in.
 func opsTarget(t *testing.T) (runbookTarget, string) {
 	t.Helper()
-	ledgerHomeOutsideTemp(t, "")
+	return opsTargetWith(t, "")
+}
+
+// opsTargetWith is opsTarget with extra appended to the configuration,
+// inside [model.main] at first.
+func opsTargetWith(t *testing.T, extra string) (runbookTarget, string) {
+	t.Helper()
+	ledgerHomeOutsideTemp(t, extra)
 	proj := filepath.Join(os.Getenv("HOME"), "proj")
 	if err := os.Mkdir(proj, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	path, _ := config.DefaultPath()
-	cfg, err := config.Load(path)
+	cfg, err := config.LoadAsWorker(path)
 	if err != nil {
 		t.Fatal(err)
 	}
