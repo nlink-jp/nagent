@@ -12,8 +12,6 @@
 package runbook
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -102,6 +100,7 @@ type Head struct {
 	Project     string   `toml:"project"`
 	AddDirs     []string `toml:"add_dirs"`
 	ReadDirs    []string `toml:"read_dirs"`
+	Can         []string `toml:"can"`
 	Tools       []string `toml:"tools"`
 	Feeds       []string `toml:"feeds"`
 	MaxTasks    int      `toml:"max_tasks"`
@@ -109,17 +108,36 @@ type Head struct {
 	Limits      Limits   `toml:"limits"`
 	Budget      Budget   `toml:"budget"`
 	Done        Done     `toml:"done"`
+	// Enabled false keeps the runbook in the set but out of use
+	// (design §12.6, G5); absent means enabled.
+	Enabled *bool `toml:"enabled"`
 }
 
 // Runbook is one loaded, checked runbook. Paths are the real ones and
 // durations are parsed; Body and Hash are what the worker hands its
 // child, so a rewrite on disk does not reach a run (design §11.2).
+//
+// Hash is the runbook's fingerprint (design §12.2a, G9): its raw bytes,
+// the tools it resolves to, its shell's lane and the definitions of the
+// MCP servers it names. An approval binds to it, so a change of power
+// that leaves the file's bytes alone still sends approved entries back
+// to review.
 type Runbook struct {
-	Name     string
-	Path     string
-	Head     Head
-	Body     string
-	Hash     string
+	Name string
+	Path string
+	Head Head
+	Body string
+	Hash string
+	// Raw is the file's bytes as read.
+	Raw []byte
+	// Tools is what can and tools resolve to, sorted: what the child
+	// is given (A.4).
+	Tools []string
+	// ShellLane is the lane the child's shell is held to: "read",
+	// "write", or "" when it has no shell (G3).
+	ShellLane string
+	// Disabled is a runbook declared enabled = false (G5).
+	Disabled bool
 	Project  string
 	AddDirs  []string
 	ReadDirs []string
@@ -148,6 +166,11 @@ type Set struct {
 	Dir      string
 	Decl     SetDecl
 	Runbooks []Runbook
+	// Fingerprint is the set's: set.toml's bytes and every runbook's
+	// name and fingerprint. The worker reports the one it loaded, so a
+	// writer can tell whether its change is in effect (design §12.6,
+	// G10).
+	Fingerprint string
 	// Skipped counts the entries that are neither set.toml nor a *.md
 	// runbook: not read, only counted (design §11.2).
 	Skipped int
@@ -197,6 +220,11 @@ type Env struct {
 	// RefuseRoot judges project, add_dirs and read_dirs; nil means
 	// sandbox.RefuseRoot against the fields above (F6).
 	RefuseRoot func(path string, write bool) (string, error)
+	// MCPDefinition returns, for an MCP server a runbook names (as the
+	// tool name spells it), the bytes of every definition the child in
+	// project could use; they go into the fingerprint only (§12.2a, G4).
+	// nil adds nothing.
+	MCPDefinition func(project, server string) []byte
 }
 
 // DefaultSharedRoots is the sandbox's list of directories every lane
@@ -261,10 +289,14 @@ func Load(dir string, env Env) (*Set, error) {
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	var names []string
+	var setRaw []byte
 	haveSet := false
 	for _, e := range entries {
 		n := e.Name()
 		switch {
+		case strings.HasPrefix(n, "."):
+			// The set's own lock and earlier versions (design §12.6):
+			// neither read nor counted.
 		case n == SetFile:
 			haveSet = true
 		case strings.HasSuffix(n, ".md") && !e.IsDir():
@@ -277,6 +309,7 @@ func Load(dir string, env Env) (*Set, error) {
 		c.bad("%s is missing: the daily budget is required", SetFile)
 	} else if raw, ok := c.readFile(filepath.Join(real, SetFile), MaxSetBytes); ok {
 		c.setDecl(raw, &set.Decl)
+		setRaw = raw
 	}
 	if len(names) > MaxRunbooks {
 		c.bad("%d runbooks; at most %d", len(names), MaxRunbooks)
@@ -288,13 +321,13 @@ func Load(dir string, env Env) (*Set, error) {
 			set.Runbooks = append(set.Runbooks, rb)
 		}
 	}
-	if len(names) == 0 {
-		c.bad("no runbooks (*.md)")
-	}
+	// A set with no runbooks is valid: the worker starts nothing, and
+	// the last runbook can be removed (design §12.6, G12).
 	c.crossCheck(set)
 	if len(c.problems) > 0 {
 		return nil, &Invalid{Dir: real, Problems: c.problems}
 	}
+	set.Fingerprint = setFingerprint(set, setRaw)
 	return set, nil
 }
 
@@ -428,9 +461,7 @@ func (c *checker) runbook(dir, file string) (Runbook, bool) {
 		c.bad("%s: %v", name, err)
 		return Runbook{}, false
 	}
-	rb := Runbook{Name: name, Path: filepath.Join(dir, file), Body: body}
-	sum := sha256.Sum256(raw)
-	rb.Hash = hex.EncodeToString(sum[:])
+	rb := Runbook{Name: name, Path: filepath.Join(dir, file), Body: body, Raw: raw}
 	md, err := toml.Decode(headText, &rb.Head)
 	if err != nil {
 		c.bad("%s: %v", name, err)
@@ -440,6 +471,8 @@ func (c *checker) runbook(dir, file string) (Runbook, bool) {
 		c.bad("%s: the body (the instructions) is empty", name)
 	}
 	c.head(&rb, md)
+	rb.Disabled = rb.Head.Enabled != nil && !*rb.Head.Enabled
+	rb.Hash = c.fingerprint(rb)
 	return rb, len(c.problems) == before
 }
 
@@ -517,9 +550,30 @@ func (c *checker) dirs(rb *Runbook) {
 
 func (c *checker) tools(rb *Runbook) {
 	n := rb.Name
-	if len(rb.Head.Tools) == 0 {
-		c.bad("%s: tools is required (the tools this runbook may use)", n)
+	if len(rb.Head.Tools) == 0 && len(rb.Head.Can) == 0 {
+		c.bad("%s: can or tools is required (what this runbook may do)", n)
 		return
+	}
+	discovery := rb.Head.Kind == KindDiscovery
+	resolved := map[string]bool{}
+	lane := ""
+	words := map[string]bool{}
+	for _, w := range rb.Head.Can {
+		cw, ok := canWord(w)
+		switch {
+		case words[w]:
+			c.bad("%s: can lists %q twice", n, w)
+		case !ok:
+			c.bad("%s: can: %q is not one of %s", n, w, strings.Join(CanWordNames(), ", "))
+		case discovery && cw.DiscoveryRefused:
+			c.bad("%s: a discovery runs read-only, where can %q is refused", n, w)
+		default:
+			for _, t := range cw.Tools {
+				resolved[t] = true
+			}
+			lane = higherLane(lane, cw.ShellLane)
+		}
+		words[w] = true
 	}
 	seen := map[string]bool{}
 	for _, t := range rb.Head.Tools {
@@ -532,23 +586,38 @@ func (c *checker) tools(rb *Runbook) {
 			m := mcpRE.FindStringSubmatch(t)
 			if m == nil {
 				c.bad("%s: %q is not mcp__<server>__<function> or mcp__<server>__*", n, t)
-			} else if m[2] == "*" && rb.Head.Kind == KindDiscovery {
+			} else if m[2] == "*" && discovery {
 				// Read-only is a ceiling the sandbox enforces; an MCP
 				// call is outside it and only judged (F1).
 				c.bad("%s: a discovery runbook must name MCP functions one by one, not %s", n, t)
 			}
 		case c.env.Waiting[t]:
 			c.bad("%s: %s cannot run in the worker's child (it waits for a person or a screen, adds tools, or writes memory)", n, t)
-		case rb.Head.Kind == KindDiscovery && c.env.ReadOnlyRefused[t]:
+		case discovery && c.env.ReadOnlyRefused[t]:
 			c.bad("%s: a discovery runs read-only, where %s is refused", n, t)
 		case !c.env.Builtins[t]:
 			c.bad("%s: %q is not a built-in tool (check the spelling) or an mcp__ name", n, t)
 		}
+		if t == ShellTool {
+			// shell_exec named in tools is run_commands, as in step 2.
+			lane = higherLane(lane, LaneWrite)
+		}
 		seen[t] = true
+		resolved[t] = true
 	}
-	for _, t := range rb.Head.Tools {
+	if discovery && lane != "" {
+		// A discovery runs read-only whatever it declares (step 2).
+		lane = LaneRead
+	}
+	rb.ShellLane = lane
+	rb.Tools = make([]string, 0, len(resolved))
+	for t := range resolved {
+		rb.Tools = append(rb.Tools, t)
+	}
+	sort.Strings(rb.Tools)
+	for _, t := range rb.Tools {
 		for _, need := range c.env.Requires[t] {
-			if !seen[need] {
+			if !resolved[need] {
 				c.bad("%s: %s uses %s inside it, so tools must list %s too", n, t, need, need)
 			}
 		}

@@ -485,11 +485,13 @@ func (s *Sink) TriggerFired(kind, schedule, runbook, cause string, scheduled, at
 }
 
 // DiscoveryResult records what one discovery run reported, as counts
-// (design §11.13).
-func (s *Sink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int) {
+// (design §11.13). runbook_disabled counts the tasks sent to a disabled
+// runbook, dropped without entering the ledger (§12.6, G5).
+func (s *Sink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int) {
 	s.emit("discovery.result", attribute.String("runbook", runbook), attribute.String("run_id", runID),
 		attribute.Int("reported", reported), attribute.Int("accepted", accepted),
-		attribute.Int("duplicate", duplicate), attribute.Int("dropped", dropped))
+		attribute.Int("duplicate", duplicate), attribute.Int("dropped", dropped),
+		attribute.Int("runbook_disabled", disabled))
 }
 
 // LedgerState records one ledger entry's move (design §11.13): never its

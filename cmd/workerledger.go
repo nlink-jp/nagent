@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -18,7 +19,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
-var errNoRunbooks = errors.New("no runbook set: set [worker].runbooks in the configuration to its directory")
+var errNoRunbooks = errors.New("no runbook set: save a runbook from a session (it creates " + config.DefaultRunbooks() + "), or set [worker].runbooks in the configuration to a directory")
 
 // loadRunbookSet reads the configuration the worker reads and the
 // runbook set it names (design §11.2).
@@ -31,10 +32,15 @@ func loadRunbookSet() (*runbook.Set, error) {
 	if err != nil {
 		return nil, err
 	}
+	dir := cfg.Worker.RunbooksDir()
 	if cfg.Worker.Runbooks == "" {
-		return nil, errNoRunbooks
+		// The default set that does not exist yet is "no set" (design
+		// §12.7); a set the configuration names must load.
+		if _, err := os.Lstat(dir); dir == "" || errors.Is(err, os.ErrNotExist) {
+			return nil, errNoRunbooks
+		}
 	}
-	return runbook.Load(cfg.Worker.RunbooksDir(), runbookEnv(cfg, path))
+	return runbook.Load(dir, runbookEnv(cfg, path))
 }
 
 // ledgerEvents reports the operator's moves of the ledger to the audit
@@ -113,7 +119,13 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "\n%s  [%s]  %s\n", r.Name, r.Head.Kind, r.Head.Description)
 		fmt.Fprintf(out, "  trigger: %s\n", triggerText(r))
 		fmt.Fprintf(out, "  project: %s\n", r.Project)
-		fmt.Fprintf(out, "  tools:   %s\n", strings.Join(r.Head.Tools, ", "))
+		fmt.Fprintf(out, "  tools:   %s\n", strings.Join(r.Tools, ", "))
+		if r.ShellLane != "" {
+			fmt.Fprintf(out, "  shell:   the %s lane\n", r.ShellLane)
+		}
+		if r.Disabled {
+			fmt.Fprintf(out, "  disabled: not started; its entries are held\n")
+		}
 		if len(r.Head.Feeds) > 0 {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)
 		}
@@ -270,6 +282,10 @@ func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 			rb, ok := set.Find(e.Runbook)
 			if !ok {
 				return fmt.Errorf("the runbook set has no runbook %q", e.Runbook)
+			}
+			if rb.Disabled {
+				// Its entries are held (design §12.6, G5).
+				return fmt.Errorf("the runbook %q is disabled: enable it before approving its tasks", e.Runbook)
 			}
 			hash = rb.Hash
 		}

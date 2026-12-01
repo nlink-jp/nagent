@@ -108,6 +108,29 @@ func LoadConfig(path string) (servers map[string]ServerConfig, skipped []string,
 	return servers, skipped, nil
 }
 
+// LoadRaw reads a .mcp.json file's entries as written: nothing is
+// expanded and nothing is skipped. A runbook's fingerprint digests them
+// (nagent design §12.2a), so the worker under launchd and a session at
+// a terminal, whose environments differ, agree on it. A missing file
+// yields an empty map and no error.
+func LoadRaw(path string) (map[string]ServerConfig, error) {
+	data, err := readCapped(path, mcpFileCap)
+	if os.IsNotExist(err) {
+		return map[string]ServerConfig{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var f mcpFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if f.MCPServers == nil {
+		f.MCPServers = map[string]ServerConfig{}
+	}
+	return f.MCPServers, nil
+}
+
 // expandEnv expands ${VAR} and $VAR like os.ExpandEnv, plus Claude
 // Code's ${VAR:-default} — an entry copied from a Claude Code setup
 // must keep its default rather than lose the argument (review round 4:

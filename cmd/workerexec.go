@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/proctree"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -68,7 +70,44 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	if cfg != nil {
 		env.DefaultMaxTurns = cfg.Agent.MaxTurns
 	}
+	env.MCPDefinition = func(project, server string) []byte {
+		return mcpDefinitions(mcp.GlobalConfigPath(), filepath.Join(project, ".mcp.json"), server)
+	}
 	return env
+}
+
+// mcpDefinitions returns, for the fingerprint only (design §12.2a, G4),
+// every definition of server — as a tool name spells it — in the global
+// list and in the project's .mcp.json, each as written (nothing
+// expanded, so the worker and a session agree). Both go in whether or
+// not the child will read the project's file (it does only when the
+// project is trusted and its pins hold): a change to either sends
+// approved entries back to review, the safe side. A file that cannot be
+// read goes in as its error.
+func mcpDefinitions(globalPath, projectPath, server string) []byte {
+	var b bytes.Buffer
+	for _, src := range []struct{ scope, path string }{{"global", globalPath}, {"project", projectPath}} {
+		if src.path == "" {
+			continue
+		}
+		servers, err := mcp.LoadRaw(src.path)
+		if err != nil {
+			fmt.Fprintf(&b, "%s\x00error\x00%v\x00", src.scope, err)
+			continue
+		}
+		names := make([]string, 0, len(servers))
+		for n := range servers {
+			if sanitizeToolName(n) == server {
+				names = append(names, n)
+			}
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			def, _ := json.Marshal(servers[n]) // a map's keys marshal sorted
+			fmt.Fprintf(&b, "%s\x00%s\x00%s\x00", src.scope, n, def)
+		}
+	}
+	return b.Bytes()
 }
 
 var flagExecSpec, flagExecSpecHash string
@@ -197,6 +236,11 @@ func (w *workerChild) flags() runFlags {
 // adjust narrows the configuration before anything is built from it.
 func (w *workerChild) adjust(sess *liveSession) {
 	sess.workerChild = true
+	// run_read_commands: the shell is held to the read lane whatever
+	// the ceiling (design §12.2, G3).
+	if w.spec.ShellLane == runbook.LaneRead {
+		sess.shellReadOnly = true
+	}
 	// Only the runbook's directories (F6).
 	sess.cfg.Directories = config.DirectoriesConfig{}
 	// Every declared tool is shown from the start; nothing is added on

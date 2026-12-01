@@ -210,12 +210,30 @@ func expandHome(p string) string {
 type WorkerConfig struct {
 	Env map[string]string `toml:"env"`
 	// Runbooks is the runbook set's directory (design §11.2); "~" is
-	// the home directory. Empty: the worker runs and starts nothing.
+	// the home directory. Empty: DefaultRunbooks (design §12.7); when
+	// that does not exist either, the worker runs and starts nothing.
 	Runbooks string `toml:"runbooks"`
 }
 
-// RunbooksDir is Runbooks with a leading ~ resolved.
-func (w WorkerConfig) RunbooksDir() string { return expandHome(w.Runbooks) }
+// RunbooksDir is Runbooks with a leading ~ resolved, or DefaultRunbooks
+// when none is set ("" when the home directory is unknown).
+func (w WorkerConfig) RunbooksDir() string {
+	if w.Runbooks == "" {
+		return DefaultRunbooks()
+	}
+	return expandHome(w.Runbooks)
+}
+
+// DefaultRunbooks is the runbook set used when [worker].runbooks names
+// none: runbooks/ beside the default configuration file (design §12.7,
+// RFP addendum A.2).
+func DefaultRunbooks() string {
+	p, err := DefaultPath()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p), "runbooks")
+}
 
 // validateRunbooks refuses a relative [worker].runbooks: it would be
 // read against whatever directory the reader started in — the worker
@@ -232,13 +250,14 @@ func validateRunbooks(p string) error {
 }
 
 // WorkerRunbooks reads only [worker].runbooks from the file at path, with
-// a leading ~ resolved: "" when the file does not exist or names none.
+// a leading ~ resolved: DefaultRunbooks when the file does not exist or
+// names none.
 // It does not validate the rest of the file, so the places nagent
 // protects (design §12.7, G1) do not depend on a backend being
 // configured.
 func WorkerRunbooks(path string) (string, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return "", nil
+		return DefaultRunbooks(), nil
 	}
 	var only struct {
 		Worker struct {

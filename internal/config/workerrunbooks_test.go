@@ -31,10 +31,13 @@ func TestWorkerRunbooksReadsOnlyThatKey(t *testing.T) {
 		t.Errorf("~ not expanded: %q", got)
 	}
 	none := write("none.toml", "[agent]\nmax_turns = 5\n")
-	if got, err := WorkerRunbooks(none); err != nil || got != "" {
-		t.Errorf("no set: %q, %v", got, err)
+	// Naming none is the default set (design §12.7): it is protected
+	// by name whether or not it exists yet.
+	def := filepath.Join(home, ".config", "nagent", "runbooks")
+	if got, err := WorkerRunbooks(none); err != nil || got != def || DefaultRunbooks() != def {
+		t.Errorf("no set: %q, %v (default %q)", got, err, DefaultRunbooks())
 	}
-	if got, err := WorkerRunbooks(filepath.Join(dir, "missing.toml")); err != nil || got != "" {
+	if got, err := WorkerRunbooks(filepath.Join(dir, "missing.toml")); err != nil || got != def {
 		t.Errorf("a missing file: %q, %v", got, err)
 	}
 	if _, err := WorkerRunbooks(write("bad.toml", "[worker\n")); err == nil {

@@ -127,7 +127,7 @@ func runWorkerStatus(cmd *cobra.Command, _ []string) error {
 	fmt.Fprintln(out, workerController(dir).Status().String())
 	switch set, err := loadRunbookSet(); {
 	case errors.Is(err, errNoRunbooks):
-		fmt.Fprintln(out, "runbooks: none ([worker].runbooks is not set); the worker starts nothing")
+		fmt.Fprintf(out, "runbooks: none ([worker].runbooks is not set and %s does not exist); the worker starts nothing\n", config.DefaultRunbooks())
 	case err != nil:
 		fmt.Fprintf(out, "runbooks: the set on disk does not load — `nagent worker runbooks` says why. A running worker keeps the set it loaded; its notices above say which\n")
 	default:
@@ -281,8 +281,8 @@ func (e runSink) RunEnd(r worker.RunInfo, outcome, reason string, awake time.Dur
 func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int) {
 	e.s.LedgerState(id, runbook, from, to, reason, attempts)
 }
-func (e runSink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int) {
-	e.s.DiscoveryResult(runbook, runID, reported, accepted, duplicate, dropped)
+func (e runSink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int) {
+	e.s.DiscoveryResult(runbook, runID, reported, accepted, duplicate, dropped, disabled)
 }
 func (e sinkEvents) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
@@ -414,7 +414,7 @@ func preflightDirs() ([]string, error) {
 func workerDirs(cfg *config.Config, path string) []string {
 	w, r := cfg.Directories.Paths()
 	dirs := append(w, r...)
-	if cfg.Worker.Runbooks != "" {
+	if _, err := os.Lstat(cfg.Worker.RunbooksDir()); cfg.Worker.Runbooks != "" || err == nil {
 		dirs = append(dirs, cfg.Worker.RunbooksDir())
 		if set, err := runbook.Load(cfg.Worker.RunbooksDir(), runbookEnv(cfg, path)); err == nil {
 			for _, rb := range set.Runbooks {

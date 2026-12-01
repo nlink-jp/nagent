@@ -1199,6 +1199,8 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		OnRoundLimit: rg.onRoundLimit,
 		AutoApprove:  rs.autoOn,
 		Ceiling:      rs.ceiling,
+		ShellLane:    sandbox.LaneRead,
+		ShellLaneSet: sess.shellReadOnly,
 		OnAutoDecision: func(tc llm.ToolCall, d agent.AutoDecision) {
 			if !d.Approved {
 				return // the escalation shows up in the approval prompt

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -21,13 +22,26 @@ import (
 // runbook set, and returns the ledger.
 func ledgerHome(t *testing.T, extra string) *ledger.Store {
 	t.Helper()
+	home, _ := filepath.EvalSymlinks(t.TempDir())
+	return ledgerHomeAt(t, home, extra)
+}
+
+// ledgerHomeOutsideTemp is ledgerHome with the home outside the
+// directories every sandboxed command may write, where a runbook set
+// can load (F6).
+func ledgerHomeOutsideTemp(t *testing.T, extra string) *ledger.Store {
+	t.Helper()
+	return ledgerHomeAt(t, underHome(t, "home"), extra)
+}
+
+func ledgerHomeAt(t *testing.T, home, extra string) *ledger.Store {
+	t.Helper()
 	// No test talks to the launchd of the machine it runs on: the worker
 	// installed there must not be signalled by a test.
 	l := &noLaunchd{}
 	prev := workerLaunchd
 	workerLaunchd = func() worker.Launchd { return l }
 	t.Cleanup(func() { workerLaunchd = prev })
-	home, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("HOME", home)
 	for _, k := range []string{"NAGENT_STATE_DIR", "NAGENT_CONFIG", "XDG_STATE_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(k, "")
@@ -247,5 +261,101 @@ func TestALedgerTitleCannotForgeARow(t *testing.T) {
 	}
 	if strings.Count(out, "\n") != 2 || strings.Contains(out, "\n  20261201T000000Z-deadbeef") {
 		t.Fatalf("a forged row: %q", out)
+	}
+}
+
+// writeDefaultSet makes ~/.config/nagent/runbooks with set.toml and the
+// given runbooks (design §12.7: the set used when none is configured).
+func writeDefaultSet(t *testing.T, runbooks map[string]string) string {
+	t.Helper()
+	set := config.DefaultRunbooks()
+	if err := os.MkdirAll(set, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{runbook.SetFile: "[budget]\ndaily_tokens = 1000\ndaily_runs = 5\n"}
+	for n, b := range runbooks {
+		files[n] = b
+	}
+	for n, b := range files {
+		if err := os.WriteFile(filepath.Join(set, n), []byte(b), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return set
+}
+
+// With no [worker].runbooks, the default set is used once it exists, and
+// a set with only set.toml is a set (design §12.6, §12.7, G12).
+func TestTheDefaultSetIsUsed(t *testing.T) {
+	ledgerHomeOutsideTemp(t, "")
+	set := writeDefaultSet(t, nil)
+	got, err := loadRunbookSet()
+	if err != nil || len(got.Runbooks) != 0 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	out, _ := runCmd(t, "worker", "status")
+	if !strings.Contains(out, "runbooks: 0 in "+set) {
+		t.Fatalf("%s", out)
+	}
+	cfg, _ := config.DefaultPath()
+	c, err := config.Load(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirs := workerDirs(c, cfg); len(dirs) == 0 || dirs[0] != set {
+		t.Fatalf("install would not ask about the default set: %v", dirs)
+	}
+}
+
+// An entry of a disabled runbook cannot be approved (G5).
+func TestApprovingForADisabledRunbookIsRefused(t *testing.T) {
+	s := ledgerHomeOutsideTemp(t, "")
+	proj := filepath.Join(os.Getenv("HOME"), "proj")
+	if err := os.Mkdir(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "+++\nenabled = false\nkind = \"task\"\ndescription = \"label\"\nproject = \"" + proj + "\"\ncan = [\"read_project\"]\n[limits]\nmax_awake = \"5m\"\n[budget]\ntokens_per_run = 100\n[done]\ncriteria = \"done\"\n+++\nLabel it.\n"
+	writeDefaultSet(t, map[string]string{"label.md": body})
+	e, err := s.Add(ledger.New{Runbook: "label", Key: "k", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCmd(t, "worker", "ledger", "approve", e.ID); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("approved for a disabled runbook: %v\n%s", err, out)
+	}
+	if got, _ := s.Get(e.ID); got.State != ledger.Review {
+		t.Fatalf("%+v", got)
+	}
+	out, err := runCmd(t, "worker", "runbooks")
+	if err != nil || !strings.Contains(out, "disabled: not started") || !strings.Contains(out, "agentic_file_search") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// The manual's hand-written sample runbook loads unchanged at the default
+// location (design §12.11, G13, decision A-Q2), read from the manual
+// itself so the two cannot drift.
+func TestTheManualsSampleRunbookLoadsAtTheDefaultLocation(t *testing.T) {
+	ledgerHomeOutsideTemp(t, "")
+	raw, err := os.ReadFile(filepath.Join("..", "docs", "en", "manual.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile("(?s)```markdown\n(\\+\\+\\+\nkind = \"task\".*?)```").FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("the manual's sample runbook was not found")
+	}
+	proj := filepath.Join(os.Getenv("HOME"), "works", "example")
+	if err := os.MkdirAll(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeDefaultSet(t, map[string]string{"label.md": string(m[1])})
+	set, err := loadRunbookSet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb, ok := set.Find("label")
+	if !ok || rb.Disabled || rb.Project != proj || strings.Join(rb.Tools, ",") != "mcp__github-write__add_labels,read_file" {
+		t.Fatalf("%+v", rb)
 	}
 }

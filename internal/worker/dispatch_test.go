@@ -127,8 +127,11 @@ func (e *runEvents) RunEnd(r RunInfo, outcome, reason string, _ time.Duration, m
 func (e *runEvents) LedgerState(id, rb, from, to, reason string, attempts int) {
 	e.add("ledger %s %s>%s %s", rb, from, to, reason)
 }
-func (e *runEvents) DiscoveryResult(rb, runID string, rep, acc, dup, drop int) {
+func (e *runEvents) DiscoveryResult(rb, runID string, rep, acc, dup, drop, disabled int) {
 	e.add("discovery %s %d %d %d %d", rb, rep, acc, dup, drop)
+	if disabled > 0 {
+		e.add("disabled %s %d", rb, disabled)
+	}
 }
 func (e *runEvents) has(sub string) bool {
 	e.mu.Lock()
@@ -902,7 +905,7 @@ type childrenDuringIngest struct {
 	got string
 }
 
-func (c *childrenDuringIngest) DiscoveryResult(rb, runID string, rep, acc, dup, drop int) {
+func (c *childrenDuringIngest) DiscoveryResult(rb, runID string, rep, acc, dup, drop, _ int) {
 	b, _ := os.ReadFile(filepath.Join(c.dir, childrenFile))
 	c.got = string(b)
 }
@@ -1149,5 +1152,124 @@ func TestAnUnreviewedQueuedEntryIsNotRun(t *testing.T) {
 	}
 	if got := h.entry(e.ID); got.State != ledger.Review || got.LastReason != ledger.ReasonNotReviewed {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// A disabled runbook stays in the set but nothing starts it: no
+// schedule, no fire, no idle start; its queued entries are held — not
+// started, not counted as queued work, not sent back to review — and
+// return to their handling once it is enabled (design §12.6, G5).
+func TestADisabledRunbookIsHeld(t *testing.T) {
+	timed := rbTask("report", "x")
+	timed.Every, timed.Disabled = time.Hour, true
+	idle := runbook.Runbook{Name: "tidy", Body: "x", Idle: time.Minute, Disabled: true, Head: runbook.Head{Kind: runbook.KindIdle}}
+	find := runbook.Runbook{Name: "find", Body: "x", Disabled: true, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	label := rbTask("label", "x")
+	label.Disabled = true
+	h, f := newFakeHarness(t, 50, timed, idle, find, label)
+	if sch, _ := h.d.Init(); len(sch) != 0 {
+		t.Fatalf("a disabled runbook was scheduled: %+v", sch)
+	}
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+	e := h.queue("label", "")
+	// The fingerprint changed while it was disabled: still held, not
+	// sent back to review.
+	other := h.set.Runbooks[3]
+	other.Hash = "h-label-2"
+	h.set.Runbooks[3] = other
+	h.d.Reload()
+	h.d.mu.Lock()
+	could := h.d.couldStart()
+	h.d.mu.Unlock()
+	if could {
+		t.Fatal("a held entry counts as queued work (idle would never run)")
+	}
+	for i := 0; i < 4; i++ {
+		h.awake += 2 * time.Minute
+		h.step(false, false)
+	}
+	if len(f.started) != 0 {
+		t.Fatalf("%d children started from disabled runbooks", len(f.started))
+	}
+	if all, _, _ := h.d.Ledger.List(); len(all) != 1 {
+		t.Fatalf("%d entries: a disabled timed task was queued", len(all))
+	}
+	if got := h.entry(e.ID); got.State != ledger.Queued {
+		t.Fatalf("a held entry moved: %+v", got)
+	}
+	// Enabled again: its handling returns, and the changed fingerprint
+	// sends it back to review (F8).
+	other.Disabled = false
+	h.set.Runbooks[3] = other
+	h.d.Reload()
+	h.step(false, false)
+	if got := h.entry(e.ID); got.State != ledger.Review || got.LastReason != ledger.ReasonRunbookChanged {
+		t.Fatalf("after enabling: %+v", got)
+	}
+}
+
+// A task a discovery sends to a disabled runbook is dropped without
+// entering the ledger, and counted (G5).
+func TestIngestDropsTasksForADisabledRunbook(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MaxTasks: 5, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label", "fix"}}}
+	label := rbTask("label", "x")
+	label.Disabled = true
+	h, _ := newFakeHarness(t, 50, find, label, rbTask("fix", "x"))
+	runDir := filepath.Join(RunsDir(h.dir), "20261201T100000Z-0000aaaa")
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []string{
+		`{"runbook":"label","key":"a","title":"t","body":"b"}`,
+		`{"runbook":"fix","key":"b","title":"t","body":"b"}`,
+		`{"runbook":"label","key":"c","title":"t","body":"b"}`,
+	} {
+		if err := AppendTask(runDir, []byte(l)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.d.mu.Lock()
+	h.d.ingest(Spec{Runbook: "find", RunID: filepath.Base(runDir), MaxTasks: 5, Feeds: []string{"label", "fix"}}, runDir)
+	h.d.mu.Unlock()
+	all, _, _ := h.d.Ledger.List()
+	if len(all) != 1 || all[0].Runbook != "fix" {
+		t.Fatalf("entries %+v", all)
+	}
+	if !h.ev.has("discovery find 3 1 0 0") || !h.ev.has("disabled find 2") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+}
+
+// A discovery that fired and was waiting for the slot does not start if
+// its runbook is disabled before the slot frees.
+func TestAWaitingFireOfARunbookDisabledMeanwhileDoesNotStart(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, f := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	find.Disabled = true
+	h.set = testSet(h.dir, 50, find, rbTask("label", "x"))
+	h.d.Reload()
+	h.step(false, false)
+	if len(f.started) != 0 {
+		t.Fatal("a waiting fire started a runbook disabled meanwhile")
+	}
+}
+
+// The child is handed what can and tools resolved to, and the shell's
+// lane (design §12.2, A.4, G3) — not the head's tools list alone.
+func TestSpecCarriesTheResolvedToolsAndLane(t *testing.T) {
+	label := rbTask("label", "x")
+	label.Head.Can = []string{runbook.CanReadProject, runbook.CanRunReadCommands}
+	label.Tools, label.ShellLane = []string{"read_file", "shell_exec"}, runbook.LaneRead
+	h, f := newFakeHarness(t, 50, label)
+	h.queue("label", "")
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatalf("%d started", len(f.started))
+	}
+	got := f.started[0]
+	if strings.Join(got.Tools, ",") != "read_file,shell_exec" || got.ShellLane != runbook.LaneRead {
+		t.Fatalf("spec tools %v lane %q", got.Tools, got.ShellLane)
 	}
 }

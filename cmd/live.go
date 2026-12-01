@@ -107,6 +107,9 @@ type mcpSet struct {
 type liveSession struct {
 	// workerChild marks a worker's child (design §11.5).
 	workerChild bool
+	// shellReadOnly holds the shell to the read lane: a worker child whose
+	// runbook may only run read-only commands (design §12.2, G3).
+	shellReadOnly bool
 	*transcript
 	*workArea
 	*grantHolder

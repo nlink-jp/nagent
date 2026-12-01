@@ -58,10 +58,13 @@ type Spec struct {
 	AddDirs  []string `json:"add_dirs,omitempty"`
 	ReadDirs []string `json:"read_dirs,omitempty"`
 	Tools    []string `json:"tools"`
-	Feeds    []string `json:"feeds,omitempty"`
-	MaxTasks int      `json:"max_tasks,omitempty"`
-	MaxTurns int      `json:"max_turns"`
-	EntryID  string   `json:"entry_id,omitempty"`
+	// ShellLane is the lane the child's shell is held to (design §12.2,
+	// G3): "read" refuses a command that declares a wider lane.
+	ShellLane string   `json:"shell_lane,omitempty"`
+	Feeds     []string `json:"feeds,omitempty"`
+	MaxTasks  int      `json:"max_tasks,omitempty"`
+	MaxTurns  int      `json:"max_turns"`
+	EntryID   string   `json:"entry_id,omitempty"`
 	// Config is the configuration file the worker loaded ("" for the
 	// default), so the child reads the same one.
 	Config string `json:"config,omitempty"`

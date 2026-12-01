@@ -203,8 +203,8 @@ func TestLoadRefusesEachFault(t *testing.T) {
 		{"no opening line", map[string]string{"label.md": "kind = \"task\"\n"}, `must open with a "+++" line`},
 		{"no closing line", map[string]string{"label.md": "+++\nkind = \"task\"\n"}, `no closing "+++"`},
 		{"bad name", map[string]string{"Label.md": task()}, "may hold only lowercase"},
+		{"neither can nor tools", map[string]string{"label.md": strings.Replace(task(), `tools = ["read_file", "write_file", "mcp__gh__*"]`, ``, 1)}, "can or tools is required"},
 		{"a tool that brings others", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"search"`, 1)}, "search uses list_tree inside it"},
-		{"no runbooks", map[string]string{}, "no runbooks"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -43,7 +43,7 @@ type RunEvents interface {
 	RunStart(r RunInfo)
 	RunEnd(r RunInfo, outcome, reason string, awake time.Duration, missing int)
 	LedgerState(id, runbook, from, to, reason string, attempts int)
-	DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped int)
+	DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int)
 }
 
 // RunInfo names one child run.
@@ -205,7 +205,8 @@ func schedulesOf(set *runbook.Set) []Schedule {
 	}
 	var out []Schedule
 	for _, r := range set.Runbooks {
-		if !r.Timed() {
+		if !r.Timed() || r.Disabled {
+			// A disabled runbook is not scheduled (design §12.6, G5).
 			continue
 		}
 		sc := Schedule{Name: r.Name, Every: r.Every, NoCatchUp: !r.CatchUp, Kind: KindTime}
@@ -313,7 +314,7 @@ func (d *RunbookDispatcher) Fire(f Fire) {
 		return
 	}
 	rb, ok := d.set.Find(f.Schedule)
-	if !ok {
+	if !ok || rb.Disabled {
 		return
 	}
 	if rb.Head.Kind == runbook.KindDiscovery {
@@ -586,11 +587,22 @@ func (d *RunbookDispatcher) couldStart() bool {
 		return true
 	}
 	for _, e := range d.index {
-		if e.State == ledger.Queued {
+		if e.State == ledger.Queued && !d.held(e) {
 			return true
 		}
 	}
 	return false
+}
+
+// held reports whether an entry's runbook is disabled: it is neither
+// started nor counted as queued work, and keeps its state until the
+// runbook is enabled again (design §12.6, G5).
+func (d *RunbookDispatcher) held(e ledger.Entry) bool {
+	if d.set == nil {
+		return false
+	}
+	rb, ok := d.set.Find(e.Runbook)
+	return ok && rb.Disabled
 }
 
 func (d *RunbookDispatcher) dropWaiting() {
@@ -629,7 +641,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		d.ledgerNow = true
 		d.idleOn = false
 		rb, ok := d.set.Find(f.Schedule)
-		if !ok {
+		if !ok || rb.Disabled {
 			return false
 		}
 		late := now.Sub(f.Scheduled)
@@ -678,7 +690,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 func (d *RunbookDispatcher) oldestQueued() *ledger.Entry {
 	var ids []string
 	for id, e := range d.index {
-		if e.State == ledger.Queued {
+		if e.State == ledger.Queued && !d.held(e) {
 			ids = append(ids, id)
 		}
 	}
@@ -697,7 +709,7 @@ func (d *RunbookDispatcher) idle(now time.Time, awake time.Duration) bool {
 		return false
 	}
 	for _, rb := range d.set.Runbooks {
-		if rb.Head.Kind != runbook.KindIdle || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
+		if rb.Head.Kind != runbook.KindIdle || rb.Disabled || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
 			continue
 		}
 		d.idleDone[rb.Name] = true
@@ -714,7 +726,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	runID := ledger.NewID(d.now())
 	spec := Spec{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, Body: rb.Body, Hash: rb.Hash,
 		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
-		Tools: rb.Head.Tools, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config}
+		Tools: rb.Tools, ShellLane: rb.ShellLane, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config}
 	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind}
 	stdin := ""
 	if e != nil {
@@ -864,7 +876,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 		return
 	}
 	lines, _ := ReadTasks(runDir)
-	accepted, dup, dropped := 0, 0, 0
+	accepted, dup, dropped, disabled := 0, 0, 0, 0
 	var batch []ledger.New
 	inBatch := map[string]bool{} // a duplicate within this report
 	for i, l := range lines {
@@ -877,6 +889,13 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 		if err != nil {
 			dropped++
 			continue
+		}
+		if d.set != nil {
+			if rb, ok := d.set.Find(s.Runbook); ok && rb.Disabled {
+				// Dropped without entering the ledger (G5).
+				disabled++
+				continue
+			}
 		}
 		k := s.Runbook + "\x00" + s.Key
 		if d.keys[k] || inBatch[k] {
@@ -917,7 +936,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 	}
 	_ = writeAtomic(filepath.Join(runDir, IngestedFile), []byte("ingested\n"), 0o600)
 	if d.Events != nil {
-		d.Events.DiscoveryResult(spec.Runbook, spec.RunID, len(lines), accepted, dup, dropped)
+		d.Events.DiscoveryResult(spec.Runbook, spec.RunID, len(lines), accepted, dup, dropped, disabled)
 	}
 }
 
