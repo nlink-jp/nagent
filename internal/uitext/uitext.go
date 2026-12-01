@@ -529,6 +529,18 @@ type Messages struct {
 	RbBudgetFmt          string // %s before, %s after
 	RbBudgetValFmt       string // %d tokens, %d runs
 	RbNone               string
+	RbAskSave            string
+	RbAskChange          string
+	RbDontSave           string
+	RbSave               string
+	RbDontChange         string
+	RbChangeIt           string
+	RbNotChanged         string
+	RbNotWrittenFmt      string // %v reason
+	RbWrittenFmt         string // %s what, %s fingerprint
+	RbInEffect           string
+	RbNotInEffectFmt     string // %s reason
+	RbSetName            string
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -852,6 +864,18 @@ keys:
 	RbBudgetFmt:                 "the set's daily limits: %s → %s",
 	RbBudgetValFmt:              "%d tokens, %d runs",
 	RbNone:                      "none",
+	RbAskSave:                   "Save this runbook and have the worker reload?",
+	RbAskChange:                 "Make this change to the runbook set and have the worker reload?",
+	RbDontSave:                  "Do not save",
+	RbSave:                      "Save",
+	RbDontChange:                "Do not change",
+	RbChangeIt:                  "Change",
+	RbNotChanged:                "Nothing was written.",
+	RbNotWrittenFmt:             "Nothing was written: %v",
+	RbWrittenFmt:                "%s written (fingerprint %s).",
+	RbInEffect:                  "The worker runs the new set.",
+	RbNotInEffectFmt:            "The change is not in effect yet: %s",
+	RbSetName:                   "the runbook set",
 }
 
 var ja = Messages{
@@ -1161,4 +1185,16 @@ var ja = Messages{
 	RbBudgetFmt:                 "セットの 1 日の上限：%s → %s",
 	RbBudgetValFmt:              "%d トークン・%d 回",
 	RbNone:                      "なし",
+	RbAskSave:                   "この手順書を保存し、worker に読み込み直させますか？",
+	RbAskChange:                 "手順書のセットをこのとおり変え、worker に読み込み直させますか？",
+	RbDontSave:                  "保存しない",
+	RbSave:                      "保存する",
+	RbDontChange:                "変えない",
+	RbChangeIt:                  "変える",
+	RbNotChanged:                "何も書いていません。",
+	RbNotWrittenFmt:             "何も書いていません：%v",
+	RbWrittenFmt:                "%s を書きました（指紋 %s）。",
+	RbInEffect:                  "worker は新しいセットで動いています。",
+	RbNotInEffectFmt:            "変更はまだ効いていません：%s",
+	RbSetName:                   "手順書のセット",
 }

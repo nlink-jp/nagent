@@ -42,6 +42,9 @@ var workerRefused = []string{
 	"ask_user", requestDirectoryName, FindToolsName, MCPLoadName, tools.ShowImageName,
 	// Memory writes always rise to the operator (B5).
 	"save_memory", "delete_memory",
+	// The runbook set is changed from a session at a terminal only, never
+	// by the worker or its children (RFP addendum A.3, G8).
+	RunbookOptionsName, ProposeRunbookName, SaveRunbookName,
 }
 
 // workerReadOnlyRefused are refused by a discovery's read-only ceiling:

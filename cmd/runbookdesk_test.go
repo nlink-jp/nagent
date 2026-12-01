@@ -1,0 +1,294 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/llm"
+	"github.com/nlink-jp/nagent/internal/runbook"
+	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/uitext"
+)
+
+func TestRunbookToolsAllowed(t *testing.T) {
+	for _, c := range []struct {
+		oneShot, in, out, child, want bool
+	}{
+		{false, true, true, false, true},
+		{true, true, true, false, false},   // -p
+		{false, false, true, false, false}, // piped standard input
+		{false, true, false, false, false}, // piped standard output
+		{false, true, true, true, false},   // a worker's child
+	} {
+		if got := runbookToolsAllowed(c.oneShot, c.in, c.out, c.child); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
+	}
+	for _, n := range []string{RunbookOptionsName, ProposeRunbookName, SaveRunbookName} {
+		found := false
+		for _, r := range workerRefused {
+			found = found || r == n
+		}
+		if !found {
+			t.Errorf("a worker's child does not refuse %s", n)
+		}
+	}
+}
+
+// deskFor is a desk on the default set of a home of its own, asking
+// through answer and recording what it emits.
+type deskRec struct {
+	asked   [][]string
+	answer  int
+	emitted []string
+	message int64
+}
+
+func deskFor(t *testing.T) (*runbookDesk, *deskRec, string) {
+	t.Helper()
+	tg, proj := opsTarget(t)
+	rec := &deskRec{answer: 1}
+	d := newRunbookDesk()
+	d.msgs = uitext.For(uitext.EN)
+	d.target = func() (runbookTarget, error) { return tg, nil }
+	d.render = runbookRenderer{msgs: d.msgs, mcp: fakeMCPView{}}
+	d.ask = func(_ context.Context, q string, options []string) (int, error) {
+		rec.asked = append(rec.asked, append([]string{q}, options...))
+		if rec.answer < 0 {
+			return 0, errAskDeclined
+		}
+		return rec.answer, nil
+	}
+	d.emit = func(lines []string) { rec.emitted = append(rec.emitted, lines...) }
+	d.message = func() int64 { return rec.message }
+	d.catalogue = func() []string { return []string{"mcp__gh__issue_read: Read an issue."} }
+	d.written = func(p *runbookPlan, set *runbook.Set) []string { return []string{"written " + p.Op} }
+	return d, rec, proj
+}
+
+func taskDraft(proj, body string) runbook.Draft {
+	return runbook.Draft{Name: "label", Kind: runbook.KindTask, Description: "label issues", Project: proj,
+		Can: []string{"read_project"}, Limits: runbook.Limits{MaxAwake: "5m"}, Budget: runbook.Budget{TokensPerRun: 100},
+		Criteria: "labelled", Body: body}
+}
+
+// A draft that fails the checks gets no number; one that passes is
+// numbered and fixed (design §12.3).
+func TestProposeRunbook(t *testing.T) {
+	d, _, proj := deskFor(t)
+	bad := taskDraft(proj, "b")
+	bad.Can = []string{"read_everything"}
+	if _, err := d.propose(bad, 1000, 5); err == nil || len(d.Drafts()) != 0 {
+		t.Fatalf("a bad draft: %v, %d drafts", err, len(d.Drafts()))
+	}
+	feeds := taskDraft(proj, "b")
+	feeds.Name, feeds.Kind, feeds.Feeds, feeds.Criteria = "find", runbook.KindDiscovery, []string{"nothing"}, ""
+	feeds.Trigger.Every = "1h"
+	if _, err := d.propose(feeds, 1000, 5); err == nil || !strings.Contains(err.Error(), `feeds names "nothing"`) {
+		t.Fatalf("the feeds cross-check: %v", err)
+	}
+	// A draft that does not survive being written and read back: loading
+	// turns the body's CRLF into LF.
+	if _, err := d.propose(taskDraft(proj, "a\r\nb"), 1000, 5); err == nil || !strings.Contains(err.Error(), "body does not survive") {
+		t.Fatalf("a draft that does not round-trip: %v", err)
+	}
+	if _, err := d.propose(taskDraft(proj, "b"), 0, 0); err == nil || !strings.Contains(err.Error(), "daily limits") {
+		t.Fatalf("a first draft without daily limits: %v", err)
+	}
+	out, err := d.propose(taskDraft(proj, "Label it."), 1000, 5)
+	if err != nil || !strings.Contains(out, "draft #1") || !strings.Contains(out, "/runbook save #1") {
+		t.Fatalf("%v %q", err, out)
+	}
+	out, _ = d.propose(taskDraft(proj, "Label it better."), 1000, 5)
+	if !strings.Contains(out, "draft #2") {
+		t.Fatalf("%q", out)
+	}
+	if one, _ := d.draft(1); !strings.Contains(string(one.Raw), "Label it.\n") {
+		t.Fatal("draft #1 changed")
+	}
+	big := taskDraft(proj, strings.Repeat("x", runbook.MaxRunbookBytes))
+	if _, err := d.propose(big, 1000, 5); err == nil || !strings.Contains(err.Error(), "bytes") {
+		t.Fatalf("an oversized draft: %v", err)
+	}
+	for i := len(d.Drafts()); i < maxDrafts; i++ {
+		if _, err := d.propose(taskDraft(proj, "n"), 1000, 5); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.propose(taskDraft(proj, "n"), 1000, 5); err == nil || !strings.Contains(err.Error(), "already has 20 drafts") {
+		t.Fatalf("past the cap: %v", err)
+	}
+}
+
+// Only the operator's "save" writes; "do not save" is first, the
+// default (G2); the result holds none of the rendering (Q12-1).
+func TestSaveRunbookAsksTheOperator(t *testing.T) {
+	d, rec, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	tg, _ := d.target()
+	rec.answer = 0
+	if got := d.save(context.Background(), 1, true); got != "the operator did not save" {
+		t.Fatalf("%q", got)
+	}
+	if raw, _ := runbook.ReadCurrent(tg.Dir, "", "label"); raw != nil {
+		t.Fatal("written on \"do not save\"")
+	}
+	m := d.msgs
+	if q := rec.asked[0]; q[0] != m.RbAskSave || q[1] != m.RbDontSave || q[2] != m.RbSave {
+		t.Fatalf("question %q", q)
+	}
+	if !strings.Contains(strings.Join(rec.emitted, "\n"), m.RbSummary) {
+		t.Fatal("nothing was rendered before the question")
+	}
+	// Asked once in this operator message: the model cannot ask again.
+	if got := d.save(context.Background(), 1, true); !strings.Contains(got, "already asked in this message") || len(rec.asked) != 1 {
+		t.Fatalf("%q, asked %d times", got, len(rec.asked))
+	}
+	// Closing the question unanswered is "do not save" too.
+	rec.message++
+	rec.answer = -1
+	if got := d.save(context.Background(), 1, true); got != "the operator did not save" {
+		t.Fatalf("%q", got)
+	}
+	// The operator typed again; this time "save".
+	rec.message++
+	rec.answer = 1
+	got := d.save(context.Background(), 1, true)
+	if !strings.HasPrefix(got, "saved (") || strings.Contains(got, m.RbSummary) || strings.Contains(got, "Label it.") {
+		t.Fatalf("%q", got)
+	}
+	if raw, _ := runbook.ReadCurrent(tg.Dir, "", "label"); raw == nil {
+		t.Fatal("not written")
+	}
+	if !strings.Contains(strings.Join(rec.emitted, "\n"), "written create") {
+		t.Fatal("the write was not followed up")
+	}
+	// The operator's own /runbook save asks even in the same message.
+	if _, err := d.propose(taskDraft(proj, "Label it twice."), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.save(context.Background(), 2, false); !strings.HasPrefix(got, "saved (") {
+		t.Fatalf("%q", got)
+	}
+}
+
+// A draft made before the version on disk changed is not saved (G6).
+func TestSaveRefusesADraftOfAnOlderVersion(t *testing.T) {
+	d, _, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	tg, _ := d.target()
+	p, err := tg.planSave("label", taskDraft(proj, "By hand.").Bytes(), 1000, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.save(context.Background(), 1, false); !strings.Contains(got, "changed on disk after draft #1") {
+		t.Fatalf("%q", got)
+	}
+	if got := d.save(context.Background(), 9, false); !strings.Contains(got, "no draft #9") {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestRunbookOptions(t *testing.T) {
+	d, _, proj := deskFor(t)
+	out, err := d.options()
+	if err != nil || !strings.Contains(out, "read_project: read inside") || !strings.Contains(out, "untrusted data") ||
+		!strings.Contains(out, "mcp__gh__issue_read: Read an issue.") || !strings.Contains(out, "none yet") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.save(context.Background(), 1, false); !strings.HasPrefix(got, "saved") {
+		t.Fatal(got)
+	}
+	out, _ = d.options()
+	if !strings.Contains(out, "- label (task)") || !strings.Contains(out, "1000 tokens, 5 runs") {
+		t.Fatalf("%s", out)
+	}
+}
+
+func TestDraftFromArgs(t *testing.T) {
+	args := map[string]any{"name": "find", "kind": "discovery", "description": "d", "project": "/p",
+		"can": []any{"read_project"}, "feeds": []any{"label"}, "max_tasks": float64(3),
+		"trigger": map[string]any{"cron": "0 8 * * *", "catch_up": false},
+		"limits":  map[string]any{"max_awake": "5m", "max_turns": float64(9)},
+		"budget":  map[string]any{"tokens_per_run": float64(100)}, "body": "b", "enabled": false,
+		"daily_tokens": float64(1000), "daily_runs": float64(5)}
+	d, tokens, runs, err := draftFromArgs(args)
+	if err != nil || d.MaxTasks != 3 || *d.Trigger.CatchUp || d.Limits.MaxTurns != 9 || d.Budget.TokensPerRun != 100 ||
+		*d.Enabled || tokens != 1000 || runs != 5 || d.Can[0] != "read_project" {
+		t.Fatalf("%v %+v", err, d)
+	}
+	for _, bad := range []map[string]any{
+		{"name": "x", "extra": 1},
+		{"name": float64(1)},
+		{"can": "read_project"},
+		{"limits": map[string]any{"max_awake": "5m", "other": 1}},
+		{"max_tasks": 1.5},
+		{"enabled": "no"},
+	} {
+		if _, _, _, err := draftFromArgs(bad); err == nil {
+			t.Errorf("%v was taken", bad)
+		}
+	}
+}
+
+// refusingGate refuses every call it is asked about.
+type refusingGate struct{ asked int }
+
+func (g *refusingGate) Approve(string, string, string, string, bool) (bool, bool, string) {
+	g.asked++
+	return false, false, "no"
+}
+func (g *refusingGate) ApproveLift(string, string, string, string) (bool, string) { return false, "" }
+
+// save_runbook's question is raised whatever the gate would decide:
+// under auto-approval, and with a gate that refuses everything, the
+// operator is still the one asked (design §12.3, G13).
+func TestSaveRunbookIsNotTheGatesCall(t *testing.T) {
+	d, rec, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := tools.New(t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := registerRunbookTools(reg, d); err != nil {
+		t.Fatal(err)
+	}
+	rec.answer = 0
+	backend := &scriptBackend{responses: []*llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: SaveRunbookName, Args: map[string]any{"number": float64(1)}}}},
+		{Content: "done"},
+	}}
+	gate := &refusingGate{}
+	ag := agent.New(agent.Options{Backend: backend, Registry: reg, Gate: gate, System: "s", MaxTurns: 4, AutoApprove: true})
+	if _, err := ag.Run(context.Background(), "save it", nil); err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if len(rec.asked) != 1 || gate.asked != 0 {
+		t.Fatalf("asked the operator %d times, the gate %d", len(rec.asked), gate.asked)
+	}
+	tg, _ := d.target()
+	if raw, _ := runbook.ReadCurrent(tg.Dir, "", "label"); raw != nil {
+		t.Fatal("the tool call itself saved")
+	}
+	if _, err := os.Stat(filepath.Join(tg.Dir, "label.md")); err == nil {
+		t.Fatal("written")
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
@@ -110,6 +111,12 @@ type liveSession struct {
 	// shellReadOnly holds the shell to the read lane: a worker child whose
 	// runbook may only run read-only commands (design §12.2, G3).
 	shellReadOnly bool
+	// operatorMessages counts the operator's messages: save_runbook asks
+	// at most once per message (design §12.3).
+	operatorMessages atomic.Int64
+	// runbooks is the runbook desk (design §12.3); nil where the drafting
+	// tools are not registered.
+	runbooks *runbookDesk
 	*transcript
 	*workArea
 	*grantHolder
@@ -587,6 +594,7 @@ func (sess *liveSession) clear() string {
 // turns, never during one. Every front end starts its turns here
 // (gem-agent ADR-0124 §1); under -p no grant can happen, so the check is idle.
 func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {
+	sess.operatorMessages.Add(1)
 	if sess.granter.promptStale.Swap(false) {
 		sess.ag.SetSystem(sess.composeSystem())
 	}

@@ -920,6 +920,15 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		return toolsRegistered{}, err
 	}
 
+	// --- the runbook drafting tools (design §12.3, G8): only a session
+	// interactive at a terminal on both ends ---
+	if runbookToolsAllowed(rs.oneShot, term.IsTerminal(int(os.Stdin.Fd())), term.IsTerminal(int(os.Stdout.Fd())), sess.workerChild) {
+		sess.runbooks = wireRunbookDesk(sess, rs.cfgPath, askOperator)
+		if err := registerRunbookTools(sess.registry, sess.runbooks); err != nil {
+			return toolsRegistered{}, err
+		}
+	}
+
 	// --- round-limit intervention dialog (gem-agent ADR-0040) ---
 	// nil in one-shot mode: nobody to ask, so the progress review alone
 	// decides there (fail-closed inside the agent).
