@@ -2902,7 +2902,9 @@ worker とセッションとで、読む基準のディレクトリが違うた�
 worker が読むのは、既定の設定ファイル `~/.config/nagent/config.toml` だけです。
 `--config` は無く、launchd はシェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数を渡しません。
 `install` はその形で設定を読み、それらが無いと読めない設定（プロジェクトやモデルを
-`NAGENT_PROJECT`・`NAGENT_MODEL` だけで与えているなど）を断ります。`runbooks`・
+`NAGENT_PROJECT`・`NAGENT_MODEL` だけで与えているなど）を断ります。worker が読めない
+手順書セット（設定に無いモデルの組を名指す手順書があるなど）も、何も登録する前に
+断ります。`runbooks`・
 `reload`・`ledger`・`preflight` のコマンドと、セッションの `/runbook`・`/ledger`・
 `/worker` も同じ形で読むので、それらが示すものは worker が読むものと同じです。
 worker の実行にも、それらの変数と `GOOGLE_VERTEX_BASE_URL` は渡りません。
@@ -2935,7 +2937,9 @@ worker は、`resume` するまで、次のログインのあとも止まった�
   で、その先の版ごとのファイルではありません。`brew upgrade` のようにそのリンクが
   付け替えられると、worker は仕事を終えてから、新しい版で自分から起動し直します
   （Homebrew と同じ形でリンクを付け替えて測りました。`brew upgrade` そのものでは、
-  まだ測っていません）。
+  まだ測っていません）。ほかの方法で、同じパスのまま nagent を置き換えたときは、
+  `nagent worker stop` のあと `nagent worker resume` を走らせてください。古い版の
+  worker が新しい版の実行を始めると、新しい版が断った実行を失敗として数えます。
 - launchd は、起こすプログラムに環境変数をほとんど渡しません（`PATH` に
   `/opt/homebrew/bin` が無く、`LANG` も無い）。そこで `install` は、ログイン
   シェルから `PATH`・`LANG`・`LC_ALL`・`GOOGLE_APPLICATION_CREDENTIALS`・
@@ -3168,8 +3172,12 @@ tools = ["mcp__github-read__list_issues"]
 モデルの組が無くなった実行や、各用途の送り先が worker が組を読んだ時と違う
 実行は、仕事をしません：モデルを一度も呼ばずに `model_set_missing` か
 `model_set_changed` で終わり、そのタスクは、その理由で、試行を数えずに審査中に
-戻ります。worker はすぐにセットを読み込み直すので、次の承認は新しい送り先に
-結び付きます。その送り先は `nagent worker ledger show` が示します。
+戻ります。その実行は `daily_runs` にも数えません。worker はすぐにセットを読み込み
+直すので、次の承認は新しい送り先に結び付きます。その送り先は
+`nagent worker ledger show` が示します。読み込み直しに失敗したとき（組を消すと
+手順書セットが不正になる）は、その手順書を使わないものと同じく保留にし、予定の
+時刻は `model_set_held` として逃し、セットが読み込み直せるまで
+`nagent worker status` がそう言います。
 
 v0.4.0 に上げると、どの手順書も指紋が変わります。承認済みでまだ始まっていない
 タスクは、一度だけ審査中に戻ります。v0.5.0 に上げるともう一度変わり（モデルの
@@ -3315,7 +3323,7 @@ Cloud Logging や OpenTelemetry のコレクタにも送れます。送り先は
 | `telemetry.dropped` | このセッションで、ローカルのログに書けなかった出来事の数。終わりに 1 回 |
 | `import.done` | `nagent import` が写したものと写さなかったものの数 |
 | `worker.state` | worker が起動した・一時停止した・再開した・止まった・終わったことと、その理由（[15.13](#1513-worker--常駐の-worker)） |
-| `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻（状態で始まる手順書なら、そのきっかけも）、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた・時計が進められた・その日には無い時刻だった） |
+| `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻（状態で始まる手順書なら、そのきっかけも）、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた・時計が進められた・その日には無い時刻だった・モデルの組が変わった後で手順書が保留になっていた） |
 | `discovery.result` | 発見の実行が報告したもの。受け入れた・重複した・落としたタスクの数と、使っていない手順書へ送られた数（[15.14](#1514-手順書セットと台帳)） |
 | `ledger.state` | 台帳の項目が動いたこと。どの項目と手順書か、どの状態からどの状態へか、理由、何回目か。あなた自身の承認・却下・取り消し・再試行も含みます |
 | `intake.evaluation` | 発見したタスクの審査。どの項目・手順書・審査役か、その判定 |

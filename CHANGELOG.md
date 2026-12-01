@@ -38,6 +38,17 @@ All notable changes to this project are documented here. The format follows
   configuration as the worker under launchd does, with none of the shell's
   `NAGENT_*` or `GOOGLE_CLOUD_*` variables. A child's environment also
   drops `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL`.
+- `nagent worker install` refuses a runbook set the worker would not load,
+  before it registers anything.
+- After replacing nagent in place, other than by `brew upgrade`, run
+  `nagent worker stop` and `resume`: an older worker counts the runs a newer
+  child refuses as failures.
+
+### Security
+
+- A `base_url` is shown without its user name, password, query and
+  fragment, in the error that refuses it (which `nagent worker runbooks`
+  and `ledger show` print) and on `/settings`.
 
 ## [0.4.0] - 2026-12-01
 

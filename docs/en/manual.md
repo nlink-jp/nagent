@@ -3019,7 +3019,9 @@ The worker reads only the default configuration file,
 `~/.config/nagent/config.toml`: it has no `--config`, and launchd gives it
 none of your shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables. `install` loads
 the file that way and refuses one that works only with them (a project or
-model given only by `NAGENT_PROJECT` or `NAGENT_MODEL`, say). The `runbooks`,
+model given only by `NAGENT_PROJECT` or `NAGENT_MODEL`, say). It also refuses a
+runbook set the worker would not load (a runbook naming a model set the
+configuration does not define, say), before it registers anything. The `runbooks`,
 `reload`, `ledger` and `preflight` commands, and `/runbook`, `/ledger` and
 `/worker` in a session, read it the same way, so what they show is what the
 worker loads. The worker's runs get none of those variables either, nor
@@ -3053,7 +3055,10 @@ ended until `resume`, including after your next login.
   the versioned file behind it. When that link is repointed, as `brew
   upgrade` does, the worker finishes what it is doing and restarts on the new
   version by itself (measured by repointing a link the way Homebrew does;
-  not yet measured with `brew upgrade` itself).
+  not yet measured with `brew upgrade` itself). If you replace nagent another
+  way, in place at the same path, run `nagent worker stop`, then
+  `nagent worker resume`: a worker of an older version starting runs of a
+  newer one counts the runs the newer one refuses as failures.
 - launchd gives a program almost no environment (no `/opt/homebrew/bin` in
   `PATH`, no `LANG`), so `install` reads `PATH`, `LANG`, `LC_ALL`,
   `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY` from your
@@ -3294,9 +3299,12 @@ and its waiting tasks fail (`runbook_missing`).
 A run whose model set is gone, or whose uses send data elsewhere than when the
 worker loaded the set, does not do the work: it calls no model and ends
 `model_set_missing` or `model_set_changed`, and its task goes back to review
-with that reason, the attempt not counted. The worker reloads the set at
-once, so your next approval binds to the new destinations, which `nagent
-worker ledger show` shows.
+with that reason, the attempt not counted, nor the run counted against
+`daily_runs`. The worker reloads the set at once, so your next approval binds
+to the new destinations, which `nagent worker ledger show` shows. If that
+reload fails (a set removed leaves the runbook set invalid), the runbook is
+held as one turned off is, its scheduled times missed as `model_set_held`,
+and `nagent worker status` says so until the set reloads.
 
 Upgrading to v0.4.0 changes every runbook's fingerprint, so tasks you
 approved and that have not started yet go back to review once. Upgrading to
@@ -3461,7 +3469,7 @@ What is recorded is a **summary** of each event.
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
-| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day) |
+| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day, its runbook held after its model set moved) |
 | `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
