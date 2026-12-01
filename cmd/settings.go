@@ -165,7 +165,7 @@ func (s *settingsStore) data() tui.SettingsData {
 			ro("backend", k+"bucket", bucketLabel(b.Bucket), k+"bucket", needsRestart)
 		} else {
 			ro("backend", k+"provider", b.Provider, k+"provider", needsRestart)
-			ro("backend", k+"base_url", b.BaseURL, k+"base_url", needsRestart)
+			ro("backend", k+"base_url", backend.ShownURL(b.BaseURL), k+"base_url", needsRestart)
 			ro("backend", k+"api_key", secretLabel(b.APIKey), k+"api_key", needsRestart)
 		}
 	}

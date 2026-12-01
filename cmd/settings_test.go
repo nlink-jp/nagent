@@ -404,3 +404,13 @@ func TestRebuildKeepsTheStartupDecisionOnLoosening(t *testing.T) {
 		})
 	}
 }
+
+// /settings shows a base URL without what may hold a secret.
+func TestSettingsHidesTheBaseURLsSecrets(t *testing.T) {
+	s := newStore(t)
+	s.cfg.Backend = map[string]config.BackendConfig{"l": {Kind: "openai", Provider: "lmstudio", BaseURL: "http://me:pw-secret@host:1234/v1?key=k-secret"}}
+	row, ok := rowFor(s.data(), "backend.l.base_url")
+	if !ok || row.Value != "http://host:1234/v1" {
+		t.Fatalf("%+v", row)
+	}
+}

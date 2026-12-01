@@ -91,3 +91,22 @@ func (a Assignment) Dests() []Dest {
 	}
 	return out
 }
+
+// ShownURL is a base URL as nagent may show it, in an error or on
+// /settings: without the user name and password, the query and the
+// fragment, which may hold a key. A URL that does not parse keeps
+// neither what comes before its last "@" nor what follows a "?".
+func ShownURL(raw string) string {
+	// An opaque URL ("user:pw@host") keeps its user name in Opaque.
+	if u, err := url.Parse(raw); err == nil && u.Opaque == "" {
+		u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
+		return u.String()
+	}
+	if i := strings.LastIndex(raw, "@"); i >= 0 {
+		raw = raw[i+1:]
+	}
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		raw = raw[:i]
+	}
+	return raw
+}

@@ -107,7 +107,8 @@ const (
 func NewOpenAI(baseURL, model, apiKey, provider, traceDir, thinking string, includeThoughts bool) (*OpenAI, error) {
 	u, err := url.Parse(strings.TrimRight(baseURL, "/"))
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return nil, fmt.Errorf("llm: base_url %q is not an absolute URL", baseURL)
+		// Not the value: it may hold a password or a key.
+		return nil, errors.New("llm: base_url is not an absolute URL")
 	}
 	switch provider {
 	case ProviderLMStudio, ProviderMLXServe, ProviderOllama, ProviderOpenAI:

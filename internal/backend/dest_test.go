@@ -42,3 +42,19 @@ func TestDestOf(t *testing.T) {
 		t.Fatalf("%+v", ds)
 	}
 }
+
+// A base URL is shown without what may hold a secret (first pre-release
+// pass of addendum B).
+func TestShownURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://user:pw@host:1234/v1?key=k#frag": "http://host:1234/v1",
+		"https://host.example/v1":                "https://host.example/v1",
+		"http://host/v1?":                        "http://host/v1",
+		"user:pw@host v1?key=k":                  "host v1",
+		"%zz://a:b@h?q":                          "h",
+	} {
+		if got := ShownURL(in); got != want {
+			t.Errorf("ShownURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

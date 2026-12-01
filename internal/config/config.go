@@ -1350,7 +1350,7 @@ func (c *Config) validateProfiles() error {
 				return fmt.Errorf("%s.provider must be lmstudio, mlxserve, ollama, or openai (got %q)", key, b.Provider)
 			}
 			if u, err := url.Parse(b.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				return fmt.Errorf("%s.base_url must be an absolute http(s) URL (got %q; delete the key for the default)", key, b.BaseURL)
+				return fmt.Errorf("%s.base_url must be an absolute http(s) URL (got %q; delete the key for the default)", key, backend.ShownURL(b.BaseURL))
 			}
 		case "":
 			return fmt.Errorf("%s.kind is required: \"vertex\" or \"openai\"", key)

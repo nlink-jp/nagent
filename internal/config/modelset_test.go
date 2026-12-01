@@ -222,3 +222,12 @@ func TestCheckTextResolvesSets(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// A base_url refused is quoted without its user name, password or query.
+func TestBaseURLErrorHidesSecrets(t *testing.T) {
+	clearEnv(t)
+	_, err := Load(writeConfig(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"ftp://me:pw-secret@host/v1?key=k-secret\"\n[model.main]\nname = \"m\"\n"))
+	if err == nil || !strings.Contains(err.Error(), `got "ftp://host/v1"`) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("%v", err)
+	}
+}
