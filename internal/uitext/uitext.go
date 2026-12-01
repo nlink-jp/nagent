@@ -457,6 +457,78 @@ type Messages struct {
 	BroadRootPromptFmt  string // %s dir, %s reason
 	BroadRootRefusedFmt string // non-interactive refusal: %s dir, %s reason
 	BroadRootAbortFmt   string // declined: %s dir
+
+	// --- runbooks (nagent design §12.5) ---
+	RbHeadFmt            string // %s name, %s kind, %s description
+	RbKindDiscovery      string
+	RbKindTask           string
+	RbKindIdle           string
+	RbNew                string
+	RbChanging           string
+	RbEnabling           string
+	RbRestoring          string
+	RbWhen               string
+	RbWhere              string
+	RbCan                string
+	RbCannot             string
+	RbFeeds              string
+	RbLimits             string
+	RbDone               string
+	RbBody               string
+	RbDiff               string
+	RbSummary            string
+	RbCronFmt            string // %s words, %s expression
+	RbCronOther          string
+	RbEveryMinutesFmt    string // %d minutes
+	RbEveryHourFmt       string // %d minute
+	RbEveryDayFmt        string // %s time
+	RbWeekdaysFmt        string // %s days, %s time
+	RbWeekdays           string // Sunday to Saturday, comma-separated
+	RbListSep            string
+	RbEveryFmt           string // %s interval
+	RbIdleFmt            string // %s idle time
+	RbLedger             string
+	RbLedgerAndFmt       string // %s timed
+	RbNoCatchUp          string
+	RbProjectFmt         string // %s project
+	RbWriteDirsFmt       string // %s dirs
+	RbReadDirsFmt        string // %s dirs
+	RbCanReadProject     string
+	RbCanEditProject     string
+	RbCanRunReadCommands string
+	RbCanRunCommands     string
+	RbCanSearchWeb       string
+	RbCanFetchWeb        string
+	RbCanUseSkills       string
+	RbOtherToolsFmt      string // %s tools
+	RbMCPFmt             string // %s server, %s function
+	RbMCPAllFmt          string // %s server
+	RbMCPWhereGlobalFmt  string // %s command
+	RbMCPWhereProjectFmt string // %s command
+	RbMCPUndefined       string
+	RbMCPDescFmt         string // %s description
+	RbMCPDiffers         string
+	RbFilesYes           string
+	RbFilesNo            string
+	RbNetYes             string
+	RbNetNo              string
+	RbShellFmt           string // %s lane
+	RbShellNo            string
+	RbNoOtherMCP         string
+	RbDiscoveryRO        string
+	RbFeedFmt            string // %s runbook, %s power
+	RbPowerShortFmt      string // %s can, %s cannot
+	RbCanShortFmt        string // %s list
+	RbCannotShortFmt     string // %s list
+	RbRunLimitsFmt       string // %s awake, %d turns, %d attempts, %d tokens
+	RbDailyFmt           string // %d tokens, %d runs
+	RbFingerprintFmt     string // %s fingerprint head
+	RbDisabledMark       string
+	RbRemoveFmt          string // %s name, %s name
+	RbDisableFmt         string // %s name
+	RbBudgetFmt          string // %s before, %s after
+	RbBudgetValFmt       string // %d tokens, %d runs
+	RbNone               string
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -710,6 +782,76 @@ keys:
 	BroadRootPromptFmt:          "\n⚠ %s is %s.\nFile tools and sandboxed shell writes would span this ENTIRE tree.\nstart anyway? [y/N]: ",
 	BroadRootRefusedFmt:         "refusing to start in %s (%s): file tools and shell writes would span this entire tree; run interactively to confirm, or start in a project directory",
 	BroadRootAbortFmt:           "not starting in %s — cd into a project directory first",
+	RbHeadFmt:                   "%s (%s) — %s",
+	RbKindDiscovery:             "a discovery: finds work and puts it in the ledger",
+	RbKindTask:                  "a task: does one task from the ledger",
+	RbKindIdle:                  "an idle runbook: runs when there is nothing else to do",
+	RbNew:                       "a new runbook",
+	RbChanging:                  "a change to an existing runbook",
+	RbEnabling:                  "enabling it again: it runs with the power below",
+	RbRestoring:                 "restoring an earlier version",
+	RbWhen:                      "When it runs",
+	RbWhere:                     "Where it works",
+	RbCan:                       "What it can do",
+	RbCannot:                    "What it cannot do",
+	RbFeeds:                     "Where its findings go (a task found there runs with this power once approved)",
+	RbLimits:                    "Limits",
+	RbDone:                      "Done when",
+	RbBody:                      "The body — the worker's only instruction",
+	RbDiff:                      "Changes from the version on disk",
+	RbSummary:                   "Summary",
+	RbCronFmt:                   "%s (cron %s)",
+	RbCronOther:                 "on the cron schedule",
+	RbEveryMinutesFmt:           "every %d minutes",
+	RbEveryHourFmt:              "every hour at minute %d",
+	RbEveryDayFmt:               "every day at %s",
+	RbWeekdaysFmt:               "every %s at %s",
+	RbWeekdays:                  "Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday",
+	RbListSep:                   "; ",
+	RbEveryFmt:                  "every %s",
+	RbIdleFmt:                   "after %s with nothing else to do",
+	RbLedger:                    "when tasks wait in the ledger",
+	RbLedgerAndFmt:              "when tasks wait in the ledger, and %s",
+	RbNoCatchUp:                 "; times missed while asleep are not made up",
+	RbProjectFmt:                "project: %s",
+	RbWriteDirsFmt:              "also writes: %s",
+	RbReadDirsFmt:               "also reads: %s",
+	RbCanReadProject:            "read inside the project and the readable directories",
+	RbCanEditProject:            "change files inside the project and the writable directories",
+	RbCanRunReadCommands:        "run read-only commands (they cannot change files or reach the network)",
+	RbCanRunCommands:            "run commands — they can change files in the project and the writable directories, and can reach the network",
+	RbCanSearchWeb:              "search the web",
+	RbCanFetchWeb:               "fetch web pages",
+	RbCanUseSkills:              "use installed skills",
+	RbOtherToolsFmt:             "the tools %s",
+	RbMCPFmt:                    "MCP server %s, function %s",
+	RbMCPAllFmt:                 "every function of the MCP server %s",
+	RbMCPWhereGlobalFmt:         "defined in the global configuration; runs %s",
+	RbMCPWhereProjectFmt:        "defined in the project's .mcp.json (used when the project is trusted); runs %s",
+	RbMCPUndefined:              "not defined: the child would not have this server",
+	RbMCPDescFmt:                "the server's description (unchecked): %s",
+	RbMCPDiffers:                "a different program from this session's server of the same name (its description is not shown)",
+	RbFilesYes:                  "can change files in the project and the writable directories",
+	RbFilesNo:                   "cannot change files",
+	RbNetYes:                    "can reach the network",
+	RbNetNo:                     "cannot reach the network",
+	RbShellFmt:                  "runs commands (the %s lane)",
+	RbShellNo:                   "runs no commands",
+	RbNoOtherMCP:                "can use no other MCP server",
+	RbDiscoveryRO:               "runs read-only; MCP calls cannot be stopped by that, so narrow them with the server's credentials",
+	RbFeedFmt:                   "%s: %s",
+	RbPowerShortFmt:             "can %s — %s",
+	RbCanShortFmt:               "can: %s",
+	RbCannotShortFmt:            "limits: %s",
+	RbRunLimitsFmt:              "one run: %s awake, %d turns, %d attempts, %d tokens",
+	RbDailyFmt:                  "the set, a day: %d tokens, %d runs",
+	RbFingerprintFmt:            "fingerprint %s",
+	RbDisabledMark:              "disabled: not started, and its tasks are held",
+	RbRemoveFmt:                 "remove %s — the file is kept as an earlier version (/runbook history %s)",
+	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
+	RbBudgetFmt:                 "the set's daily limits: %s → %s",
+	RbBudgetValFmt:              "%d tokens, %d runs",
+	RbNone:                      "none",
 }
 
 var ja = Messages{
@@ -949,4 +1091,74 @@ var ja = Messages{
 	BroadRootPromptFmt:          "\n⚠ %s は %s です。\nファイルツールとサンドボックス内シェルの書き込みが、このツリー全体に及びます。\nこのまま起動しますか？ [y/N]: ",
 	BroadRootRefusedFmt:         "%s（%s）では起動を拒否します: ファイルツールとシェル書き込みがツリー全体に及びます。対話モードで確認するか、プロジェクトディレクトリで起動してください",
 	BroadRootAbortFmt:           "%s では起動しません — まずプロジェクトディレクトリに cd してください",
+	RbHeadFmt:                   "%s（%s）— %s",
+	RbKindDiscovery:             "発見：仕事を見つけて台帳に入れる",
+	RbKindTask:                  "タスク：台帳のタスクを 1 件ずつ行う",
+	RbKindIdle:                  "手すき：ほかにすることがないときに走る",
+	RbNew:                       "新しい手順書",
+	RbChanging:                  "既存の手順書の変更",
+	RbEnabling:                  "再び使う：下の権限で走る",
+	RbRestoring:                 "以前の版に戻す",
+	RbWhen:                      "いつ走るか",
+	RbWhere:                     "どこで働くか",
+	RbCan:                       "できること",
+	RbCannot:                    "できないこと",
+	RbFeeds:                     "見つけたものの行き先（承認されると、ここに書いた権限で走る）",
+	RbLimits:                    "上限",
+	RbDone:                      "完了の条件",
+	RbBody:                      "本文 — worker への唯一の指示",
+	RbDiff:                      "いまの版からの変更",
+	RbSummary:                   "まとめ",
+	RbCronFmt:                   "%s（cron %s）",
+	RbCronOther:                 "cron の予定どおり",
+	RbEveryMinutesFmt:           "%d 分ごと",
+	RbEveryHourFmt:              "毎時 %d 分",
+	RbEveryDayFmt:               "毎日 %s",
+	RbWeekdaysFmt:               "毎週 %s の %s",
+	RbWeekdays:                  "日曜,月曜,火曜,水曜,木曜,金曜,土曜",
+	RbListSep:                   "・",
+	RbEveryFmt:                  "%s ごと",
+	RbIdleFmt:                   "ほかにすることがない状態が %s 続いたら",
+	RbLedger:                    "台帳にタスクが待っているとき",
+	RbLedgerAndFmt:              "台帳にタスクが待っているときと、%s",
+	RbNoCatchUp:                 "（眠っていた間の回は取り戻さない）",
+	RbProjectFmt:                "プロジェクト：%s",
+	RbWriteDirsFmt:              "ほかに書けるディレクトリ：%s",
+	RbReadDirsFmt:               "ほかに読めるディレクトリ：%s",
+	RbCanReadProject:            "プロジェクトと読めるディレクトリの中を読む",
+	RbCanEditProject:            "プロジェクトと書けるディレクトリの中のファイルを変える",
+	RbCanRunReadCommands:        "読み取りだけのコマンドを走らせる（ファイルを変えられず、ネットワークにも出られない）",
+	RbCanRunCommands:            "コマンドを走らせる — プロジェクトと書けるディレクトリのファイルを変えられ、ネットワークにも出られる",
+	RbCanSearchWeb:              "Web を検索する",
+	RbCanFetchWeb:               "Web ページを取得する",
+	RbCanUseSkills:              "導入済みのスキルを使う",
+	RbOtherToolsFmt:             "道具 %s",
+	RbMCPFmt:                    "MCP サーバ %s の関数 %s",
+	RbMCPAllFmt:                 "MCP サーバ %s のすべての関数",
+	RbMCPWhereGlobalFmt:         "全体の設定で定義; %s を走らせる",
+	RbMCPWhereProjectFmt:        "プロジェクトの .mcp.json で定義（プロジェクトを信頼しているとき使われる）; %s を走らせる",
+	RbMCPUndefined:              "定義がない：子はこのサーバを持たない",
+	RbMCPDescFmt:                "サーバ自身の説明（確かめていない）：%s",
+	RbMCPDiffers:                "このセッションの同じ名前のサーバとは別のプログラム（説明は出さない）",
+	RbFilesYes:                  "プロジェクトと書けるディレクトリのファイルを変えられる",
+	RbFilesNo:                   "ファイルを変えられない",
+	RbNetYes:                    "ネットワークに出られる",
+	RbNetNo:                     "ネットワークに出られない",
+	RbShellFmt:                  "コマンドを走らせる（%s レーン）",
+	RbShellNo:                   "コマンドは走らせない",
+	RbNoOtherMCP:                "ほかの MCP サーバは使えない",
+	RbDiscoveryRO:               "読み取り専用で走る。ただし MCP の呼び出しはそれでは止まらないので、サーバの資格情報で狭める",
+	RbFeedFmt:                   "%s：%s",
+	RbPowerShortFmt:             "できること %s — %s",
+	RbCanShortFmt:               "できること：%s",
+	RbCannotShortFmt:            "制約：%s",
+	RbRunLimitsFmt:              "1 回の実行：起きている時間 %s・%d ターン・%d 回まで・%d トークン",
+	RbDailyFmt:                  "セット全体で 1 日：%d トークン・%d 回",
+	RbFingerprintFmt:            "指紋 %s",
+	RbDisabledMark:              "使わない：起動されず、タスクは保留される",
+	RbRemoveFmt:                 "%s を削除する — ファイルは以前の版として残る（/runbook history %s）",
+	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",
+	RbBudgetFmt:                 "セットの 1 日の上限：%s → %s",
+	RbBudgetValFmt:              "%d トークン・%d 回",
+	RbNone:                      "なし",
 }
