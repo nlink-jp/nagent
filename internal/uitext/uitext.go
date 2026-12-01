@@ -183,6 +183,31 @@ type Messages struct {
 	RiskbookStatusLearning string
 	// running-status line while a /runbook, /ledger or /worker command runs
 	StatusSlashWorking string
+	WorkerTitle        string
+	WorkerHint         string
+	WorkerLoading      string
+	WorkerConfirmFmt   string // %s action, %s what
+	WorkerUnavailable  string
+	WorkerSecRunbooks  string
+	WorkerSecLedger    string
+	WorkerSecWorker    string
+	WorkerEnabled      string
+	WorkerDisabled     string
+	WorkerActView      string
+	WorkerActDisable   string
+	WorkerActEnable    string
+	WorkerActHistory   string
+	WorkerActApprove   string
+	WorkerActReject    string
+	WorkerActCancel    string
+	WorkerActRetry     string
+	WorkerActPause     string
+	WorkerActResume    string
+	WorkerActReload    string
+	WorkerRowFmt       string // %s state, %s desired, %s next, %s set
+	WorkerSetMatches   string
+	WorkerSetDiffers   string
+	WorkerSetUnknown   string
 	// RiskbookNoDataFmt: %d sessions scanned, no gate decisions found.
 	// Saying how much was read distinguishes "nothing yet" from
 	// "nothing looked at".
@@ -647,6 +672,31 @@ var en = Messages{
 
 	RiskbookStatusLearning: "drafting project risk rules from your decision record…",
 	StatusSlashWorking:     "working on the runbook set…",
+	WorkerTitle:            "Worker",
+	WorkerHint:             "  ↑↓ move · the row's key acts · Esc closes",
+	WorkerLoading:          "loading…",
+	WorkerConfirmFmt:       "%s %s? y = yes, any other key = no",
+	WorkerUnavailable:      "the worker screen is not available in this session",
+	WorkerSecRunbooks:      "Runbooks",
+	WorkerSecLedger:        "Ledger",
+	WorkerSecWorker:        "Worker",
+	WorkerEnabled:          "enabled",
+	WorkerDisabled:         "disabled",
+	WorkerActView:          "view",
+	WorkerActDisable:       "disable",
+	WorkerActEnable:        "enable",
+	WorkerActHistory:       "earlier versions",
+	WorkerActApprove:       "approve",
+	WorkerActReject:        "reject",
+	WorkerActCancel:        "cancel",
+	WorkerActRetry:         "retry",
+	WorkerActPause:         "pause",
+	WorkerActResume:        "resume",
+	WorkerActReload:        "reload",
+	WorkerRowFmt:           "%s · asked to be %s · next %s · %s",
+	WorkerSetMatches:       "runs the set on disk",
+	WorkerSetDiffers:       "runs another set than the one on disk (reload, or see why it did not)",
+	WorkerSetUnknown:       "which set it runs is not known",
 	RiskbookNoDataFmt:      "read %d sessions — no gate decisions recorded yet. The rulebook learns from your own answers at the approval gate; you can also write ~/.config/nagent/risk-rules.md by hand.",
 	RiskbookScannedFmt:     "read %d sessions / %d gate decisions — drafting…",
 	RiskbookUnreadableFmt:  "%d sessions could not be read and were skipped",
@@ -989,6 +1039,31 @@ var ja = Messages{
 
 	RiskbookStatusLearning: "判断記録からプロジェクトのリスクルールを起草しています…",
 	StatusSlashWorking:     "手順書のセットを扱っています…",
+	WorkerTitle:            "Worker",
+	WorkerHint:             "  ↑↓ で移動・行のキーで操作・Esc で閉じる",
+	WorkerLoading:          "読み込んでいます…",
+	WorkerConfirmFmt:       "%s：%s。よろしいですか？ y＝はい、ほかのキー＝いいえ",
+	WorkerUnavailable:      "このセッションでは worker の画面を使えません",
+	WorkerSecRunbooks:      "手順書",
+	WorkerSecLedger:        "台帳",
+	WorkerSecWorker:        "worker",
+	WorkerEnabled:          "使う",
+	WorkerDisabled:         "使わない",
+	WorkerActView:          "見る",
+	WorkerActDisable:       "使わない",
+	WorkerActEnable:        "使う",
+	WorkerActHistory:       "以前の版",
+	WorkerActApprove:       "承認",
+	WorkerActReject:        "却下",
+	WorkerActCancel:        "取り消し",
+	WorkerActRetry:         "やり直し",
+	WorkerActPause:         "一時停止",
+	WorkerActResume:        "再開",
+	WorkerActReload:        "読み込み直し",
+	WorkerRowFmt:           "%s・指示は %s・次は %s・%s",
+	WorkerSetMatches:       "ディスクのセットで動いている",
+	WorkerSetDiffers:       "ディスクとは別のセットで動いている（読み込み直すか、理由を確かめる）",
+	WorkerSetUnknown:       "どのセットで動いているか分からない",
 	RiskbookNoDataFmt:      "%d セッションを読みました — 記録されたゲート判断はまだありません。ルールブックは承認ゲートでのあなた自身の回答から学びます。~/.config/nagent/risk-rules.md を手で書くこともできます。",
 	RiskbookScannedFmt:     "%d セッション / %d 件のゲート判断を読みました — 起草中…",
 	RiskbookUnreadableFmt:  "%d 件のセッションは読めなかったため飛ばしました",

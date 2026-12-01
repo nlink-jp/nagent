@@ -36,6 +36,9 @@ const (
 	phaseApproval
 	phaseSettings
 	phaseAsk
+	// phaseWorker is the /worker screen (design §12.9): it takes the
+	// settings panel's frame.
+	phaseWorker
 )
 
 const (
@@ -173,8 +176,10 @@ type Options struct {
 	Compact   CompactStarter
 	Riskbook  RiskbookLearn
 	SlashTurn SlashTurn
-	Slash     SlashHandler
-	BaseCtx   context.Context
+	// Worker fills the /worker screen.
+	Worker  WorkerScreen
+	Slash   SlashHandler
+	BaseCtx context.Context
 	// Msgs is the resolved language catalog (gem-agent ADR-0029); nil means
 	// English.
 	Msgs *uitext.Messages
@@ -329,6 +334,11 @@ type Model struct {
 	// (settingsPlan): the free rows below the conversation, or 0 for
 	// the terminal's full height. Fixed at open, recomputed on resize.
 	settingsTotal int
+	// The /worker screen (design §12.9).
+	workerScreen  WorkerScreen
+	worker        *WorkerData
+	workerCursor  int
+	workerConfirm *workerPending
 	// settingsCollapsed is UI state, keyed by group (an MCP server
 	// name): the panel's two levels (gem-agent ADR-0077 §3). Groups open closed.
 	settingsCollapsed map[string]bool
@@ -461,6 +471,7 @@ func New(opts Options) Model {
 		compact:         opts.Compact,
 		riskbook:        opts.Riskbook,
 		slashTurn:       opts.SlashTurn,
+		workerScreen:    opts.Worker,
 		slash:           inertSlash(opts.Slash),
 		toggleAuto:      opts.ToggleAuto,
 		autoMode:        opts.AutoMode,
@@ -756,18 +767,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// sequence — tea.Sequence guarantees the order — and
 			// exactly once: cleared here so a resize cannot resubmit.
 			m.initialInput = ""
-			if m.phase == phaseSettings {
+			if m.panelOpen() {
 				m.settingsTotal = m.settingsPlan()
 			}
 			return m, tea.Sequence(cmds...)
 		case resized:
 			m.shrinkSweep(msg.Width)
-			if m.phase == phaseSettings {
+			if m.panelOpen() {
 				m.settingsTotal = m.settingsPlan()
 			}
 			return m, m.resizeUnderway()
 		}
-		if m.phase == phaseSettings {
+		if m.panelOpen() {
 			// A grow: the same rows are free plus the new ones.
 			m.settingsTotal = m.settingsPlan()
 		}
@@ -1031,11 +1042,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case noticeCheck:
 		return m, m.checkNotice(msg)
 
+	case workerLoaded:
+		var cmd tea.Cmd
+		if msg.Line != "" {
+			cmd = m.emit(msg.Line)
+		}
+		if m.phase == phaseWorker {
+			data := msg.Data
+			m.worker = &data
+			m.workerCursor = wrapCursor(m.workerCursor, len(data.Rows))
+		}
+		return m, cmd
+
 	case tea.KeyMsg:
 		m.noticeKey()
 		switch m.phase {
 		case phaseSettings:
 			return m.updateSettings(msg)
+		case phaseWorker:
+			return m.updateWorker(msg)
 		case phaseApproval:
 			return m.updateApproval(msg)
 		case phaseAsk:
@@ -1992,17 +2017,15 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
 	}
 
+	// /worker alone opens its screen (design §12.9).
+	if strings.TrimSpace(input) == "/worker" && m.workerScreen.Load != nil {
+		next, cmd := m.openWorker()
+		return next, tea.Batch(m.emit(m.echoLine(">", input)), cmd)
+	}
 	// The /runbook family asks and loads off the event loop: run inline,
 	// its first question would wait on the loop it blocks (G7).
 	if m.slashTurn.Match != nil && m.slashTurn.Run != nil && m.slashTurn.Match(input) {
-		m.phase = phaseRunning
-		m.status = m.msgs.StatusSlashWorking
-		m.beginTurnStats()
-		m.toolRunning = true
-		ctx, cancel := context.WithCancel(m.baseCtx)
-		m.cancelTurn = cancel
-		m.slashTurn.Run(ctx, input)
-		return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
+		return m.startSlashTurn(input)
 	}
 
 	if strings.HasPrefix(input, "/") {
@@ -2110,7 +2133,7 @@ func (m Model) view() string {
 		// panel, which means to scroll everything away, may use the
 		// whole height (settingsFrame).
 		cap := m.height - 1
-		if m.phase == phaseSettings {
+		if m.panelOpen() {
 			cap = m.height
 		}
 		if lines := strings.Split(content, "\n"); len(lines) > cap {
@@ -2180,6 +2203,22 @@ const settingsFitRows = 12
 // rows free below the printed content when there are enough of them,
 // or 0 for the terminal's full height. Called when the panel opens and
 // again on a resize (which clears the screen, so the answer changes).
+// startSlashTurn runs one of the SlashTurn commands like a turn.
+func (m Model) startSlashTurn(input string) (tea.Model, tea.Cmd) {
+	m.phase = phaseRunning
+	m.status = m.msgs.StatusSlashWorking
+	m.beginTurnStats()
+	m.toolRunning = true
+	ctx, cancel := context.WithCancel(m.baseCtx)
+	m.cancelTurn = cancel
+	m.slashTurn.Run(ctx, input)
+	return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
+}
+
+// panelOpen reports whether a panel holds the screen: /settings or
+// /worker, which share the frame.
+func (m Model) panelOpen() bool { return m.phase == phaseSettings || m.phase == phaseWorker }
+
 func (m Model) settingsPlan() int {
 	if m.height <= 0 || m.hold == nil {
 		return 0
@@ -2215,6 +2254,9 @@ func (m Model) settingsPlan() int {
 // 2026-09-10, raw bytes under `script` in a 100x30 tmux pane).
 func (m Model) settingsFrame() string {
 	if m.height <= 0 || m.height < minSettingsHeight {
+		if m.phase == phaseWorker {
+			return m.workerViewIn(m.height) + "\n" + m.footer() + "\n"
+		}
 		return m.settingsView() + "\n" + m.footer() + "\n"
 	}
 	total, within, sep := m.height, m.height+1, ""
@@ -2225,7 +2267,11 @@ func (m Model) settingsFrame() string {
 		// frame, so the row window gives up one row for it.
 		total, within, sep = m.settingsTotal, m.settingsTotal, "\n"
 	}
-	panel := sep + m.settingsViewIn(within)
+	view := m.settingsViewIn
+	if m.phase == phaseWorker {
+		view = m.workerViewIn
+	}
+	panel := sep + view(within)
 	footer := m.footer() + "\n"
 	body := panel + "\n" + footer
 	if gap := total - (strings.Count(body, "\n") + 1); gap > 0 {
@@ -2365,7 +2411,7 @@ func clipLines(s string, width int) string {
 
 func (m Model) viewContent() string {
 	switch m.phase {
-	case phaseSettings:
+	case phaseSettings, phaseWorker:
 		return m.settingsFrame()
 	case phaseRunning:
 		// The input box renders here too: gem-agent ADR-0007 promises "the

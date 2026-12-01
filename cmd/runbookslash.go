@@ -36,12 +36,6 @@ func runbookSlashTurn(input string) bool {
 	return false
 }
 
-// runbookSlashTurnTUI is runbookSlashTurn for the TUI, where /worker
-// alone runs the same way until it opens its screen.
-func runbookSlashTurnTUI(input string) bool {
-	return runbookSlashTurn(input) || strings.TrimSpace(input) == "/worker"
-}
-
 // runbookSlash runs the /runbook, /ledger and /worker commands (design
 // §12.8). Everything it says goes through emit, the screen's flow.
 type runbookSlash struct {

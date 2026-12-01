@@ -22,9 +22,6 @@ func TestRunbookSlashTurn(t *testing.T) {
 			t.Errorf("%q: %v", in, got)
 		}
 	}
-	if !runbookSlashTurnTUI("/worker") || !runbookSlashTurnTUI("/runbook list") || runbookSlashTurnTUI("/help") {
-		t.Error("the TUI's match")
-	}
 }
 
 // slashFor runs the commands against the desk of deskFor.

@@ -234,7 +234,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 			}()
 		},
 		SlashTurn: tui.SlashTurn{
-			Match: runbookSlashTurnTUI,
+			Match: runbookSlashTurn,
 			Run: func(slashCtx context.Context, input string) {
 				go func() {
 					sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
@@ -242,7 +242,8 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 				}()
 			},
 		},
-		Slash: func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
+		Worker: sess.workerScreenFor(rs.cfgPath),
+		Slash:  func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
 	})
 	prog = tea.NewProgram(model, tea.WithOutput(sweep))
 	sess.surf.setProgram(prog)
