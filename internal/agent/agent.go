@@ -1932,16 +1932,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 			if ok {
 				decision = "approved"
 			}
-			source := "operator"
-			switch {
-			case fromAllowlist:
-				source = "allowlist"
-			case a.unattended:
-				// Nobody answered: the one-shot and worker gate denies
-				// for no one. Recorded as such, so /learn does not read
-				// it as the operator's own decision (design §13.5).
-				source = "unattended"
-			}
+			source := a.decisionSource(fromAllowlist)
 			// A write: an operator-only READ (gem-agent ADR-0085) is not what the
 			// pin hooks are for.
 			operatorWrite = ok && d.Mutating && d.Verdict.OperatorOnly && !fromAllowlist
@@ -2479,6 +2470,22 @@ func clip(s string, limit int) string {
 	return string(r[:limit]) + "…"
 }
 
+// decisionSource names who answered a gate, for the gate_decision
+// record: the session allowlist, nobody (the one-shot and worker gate
+// denies for no one — recorded as such, so /learn does not read it as
+// the operator's own decision, design §13.5), or the operator. Every
+// gate_decision takes its source here (pre-release review of v0.3.3,
+// A-F2: the credential retry wrote "operator" in an unattended run).
+func (a *Agent) decisionSource(fromAllowlist bool) string {
+	switch {
+	case fromAllowlist:
+		return "allowlist"
+	case a.unattended:
+		return "unattended"
+	}
+	return "operator"
+}
+
 // credentialRetry asks the operator about a read the kernel refused and
 // the rule tier did not predict (gem-agent ADR-0086 §2), and runs it in process
 // on a yes. It is must-prompt like every other operator-only verdict:
@@ -2487,13 +2494,13 @@ func clip(s string, limit int) string {
 func (a *Agent) credentialRetry(ctx context.Context, tool *tools.Tool, tc llm.ToolCall) (string, floorState, error, bool) {
 	detail, purpose := a.Describe(tc)
 	reason := tools.ErrCredentialRead.Error()
-	ok, _, denyReason := a.askGate(tc, a.approvalDetail(tc), purpose, reason, true, Decision{
+	ok, fromAllowlist, denyReason := a.askGate(tc, a.approvalDetail(tc), purpose, reason, true, Decision{
 		Tool: tool, Verdict: risk.Verdict{Tier: risk.Review, OperatorOnly: true, CredentialRead: true, Reason: reason},
 	})
 	a.telemetry.Approval(tc.Name, approvalDecision(ok), "gate", true, reason, a.laneOf(tc))
 	a.logRecord("gate_decision", map[string]any{
 		"name": tc.Name, "decision": approvalDecision(ok), "must_prompt": true,
-		"key": a.learnKey(tc), "detail": clip(detail, 300), "source": "operator",
+		"key": a.learnKey(tc), "detail": clip(detail, 300), "source": a.decisionSource(fromAllowlist),
 		"credential_read": true,
 	})
 	if !ok {
