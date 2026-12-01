@@ -259,6 +259,34 @@ func (c *Controller) Notify() Report {
 	return r
 }
 
+// InEffect waits up to wait for the running worker's heartbeat to name
+// the runbook set whose fingerprint is want (design §12.6, G10). When it
+// does not, the reason says why: no worker is running, its last reload
+// failed (and it keeps the set it had), it is a worker of another
+// version than version, or it has not reloaded yet.
+func (c *Controller) InEffect(want, version string, wait time.Duration) (bool, string) {
+	deadline := c.now().Add(wait)
+	for {
+		s := c.look()
+		if !c.responding(s) {
+			return false, "the worker is not running; it loads the set when it starts"
+		}
+		if s.hb.SetFingerprint == want {
+			return true, ""
+		}
+		if !c.now().Before(deadline) {
+			switch {
+			case s.hb.ReloadError != "":
+				return false, "the worker's reload failed, and it keeps the set it had: " + s.hb.ReloadError
+			case version != "" && s.hb.Version != version:
+				return false, fmt.Sprintf("the worker runs nagent %s, not %s; restart it (`nagent worker stop`, then `nagent worker start`) to run this version", s.hb.Version, version)
+			}
+			return false, "the worker has not reloaded yet"
+		}
+		c.sleep(250 * time.Millisecond)
+	}
+}
+
 // Stop ends the worker and keeps it ended, from any state: desired is
 // set to stopped first, so a worker launchd restarts ends at once
 // (design §10.3).

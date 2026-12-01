@@ -602,3 +602,49 @@ func TestNotifySaysWhenItCouldNotTell(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+// After a write, the writer waits for the heartbeat to name the new set,
+// and says why when it does not (design §12.6, G10).
+func TestInEffect(t *testing.T) {
+	set := func(tc *tableCase, fp, reloadErr, version string) {
+		t.Helper()
+		if err := WriteHeartbeat(tc.dir, Heartbeat{PID: 4242, At: tc.now, Version: version, Desired: Running, SetFingerprint: fp, ReloadError: reloadErr}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tc := setup(t, "running")
+	set(tc, "new", "", "v1")
+	if ok, why := tc.c.InEffect("new", "v1", 3*time.Second); !ok {
+		t.Fatalf("in effect, but: %s", why)
+	}
+	for _, c := range []struct{ reloadErr, version, want string }{
+		{"label: broken", "v1", "reload failed, and it keeps the set it had: label: broken"},
+		{"", "v0", "runs nagent v0, not v1"},
+		{"", "v1", "has not reloaded yet"},
+	} {
+		tc := setup(t, "running")
+		set(tc, "old", c.reloadErr, c.version)
+		if ok, why := tc.c.InEffect("new", "v1", 3*time.Second); ok || !strings.Contains(why, c.want) {
+			t.Errorf("%v: %v %q", c, ok, why)
+		}
+	}
+	// It waits for the reload.
+	tc = setup(t, "running")
+	set(tc, "old", "", "v1")
+	slept := 0
+	inner := tc.c.Sleep
+	tc.c.Sleep = func(d time.Duration) {
+		inner(d)
+		if slept++; slept == 2 {
+			set(tc, "new", "", "v1")
+		}
+	}
+	if ok, why := tc.c.InEffect("new", "v1", 3*time.Second); !ok {
+		t.Fatalf("did not wait for the reload: %s", why)
+	}
+	// No worker: said at once.
+	tc = setup(t, "unregistered")
+	if ok, why := tc.c.InEffect("new", "v1", time.Hour); ok || !strings.Contains(why, "not running") {
+		t.Fatalf("%v %q", ok, why)
+	}
+}

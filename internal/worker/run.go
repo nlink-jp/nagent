@@ -248,7 +248,11 @@ func (r *Runner) Run(ctx context.Context) int {
 				hbNotices = append(hbNotices, "the schedule state could not be saved: "+err.Error())
 			}
 		}
-		_ = WriteHeartbeat(r.Dir, Heartbeat{PID: holder.PID, Start: holder.Start, At: wall.UTC(), Version: r.Version, Desired: current, Next: sched.Next(wall), Children: r.children(), Notices: hbNotices})
+		hb := Heartbeat{PID: holder.PID, Start: holder.Start, At: wall.UTC(), Version: r.Version, Desired: current, Next: sched.Next(wall), Children: r.children(), Notices: hbNotices}
+		if rep, ok := r.Dispatch.(SetReporter); ok {
+			hb.SetFingerprint, hb.ReloadError = rep.SetState()
+		}
+		_ = WriteHeartbeat(r.Dir, hb)
 
 		if upgrading && !r.busy() {
 			r.event(current, "exited", "upgrade")

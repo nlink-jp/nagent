@@ -36,6 +36,12 @@ type Supervisor interface {
 	Refresh()
 }
 
+// SetReporter is a Supervisor that says which runbook set it runs, for
+// the heartbeat (design §12.6, G10).
+type SetReporter interface {
+	SetState() (fingerprint, reloadError string)
+}
+
 // RunEvents is what the dispatcher reports (design §11.13).
 type RunEvents interface {
 	TriggerFired(f Fire, runbook, cause string)
@@ -142,9 +148,12 @@ type RunbookDispatcher struct {
 	Config string
 	Now    func() time.Time
 
-	mu        sync.Mutex
-	set       *runbook.Set
-	setErr    string
+	mu     sync.Mutex
+	set    *runbook.Set
+	setErr string
+	// reloadErr is why the last load failed, "" after one that did not
+	// (G10).
+	reloadErr string
 	cur       *active
 	waiting   []Fire
 	ledgerNow bool // whose turn the slot is: ledger after a fire
@@ -186,6 +195,7 @@ func (d *RunbookDispatcher) Reload() ([]Schedule, []string) {
 func (d *RunbookDispatcher) reload() ([]Schedule, []string) {
 	set, err := d.Load()
 	if err != nil {
+		d.reloadErr = err.Error()
 		if d.set == nil {
 			d.setErr = err.Error()
 			return nil, []string{"the runbook set is not in use: " + err.Error()}
@@ -193,7 +203,7 @@ func (d *RunbookDispatcher) reload() ([]Schedule, []string) {
 		// The set in use stays (design §11.2).
 		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
 	}
-	d.set, d.setErr = set, ""
+	d.set, d.setErr, d.reloadErr = set, "", ""
 	d.settleMissing()
 	d.ingestLeft()
 	return schedulesOf(set), nil
@@ -223,6 +233,17 @@ func schedulesOf(set *runbook.Set) []Schedule {
 		out = append(out, sc)
 	}
 	return out
+}
+
+// SetState implements SetReporter.
+func (d *RunbookDispatcher) SetState() (string, string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	fp := ""
+	if d.set != nil {
+		fp = d.set.Fingerprint
+	}
+	return fp, d.reloadErr
 }
 
 // Refresh implements Supervisor.

@@ -134,6 +134,12 @@ type Heartbeat struct {
 	Next     map[string]time.Time `json:"next,omitempty"`
 	Children []string             `json:"children,omitempty"`
 	Notices  []string             `json:"notices,omitempty"`
+	// SetFingerprint is the fingerprint of the runbook set the worker
+	// runs, and ReloadError why the last reload failed ("" when it did
+	// not): a writer reads them to tell whether its change is in effect
+	// (design §12.6, G10).
+	SetFingerprint string `json:"set_fingerprint,omitempty"`
+	ReloadError    string `json:"reload_error,omitempty"`
 }
 
 // WriteHeartbeat writes worker/heartbeat.

@@ -1273,3 +1273,34 @@ func TestSpecCarriesTheResolvedToolsAndLane(t *testing.T) {
 		t.Fatalf("spec tools %v lane %q", got.Tools, got.ShellLane)
 	}
 }
+
+// The heartbeat carries the fingerprint of the set the worker runs and
+// why its last reload failed: a writer reads them to tell whether its
+// change is in effect (design §12.6, G10).
+func TestTheHeartbeatSaysWhichSetRuns(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.set.Fingerprint = "fp-1"
+	h.d.Reload()
+	if fp, e := h.d.SetState(); fp != "fp-1" || e != "" {
+		t.Fatalf("%q %q", fp, e)
+	}
+	h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("label: broken") }
+	h.d.Reload()
+	if fp, e := h.d.SetState(); fp != "fp-1" || !strings.Contains(e, "label: broken") {
+		t.Fatalf("after a failed reload: %q %q", fp, e)
+	}
+	h.d.Load = func() (*runbook.Set, error) { return h.set, nil }
+	h.d.Reload()
+	if _, e := h.d.SetState(); e != "" {
+		t.Fatalf("a reload that worked kept the error %q", e)
+	}
+	_ = WriteDesired(h.dir, Running, time.Now())
+	code := runFor(t, &Runner{Dir: h.dir, Dispatch: h.d}, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool {
+			hb, _ := ReadHeartbeat(h.dir)
+			return hb.SetFingerprint == "fp-1"
+		})
+		sig <- syscall.SIGTERM
+	})
+	_ = code
+}
