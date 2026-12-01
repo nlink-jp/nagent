@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   `nagent worker runbooks`, `ledger show`, `ledger approve`, `/runbook`
   and the `/worker` screen show the set (manual 15.15).
 - `run.start` carries the model set.
+- **Confirming a runbook** (`/runbook confirm [<name>]`, `nagent worker
+  runbooks confirm <name>`): prints it in full, headed by why the worker
+  holds it — never confirmed, or what changed since it was confirmed — and
+  asks, "Do not confirm" being the default (manual 15.14).
 
 ### Changed
 
@@ -38,6 +42,22 @@ All notable changes to this project are documented here. The format follows
   configuration as the worker under launchd does, with none of the shell's
   `NAGENT_*` or `GOOGLE_CLOUD_*` variables. A child's environment also
   drops `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL`.
+- **Runs no ledger approval stands behind need a confirmed runbook.** A
+  discovery's or idle runbook's run and a timed run start only when the
+  runbook is as the operator last confirmed it — by saving, enabling,
+  restoring or confirming it. A runbook written or edited by hand, or whose
+  power or destinations changed since (a server redefined in `.mcp.json`, a
+  model set pointed elsewhere, an upgrade), is held: its times are missed as
+  `unconfirmed`, a waiting timed run is stopped, and its tasks cannot be
+  approved. **After upgrading, every runbook is unconfirmed until confirmed
+  once.**
+- A worker's child compares the named MCP servers' definitions with those
+  the worker loaded, and stops with `mcp_changed`, calling nothing, when one
+  changed; like `model_set_changed`, it is not an attempt and the set is
+  reloaded. A timed run that stops so is stopped rather than sent to review.
+- `run.start` says what let the run start (`ledger` or `confirmed`);
+  `runbook.change` gains `confirm`; `trigger.missed` gains `unconfirmed` and
+  `model_set_held`.
 - `nagent worker install` refuses a runbook set the worker would not load,
   before it registers anything.
 - After replacing nagent in place, other than by `brew upgrade`, run

@@ -3039,7 +3039,8 @@ look at another state directory than the worker's.
 | `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
 | `nagent worker uninstall` | Remove it from launchd. Its state is kept |
 | `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now. `--dir <path>` (repeatable) lists only those |
-| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools, limits, model set and where each use sends data |
+| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools, limits, model set and where each use sends data, and which are unconfirmed |
+| `nagent worker runbooks confirm <name>` | Print a runbook in full and ask whether to confirm it as it is ([15.14](#1514-the-runbook-set-and-the-ledger)); only at a terminal |
 | `nagent worker reload` | Have the worker read the runbook set again |
 | `nagent worker ledger` | The ledger ([15.14](#1514-the-runbook-set-and-the-ledger)): the list, `show`, `approve`, `reject`, `cancel`, `retry` |
 
@@ -3275,7 +3276,7 @@ point of view arrive in a later release).
 |---|---|
 | `nagent worker ledger` | Counts per state, and the tasks not finished |
 | `nagent worker ledger show <id>` | One task in full: its text, its history, the last result, and for a task not finished its runbook's model set and destinations as they are now |
-| `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free |
+| `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free. Refused while its runbook is unconfirmed |
 | `nagent worker ledger reject <id> [--reason <text>]` | Reject a task under review. The reason is kept in the review's record |
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
 | `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
@@ -3296,20 +3297,52 @@ the thinking level, the API key and the profile's name are not in it: they
 change the cost or the judgement, not where the data goes. Remove a runbook
 and its waiting tasks fail (`runbook_missing`).
 
-A run whose model set is gone, or whose uses send data elsewhere than when the
-worker loaded the set, does not do the work: it calls no model and ends
-`model_set_missing` or `model_set_changed`, and its task goes back to review
-with that reason, the attempt not counted, nor the run counted against
+A run whose model set is gone, whose uses send data elsewhere than when the
+worker loaded the set, or whose MCP servers' definitions changed since, does
+not do the work: it calls no model, starts no MCP server and ends
+`model_set_missing`, `model_set_changed` or `mcp_changed`. A task from the
+ledger goes back to review with that reason (a timed run is stopped instead:
+see "Confirming a runbook" below), the attempt not counted, nor the run counted against
 `daily_runs`. The worker reloads the set at once, so your next approval binds
 to the new destinations, which `nagent worker ledger show` shows. If that
 reload fails (a set removed leaves the runbook set invalid), the runbook is
 held as one turned off is, its scheduled times missed as `model_set_held`,
 and `nagent worker status` says so until the set reloads.
 
+**Confirming a runbook.** A task from the ledger runs on your approval. A
+discovery's or idle runbook's run, and a timed run, have no approval behind
+them: they start only when the runbook is as you last **confirmed** it — its
+fingerprint the one you saw. Saving, enabling and restoring a runbook confirm
+what they show; nothing else does, not `nagent worker reload`. So a runbook
+you wrote or edited by hand, and one whose power or destinations changed
+afterwards (a server redefined in `.mcp.json`, a model set pointed elsewhere,
+an upgrade of nagent), is **unconfirmed**, and the worker holds it:
+
+- its scheduled times are missed as `unconfirmed`; a timed run already
+  waiting is stopped, so confirming later does not run a fire from days
+  before;
+- its tasks cannot be approved: `ledger approve` says to confirm it first
+  (confirming is for the runbook's power, seen in full; approving is for the
+  task's text). A task approved against the runbook as it is runs as before.
+
+Confirm with `/runbook confirm <name>` in a session, or
+`nagent worker runbooks confirm <name>` at a terminal. Either prints the
+runbook in full, headed by why it is held — never confirmed, or what changed
+since the date you confirmed it (a use's destination, a server's definition,
+the body) — and asks; "Do not confirm" is the default, and an empty answer
+at the shell is no. `/runbook confirm` without a name goes through the
+unconfirmed runbooks one at a time. `/runbook`, the `/worker` screen,
+`nagent worker runbooks`, `nagent worker status` and a session's start say
+which and how many are held. What you confirmed is kept in the set's
+`.confirmed`, nagent's own file like `.lock`; if it does not read, nothing
+counts as confirmed until the next confirmation rewrites it.
+
 Upgrading to v0.4.0 changes every runbook's fingerprint, so tasks you
 approved and that have not started yet go back to review once. Upgrading to
 v0.5.0 changes them once more (the model set joins the fingerprint), with the
-same effect.
+same effect, and leaves **every runbook unconfirmed**: nothing on the clock or
+by state runs, and no task can be approved, until you confirm each once
+(`/runbook confirm` walks through them).
 
 **Turning a runbook off.** `enabled = false` as the first line of the head
 keeps a runbook in the set but out of use (`/runbook disable` writes it):
@@ -3402,6 +3435,10 @@ short summary last, with the fingerprint's first 12 characters.
 - Every line of the body and of the diff starts with `│ `. Only nagent writes
   that mark: a block in the body that looks like nagent's own lines is the
   runbook's text.
+- Saving, enabling and restoring also confirm the runbook as shown
+  ([15.14](#1514-the-runbook-set-and-the-ledger)), and the question says so;
+  the printout of an unconfirmed runbook starts with why the worker holds it
+  and what changed since you confirmed it.
 - The model can ask once per message of yours. After "Do not save" (or
   closing the question), it cannot ask again until you write.
 - Saving is refused, and nothing is written, if the runbook changed on disk
@@ -3427,6 +3464,7 @@ short summary last, with the fingerprint's first 12 characters.
 | `/runbook disable <name>`, `enable <name>` | Turn a runbook off or on ([15.14](#1514-the-runbook-set-and-the-ledger)); enabling prints it in full first |
 | `/runbook remove <name>` | Remove a runbook; it is kept as an earlier version |
 | `/runbook history <name>` | Its earlier versions, numbered, each with the head of its hash |
+| `/runbook confirm [<name>]` | Confirm a runbook as it is, or each unconfirmed one in turn ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `/runbook restore <name> <number>` | Put an earlier version back: printed with the diff, then asked |
 | `/runbook budget <tokens> <runs>` | Change the set's daily limits |
 | `/ledger`, `/ledger show <id>`, `approve <id>`, `reject <id> [reason]`, `cancel <id>`, `retry <id>` | The ledger, as `nagent worker ledger` |
@@ -3469,12 +3507,12 @@ What is recorded is a **summary** of each event.
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
-| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day, its runbook held after its model set moved) |
+| `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day, its runbook unconfirmed, or held after its model set moved) |
 | `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
-| `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new and earlier fingerprints, and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
-| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set; at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
+| `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, `confirm`), the new and earlier fingerprints, and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
+| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, an approval, or `confirmed`); at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the

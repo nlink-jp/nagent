@@ -266,6 +266,14 @@ a new hook) is an architecture change and takes the same rows as a
   (`ledger.BackToReview`) and sets `reloadNow`, which `RetryLoad` hands the
   runner. Tests that start a child give the spec destinations
   (`asTheWorkerWrites`), as the worker always does.
+- **Runs no ledger approval stands behind need a confirmed runbook**
+  (design §14.13): `Set.IsConfirmed` (`.confirmed`, written only by
+  `runbook.Apply`, and only for the names `Write.Confirm` lists — chosen by
+  the operation in `runbookTarget.plan`, never by `Want`). The dispatcher
+  judges per run (`heldReason`, `timedUnapproved`); the scheduler asks
+  `HeldReason` before `Running`. Worker tests build sets with `testSet`,
+  which marks every runbook confirmed; a test of an unconfirmed one calls
+  `h.unconfirm`. `TestOnlyApplyWritesConfirmed` holds who may write it.
 - **Every load that judges a runbook reads as the worker does**:
   `loadRunbookSet`, `defaultRunbookTarget`, install, preflight and the child
   use `config.LoadAsWorker`. A new path that judges a runbook's power or
