@@ -558,6 +558,21 @@ func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, oth
 	return targetFor(dir, cfg, def), otherCfg, otherDir, nil
 }
 
+// unconfirmedCount is how many runbooks in use of the worker's set are
+// not confirmed as they are, from the disk; 0 when there is no set or it
+// does not load.
+func unconfirmedCount(sessionCfgPath string) int {
+	t, _, _, err := defaultRunbookTarget(sessionCfgPath)
+	if err != nil || runbookSetMissing(t) {
+		return 0
+	}
+	set, err := runbook.Load(t.Dir, t.Env)
+	if err != nil {
+		return 0
+	}
+	return len(set.Unconfirmed())
+}
+
 // wireRunbookDesk builds the session's desk (design §12.3, §12.4).
 func wireRunbookDesk(sess *liveSession, cfgPath string, ask askFunc) *runbookDesk {
 	d := newRunbookDesk()

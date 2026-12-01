@@ -260,8 +260,11 @@ func (r runbookSlash) list(t runbookTarget) {
 	r.say(m.RbSetFmt, set.Dir, len(set.Runbooks), set.Decl.Budget.DailyTokens, set.Decl.Budget.DailyRuns)
 	for _, rb := range set.Runbooks {
 		state := ""
-		if rb.Disabled {
+		switch {
+		case rb.Disabled:
 			state = " — " + m.RbDisabledMark
+		case !set.IsConfirmed(rb):
+			state = " — " + m.RbUnconfirmedMark
 		}
 		r.say(m.RbListLineFmt, rb.Name, r.render.kindText(rb.Head.Kind), r.render.setName(rb.ModelSet), r.render.whenText(rb), runbook.Fingerprint(rb.Hash), state)
 	}

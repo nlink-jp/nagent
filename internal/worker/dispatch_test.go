@@ -1770,3 +1770,17 @@ func TestApprovedTimedEntryAndDisabledRunbook(t *testing.T) {
 		t.Fatal("a disabled runbook was said held")
 	}
 }
+
+// The heartbeat names the runbooks the worker holds until confirmed —
+// not a task runbook only the ledger starts — and a note on .confirmed
+// (§14.13.6).
+func TestHeartbeatNamesUnconfirmedRunbooks(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, _ := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	h.set.ConfirmedNote = ".confirmed does not read"
+	h.unconfirm("find", "label")
+	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	if !strings.Contains(notes, "the runbook find is held until confirmed") || strings.Contains(notes, "runbook label is held") || !strings.Contains(notes, ".confirmed does not read") {
+		t.Fatalf("%s", notes)
+	}
+}

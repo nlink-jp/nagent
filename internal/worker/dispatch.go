@@ -677,6 +677,16 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	for _, name := range sortedNames(d.bounced) {
 		notes = append(notes, "the runbook "+name+" is held: its model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or the runbook, then `nagent worker reload`")
 	}
+	// The runbooks it holds until the operator confirms them (§14.13.6).
+	for _, rb := range d.set.Runbooks {
+		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) || !(rb.Timed() || rb.Head.Kind != runbook.KindTask) {
+			continue
+		}
+		notes = append(notes, "the runbook "+rb.Name+" is held until confirmed as it is: `nagent worker runbooks confirm "+rb.Name+"`, or /runbook confirm in a session")
+	}
+	if d.set.ConfirmedNote != "" {
+		notes = append(notes, d.set.ConfirmedNote)
+	}
 	if paused {
 		d.dropWaiting()
 		d.idleOn = false

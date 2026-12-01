@@ -454,8 +454,14 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	// The runbook set as the worker will load it: an invalid one would
 	// start nothing, and its runbooks' directories could not be asked
 	// about now (design §14.9; first pre-release pass of addendum B, M1).
-	if _, err := workerSet(cfg, path); err != nil && !errors.Is(err, errNoRunbooks) {
+	set, err := workerSet(cfg, path)
+	if err != nil && !errors.Is(err, errNoRunbooks) {
 		return fmt.Errorf("the runbook set does not load as the worker will load it, so the worker would start nothing: %w — `nagent worker runbooks` lists the problems; fix them, then run `nagent worker install` again", err)
+	}
+	if set != nil {
+		if n := len(set.Unconfirmed()); n > 0 {
+			fmt.Fprintf(out, "note: %d runbook(s) are held until confirmed (design §14.13): `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {

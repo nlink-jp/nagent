@@ -127,6 +127,9 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 	if set.Skipped > 0 {
 		fmt.Fprintf(out, "  (%d other entries were not read)\n", set.Skipped)
 	}
+	if set.ConfirmedNote != "" {
+		fmt.Fprintf(out, "  note: %s\n", set.ConfirmedNote)
+	}
 	for _, r := range set.Runbooks {
 		fmt.Fprintf(out, "\n%s  [%s]  %s\n", r.Name, r.Head.Kind, r.Head.Description)
 		fmt.Fprintf(out, "  trigger: %s\n", triggerText(r))
@@ -137,6 +140,9 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 		}
 		if r.Disabled {
 			fmt.Fprintf(out, "  disabled: not started; its entries are held\n")
+		} else if !set.IsConfirmed(r) {
+			// Held until the operator confirms it as it is (§14.13.6).
+			fmt.Fprintf(out, "  unconfirmed: held until confirmed — `nagent worker runbooks confirm %s`, or /runbook confirm in a session\n", r.Name)
 		}
 		if len(r.Head.Feeds) > 0 {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)

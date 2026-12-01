@@ -199,6 +199,7 @@ type Messages struct {
 	WorkerActDisable   string
 	WorkerActEnable    string
 	WorkerActHistory   string
+	WorkerActConfirm   string
 	WorkerActApprove   string
 	WorkerActReject    string
 	WorkerActCancel    string
@@ -729,6 +730,7 @@ var en = Messages{
 	WorkerActDisable:       "disable",
 	WorkerActEnable:        "enable",
 	WorkerActHistory:       "earlier versions",
+	WorkerActConfirm:       "confirm",
 	WorkerActApprove:       "approve",
 	WorkerActReject:        "reject",
 	WorkerActCancel:        "cancel",
@@ -1135,6 +1137,7 @@ var ja = Messages{
 	WorkerActDisable:       "使わない",
 	WorkerActEnable:        "使う",
 	WorkerActHistory:       "以前の版",
+	WorkerActConfirm:       "確かめる",
 	WorkerActApprove:       "承認",
 	WorkerActReject:        "却下",
 	WorkerActCancel:        "取り消し",

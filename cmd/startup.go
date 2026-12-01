@@ -934,6 +934,11 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		if err := registerRunbookTools(sess.registry, sess.runbooks); err != nil {
 			return toolsRegistered{}, err
 		}
+		// What the worker holds until the operator confirms it, from the
+		// disk (design §14.13.6, V5).
+		if n := unconfirmedCount(rs.cfgPath); n > 0 {
+			fmt.Fprintf(sess.stderr, sess.msgs.RbHeldCountFmt+"\n", n)
+		}
 	}
 
 	// --- round-limit intervention dialog (gem-agent ADR-0040) ---

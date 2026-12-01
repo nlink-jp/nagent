@@ -2,16 +2,19 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/runbook"
+	"github.com/nlink-jp/nagent/internal/tui"
 )
 
 // savedAndEdited saves label and tidy through the desk (confirming them),
@@ -71,7 +74,8 @@ func TestRunbookConfirm(t *testing.T) {
 	}
 	rec.answer = 1
 	s.run(ctx, "/runbook confirm label")
-	if !confirmedNow(t, "label") || !strings.Contains(rec.said(), "written") {
+	// runbook.change names the operation confirm (runbookWritten takes p.Op).
+	if !confirmedNow(t, "label") || !strings.Contains(rec.said(), "written confirm") {
 		t.Fatalf("%s", rec.said())
 	}
 	rec.asked, rec.emitted = nil, nil
@@ -201,6 +205,58 @@ func TestWorkerRunbooksConfirm(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if out, _ = runCmd(t, "worker", "runbooks", "confirm", "label"); !strings.Contains(out, "label is confirmed as it is") {
+		t.Fatalf("%s", out)
+	}
+}
+
+// /runbook, the /worker screen, nagent worker runbooks, install and a
+// session's start say what is unconfirmed (design §14.13.6).
+func TestUnconfirmedIsShown(t *testing.T) {
+	s, rec, d, _ := savedAndEdited(t)
+	m := d.msgs
+	s.run(context.Background(), "/runbook")
+	if !strings.Contains(rec.said(), "label — ") || !strings.Contains(rec.said(), m.RbUnconfirmedMark) {
+		t.Fatalf("%s", rec.said())
+	}
+	for _, l := range rec.emitted {
+		if strings.HasPrefix(strings.TrimSpace(l), "tidy") && strings.Contains(l, m.RbUnconfirmedMark) {
+			t.Fatalf("a confirmed runbook marked: %s", l)
+		}
+	}
+	tg, _ := d.target()
+	w := workerScreen{msgs: m, render: d.render, now: time.Now,
+		target: func() (runbookTarget, string, string, error) { return tg, "", "", nil }}
+	got := w.load()
+	rbs := rowsOf(got, m.WorkerSecRunbooks)
+	var label, tidy tui.WorkerRow
+	for _, r := range rbs {
+		switch r.Key {
+		case "label":
+			label = r
+		case "tidy":
+			tidy = r
+		}
+	}
+	if a, ok := actionOf(label, "c"); !ok || a.Command != "/runbook confirm label" || !strings.Contains(label.Text, m.RbUnconfirmedMark) {
+		t.Fatalf("%+v", label)
+	}
+	if _, ok := actionOf(tidy, "c"); ok {
+		t.Fatalf("%+v", tidy)
+	}
+	if wr := rowsOf(got, m.WorkerSecWorker); len(wr) != 1 || !strings.Contains(wr[0].Text, fmt.Sprintf(m.RbHeldCountFmt, 1)) {
+		t.Fatalf("%+v", wr)
+	}
+	out, _ := runCmd(t, "worker", "runbooks")
+	if !strings.Contains(out, "unconfirmed: held until confirmed — `nagent worker runbooks confirm label`") || strings.Count(out, "unconfirmed:") != 1 {
+		t.Fatalf("%s", out)
+	}
+	if n := unconfirmedCount(""); n != 1 {
+		t.Fatalf("%d", n)
+	}
+	// install says how many will be held, before it reaches launchd
+	// (which tests replace and which refuses here).
+	out, _ = runCmd(t, "worker", "install")
+	if !strings.Contains(out, "note: 1 runbook(s) are held until confirmed") {
 		t.Fatalf("%s", out)
 	}
 }

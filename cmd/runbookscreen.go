@@ -58,7 +58,7 @@ func (w workerScreen) load() tui.WorkerData {
 	}
 	if set != nil {
 		for _, rb := range set.Runbooks {
-			d.Rows = append(d.Rows, w.runbookRow(rb))
+			d.Rows = append(d.Rows, w.runbookRow(set, rb))
 		}
 	}
 	d.Rows = append(d.Rows, w.ledgerRows()...)
@@ -66,9 +66,12 @@ func (w workerScreen) load() tui.WorkerData {
 	return d
 }
 
-func (w workerScreen) runbookRow(rb runbook.Runbook) tui.WorkerRow {
+func (w workerScreen) runbookRow(set *runbook.Set, rb runbook.Runbook) tui.WorkerRow {
 	m := w.msgs
 	state := m.WorkerEnabled
+	if !set.IsConfirmed(rb) {
+		state = m.RbUnconfirmedMark
+	}
 	toggle := tui.WorkerAction{Key: "d", Label: m.WorkerActDisable, Confirm: true, ID: actDisable}
 	if rb.Disabled {
 		state = m.WorkerDisabled
@@ -81,13 +84,25 @@ func (w workerScreen) runbookRow(rb runbook.Runbook) tui.WorkerRow {
 		// Whether it is in use first: the line is cut at the screen's
 		// width, and the state at its end was cut away (measured on the
 		// real machine, step 2b).
-		Text: whole(fmt.Sprintf("%s — %s — %s — %s — %s", rb.Name, state, rb.Head.Kind, w.render.setName(rb.ModelSet), w.render.whenText(rb))),
-		Actions: []tui.WorkerAction{
-			{Key: "v", Label: m.WorkerActView, Command: "/runbook show " + rb.Name},
-			toggle,
-			{Key: "h", Label: m.WorkerActHistory, Command: "/runbook history " + rb.Name},
-		},
+		Text:    whole(fmt.Sprintf("%s — %s — %s — %s — %s", rb.Name, state, rb.Head.Kind, w.render.setName(rb.ModelSet), w.render.whenText(rb))),
+		Actions: w.runbookActions(set, rb, toggle),
 	}
+}
+
+// runbookActions: view, the toggle, earlier versions, and confirming
+// one not confirmed as it is — through /runbook confirm, which renders
+// and asks (design §14.13.6).
+func (w workerScreen) runbookActions(set *runbook.Set, rb runbook.Runbook, toggle tui.WorkerAction) []tui.WorkerAction {
+	m := w.msgs
+	acts := []tui.WorkerAction{
+		{Key: "v", Label: m.WorkerActView, Command: "/runbook show " + rb.Name},
+		toggle,
+		{Key: "h", Label: m.WorkerActHistory, Command: "/runbook history " + rb.Name},
+	}
+	if !rb.Disabled && !set.IsConfirmed(rb) {
+		acts = append(acts, tui.WorkerAction{Key: "c", Label: m.WorkerActConfirm, Command: "/runbook confirm " + rb.Name})
+	}
+	return acts
 }
 
 // ledgerRows are the entries not yet finished, then the latest finished
@@ -179,6 +194,11 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 		match = m.WorkerSetDiffers
 	}
 	row.Text = whole(fmt.Sprintf(m.WorkerRowFmt, state, worker.ReadDesired(dir).State, next, match))
+	if set != nil {
+		if n := len(set.Unconfirmed()); n > 0 {
+			row.Text += " — " + fmt.Sprintf(m.RbHeldCountFmt, n)
+		}
+	}
 	return row
 }
 
