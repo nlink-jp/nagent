@@ -19,4 +19,11 @@ Confirmed by reading the code. nagent shares this code; there, a write-lane comm
 
 ## Asked
 
-Please treat the configuration home, the state directory and the configuration file in use as protected places, whatever the project contains: deny writes under them in the write and read lanes (a `subpath` deny, plus a `literal` deny on each of their ancestors inside a writable root, so a parent cannot be moved away and back), re-allow the session's own work directory if it lies in the state directory, and make a file tool's write there OperatorOnly. On macOS the kernel then also refuses a case variant of a place not yet created and a hard link to a file in it (measured in nagent). nagent did this as its design §12.7 (G1).
+Please treat the configuration home, the state directory and the configuration file in use as protected places, whatever the project contains: deny writes under them in the write and read lanes (a `subpath` deny, plus a `literal` deny on each of their ancestors inside a writable root, so a parent cannot be moved away and back), re-allow the session's own work directory if it lies in the state directory, and make a file tool's write there OperatorOnly. On macOS the kernel then also refuses a case variant of a place not yet created and a hard link to a file in it (measured in nagent).
+
+Links need two more things, both measured in nagent:
+
+- A place reached through a link — a dotfiles layout where `~/.config/gem-agent` is a link to `~/dotfiles/gem-agent` — needs the link itself protected. A `subpath` deny on the target does not stop a write-lane command in `~/.config` from replacing the link with a directory of its own, which the next start then reads. Deny each link entry on the way to a place with a `literal` deny, and build the places from the names as gem-agent reads them, before resolving links (a state directory or a `--config` file that is itself a link too).
+- An entry directly inside the configuration home or the state directory that is a link elsewhere (the per-file links a dotfiles manager makes, `config.toml` or `skills`) leads out of the place's `subpath`: treat each such link, and what it leads to, as a place of its own.
+
+A file tool's write also needs to be judged again where it lands, or a directory swapped for a link after the decision moves it into a place; that is a separate issue (the write after a swap). nagent did all of this as its design §12.7 (G1).
