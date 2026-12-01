@@ -128,6 +128,23 @@ type writer struct {
 	pending []byte
 }
 
+// Unwrap is the stream the writer writes to, for a question about the
+// stream itself (is it a terminal?): asked of the wrapper, it would
+// answer for the wrapper.
+func (x *writer) Unwrap() io.Writer { return x.w }
+
+// Underlying is the stream under any inert writers around w, and w itself
+// when none is.
+func Underlying(w io.Writer) io.Writer {
+	for {
+		x, ok := w.(*writer)
+		if !ok {
+			return w
+		}
+		w = x.w
+	}
+}
+
 func (x *writer) Write(p []byte) (int, error) {
 	x.mu.Lock()
 	defer x.mu.Unlock()

@@ -31,8 +31,9 @@ func inertStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 	}
 }
 
-// terminalWriter reports whether w is a terminal.
+// terminalWriter reports whether w is a terminal: the stream under an
+// inert writer, so the answer is the same after inertStreams wrapped it.
 func terminalWriter(w io.Writer) bool {
-	f, ok := w.(*os.File)
+	f, ok := inert.Underlying(w).(*os.File)
 	return ok && term.IsTerminal(int(f.Fd()))
 }

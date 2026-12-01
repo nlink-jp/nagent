@@ -247,11 +247,12 @@ func writeLedgerList(out io.Writer, all []ledger.Entry, bad int) {
 }
 
 // workerCLITerminal says whether a command's standard input and output
-// are both a terminal; a test replaces it.
+// are both a terminal; a test replaces it. Its output is asked through
+// terminalWriter: the worker command wraps a terminal's stdout in an
+// inert writer before this runs, which is not an *os.File.
 var workerCLITerminal = func(cmd *cobra.Command) bool {
-	in, ok1 := cmd.InOrStdin().(*os.File)
-	out, ok2 := cmd.OutOrStdout().(*os.File)
-	return ok1 && ok2 && term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd()))
+	in, ok := cmd.InOrStdin().(*os.File)
+	return ok && term.IsTerminal(int(in.Fd())) && terminalWriter(cmd.OutOrStdout())
 }
 
 // runWorkerRunbooksConfirm is `nagent worker runbooks confirm <name>`
