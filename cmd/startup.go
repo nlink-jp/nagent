@@ -141,7 +141,13 @@ func resolveRun(sess *liveSession, cmd *cobra.Command, fl runFlags, args []strin
 	if err != nil {
 		return runSettings{}, err
 	}
-	sess.cfg, err = config.LoadWithOverrides(cfgPath, config.Overrides{
+	load := config.LoadWithOverrides
+	if fl.worker != nil {
+		// A worker's child reads the configuration as the worker did,
+		// with none of the shell's variables (design §14.3, D2).
+		load = config.LoadAsWorkerWithOverrides
+	}
+	sess.cfg, err = load(cfgPath, config.Overrides{
 		Model: fl.model, Thinking: fl.thinking, MCP: fl.mcp, Auto: fl.auto,
 		ReadOnly: roFlag, ReadOnlyAuto: roAutoFlag})
 	if err != nil {

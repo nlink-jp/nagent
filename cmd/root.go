@@ -176,7 +176,9 @@ func runSession(cmd *cobra.Command, args []string, fl runFlags) error {
 		return err
 	}
 	if fl.worker != nil {
-		fl.worker.adjust(sess)
+		if err := fl.worker.adjust(sess); err != nil {
+			return err
+		}
 	}
 	adm, err := admitProject(sess, cmd, fl, rs)
 	if err != nil {

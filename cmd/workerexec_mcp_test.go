@@ -256,7 +256,7 @@ func TestWorkerChildEndsOnSIGTERMWithNothingLeft(t *testing.T) {
 	spec := worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Wait.", Criteria: "waited",
 		Tools: []string{"shell_exec"}, MaxTurns: 10, RunID: "20261130T100000Z-0000bbbb"}
 	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
-	spec.Project, spec.Config = e.project, e.config
+	spec = asTheWorkerWrites(t, e, spec)
 	runDir, err := worker.WriteSpec(runs, spec)
 	if err != nil {
 		t.Fatal(err)
@@ -319,7 +319,7 @@ func TestWorkerChildEndsOnSIGTERMWithNothingLeft(t *testing.T) {
 func startWorkerChild(t *testing.T, e charEnv, turns []scriptTurn, spec worker.Spec, wrap string) (*exec.Cmd, string) {
 	t.Helper()
 	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
-	spec.Project, spec.Config = e.project, e.config
+	spec = asTheWorkerWrites(t, e, spec)
 	runDir, err := worker.WriteSpec(runs, spec)
 	if err != nil {
 		t.Fatal(err)

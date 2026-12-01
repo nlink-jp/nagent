@@ -706,7 +706,13 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 // launchd does not give it, and no flag. The process's environment is
 // read, never changed.
 func LoadAsWorker(path string) (*Config, error) {
-	return loadWith(path, Overrides{}, WorkerGetenv(os.Getenv))
+	return LoadAsWorkerWithOverrides(path, Overrides{})
+}
+
+// LoadAsWorkerWithOverrides is LoadAsWorker with the flags a worker's
+// child runs with (design §14.3, D2).
+func LoadAsWorkerWithOverrides(path string, ov Overrides) (*Config, error) {
+	return loadWith(path, ov, WorkerGetenv(os.Getenv))
 }
 
 // WorkerGetenv is getenv with the NAGENT_* and GOOGLE_CLOUD_* names

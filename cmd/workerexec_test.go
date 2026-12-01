@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/worker"
@@ -24,7 +25,7 @@ import (
 func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker.Spec, stdin string) (charResult, string) {
 	t.Helper()
 	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
-	spec.Project, spec.Config = e.project, e.config
+	spec = asTheWorkerWrites(t, e, spec)
 	if spec.RunID == "" {
 		spec.RunID = "20261130T100000Z-0000aaaa"
 	}
@@ -72,6 +73,22 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 		stdout: stdout.String(), stderr: stderr.String(), status: status, calls: string(calls),
 		transcripts: readTranscripts(t, filepath.Join(e.home, ".local", "state", "nagent", "sessions")),
 	}, runDir
+}
+
+// asTheWorkerWrites fills a spec's project, configuration and, when it
+// names no model set, [model.*]'s destinations as the worker loaded them
+// (design §14.6).
+func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {
+	t.Helper()
+	spec.Project, spec.Config = e.project, e.config
+	if spec.ModelSet == "" && spec.Dests == nil {
+		cfg, err := config.LoadAsWorker(e.config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec.ModelSet, spec.Dests = config.DefaultModelSet, useDests(cfg.Uses)
+	}
+	return spec
 }
 
 // recordedCalls parses the scripted model's call log.

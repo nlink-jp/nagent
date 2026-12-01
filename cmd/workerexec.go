@@ -259,8 +259,14 @@ func (w *workerChild) flags() runFlags {
 	return fl
 }
 
-// adjust narrows the configuration before anything is built from it.
-func (w *workerChild) adjust(sess *liveSession) {
+// adjust narrows the configuration before anything is built from it,
+// and puts the runbook's model set in place of [model.*] — or stops,
+// before any backend is called, when the set is gone or sends data
+// elsewhere than when the worker loaded it (design §14.6).
+func (w *workerChild) adjust(sess *liveSession) error {
+	if err := w.useModelSet(sess.cfg); err != nil {
+		return err
+	}
 	sess.workerChild = true
 	// run_read_commands: the shell is held to the read lane whatever
 	// the ceiling (design §12.2, G3).
@@ -276,6 +282,48 @@ func (w *workerChild) adjust(sess *liveSession) {
 		sess.cfg.Agent.MaxTurns = w.spec.MaxTurns
 	}
 	sess.mcpOnly = func(server string) bool { return w.servers[sanitizeToolName(server)] }
+	return nil
+}
+
+// useModelSet applies the spec's model set to cfg after comparing each
+// use's destination with the one the worker loaded. A mismatch is
+// recorded in child.json and returned; the configuration is left as it
+// was.
+func (w *workerChild) useModelSet(cfg *config.Config) error {
+	name := w.spec.ModelSet
+	if name == "" {
+		name = config.DefaultModelSet
+	}
+	a, ok := cfg.ModelSet(name)
+	if !ok {
+		return w.stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model set %q the runbook %q runs on is not in the configuration any more; nothing was run, and the worker sends the work back to review", name, w.spec.Runbook))
+	}
+	if changes := destChanges(w.spec.Dests, useDests(a)); len(changes) > 0 {
+		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run, and the worker sends the work back to review", name, w.spec.Runbook, strings.Join(changes, "; ")))
+	}
+	return cfg.UseModelSet(name)
+}
+
+// destChanges says, per use, where the destination the worker loaded
+// and the one the configuration has now differ.
+func destChanges(was, now []runbook.UseDest) []string {
+	var out []string
+	if len(was) != len(now) {
+		return []string{fmt.Sprintf("%d uses were loaded, %d are configured", len(was), len(now))}
+	}
+	for i := range was {
+		if was[i].Use != now[i].Use || was[i].Dest != now[i].Dest {
+			out = append(out, fmt.Sprintf("%s: %s → %s", now[i].Use, was[i].Dest, now[i].Dest))
+		}
+	}
+	return out
+}
+
+func (w *workerChild) stopped(reason string, err error) error {
+	info, _ := worker.ReadChildInfo(w.runDir)
+	info.Stopped = reason
+	_ = worker.WriteChildInfo(w.runDir, info)
+	return err
 }
 
 func (w *workerChild) allows(name string) bool {
