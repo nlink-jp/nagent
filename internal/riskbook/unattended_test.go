@@ -46,8 +46,8 @@ func TestScanLeavesUnattendedDecisionsOut(t *testing.T) {
 		gate("shell_exec", "denied", "make deploy", "make deploy --now", "operator"))
 
 	rep := scan(t, dir, proj)
-	if rep.Sessions != 1 {
-		t.Errorf("Sessions = %d, want 1 (one-shot and worker transcripts are not the operator's)", rep.Sessions)
+	if rep.Sessions != 1 || rep.Scanned != 1 {
+		t.Errorf("Sessions = %d, Scanned = %d, want 1 each (one-shot and worker transcripts are not the operator's; Scanned is what /learn shows)", rep.Sessions, rep.Scanned)
 	}
 	if _, ok := rep.Keys["curl evil"]; ok {
 		t.Error("an unattended denial was counted")

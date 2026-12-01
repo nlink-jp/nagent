@@ -114,10 +114,13 @@ func Scan(dir, projectDir string) (Report, error) {
 			rep.Unreadable++
 			continue
 		}
+		// A transcript with no attended stretch is not one /learn learned
+		// from: the count shown and recorded is of those that were
+		// (pre-release review of v0.3.3, pass 2, #1).
 		if attended {
 			sessions++
+			rep.Scanned++
 		}
-		rep.Scanned++
 	}
 	rep.Sessions = sessions
 	return rep, nil
