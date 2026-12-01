@@ -155,6 +155,7 @@ func (r runbookSlash) runbook(ctx context.Context, args []string) {
 				r.say("%s", m.RbUsage)
 				return
 			}
+			r.say(m.RbRestoringFmt, n, r.versionMark(t, args[1], n), args[1])
 			p, err := t.planRestore(args[1], n)
 			r.change(ctx, p, err)
 		}
@@ -273,8 +274,11 @@ func (r runbookSlash) history(t runbookTarget, name string) {
 		r.say(m.RbNoHistoryFmt, name)
 		return
 	}
+	// Each with the head of its bytes' hash: a listing's number can come
+	// to name another version after a save (pre-release pass 1, #7), and
+	// restore names the version it puts back the same way.
 	for _, v := range vs {
-		r.say(m.RbHistoryLineFmt, v.Number, v.At.Local().Format(time.DateTime))
+		r.say(m.RbHistoryLineFmt, v.Number, v.At.Local().Format(time.DateTime), r.versionMark(t, name, v.Number))
 	}
 	r.say(m.RbRestoreHintFmt, name)
 }
@@ -367,4 +371,14 @@ func terminalWidth() int {
 		return 0
 	}
 	return w
+}
+
+// versionMark is the head of an earlier version's hash, or why it cannot
+// be read.
+func (r runbookSlash) versionMark(t runbookTarget, name string, n int) string {
+	raw, err := runbook.ReadVersion(t.Dir, t.Env.Home, name, n, t.Env.UID)
+	if err != nil {
+		return whole(err.Error())
+	}
+	return runbook.Fingerprint(runbook.RawHash(raw))
 }

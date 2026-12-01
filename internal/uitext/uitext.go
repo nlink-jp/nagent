@@ -585,8 +585,9 @@ type Messages struct {
 	RbNoDrafts           string
 	RbDraftLineFmt       string // %d number, %s name, %d bytes
 	RbNoHistoryFmt       string // %s name
-	RbHistoryLineFmt     string // %d number, %s time
+	RbHistoryLineFmt     string // %d number, %s time, %s version
 	RbRestoreHintFmt     string // %s name
+	RbRestoringFmt       string // %d number, %s version, %s name
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -967,8 +968,9 @@ keys:
 	RbNoDrafts:                  "This session has no drafts.",
 	RbDraftLineFmt:              "  #%d  %s  (%d bytes)",
 	RbNoHistoryFmt:              "No earlier versions of %s are kept.",
-	RbHistoryLineFmt:            "  %d  replaced %s",
+	RbHistoryLineFmt:            "  %d  replaced %s  (%s)",
 	RbRestoreHintFmt:            "Restore one with /runbook restore %s <number>.",
+	RbRestoringFmt:              "Earlier version %d (%s) of %s:",
 }
 
 var ja = Messages{
@@ -1335,6 +1337,7 @@ var ja = Messages{
 	RbNoDrafts:                  "このセッションに下書きはありません。",
 	RbDraftLineFmt:              "  #%d  %s（%d バイト）",
 	RbNoHistoryFmt:              "%s の以前の版は残っていません。",
-	RbHistoryLineFmt:            "  %d  %s に置き換えた版",
+	RbHistoryLineFmt:            "  %d  %s に置き換えた版（%s）",
 	RbRestoreHintFmt:            "戻すには /runbook restore %s <番号>。",
+	RbRestoringFmt:              "以前の版 %d（%s）— %s：",
 }

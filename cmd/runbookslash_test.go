@@ -74,7 +74,16 @@ func TestRunbookSlashCommands(t *testing.T) {
 	if !strings.Contains(rec.said(), "written enable") || !strings.Contains(rec.said(), "written budget") || !strings.Contains(rec.said(), "/runbook restore label <number>") {
 		t.Fatalf("%s", rec.said())
 	}
+	tg, _ := d.target()
+	v1, _ := runbook.ReadVersion(tg.Dir, "", "label", 1, 0)
+	mark := runbook.Fingerprint(runbook.RawHash(v1))
+	if !strings.Contains(rec.said(), "("+mark+")") {
+		t.Fatalf("the listing does not name the version: %s", rec.said())
+	}
 	s.run(ctx, "/runbook restore label 1")
+	if !strings.Contains(rec.said(), "Earlier version 1 ("+mark+") of label") {
+		t.Fatalf("restore does not name the version: %s", rec.said())
+	}
 	s.run(ctx, "/runbook remove label")
 	if !strings.Contains(rec.said(), "written restore") || !strings.Contains(rec.said(), "written remove") {
 		t.Fatalf("%s", rec.said())
