@@ -152,7 +152,17 @@ func (t runbookTarget) planEnabled(name string, on bool) (*runbookPlan, error) {
 		}
 		return nil, fmt.Errorf("%s is already %s", name, state)
 	}
-	return t.plan(op, name, next, nil)
+	p, err := t.plan(op, name, next, nil)
+	if err != nil {
+		return nil, err
+	}
+	// What was written must be what was asked: a head whose enabled line
+	// the text edit could not find would be reported as changed and
+	// still run (pre-release pass 1, #1).
+	if rb, ok := p.After.Find(name); !ok || rb.Disabled == on {
+		return nil, fmt.Errorf("%s: the head's enabled line could not be changed safely; edit it by hand (enabled = false as the head's first line)", name)
+	}
+	return p, nil
 }
 
 func (t runbookTarget) planRemove(name string) (*runbookPlan, error) {

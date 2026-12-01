@@ -394,37 +394,54 @@ var enabledKeyRE = regexp.MustCompile(`^\s*enabled\s*=`)
 // SetEnabled returns raw with the runbook enabled or disabled. Disabling
 // adds "enabled = false" as the head's first line — before every table,
 // where the key is the head's own — or turns a root enabled line into
-// it; enabling removes that line. Enable → disable → enable returns the
-// bytes (G11).
+// it; enabling removes an "enabled = false" line. Line endings are kept
+// as they are, so enable → disable → enable returns the bytes (G11). A
+// line inside a multi-line string is text, not a key (pre-release pass
+// 1, #1); the caller checks the loaded result all the same (planEnabled).
 func SetEnabled(raw []byte, on bool) ([]byte, error) {
-	s := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	if !strings.HasPrefix(s, "+++\n") {
+	s := string(raw)
+	eol := "\n"
+	switch {
+	case strings.HasPrefix(s, "+++\r\n"):
+		eol = "\r\n"
+	case strings.HasPrefix(s, "+++\n"):
+	default:
 		return nil, errors.New(`the file must open with a "+++" line`)
 	}
-	lines := strings.SplitAfter(s[len("+++\n"):], "\n")
+	open := "+++" + eol
+	lines := strings.SplitAfter(s[len(open):], "\n")
 	at := -1
+	inBasic, inLiteral := false, false
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
-		if t == "+++" || strings.HasPrefix(t, "[") {
+		inside := inBasic || inLiteral
+		if !inside && (t == "+++" || strings.HasPrefix(t, "[")) {
 			break
 		}
-		if enabledKeyRE.MatchString(l) {
+		if !inside && enabledKeyRE.MatchString(l) {
 			at = i
 			break
 		}
+		if !inLiteral && strings.Count(l, `"""`)%2 == 1 {
+			inBasic = !inBasic
+		}
+		if !inBasic && strings.Count(l, "'''")%2 == 1 {
+			inLiteral = !inLiteral
+		}
 	}
+	isFalse := at >= 0 && strings.ReplaceAll(strings.TrimSpace(lines[at]), " ", "") == "enabled=false"
 	var out []string
 	switch {
-	case on && at < 0:
-		return []byte(s), nil
+	case on && !isFalse:
+		return raw, nil
 	case on:
 		out = append(append(out, lines[:at]...), lines[at+1:]...)
 	case at >= 0:
-		out = append(append(append(out, lines[:at]...), enabledLine+"\n"), lines[at+1:]...)
+		out = append(append(append(out, lines[:at]...), enabledLine+eol), lines[at+1:]...)
 	default:
-		out = append([]string{enabledLine + "\n"}, lines...)
+		out = append([]string{enabledLine + eol}, lines...)
 	}
-	return []byte("+++\n" + strings.Join(out, "")), nil
+	return []byte(open + strings.Join(out, "")), nil
 }
 
 // SetTOML is set.toml with these daily limits.

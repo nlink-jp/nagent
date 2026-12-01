@@ -354,3 +354,33 @@ func TestApplyComparesSetTOML(t *testing.T) {
 		t.Fatalf("%+v", s.Decl)
 	}
 }
+
+// A line inside a multi-line string is not the head's key, line endings
+// are kept, and a hand-written "enabled = true" is left to mean what it
+// says (pre-release pass 1, #1, #5).
+func TestSetEnabledEdges(t *testing.T) {
+	multi := "+++\nkind = \"task\"\ndescription = \"\"\"labels issues\nenabled = true\n\"\"\"\n+++\nb\n"
+	off, err := SetEnabled([]byte(multi), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(off), "+++\nenabled = false\nkind") || !strings.Contains(string(off), "labels issues\nenabled = true\n") {
+		t.Fatalf("the string's text was taken for the key: %q", off)
+	}
+	lit := "+++\ndescription = '''x\nenabled = true\n'''\n+++\nb\n"
+	if off, _ := SetEnabled([]byte(lit), false); !strings.HasPrefix(string(off), "+++\nenabled = false\n") {
+		t.Fatalf("%q", off)
+	}
+	crlf := "+++\r\nkind = \"task\"\r\n[done]\r\ncriteria = \"x\"\r\n+++\r\nbody\r\n"
+	off, _ = SetEnabled([]byte(crlf), false)
+	if string(off) != "+++\r\nenabled = false\r\nkind = \"task\"\r\n[done]\r\ncriteria = \"x\"\r\n+++\r\nbody\r\n" {
+		t.Fatalf("%q", off)
+	}
+	if on, _ := SetEnabled(off, true); string(on) != crlf {
+		t.Fatalf("CRLF did not round-trip: %q", on)
+	}
+	yes := "+++\nenabled = true\nkind = \"task\"\n+++\nb\n"
+	if on, _ := SetEnabled([]byte(yes), true); string(on) != yes {
+		t.Fatalf("enabling an enabled runbook changed it: %q", on)
+	}
+}

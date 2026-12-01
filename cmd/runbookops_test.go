@@ -190,3 +190,26 @@ func TestSessionRecordsRunbookChange(t *testing.T) {
 	}
 	(&liveSession{}).runbookEvent("label", opDisable, "fp", "prev", true) // no sink: nothing
 }
+
+// Disabling is refused when the result would not be disabled (pre-release
+// pass 1, #1): the plan checks the loaded runbook, not only that the
+// bytes changed.
+func TestPlanEnabledChecksTheResult(t *testing.T) {
+	tg, proj := opsTarget(t)
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// A head the text edit reads otherwise than TOML does: a literal
+	// string holding """ makes it take the multi-line criteria's text for
+	// a root key.
+	raw := string(opsRunbook(proj, ""))
+	raw = strings.Replace(raw, `description = "label"`, `description = 'x"""'`, 1)
+	raw = strings.Replace(raw, `criteria = "done"`, "criteria = \"\"\"\nenabled = true\n\"\"\"", 1)
+	if err := os.WriteFile(filepath.Join(tg.Dir, "label.md"), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.planEnabled("label", false); err == nil || !strings.Contains(err.Error(), "could not be changed safely") {
+		t.Fatalf("got %v", err)
+	}
+}
