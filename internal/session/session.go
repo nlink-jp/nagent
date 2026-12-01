@@ -11,6 +11,7 @@ package session
 import (
 	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/pathid"
+	"golang.org/x/sys/unix"
 
 	"bufio"
 	"bytes"
@@ -377,6 +378,19 @@ func Reopen(dir, projectDir, id string) (*Logger, error) {
 	}
 	if err := lockSession(f, id); err != nil {
 		return nil, err
+	}
+	if reopenLocked != nil {
+		reopenLocked(path)
+	}
+	// The file locked must still be the one at path: a worker transcript
+	// swept between the open and the lock would take the resumed
+	// conversation with it (pre-release review of v0.3.3, A-F4).
+	if fst, err := f.Stat(); err != nil {
+		_ = f.Close()
+		return nil, err
+	} else if pst, err := os.Lstat(path); err != nil || !os.SameFile(fst, pst) {
+		_ = f.Close()
+		return nil, fmt.Errorf("session %s was removed while it was being opened", id)
 	}
 	// Tail repair (gem-agent ADR-0021): a crash's torn last line must cost one
 	// line, never the records appended after it. Without the newline,
@@ -797,6 +811,10 @@ func FindByPrefix(dir, projectDir, typed string) (Meta, error) {
 func findSessionFile(dir, projectDir, id string) (string, error) {
 	candidates := []string{
 		filepath.Join(projectSubdir(dir, projectDir), id+".jsonl"),
+		// The project's own worker transcripts, before the scan of
+		// every project, which a listing past ListCap may cut
+		// (pre-release review of v0.3.3, A-F6).
+		filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir, id+".jsonl"),
 		filepath.Join(dir, id+".jsonl"), // legacy flat (gem-agent ADR-0022 §3)
 	}
 	for _, p := range candidates {
@@ -883,37 +901,78 @@ func ListWorker(dir, projectDir string) (metas []Meta, more bool, err error) {
 const WorkerKeep = 90 * 24 * time.Hour
 
 // PruneWorker removes projectDir's worker transcripts last written
-// before now-keep, and returns how many it removed. It reads at most
-// ListCap entries, removes only regular files named as a session (never
-// a link, never another kind of file) and none a running process holds.
+// before now-keep, and returns how many it removed. Every entry is read
+// (a cap left the files past it for good once a project ran more than
+// ListCap children within keep — pre-release review of v0.3.3, A-F1).
+// It removes only regular files named as a session, never a link, and
+// works inside the directory it opened, so a WorkerSubdir swapped for a
+// link is not followed (A-F3). Each file is opened, locked exclusively
+// and checked to be the file it judged before it is removed, so a
+// transcript a resume is opening at that moment is never removed under
+// it (A-F4).
 func PruneWorker(dir, projectDir string, keep time.Duration, now time.Time) (int, error) {
 	wd := filepath.Join(projectSubdir(dir, projectDir), WorkerSubdir)
-	entries, _, err := readDirCapped(wd)
+	dfd, err := unix.Open(wd, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return 0, nil
+		if err == unix.ENOENT || err == unix.ENOTDIR || err == unix.ELOOP {
+			return 0, nil // no worker directory, or not a directory: nothing of ours
 		}
 		return 0, err
 	}
+	d := os.NewFile(uintptr(dfd), wd)
+	defer func() { _ = d.Close() }()
+	names, err := d.Readdirnames(-1)
+	if err != nil {
+		return 0, err
+	}
 	removed := 0
-	for _, e := range entries {
-		id := strings.TrimSuffix(e.Name(), ".jsonl")
-		if !strings.HasSuffix(e.Name(), ".jsonl") || !ValidID(id) {
+	for _, name := range names {
+		id := strings.TrimSuffix(name, ".jsonl")
+		if !strings.HasSuffix(name, ".jsonl") || !ValidID(id) {
 			continue
 		}
-		path := filepath.Join(wd, e.Name())
-		st, err := os.Lstat(path)
-		if err != nil || !st.Mode().IsRegular() || now.Sub(st.ModTime()) < keep {
-			continue
-		}
-		if held(path) {
-			continue
-		}
-		if err := os.Remove(path); err == nil {
+		if removeIfOld(dfd, name, keep, now) {
 			removed++
 		}
 	}
 	return removed, nil
+}
+
+// Test seams for the two races the checks above close: nil outside
+// tests. reopenLocked runs in Reopen once the transcript is locked;
+// pruneJudged runs in removeIfOld once a file was judged old.
+var (
+	reopenLocked func(path string)
+	pruneJudged  func(name string)
+)
+
+// removeIfOld removes the regular file name in the directory dfd when it
+// was last written more than keep before now and no process holds it.
+func removeIfOld(dfd int, name string, keep time.Duration, now time.Time) bool {
+	var st unix.Stat_t
+	if unix.Fstatat(dfd, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return false
+	}
+	if now.Sub(time.Unix(st.Mtim.Sec, st.Mtim.Nsec)) < keep {
+		return false
+	}
+	if pruneJudged != nil {
+		pruneJudged(name)
+	}
+	fd, err := unix.Openat(dfd, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = unix.Close(fd) }()
+	// Held by a running nagent, or being opened by one: leave it.
+	if unix.Flock(fd, unix.LOCK_EX|unix.LOCK_NB) != nil {
+		return false
+	}
+	var opened unix.Stat_t
+	if unix.Fstat(fd, &opened) != nil || opened.Dev != st.Dev || opened.Ino != st.Ino {
+		return false
+	}
+	return unix.Unlinkat(dfd, name, 0) == nil
 }
 
 // describe reads a session's header and first user message without

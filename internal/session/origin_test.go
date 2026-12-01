@@ -1,6 +1,7 @@
 package session
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,5 +200,156 @@ func TestPrefixSharedWithAWorkerSessionIsAmbiguous(t *testing.T) {
 	}
 	if m, err := FindByPrefix(dir, project, "aaaaaaaa"); err == nil || !strings.Contains(err.Error(), "matches 2 sessions") {
 		t.Errorf("FindByPrefix = %s, %v; want the two named ambiguous", m.ID, err)
+	}
+}
+
+// writeOld creates an empty worker transcript last written at at.
+func writeOld(t *testing.T, path string, at time.Time) {
+	t.Helper()
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Every entry is read: more old transcripts than ListCap are all
+// removed in one sweep (pre-release review of v0.3.3, A-F1).
+func TestPruneWorkerReadsPastTheListingCap(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenWorker(dir, "/proj"); err != nil { // the directory
+		t.Fatal(err)
+	}
+	wd := filepath.Join(projectSubdir(dir, "/proj"), WorkerSubdir)
+	old := time.Now().Add(-2 * WorkerKeep)
+	n := ListCap + 500
+	for i := 0; i < n; i++ {
+		writeOld(t, filepath.Join(wd, fmt.Sprintf("00000000-0000-4000-8000-%012d.jsonl", i)), old)
+	}
+	got, err := PruneWorker(dir, "/proj", WorkerKeep, time.Now())
+	if err != nil || got != n {
+		t.Errorf("removed %d of %d (%v)", got, n, err)
+	}
+}
+
+// A WorkerSubdir that is a link is not followed: the sweep removes
+// nothing where it leads (A-F3).
+func TestPruneWorkerDoesNotFollowALinkedWorkerDirectory(t *testing.T) {
+	dir := t.TempDir()
+	id := record(t, dir, "/proj", "", time.Now().Add(-2*WorkerKeep)) // an interactive one, old
+	sub := projectSubdir(dir, "/proj")
+	if err := os.Symlink(".", filepath.Join(sub, WorkerSubdir)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := PruneWorker(dir, "/proj", WorkerKeep, time.Now()); err != nil || n != 0 {
+		t.Errorf("PruneWorker through a link removed %d (%v)", n, err)
+	}
+	if _, err := os.Stat(filepath.Join(sub, id+".jsonl")); err != nil {
+		t.Errorf("the interactive transcript is gone: %v", err)
+	}
+}
+
+// A file replaced after it was judged is not removed: the sweep removes
+// only the file it locked (A-F4).
+func TestPruneWorkerRemovesOnlyTheFileItJudged(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenWorker(dir, "/proj"); err != nil {
+		t.Fatal(err)
+	}
+	wd := filepath.Join(projectSubdir(dir, "/proj"), WorkerSubdir)
+	name := NewID() + ".jsonl"
+	writeOld(t, filepath.Join(wd, name), time.Now().Add(-2*WorkerKeep))
+	pruneJudged = func(n string) {
+		// A new file of the same name, written now, in its place.
+		p := filepath.Join(wd, n)
+		_ = os.Remove(p)
+		_ = os.WriteFile(p, []byte("new"), 0o600)
+	}
+	defer func() { pruneJudged = nil }()
+	if n, _ := PruneWorker(dir, "/proj", WorkerKeep, time.Now()); n != 0 {
+		t.Errorf("removed %d, want the replacement kept", n)
+	}
+	if got, err := os.ReadFile(filepath.Join(wd, name)); err != nil || string(got) != "new" {
+		t.Errorf("the replacement is gone (%q, %v)", got, err)
+	}
+}
+
+// A resume whose transcript was removed between its open and its lock
+// fails instead of writing into a file nobody can find (A-F4).
+func TestReopenRefusesATranscriptRemovedUnderIt(t *testing.T) {
+	dir := t.TempDir()
+	id := record(t, dir, "/proj", OriginWorker, time.Now())
+	reopenLocked = func(path string) { _ = os.Remove(path) }
+	defer func() { reopenLocked = nil }()
+	if l, err := Reopen(dir, "/proj", id); err == nil {
+		_ = l.Close()
+		t.Error("Reopen kept a transcript removed under it")
+	}
+}
+
+// The project's own worker transcript is found even when the listing of
+// every project is cut before it (A-F6).
+func TestFindReachesTheOwnWorkerTranscriptPastTheCap(t *testing.T) {
+	dir := t.TempDir()
+	projects := filepath.Join(dir, "projects")
+	for i := 0; i < ListCap+2000; i++ {
+		if err := os.MkdirAll(filepath.Join(projects, fmt.Sprintf("-p-%05d", i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A project whose directory the cut listing does not reach.
+	f, err := os.Open(projects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	first, _ := f.ReadDir(ListCap)
+	_ = f.Close()
+	for _, e := range first {
+		seen[e.Name()] = true
+	}
+	project := ""
+	for i := 0; i < ListCap+2000 && project == ""; i++ {
+		p := fmt.Sprintf("/p/%05d", i)
+		if !seen[filepath.Base(projectSubdir(dir, p))] {
+			project = p
+		}
+	}
+	if project == "" {
+		t.Skip("every project directory fell inside the cut listing")
+	}
+	l, err := OpenWorker(dir, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = l.Close()
+	if seen[filepath.Base(projectSubdir(dir, project))] {
+		t.Fatal("the chosen project is inside the cut listing")
+	}
+	if _, err := Find(dir, project, l.ID()); err != nil {
+		t.Errorf("Find missed the project's own worker transcript: %v", err)
+	}
+}
+
+// Only regular files are removed: a FIFO named as a session is left.
+func TestPruneWorkerLeavesAFifo(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenWorker(dir, "/proj"); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(projectSubdir(dir, "/proj"), WorkerSubdir, NewID()+".jsonl")
+	if err := unix.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * WorkerKeep)
+	if err := os.Chtimes(fifo, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := PruneWorker(dir, "/proj", WorkerKeep, time.Now()); n != 0 {
+		t.Errorf("removed %d, want the FIFO left", n)
+	}
+	if _, err := os.Lstat(fifo); err != nil {
+		t.Errorf("the FIFO is gone: %v", err)
 	}
 }
