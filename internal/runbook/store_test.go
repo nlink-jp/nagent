@@ -439,3 +439,36 @@ func TestApplyKeepsTheRunbookWhenTheCopyFails(t *testing.T) {
 		t.Fatal("the runbook was replaced although its earlier version was not kept")
 	}
 }
+
+// A lock held past LockWait fails the load and the write instead of
+// waiting without end (pre-release pass 1, #2).
+func TestTheSetsLockIsWaitedOnForABoundedTime(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	saved := LockWait
+	LockWait = 200 * time.Millisecond
+	t.Cleanup(func() { LockWait = saved })
+	lock, err := os.OpenFile(filepath.Join(f.set, LockFile), os.O_RDONLY|os.O_CREATE, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Close() }()
+	// A read-only descriptor can hold an exclusive lock.
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := f.loadCan(); !errors.Is(err, ErrLocked) {
+		t.Fatalf("load: %v", err)
+	}
+	old := f.raw("label.md")
+	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": nil}}, Prev: map[string]string{"label": RawHash(old)}}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("apply: %v", err)
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("waited %s", d)
+	}
+	if string(f.raw("label.md")) != string(old) {
+		t.Fatal("written under another's lock")
+	}
+}

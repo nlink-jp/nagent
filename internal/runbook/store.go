@@ -91,8 +91,8 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 		return nil, fmt.Errorf("the set's lock: %w", err)
 	}
 	defer func() { _ = lock.Close() }()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, fmt.Errorf("the set's lock: %w", err)
+	if err := lockWithin(lock, syscall.LOCK_EX); err != nil {
+		return nil, err
 	}
 	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
 
@@ -164,6 +164,34 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 		pruneVersions(root, n)
 	}
 	return set, nil
+}
+
+// LockWait bounds how long a reader or a writer waits for the set's
+// lock. Anything that can read the lock file can hold a lock on it — a
+// process a shell call left running, an MCP server — so waiting without
+// end would stop the worker and the session with it (pre-release pass 1,
+// #2). A reader that gives up fails the load, and the worker keeps the
+// set it has.
+var LockWait = 5 * time.Second
+
+// ErrLocked is the set's lock held past LockWait.
+var ErrLocked = errors.New("the runbook set is locked by another process; try again, and if it stays locked, find what holds .lock in the set's directory")
+
+func lockWithin(f *os.File, how int) error {
+	deadline := time.Now().Add(LockWait)
+	for {
+		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return fmt.Errorf("the set's lock: %w", err)
+		}
+		if !time.Now().Before(deadline) {
+			return ErrLocked
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // readNoFollow reads a file of the set without following a link: nil

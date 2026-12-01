@@ -1304,3 +1304,26 @@ func TestTheHeartbeatSaysWhichSetRuns(t *testing.T) {
 	})
 	_ = code
 }
+
+// The set is read outside the dispatcher's lock: a load that waits on the
+// set's lock does not stop what takes the dispatcher's (pre-release pass
+// 1, #2).
+func TestReloadReadsOutsideTheDispatchersLock(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	h.d.Load = func() (*runbook.Set, error) { close(entered); <-release; return h.set, nil }
+	done := make(chan struct{})
+	go func() { h.d.Reload(); close(done) }()
+	<-entered
+	got := make(chan struct{})
+	go func() { h.d.SetState(); close(got) }()
+	select {
+	case <-got:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("the dispatcher's lock was held while the set was read")
+	}
+	close(release)
+	<-done
+}

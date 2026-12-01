@@ -179,21 +179,24 @@ func (d *RunbookDispatcher) runsDir() string { return RunsDir(d.Dir) }
 // Init loads the set and the ledger; it returns the schedules of the
 // timed runbooks.
 func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
+	set, err := d.Load()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.refresh()
-	return d.reload()
+	return d.reload(set, err)
 }
 
-// Reload implements Supervisor.
+// Reload implements Supervisor. The set is read outside the dispatcher's
+// lock: reading waits on the set's own lock, which another process may
+// hold (pre-release pass 1, #2).
 func (d *RunbookDispatcher) Reload() ([]Schedule, []string) {
+	set, err := d.Load()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.reload()
+	return d.reload(set, err)
 }
 
-func (d *RunbookDispatcher) reload() ([]Schedule, []string) {
-	set, err := d.Load()
+func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []string) {
 	if err != nil {
 		d.reloadErr = err.Error()
 		if d.set == nil {
