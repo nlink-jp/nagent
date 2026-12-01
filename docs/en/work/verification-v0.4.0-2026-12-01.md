@@ -50,6 +50,17 @@ Most fixes closed their findings; the verifier itself saw the tests fail with ni
 
 Of the two tests called weak, the fold test now checks the body arrives whole and measures apart from the code under test (measuring with the same function had let a removal of the ambiguous-width count through).
 
+## Pass 3 (the fixes' diff, 305c728 to f78391f; one verifier, with the user's consent; no high or medium)
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| 1 | low (measured) | A start locked out of its set waited again on the first tick, delaying the first heartbeat to about 11 seconds, "not responding" meanwhile | Fixed: retries are spaced from the try that waited |
+| 2 | low (measured) | With a fault in another runbook, enabling an enabled runbook said "edit it by hand" (a side effect of pass 2's fix) | Fixed: "already" is read from that runbook's head alone |
+| 3 | low (inferred) | A reader still failed on lock errors other than ENOTSUP and EOPNOTSUPP (ENOLCK, say) | Fixed: any failure but the wait running out reads unlocked |
+| 4 | low | At 6 columns or fewer a folded line exceeds the TUI's wrap | Written in the design as a terminal not provided for |
+
+The verification stops at pass 3. The fixes after it were not put through an independent pass; each was checked by a test that fails with it removed.
+
 ## Removal checks
 
 Over 120 removals were tried across step 2b's implementation and its fixes, and every one was caught. Those not caught at first had their tests strengthened: the fingerprint's MCP part, the intake for a disabled runbook, the tools and lane handed to the spec, the draft's round trip, the doubled cap check (made one), pruning `.history`, comparing `set.toml`, the feeds section, quoting arguments, the `/worker` rows. A removal that did not change the behaviour (the continuation mark: both branches used the same value) was remade in a form that means something. A removal made to wait an hour timed the whole check out; the removal left in the file was put back by hand, and it was checked again with a short wait (the mutation tool now bounds each test run).

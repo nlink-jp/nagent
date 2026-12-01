@@ -1047,6 +1047,11 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
   - A reader on a volume without flock reads unlocked, as before the wait was bounded; a writer refuses to write without the lock.
   - Folding has no lower width but 6 cells, and counts each grapheme as the wider of the two ways a terminal may count it (an East-Asian-ambiguous character as two), never splitting one.
   - Restore names the version by the bytes its plan read, not by a second read.
+- **From the pre-release pass 3** (same record; the fixes after it were not put through a fourth pass):
+  - The worker's retry is spaced from the try that waited, not from the start, so a start locked out waits once before its first heartbeat.
+  - "Already enabled or disabled" is read from that runbook's head alone: a fault in another runbook, or the lock, does not change the answer.
+  - A reader reads unlocked on any failure of the lock but the wait running out (`ENOTSUP`, `ENOLCK`, …), as before the wait was bounded.
+  - Below 8 columns the folding cannot keep a line inside the TUI's wrap (6 cells is its floor): such a terminal is not provided for.
 
 ## 13. v0.3.3 supplement: which session `--continue` resumes
 
