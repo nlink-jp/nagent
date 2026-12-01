@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30)
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01)
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -110,6 +110,7 @@ Its users are the operators of gem-agent and lagent: the maintainer, and a third
 - The built-in web tools (`web_search`, `web_fetch`) are available only on a Vertex profile. On an OpenAI-compatible profile they are supplied through MCP (brave-search, web-fetch), as with lagent today.
 - A project's AGENTS.md, CLAUDE.md, `.mcp.json` and skills are read in Claude Code's formats as they are.
 - The location of the runbook set is given in the fully autonomous mode's startup configuration (addendum A: it defaults to `~/.config/nagent/runbooks`, and the configuration names it only to change it).
+- The model a worker's child uses is decided by the runbook naming a named model set (addendum B).
 - `[telemetry]` decides which destinations are enabled, along with the local log's size cap and retention period.
 
 ### External Dependencies
@@ -292,6 +293,79 @@ Each went to the recommended option. The options not chosen stay in each item.
 - **Decision A-Q3 When**: before step 3 (recommended: adding evaluators' viewpoints can use the same screen), or after step 4.
 - **Decision A-Q4 Who defines the list of "what it can do"**: a fixed list nagent defines (recommended: clear meaning, checkable), or sets the operator can define.
 - **Decision A-Q5 How many earlier versions to keep**: the last 10 (recommended), or none (left to operators who use git).
+---
+
+## Addendum B: the model a worker's child uses (2026-12-01)
+
+> Status: approved (2026-12-01). Decisions B-Q1 to B-Q3 were made by the user (B-Q3 revised on scrutinizing the text, B.5)
+> Trigger: what the real-machine check before the step 2b release (v0.4.0) showed, and the user's point (2026-12-01)
+
+### B.1 Problem Statement
+
+Checked on the real machine (2026-12-01):
+
+- The worker reads only the default configuration file (`~/.config/nagent/config.toml`), and its children run on that file's models. A runbook the operator made while talking under a local-model configuration (another file read with `--config`) ran unattended on the default configuration's model (a paid model, at a high thinking level).
+- Neither the rendering before a save (design §12.5) nor the `/runbook` list says which model a runbook runs on.
+- The two configuration files used in the check differed only in the model assignment and the local backend's definition (otherwise in the list of MCP servers to preload, which a child does not use). When configuration files are kept apart to switch models, what is usually needed is not switching a whole configuration but switching a set of models.
+
+To the operator this goes against RFP §2 Configuration: "never switch to another backend silently; show which backend each use is on".
+
+In an unattended run, the choice of model changes three things, so it is decided per runbook and bound to the approval:
+
+- **Where data goes**: the runbook's body, an ingested task's text and the contents of files the child reads go to the cloud or to an OpenAI-compatible server.
+- **Cost**: a paid model or a local one; the thinking level.
+- **The quality of the judge during the run**: in an unattended run the only thing that weighs each call is the model tier of the approval ladder (the risk use). A local model has been measured approving an MCP write it should not have (architecture §4, item 1).
+
+### B.2 Functional Specification
+
+- **Named model sets**: the configuration can hold sets of models with names. A set's contents take the same shape as today's `[model.main|risk|summary|librarian]`, under the same rules of assignment to uses as design §2.2. Backends are defined, as now, by `[backend.<name>]`. The keys and their shape are left to the design (for example `backend` and `name` in `[models.local.main]`).
+- **A runbook names its set**: a runbook's head declaration can carry a set's name. The key's name is left to the design (`name` inside `[model.main]` is a model's name, so the key must read as a set; this text writes `model = "<set name>"` for now).
+  - Only a set name in the configuration the worker reads (the default configuration file), or the reserved name `default`, is accepted. `default` means the configuration's `[model.*]`, and no set in the configuration may be named `default`. An unknown name is a fault in the declaration: as in step 2, the whole runbook set is invalid, and the runbook and the item are named.
+  - A runbook that does not write it is the same as one writing `default`, and runs on the configuration's `[model.*]`, as now. Step 2's hand-written runbooks run unchanged (decision A-Q2).
+- **When the set is read**: the worker reads the configuration each time it loads the runbook set and checks the set names; a child reads the configuration when it starts and resolves the set it names. If the set is gone by then, the child records a failure and does not fall back to another set or to `default`.
+  - Removing or renaming a set makes a runbook set with a runbook naming it invalid as a whole (step 2's rule). A reload keeps the earlier set running, but a restarted worker starts nothing. The manual says to check with `nagent worker runbooks` after changing the configuration.
+- **Drafting in conversation** (addendum A):
+  - The tool that gives the material for a draft returns the names and contents of the sets in the worker's configuration (per use: the backend's kind and destination, the model's name, the thinking level).
+  - A draft always writes the set's name (`default` for the default set).
+- **The rendering before a save** (added to design §12.5):
+  - Which models it runs on: the set's name ("default" when none is written), and for each use the backend, the model and the thinking level.
+  - **Where data goes**: the backend's kind and destination (for Vertex, the project and location; for an OpenAI-compatible server, the host of its base_url).
+  - A runbook whose risk use lands on an OpenAI-compatible backend gets the measurement that a local model approved an MCP write it should not have (the same content as an interactive session's startup notice; design §2.2).
+  - A runbook that declares a built-in web tool on a set that cannot provide it is told so (`search_web` works only when main is on Vertex, `fetch_web` only when summary is; §2 Configuration).
+  - A discovery runbook's "where its findings go" (design §12.5, item 6) gains each target runbook's set and where its data goes: run on a local model, a discovery still sends what it ingests to the target runbook's set's destination.
+- **Lists and checks**: the `/runbook` list, the `/worker` screen and `nagent worker runbooks` show the set's name. `nagent worker install` and `nagent worker runbooks` check set names against the configuration read as the worker reads it.
+- **Telemetry**: `run.start` gains the set's name. The backend and model for each use are already written in the child session's `session.start`.
+- **No silent switch**: when a set's backend cannot be reached, the run does not fall back to another set or the default one (as in design §2.2). It is recorded as the child's failure.
+
+### B.3 Design Decisions
+
+- **The runbook names the set** (decision B-Q1): the choice of model changes where data goes, the cost and the quality of the judge, so it is part of the runbook the operator approves by saving. The name is in the runbook file's bytes, so it is in the fingerprint (design §12.2a) with no more work, and renaming it sends approved waiting entries back to review. Choosing per runbook allows, for example, running only the discovery that reads other people's text on a local model.
+- **The set decides the risk use too** (decision B-Q2): the same assignment rules as an interactive session. A risk use on a local model is reported, not stopped (architecture §4, item 1, as decided). Nobody sees a startup notice in an unattended run, so the place to report it is the rendering before a save.
+- **A change of destination sends entries back to review; a model's name or thinking level does not** (decision B-Q3, revised on scrutiny): for the set a runbook names (`default` included), each use's backend kind and destination (for Vertex the project and location, for an OpenAI-compatible server the host of its base_url) go into the fingerprint (design §12.2a). Switching a set's backend from a local server to the cloud sends approved waiting entries, approved on the premise of running locally, back to review: as B.1 has it, where data goes is decided bound to the approval. A model's name and the thinking level stay out of the fingerprint: they change the cost and the judge's quality but not where data goes, and sending everything back on each change would weigh too much. A set's contents can be written only in the operator's configuration (the configuration directory is protected against the model's writes, design §12.7; a project's `.nagent.toml` cannot carry model settings), so this guards not against tampering but the destination the operator saw when approving. Renaming sends entries back, as above.
+- **Out of scope**:
+  - A flag to choose a set in an interactive session (today's `--config` is enough; the original matter does not need it).
+  - Showing money (as in design §11.6, nagent keeps no price table).
+  - The worker and its children reading different configuration files (an option not chosen under decision B-Q1 in B.5).
+
+### B.4 Development Plan
+
+- Kept apart from the step 2b release (v0.4.0) and brought in a later version, before step 3 (intake evaluation; confirmed by the user, 2026-12-01). Whether step 3 uses these sets for each evaluator's model (RFP §2) is decided in step 3's design.
+- The detailed design is added first, with one independent pass and approval before implementation; two independent passes before the release.
+- Completion criteria:
+  - Tests show: a runbook's `model` decides the child's model for each use (with fake backends, main's and the risk use's calls go to the set's backends); an unknown name makes the runbook set invalid; a runbook without it, and one writing `default`, run on `[model.*]`; renaming, and changing a set's backend kind or destination, change the fingerprint and send entries back to review, and changing a model's name or thinking level does not; a set gone when the child starts fails it, with no fallback; the rendering shows the models, where data goes, the notice when the risk use is local, and the sets and destinations of a discovery's targets.
+  - The real machine shows: a runbook naming a local-model set runs under the worker under launchd using only the local server (calling no paid model).
+  - Step 2's hand-written runbooks and runbooks saved in step 2b run unchanged.
+
+### B.5 Decisions (the user's, 2026-12-01)
+
+Each went to the recommended option. The options not chosen stay in each item.
+
+- **Decision B-Q1 Where the model is decided**: a runbook's declaration names a set (recommended). Options not chosen:
+  - A separate configuration file for children in `[worker]`: the children's whole configuration (the sandbox, the approval policy, hooks that run outside the sandbox) moves to another file, which, unless it joins the protected locations, adds one more entry of the kind in design §12.7. Two whole configurations to keep. No choice per runbook, and nothing bound to the approval.
+  - A default set name in `[worker]`: no choice per runbook, and changing the configuration silently runs approved runbooks on another model (the same shape as today).
+  - Deciding it in the runbook set (`set.toml`): no choice per runbook, and putting `set.toml` into each runbook's fingerprint needs a new mechanism.
+- **Decision B-Q2 Whether a set changes the risk use too**: a set decides all four uses, and a local risk use is reported in the rendering before a save (recommended); or the risk use is held to `[model.risk]` in the worker's configuration (a runbook cannot lower the judge's quality, but even with main local, the calls' contents go to the default backend through the risk use).
+- **Decision B-Q3 Whether changing a set's contents sends entries back to review**: only the backend kind and destination go into the fingerprint, and only a change of destination sends entries back (B.3 above). It was first decided "not sent back"; scrutinizing the text showed it contradicted B.1 (where data goes is bound to the approval), and the user revised it (2026-12-01). Options not chosen: not sent back (switching a set's backend to the cloud sends tasks approved for a local run to the cloud unreviewed); not sent back but the worker reports the change of destination (not bound to the approval); all the resolved contents in the fingerprint (every change of a model's name or thinking level sends every approved waiting entry back to review).
 
 ## Discussion Log
 
@@ -316,3 +390,4 @@ Each went to the recommended option. The options not chosen stay in each item.
     - Enforcing local-only: as in §3.
     - A Linux version: declined in gem-agent ADR-0115; not to be proposed again.
 16. **Creating and managing runbooks from the TUI (addendum A, 2026-11-30)**: after step 2 shipped, the user asked whether writing runbooks into the configuration spoils generality, and whether building, defining and managing tasks could be done from a TUI session: making configuration files by hand is hard, and instructing a digital worker in a programming-like way is not a good interface. I recommended keeping the declaration, since it is the only bound on an unattended run, but sparing the operator from writing it by hand, and having the model only draft while only the operator's approval writes. The user asked for this addendum to be written.
+17. **The model a worker's child uses (addendum B, 2026-12-01)**: the real-machine check before the step 2b release showed that a runbook made while talking under a local-model configuration ran unattended on the default configuration's paid model. The user said the specification needs reconsidering. I recommended that a runbook's declaration name a named model set: the choice of model changes where data goes, the cost and the quality of the unattended run's judge, so it belongs in the runbook the operator approves by saving. The user decided to go with the recommended options (B-Q1 to B-Q3). Scrutinizing the text then showed B-Q3 (no return to review on a change of a set's contents) contradicted B.1, and the user revised it to put only the backend kind and destination into the fingerprint; also decided were the reserved name `default`, showing a discovery's targets' sets and destinations, when the set is read, leaving the key's name to the design, and bringing it in before step 3.
