@@ -13,23 +13,31 @@ All notable changes to this project are documented here. The format follows
   bring back a worker task's conversation — data from outside — into an
   interactive session. Every session now records where it came from; `-c`
   resumes the newest interactive one, `nagent sessions` marks the others
-  `[-p]` and `[worker]`, and `--resume <id>` still opens any. Sessions
-  recorded before this version carry no mark and count as interactive.
+  `[-p]` and `[worker]`, and `--resume <id>` still opens any. `nagent -c -p`
+  still continues, and appends to, your interactive session. Sessions
+  recorded before this version carry no mark and count as interactive, the
+  worker's included: until you start an interactive session after updating,
+  `-c` may still resume an old worker run (its first request begins "You are
+  running unattended as nagent's worker").
 - `/learn` counted a call a `-p` run or a worker run denied — nobody there
   to ask — as a denial you typed, and used its command as an example. Such
-  denials are now recorded as unattended, and `/learn` reads neither them
-  nor the records of `-p` and worker runs. Records written before this
-  version are still read as before.
+  denials are now recorded as unattended, and `/learn` reads only the
+  stretches of a session run interactively: not a `-p` or worker run, nor
+  what `nagent -c -p` appended to an interactive session. Records written
+  before this version are still read as before.
 
 ### Fixed
 
 - The worker's runs were recorded among your sessions and never removed:
   past 10,000 of them, `nagent -c` refused in that project for good. A
   worker run's record now goes in `sessions/projects/<project>/worker/`,
-  out of `-c` and of the listing's cap, and is removed 90 days after it
-  was last written. Existing records are not moved (gem-usage-lens keys
-  usage by file path and would count a moved file twice); if you total
-  costs with gem-usage-lens, ingest at least every 90 days.
+  out of `-c` and of the listing's cap, and once 90 days have passed since
+  it was last written it is removed when the worker next runs in that
+  project. Existing records are not moved (gem-usage-lens keys usage by
+  file path and would count a moved file twice), so a project already past
+  the cap stays past it until you remove old records by hand (manual,
+  Appendix F); if you total costs with gem-usage-lens, ingest at least
+  every 90 days.
 - When the session listing was cut, `nagent -c` could report "no previous
   session" instead of the cut.
 - A file named with two dots, such as `notes..md`, was always asked about

@@ -1078,6 +1078,11 @@ and are removed after 90 days; an unattended denial is recorded as such and
 
 - `session.Latest` returns the newest transcript **with a conversation** whose
   origin is absent.
+- Transcripts written before v0.3.3 have no origin, the worker's included.
+  The pre-release review of v0.3.3 (A-F5) proposed recognizing an old worker
+  transcript by its first request, which nagent's own worker prompt opens;
+  the user chose to leave them counted as interactive and say so in the
+  manual and the CHANGELOG (2026-12-01).
 - The listing's cap is checked **first**: when the listing is cut, `-c`
   refuses and asks for `--resume <id>`, as now, even when no interactive
   session was found among what was read (otherwise the message would blame a
@@ -1112,8 +1117,13 @@ and are removed after 90 days; an unattended denial is recorded as such and
   1a73047; nothing there changes, ADR-025.)
 - **Removed after 90 days.** A worker child, when it opens its transcript,
   removes the transcripts in its project's `worker/` directory last written
-  more than 90 days ago (a bounded scan; only `*.jsonl` files it can name as
-  session files, never a link, never the one in use). 90 days is the ledger's
+  more than 90 days ago: every name is read (the pre-release review of v0.3.3,
+  A-F1, measured a capped scan leaving old files for good), only `*.jsonl`
+  files it can name as session files, never a link; the directory is opened
+  without following a link (A-F3), and each file is locked, checked to be
+  the file judged and removed while locked, so one in use or being resumed is
+  never removed (A-F4; `Reopen` checks the file it locked is still the one at
+  the path). 90 days is the ledger's
   retention for finished tasks. gem-usage-lens never deletes the rows it has
   ingested, so usage survives as long as it ingests within 90 days; the
   manual says so.
@@ -1124,14 +1134,23 @@ and are removed after 90 days; an unattended denial is recorded as such and
 
 ### 13.5 `/learn` and unattended denials
 
-- The gate that answers for nobody — `denyGate`, used for one-shot runs and
-  worker children — says so, and the agent records its decision with
-  `source: "unattended"` in `gate_decision` (not `operator`, not `allowlist`).
+- In a run with nobody to answer — one-shot runs and worker children, where
+  the agent's `Unattended` option is set and the gate is `denyGate` — the
+  agent records every `gate_decision` with `source: "unattended"` (not
+  `operator`, not `allowlist`). Both places that write one take the source
+  from `Agent.decisionSource`: the gate, and the credential retry after a
+  read the kernel refused (the pre-release review of v0.3.3, A-F2, found the
+  second writing `operator`).
 - `riskbook.Scan` leaves out `unattended` records entirely: they are neither
   typed decisions, nor session counts, nor examples.
-- It also leaves out transcripts whose origin is `one-shot` or `worker`.
-  Worker transcripts are out of `List` anyway once they are under `worker/`;
-  the origin check covers one-shot transcripts.
+- It reads a transcript by stretch (A-F7): attended from the start when the
+  header has no origin, and switching at each `resumed` record to the
+  resuming run's origin (`interactive`, or a `resumed` record from before
+  v0.3.3 with none, is attended). `nagent -c -p` appends an unattended
+  stretch to an interactive transcript, and its model-tier and allowlist
+  decisions are not read; `--resume` of a one-shot run appends an attended
+  stretch, which is. A transcript counts toward the sessions when it has an
+  attended stretch. Worker transcripts are out of `List` anyway.
 - Records written before v0.3.3 keep `source: "operator"` and no origin;
   `/learn` keeps counting them. The CHANGELOG says so.
 
@@ -1139,8 +1158,10 @@ and are removed after 90 days; an unattended denial is recorded as such and
 
 - The origin written for each path: interactive, `-p`, a worker child (the
   worker-child harness in `cmd/workerexec_test.go`), with worker taking
-  precedence over the prompt; the transcript `/clear` opens is interactive,
-  after an interactive start and after `--resume` of a worker run.
+  precedence over the prompt; the transcript `/clear` opens is interactive
+  (held by the characterization reference `clear.txt`, whose header after
+  `/clear` carries no origin: `/clear` passes none of its own, so the case
+  after `--resume` of a worker run is the same code path).
 - `session.Latest`: skips one-shot transcripts newer than an interactive
   one; a header without `origin` counts as interactive; a cut listing is
   reported before "not found"; with only one-shot or worker transcripts, `-c`
@@ -1151,17 +1172,23 @@ and are removed after 90 days; an unattended denial is recorded as such and
   the prefix match find it; `nagent sessions` shows `[-p]` and `[worker]` in
   the project's and the all-projects listing.
 - Pruning: a worker transcript older than 90 days is removed, a newer one and
-  the one in use are kept, a link and a file not named as a session are left.
-- `/learn`: a `denyGate` denial is recorded `unattended`; `riskbook.Scan`
-  counts no `unattended` record and no transcript with an origin, and still
-  counts an operator's typed denial.
+  the one in use are kept, a link and a file not named as a session are left;
+  more than ListCap old files are all removed in one sweep; a `worker/` that
+  is a link is not followed; a file replaced after it was judged is kept; a
+  resume whose file was removed under it fails (the last two through test
+  seams).
+- `/learn`: a denial in an unattended run is recorded `unattended`, by the
+  gate and by the credential retry; `riskbook.Scan` counts no `unattended`
+  record, reads by stretch across `resumed` records, and still counts an
+  operator's typed denial.
 - Each fix gets a mutation check.
 
 ### 13.7 Documents
 
 Manual §8.2 (`-c`, `nagent sessions` and the marks), §10 (one-shot runs are
-recorded and are not what `-c` resumes; the piped REPL is), §15.13 and §15.14
-(the worker's transcripts under `worker/`, 90 days, gem-usage-lens), Appendix
+recorded and are not what `-c` resumes; the piped REPL is), §15.13 (the
+worker's transcripts under `worker/`, 90 days, gem-usage-lens), Appendix D,
+Appendix
 A (`-c`), Appendix F ("It cannot be resumed", a cut listing), the sessions
 reference, the help of `--continue` and of `nagent sessions` and its closing
 line, and the CHANGELOG (the pre-v0.3.3 residuals: transcripts without

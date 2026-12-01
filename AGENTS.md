@@ -316,13 +316,17 @@ a new hook) is an architecture change and takes the same rows as a
 - **A session's origin decides what `-c` resumes** (design §13): the header's
   `origin` is absent (interactive), `one-shot` or `worker`, decided by
   `sessionOrigin(fl)` where the transcript opens and never by `/clear`, which
-  always opens an interactive one; `session.Latest` skips any origin and
-  checks the cut listing first. A worker child's transcript is written under
-  the project's `WorkerSubdir` and swept after `session.WorkerKeep` (90 days)
-  by the next child. **Never move existing transcripts**: gem-usage-lens keys
-  usage records by path + offset and would count a moved file twice. The
-  one-shot/worker gate's decisions are `source: "unattended"`, and
-  `riskbook.Scan` skips those and any transcript with an origin.
+  always opens an interactive one; `session.Latest` skips any origin, and
+  `resolveResume` checks the cut listing before "not found". A worker child's
+  transcript is written under the project's `WorkerSubdir` and swept after
+  `session.WorkerKeep` (90 days) by the next child: `PruneWorker` reads every
+  name, opens the directory without following a link, and locks and
+  re-checks each file before `unlinkat`; `Reopen` re-checks the file it
+  locked. **Never move existing transcripts**: gem-usage-lens keys usage
+  records by path + offset and would count a moved file twice. Every
+  `gate_decision` takes its source from `Agent.decisionSource`
+  (`unattended` in one-shot and worker runs); `riskbook.Scan` skips those
+  and reads only attended stretches, switching at each `resumed` record.
 - **A file tool's write is judged again where it lands** (design §12.7):
   `replaceFile` opens the deepest existing directory once (`openDeepest`) and
   does the read-back (`landingPath`, spelled from the registry's root), the

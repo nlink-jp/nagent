@@ -1538,22 +1538,29 @@ date and time it started, the time since it was last used, the size of the
 record, the model, and the first request.
 
 ```
-f406db56  2026-11-17 00:09  just now  6KB  gemini-3.8-flash  delete notes.txt
+f406db56       2026-11-17 00:09  just now  6KB  gemini-3.8-flash  delete notes.txt
+afc5de88       2026-11-17 00:08  just now  7KB  gemini-3.8-flash  Append a line saying "line 2" to the end of notes.txt
 9c1e7a20 [-p]  2026-11-17 00:05  5m ago    4KB  gemini-3.8-flash  summarise today's log
-afc5de88  2026-11-17 00:08  just now  7KB  gemini-3.8-flash  Append a line saying "line 2" to the end of notes.txt
 
 resume with:  nagent --resume <id or its first characters>   (or --continue for the most recent interactive one)
 ```
 
 Every start is recorded: one-shot runs (`-p`) and the worker's runs too. The
 listing marks them, `[-p]` and `[worker]`, and **`-c` passes them over**: it
-resumes the newest session you had interactively, so a cron job or a worker
-task never becomes what `-c` brings back. `--resume <id>` opens any of them,
-and resuming one does not make it interactive. When the project has only such
-sessions, `-c` says so and points to `nagent sessions`. The worker's records
-are kept apart and removed 90 days after they were last written
-([15.13](#1513-worker--the-resident-worker)). Sessions recorded before v0.3.3
-carry no mark and count as interactive, worker runs included.
+resumes the newest session that began interactively. `nagent -c -p` is the
+exception you make yourself: it continues your interactive session and
+appends the run to it, so that session stays what `-c` resumes. `--resume <id>`
+opens any of them, and resuming one does not make it interactive; a worker
+run continued that way stays among the worker's records and is removed with
+them. When the project has only such sessions, `-c` says so and points to
+`nagent sessions`. The worker's records are kept apart; one is removed once
+90 days have passed since it was last written, when the worker next runs in
+that project ([15.13](#1513-worker--the-resident-worker)).
+
+Sessions recorded before v0.3.3 carry no mark and count as interactive, the
+worker's runs included: until you start an interactive session after
+updating, `-c` may resume an old worker run. Its first request begins "You are
+running unattended as nagent's worker", which `nagent sessions` shows.
 
 A resumed session comes back with the conversation and the tool results as
 they were, and appends what follows to the same record file. Things to know
@@ -3042,7 +3049,7 @@ ended until `resume`, including after your next login.
 - **Each run is recorded as a session** of its runbook's project, marked
   `[worker]` in `nagent sessions` and kept apart from yours, in
   `sessions/projects/<project>/worker/` under the state directory: `nagent -c`
-  never resumes one ([8.2](#82-resuming)). A worker run's record is removed 90
+  never resumes one recorded by v0.3.3 or later ([8.2](#82-resuming)). A worker run's record is removed 90
   days after it was last written, when the next run in that project starts.
   If you total costs with gem-usage-lens, ingest at least that often: it
   keeps what it has ingested, so nothing is lost then.
@@ -3643,7 +3650,7 @@ have them.
 
 | Path | Contents |
 |---|---|
-| `sessions/projects/<per-project name>/` | Session records (one file per session) |
+| `sessions/projects/<per-project name>/` | Session records (one file per session); the worker's runs in its `worker/` subdirectory, removed 90 days after they were last written ([15.13](#1513-worker--the-resident-worker)) |
 | `memory/global/`, `memory/projects/<per-project name>/` | Memory |
 | `<per-project name>/work/<session ID>/` | The session's work directory |
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
@@ -3765,7 +3772,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 
 | Symptom | Cause and what to do |
 |---|---|
-| It cannot be resumed | Check that you are starting in the same directory and with the same model as it was recorded with. If it says "in use", the same session is open in another terminal. `-c` passes over `-p` and worker sessions; open one with `--resume <id>`. If it says there are more session files than it can list, name the session with `--resume <id>` (`nagent sessions` shows the ids), and remove old one-shot records you no longer need |
+| It cannot be resumed | Check that you are starting in the same directory and with the same model as it was recorded with. If it says "in use", the same session is open in another terminal. `-c` passes over `-p` and worker sessions; open one with `--resume <id>`. If it says there are more session files than it can list, name the session with `--resume <id>`; the listing is cut too, so the one you want may not be in it — its file is in `sessions/projects/<per-project name>/` under the state directory, named by its id. Remove old records you no longer need there: the one-shot runs, and the worker's runs from before v0.3.3, whose first request begins "You are running unattended as nagent's worker" |
 | A one-shot run stops after printing `[stdin: waiting for piped input to end …]` | It is waiting for the input to close. Add `< /dev/null` ([10.2](#102-pipe-data-in)). With standard error thrown away (under cron, say), even that line is not seen |
 | It said "session transcript write failed" | Check the free disk space and whether `~/.local/state/nagent/` can be written to. A session whose recording stopped cannot be resumed in full. Restart nagent |
 | A session with audio or video attached gives an error later | The file placed in the bucket has been deleted. Start over with `/clear`, or summarise everything before that attachment with `/compact` |
