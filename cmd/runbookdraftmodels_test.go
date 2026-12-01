@@ -152,3 +152,15 @@ func TestSaveRefusesAChangedDestination(t *testing.T) {
 		t.Fatalf("%v", rec.emitted)
 	}
 }
+
+// runbook_options does not call a ModelSets it was not given.
+func TestRunbookOptionsWithoutModelSets(t *testing.T) {
+	d, _, _ := deskFor(t)
+	tg, _ := d.target()
+	tg.Env.ModelSets = nil
+	d.target = func() (runbookTarget, error) { return tg, nil }
+	out, err := d.options()
+	if err != nil || !strings.Contains(out, "- none: the worker's configuration does not load now") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

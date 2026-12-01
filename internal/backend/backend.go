@@ -191,6 +191,9 @@ func resolveMain(table string, profiles map[string]Profile, u UseConfig) (Use, e
 		for _, only := range profiles {
 			p = only
 		}
+	case len(profiles) == 0 && table != "model":
+		// A set takes no profile the environment makes (design §14.2).
+		return Use{}, fmt.Errorf("%s: a model set needs a [backend.<name>] table in the file; the profile NAGENT_PROJECT makes is for [model.*] only", key)
 	case len(profiles) == 0:
 		return Use{}, fmt.Errorf("no backend profile: define a [backend.<name>] table (kind = \"vertex\" or \"openai\"), or set NAGENT_PROJECT for a Vertex AI profile")
 	default:

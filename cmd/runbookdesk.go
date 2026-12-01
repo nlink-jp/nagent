@@ -245,10 +245,14 @@ func (d *runbookDesk) options() (string, error) {
 		return "", err
 	}
 	b.WriteString("\nModel sets a runbook may name in model_set (required). The child runs on the one named; where its data goes is part of what the operator approves:\n")
-	if len(t.Sets) == 0 || t.Env.ModelSets == nil {
+	sets := t.Sets
+	if t.Env.ModelSets == nil {
+		sets = nil
+	}
+	if len(sets) == 0 {
 		b.WriteString("- none: the worker's configuration does not load now\n")
 	}
-	for _, name := range t.Sets {
+	for _, name := range sets {
 		dests, _ := t.Env.ModelSets(name)
 		// With the web tools, so the notice says whether the set offers them.
 		lines := r.modelLines(runbook.Runbook{ModelSet: name, Dests: dests, Tools: []string{"web_search", "web_fetch"}})

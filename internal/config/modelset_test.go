@@ -231,3 +231,14 @@ func TestBaseURLErrorHidesSecrets(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// With no profile in the file, a set says it needs one there, not to set
+// NAGENT_PROJECT, which makes a profile for [model.*] only.
+func TestSetWithoutAProfileInTheFile(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("NAGENT_PROJECT", "env-project")
+	_, err := Load(writeConfig(t, "[model.main]\nname = \"m\"\n[models.s.main]\nname = \"m2\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "[models.s.main]: a model set needs a [backend.<name>] table in the file") {
+		t.Fatalf("%v", err)
+	}
+}
