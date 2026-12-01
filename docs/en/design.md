@@ -1021,6 +1021,19 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 - **Q12-4 How differences are shown → a line diff of the file** (as recommended).
 - **Q12-5 G1 (protected places) → fix and release it as v0.3.2 before step 2b** (as recommended). The fix covers only §12.7's "protected places". Two passes before the release (the whole diff, then the fix diff).
 
+### 12.13 Details settled in the implementation (v0.4.0)
+
+- **The fingerprint's MCP part** digests every definition of a named server in the global list and in the project's `.mcp.json`, as written — nothing expanded — whether or not the child will read the project's file (it does only for a trusted project whose pins hold). It is a superset of "the definition the child would use": a change to either sends approved entries back to review (the safe side), and the worker under launchd and a session at a terminal, whose environments differ, agree on it. A file that cannot be read goes in as its error.
+- **Compare-and-set** (G6) compares the earlier version's bytes as shown (their sha256; "" for none), and the new version's fingerprint as rendered: a power change after the rendering (a server redefined) refuses the save too. A draft keeps the bytes of the version on disk when it was made; a save is refused if they changed.
+- **The set's lock** (`.lock`) is opened by path, not from a directory descriptor: on macOS (measured on 27.2.1) `openat` with `O_CREAT` — and Go's `os.Root.OpenFile`, which uses it — fails with ENOENT for some of several callers creating the same name at once; `open` by path does not.
+- **Earlier versions** are named for the UTC time they were replaced, to the nanosecond (`20261201T101500.123456789Z.md`), created with `O_EXCL`.
+- **`enabled = false` is the head's first line** (§12.6, corrected). Held entries are skipped before the fingerprint comparison, so a runbook's own disabling — which changes its fingerprint — does not send its approved entries back to review; enabling returns the bytes.
+- **Away from a terminal** (G8) the `/ledger` operations that change an entry are refused; listing and showing are not.
+- **The `/worker` screen** disables a runbook from its confirmation row, without the full rendering: disabling only narrows power. Enabling and restoring close the screen and run `/runbook enable` or `restore`.
+- **What decides power is shown whole** (automated security review of the rendering): a command and its arguments, a directory, a cron expression and the completion criteria are folded to one line and never cut; a definition shows each argument quoted when it holds a space, a delimiter or anything outside printable ASCII, the names of its environment variables (never the values) and a transport nagent does not run; a project-scoped definition is "this session's server" only in this session's own project. Only a server's own description is clipped.
+- **A draft that does not survive the round trip** — a body with CRLF, which loading turns into LF — is refused with the item named.
+- **`Runbook.Disabled`**, not `Enabled`: the zero value of a runbook built anywhere else is in use.
+
 ## 13. v0.3.3 supplement: which session `--continue` resumes
 
 > Status: approved (2026-12-01). One independent pass has been run and its findings applied (F1–F9; F8 rejected with the reason in §13.2); the user decided the worker's transcripts' place and retention and the handling of unattended denials (§13.1).

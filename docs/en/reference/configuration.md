@@ -138,8 +138,8 @@ insecure = false
 enabled = false
 # project = "..."          # default: main's vertex profile's, or the one vertex profile's
 
-[worker]                   # the resident worker (manual 15.13, 15.14); read from this file alone
-# runbooks = "~/worker/runbooks"   # the runbook set; absolute or ~/ (a relative path is refused)
+[worker]                   # the resident worker (manual 15.13, 15.14, 15.15); read from this file alone
+# runbooks = "~/worker/runbooks"   # the runbook set; absolute or ~/ (a relative path is refused); default ~/.config/nagent/runbooks
 [worker.env]               # overrides, name by name, what `nagent worker install` reads from the login shell
 # PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # only PATH, LANG, LC_ALL, GOOGLE_APPLICATION_CREDENTIALS, CLOUDSDK_CONFIG, NO_PROXY; never a secret
 
@@ -568,7 +568,10 @@ per kind of item), and the worker's `worker.state` (from, to, reason,
 version), `trigger.fired` (kind, schedule, runbook, for a state trigger
 its cause, when due, when fired, seconds late, outcome), `trigger.missed`
 (kind, schedule, count, span, reason) — design §10.10 — and
-`discovery.result` (counts reported, accepted, duplicate, dropped),
+`discovery.result` (counts reported, accepted, duplicate, dropped, and
+sent to a disabled runbook), `runbook.change` (a runbook, the operation,
+the new and earlier fingerprints, whether the worker loaded the new set —
+design §12.10),
 `ledger.state` (an entry's id, runbook, from, to, reason code, attempts —
 the worker's moves and the operator's), `intake.evaluation` (an entry's id,
 runbook, evaluator, verdict),

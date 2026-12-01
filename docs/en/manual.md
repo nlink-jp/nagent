@@ -2984,7 +2984,8 @@ logged in. launchd (macOS's service manager) keeps it running; the worker
 keeps its own schedule and starts runbooks on their triggers: the runbooks of
 the set `[worker].runbooks` names, one at a time in a child process
 ([15.14](#1514-the-runbook-set-and-the-ledger)). With no `[worker].runbooks`,
-or a set with a fault, it keeps running, starts nothing, and `status` says so.
+the set is `~/.config/nagent/runbooks`. When that does not exist either, or
+the set has a fault, it keeps running, starts nothing, and `status` says so.
 `[worker].runbooks` is an absolute path or starts with `~/`; a relative one is
 refused, because the worker and a session would read it from different
 directories.
@@ -3088,13 +3089,17 @@ rm ~/Library/LaunchAgents/jp.nlink.nagent.worker.plist
 ### 15.14 The runbook set and the ledger
 
 What the worker does is set by the **runbook set**: one directory holding
-`set.toml` (the daily limits) and one Markdown file per runbook. The
-configuration file names where it is.
+`set.toml` (the daily limits) and one Markdown file per runbook. It is
+`~/.config/nagent/runbooks`, which saving your first runbook from a session
+creates ([15.15](#1515-making-runbooks-in-a-session)); the configuration file
+can name another place.
 
 ```toml
 [worker]
-runbooks = "~/worker/runbooks"
+runbooks = "~/worker/runbooks"   # optional; ~/.config/nagent/runbooks without it
 ```
+
+A set with `set.toml` and no runbooks is a set: the worker starts nothing.
 
 `set.toml` holds the daily limits. Both are required; without them the
 worker starts nothing.
@@ -3136,8 +3141,8 @@ Read the issue, choose the one label that fits it, and set it.
 | `idle` | Nothing else to do for `[trigger].idle_after` (once per idle spell) | — |
 | `task` | Waiting tasks in the ledger. With `cron` or `every`, it also puts a body-only task into the ledger at those times | `[done].criteria` |
 
-Every runbook needs `description`, `project`, `tools`, `[limits].max_awake`
-and `[budget].tokens_per_run`. `tokens_per_run` is checked and shown, but
+Every runbook needs `description`, `project`, `can` or `tools` (what it may
+do, below), `[limits].max_awake` and `[budget].tokens_per_run`. `tokens_per_run` is checked and shown, but
 nothing counts or enforces it yet: what stops a run is `max_awake`,
 `max_turns`, and the set's `daily_runs`. A single fault in any declaration
 keeps the whole set out of use; `nagent worker runbooks` says where.
@@ -3158,6 +3163,36 @@ The other keys, and the bounds the check holds a runbook to:
   refused. Declaring `agentic_file_search` needs the tools it uses inside
   declared too: `list_files`, `list_tree`, `search_files`, `read_file`,
   `file_info`, `read_document` and `summarize_file`.
+
+**What it can do (`can`).** A runbook says what it may do in fixed words,
+which nagent turns into tools; `tools` names tools one by one, and both may be
+written. A runbook written with `can` and one naming the same tools in `tools`
+are the same runbook.
+
+```toml
+can = ["read_project", "run_read_commands"]
+tools = ["mcp__github-read__list_issues"]
+```
+
+| `can` | What it may do | The tools |
+|---|---|---|
+| `read_project` | Read inside the project and the readable directories | `list_files`, `list_tree`, `search_files`, `read_file`, `file_info`, `read_document`, `view_image`, `summarize_file`, `agentic_file_search`, `datetime` |
+| `edit_project` | Change files inside the project and the writable directories | the `read_project` tools, `write_file`, `edit_file` |
+| `run_read_commands` | Run read-only commands: they cannot change files or reach the network | `shell_exec`, held to the `read` lane |
+| `run_commands` | Run commands. **They can change files in the project and the writable directories, and can reach the network** | `shell_exec` (the `write` lane) |
+| `search_web` | Search the web | `web_search` |
+| `fetch_web` | Fetch web pages | `web_fetch` |
+| `use_skills` | Use installed skills | `load_skill` |
+
+- `shell_exec` named in `tools` is `run_commands`. With both
+  `run_read_commands` and `run_commands`, it is `run_commands`.
+- A discovery runbook runs read-only, so it cannot declare `edit_project`,
+  `run_commands`, `search_web` or `fetch_web`; its shell, however declared,
+  runs in the `read` lane.
+- MCP functions are not in `can`, since nagent cannot know what they do: name
+  each in `tools` as `mcp__<server>__<function>`.
+- A word's meaning never changes. If a later version gives one word more
+  tools, it is a new word.
 
 **How a runbook runs.**
 
@@ -3203,9 +3238,30 @@ point of view arrive in a later release).
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
 | `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
 
-An approval is for the runbook as it is then. Edit the runbook afterwards
-and the task goes back to review before it runs. Remove a runbook and its
-waiting tasks fail (`runbook_missing`).
+An approval is for the runbook as it is then: its **fingerprint**, made from
+the file's bytes, the tools `can` and `tools` give it, its shell's lane, and
+the definitions of the MCP servers it names (in the global list and in the
+project's `.mcp.json`, as written; the values of their environment variables
+go into the fingerprint and are never shown or recorded). Change any of them
+afterwards — edit the runbook, upgrade to a nagent whose `can` list differs,
+replace a server in `.mcp.json` — and the task goes back to review before it
+runs. Remove a runbook and its waiting tasks fail (`runbook_missing`).
+
+Upgrading to v0.4.0 changes every runbook's fingerprint, so tasks you
+approved and that have not started yet go back to review once.
+
+**Turning a runbook off.** `enabled = false` as the first line of the head
+keeps a runbook in the set but out of use (`/runbook disable` writes it):
+
+- nothing starts it, on time or by state;
+- a task a discovery sends it is dropped without entering the ledger, and
+  counted in `discovery.result`;
+- its tasks in the ledger are held: they do not start, do not keep idle
+  runbooks from running, and cannot be approved;
+- it stays a valid name in another runbook's `feeds`.
+
+Remove the line (`/runbook enable`) and its tasks are handled again; one
+approved for another fingerprint goes back to review.
 
 **Where the runbook set lives.**
 
@@ -3213,8 +3269,12 @@ waiting tasks fail (`runbook_missing`).
   link.
 - Not inside any runbook's `project` or `add_dirs`: a task could rewrite its
   own instructions. Nor where anyone may write, such as `/tmp`.
-- After changing runbooks, check with `nagent worker runbooks`, then type
-  `nagent worker reload`. If the reload fails, the worker keeps the set it
+- `.lock` and `.history/` in it are nagent's own: the lock its writers and the
+  worker take, and the earlier versions of each runbook a session's changes
+  keep (the last 10). Entries whose names start with `.` are not read as
+  runbooks.
+- After changing runbooks by hand, check with `nagent worker runbooks`, then
+  type `nagent worker reload`. If the reload fails, the worker keeps the set it
   had. After adding a runbook directory or project, type
   `nagent worker preflight` too.
 
@@ -3238,6 +3298,81 @@ in `worker/runs/<id>/` under the state directory, and at most 2,000 runs or
 1 GiB are kept, the oldest going first. Finished tasks stay 90 days in the
 ledger, at most 5,000 of them; while 1,000 tasks are unfinished, no new one
 is taken in.
+
+### 15.15 Making runbooks in a session
+
+In a session at a terminal, ask for the job in your own words — "every
+weekday at 8, list the new issues in this repository and label each" — and
+the model drafts a runbook. Nothing is written until you answer "Save".
+
+1. The model looks at what a runbook may declare, the MCP functions of the
+   servers in your global list, and the runbooks there are
+   (`runbook_options`), then drafts one (`propose_runbook`). nagent checks
+   the draft with the whole set as it would be, and numbers it: **draft #1**.
+   A draft never changes; a corrected one is a new number.
+2. When you want it saved, the model asks (`save_runbook`), or you type
+   `/runbook save #1`.
+3. nagent prints the runbook plainly, in your language, then asks **"Save
+   this runbook and have the worker reload?"**. "Do not save" is the first
+   choice and the default; in the plain REPL an empty answer is "do not
+   save". Only your "Save" writes.
+
+What is printed, in this order: the name, kind and description, and whether
+it is new or a change; when it runs (a cron in words beside it); the project
+and the directories; **what it can do** (the meanings of the `can` words; each
+MCP function with where its server is defined, the command it runs, the names
+of its environment variables, and the server's own description, marked
+unchecked — not shown when this session's server of that name is another
+program); **what it cannot do**, worked out from the tools; for a discovery,
+**where its findings go** and with what power; the limits; the completion
+criteria; **the whole body**; the line diff from the version on disk; and a
+short summary last, with the fingerprint's first 12 characters.
+
+- Every line of the body and of the diff starts with `│ `. Only nagent writes
+  that mark: a block in the body that looks like nagent's own lines is the
+  runbook's text.
+- The model can ask once per message of yours. After "Do not save" (or
+  closing the question), it cannot ask again until you write.
+- Saving is refused, and nothing is written, if the runbook changed on disk
+  after the draft was made, if what was shown is no longer what would be
+  written, or if the set after the change would not load. The earlier version
+  is kept in `.history/` first.
+- After writing, nagent asks the worker to reload and tells you whether the
+  new set is in effect, or why not yet (the worker is stopped, its reload
+  failed and it keeps the set it had, or it is another version of nagent).
+- The set changed is always the worker's: the default configuration's. When
+  the session read another file with `--config` that names another set, you
+  are told which is changed.
+- This works only in a session whose standard input and output are both a
+  terminal: not with `-p`, not with piped input, and never in the worker's
+  own runs.
+
+| Command | What it does |
+|---|---|
+| `/runbook` | The runbooks: kind, when, fingerprint, and those turned off |
+| `/runbook show <name>`, `show #<n>` | Print a runbook as above, or a draft of this session |
+| `/runbook drafts` | This session's drafts |
+| `/runbook save #<n>` | Save a draft: print it and ask |
+| `/runbook disable <name>`, `enable <name>` | Turn a runbook off or on ([15.14](#1514-the-runbook-set-and-the-ledger)); enabling prints it in full first |
+| `/runbook remove <name>` | Remove a runbook; it is kept as an earlier version |
+| `/runbook history <name>` | Its earlier versions, numbered |
+| `/runbook restore <name> <number>` | Put an earlier version back: printed with the diff, then asked |
+| `/runbook budget <tokens> <runs>` | Change the set's daily limits |
+| `/ledger`, `/ledger show <id>`, `approve <id>`, `reject <id> [reason]`, `cancel <id>`, `retry <id>` | The ledger, as `nagent worker ledger` |
+| `/worker` | The worker's screen in the TUI; its state in the plain REPL |
+| `/worker pause`, `resume`, `reload` | As `nagent worker pause`, `resume`, `reload` |
+
+Each change is asked about and written the same way. In the TUI these
+commands run like a turn: Ctrl+C stops one, and the screen stays live while
+it waits for your answer.
+
+**The `/worker` screen.** Three sections: the runbooks (name, kind, when,
+whether in use), the ledger (tasks not finished, and the latest failed ones),
+and the worker (its state, what it is asked to be, its next scheduled time,
+and whether it runs the set on disk). Move with ↑↓; the keys of the row act on
+it, as shown under the list. An action that writes asks on a row of its own:
+`y` is yes, any other key is no. Viewing, enabling and earlier versions close
+the screen and run the `/runbook` or `/ledger` command. Esc closes it.
 
 ## 16. Audit logs
 
@@ -3264,9 +3399,10 @@ What is recorded is a **summary** of each event.
 | `import.done` | What `nagent import` copied and left, as counts |
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
 | `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day) |
-| `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped ([15.14](#1514-the-runbook-set-and-the-ledger)) |
+| `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
+| `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new and earlier fingerprints, and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
 | `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt; at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and
@@ -3540,6 +3676,9 @@ how you use it.
 | `/compact` | Summarise the older part of the conversation to shorten it |
 | `/settings` | View and change settings |
 | `/riskbook [show\|learn\|reload\|clear]` | Show, draft, reload or remove the risk rules. No argument shows them |
+| `/runbook [...]` | The worker's runbooks: list, show, save a draft, turn off and on, remove, earlier versions ([15.15](#1515-making-runbooks-in-a-session)) |
+| `/ledger [...]` | The worker's ledger, as `nagent worker ledger` |
+| `/worker [pause\|resume\|reload]` | The worker's screen (its state in the plain REPL), or control it |
 | `/show <path>` | Show an image in the terminal |
 | `/usage` | The breakdown of tokens used in this session |
 | `/memory` | List the saved memories |
@@ -3614,6 +3753,18 @@ Behaviour worth knowing:
   and pages that need a login, cannot be fetched.
 - **The web tools cannot be used in read-only mode.** The search text or the
   URL could be a route by which information gets out.
+
+### Making runbooks (a session at a terminal)
+
+| Tool | What it does |
+|---|---|
+| `runbook_options` | What a runbook may declare, the MCP functions of the global list's servers, and the runbooks there are |
+| `propose_runbook` | Draft a runbook. Writes nothing; nagent checks it and numbers it |
+| `save_runbook` | Ask you whether to save a draft. Only your answer saves |
+
+Registered only in a session whose standard input and output are both a
+terminal ([15.15](#1515-making-runbooks-in-a-session)); the worker's runs
+cannot use them.
 
 ### MCP server tools
 
@@ -3783,7 +3934,7 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 | Symptom | Cause and what to do |
 |---|---|
 | `install` says the worker runs without your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables and does not load that way | The worker reads only `~/.config/nagent/config.toml`. Write there what you now give with those variables (the project, the model) ([15.13](#1513-worker--the-resident-worker)) |
-| `status` says there is no runbook set, or that it has a fault | Check `[worker].runbooks`, then run `nagent worker runbooks`, which says where the fault is ([15.14](#1514-the-runbook-set-and-the-ledger)) |
+| `status` says there is no runbook set, or that it has a fault | Make a runbook in a session ([15.15](#1515-making-runbooks-in-a-session)), or check `[worker].runbooks`; `nagent worker runbooks` says where a fault is ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | Nothing ran at a scheduled time | `nagent worker status` shows the latest worker events (the last eight, from today's and yesterday's local audit log), missed times and why among them (asleep, stopped, not running); older ones are in the log ([16.2](#162-the-local-log)) |
 | `install` or `preflight` stops at a directory, or says it is not permitted | macOS is asking, or was told "Don't Allow", whether nagent may open it. Answer the dialog; for "Don't Allow", see [15.13](#1513-worker--the-resident-worker) |
 | A discovered task does not run | It waits for your review: `nagent worker ledger`, then `approve` ([15.14](#1514-the-runbook-set-and-the-ledger)) |

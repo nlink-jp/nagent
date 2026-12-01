@@ -131,10 +131,21 @@ internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps i
 cmd/workerexec.go  the hidden `worker exec`: the -p session narrowed to a runbook (ADR-0003) —
                    tool set = the declaration, no inherited never, no turn extension, no
                    [directories], SIGTERM = cancel (M3); report_result / submit_task
-cmd/workerledger.go `worker runbooks`, `reload`, `ledger` (show/approve/reject/cancel/retry)
+cmd/workerledger.go `worker runbooks`, `reload`, `ledger` (show/approve/reject/cancel/retry);
+                   the functions behind them (ledgerList … workerReload) take a writer, so
+                   /ledger and /worker run the same ones
+cmd/runbookops.go  step 2b (design §12.4, §12.6): a runbookPlan per change (save, disable,
+                   enable, remove, restore, budget) — the bytes shown and the versions replaced
+cmd/runbookrender.go the plain rendering (§12.5); runbookmcp.go what it says of MCP servers
+cmd/runbookdesk.go the drafting tools (runbook_options / propose_runbook / save_runbook, §12.3),
+                   the save path, runbookWritten (reload, InEffect, runbook.change)
+cmd/runbookslash.go /runbook, /ledger, /worker (§12.8); runbookscreen.go the TUI's /worker screen
 internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set (set.toml + *.md
                    with a TOML head between +++ lines) and refuses the whole set on any fault;
-                   tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root)
+                   tamper checks (owner, mode, O_NOFOLLOW, not inside a writable root).
+                   Step 2b (§12): can.go (the can words, the fingerprint), store.go (Apply
+                   under the set's .lock, .history, ReadVersion, SetEnabled), draft.go
+                   (a draft's bytes and the round trip); LoadWith loads with an overlay
 internal/proctree/ the process table (sysctl kern.proc.all): descendants of a child, and kills
                    checked against each process's start time (design §11.5, F4)
 internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per task; every
@@ -180,7 +191,8 @@ internal/hooks/    operator hooks on Claude Code's measured contracts: the
 internal/session/  JSONL transcript: logger + resume loader (gem-agent ADR-0005); NAGENT_SESSION_ID
                    is exported at startup beside NAGENT_WORK_DIR (gem-agent ADR-0069 addendum 2)
 internal/repl/     paste-safe input reader (plain REPL, non-TTY fallback)
-internal/tui/      Bubble Tea inline TUI (gem-agent ADR-0002): model, approval gate;
+internal/tui/      Bubble Tea inline TUI (gem-agent ADR-0002): model, approval gate; worker.go
+                   the /worker screen (phaseWorker, in the settings panel's frame);
                    sweep.go holds SweepWriter, the shrink's erase of the
                    frame's rows, and the narrow-while-resizing tick (gem-agent ADR-0094);
                    shortrows.go ends every frame row at its last visible
@@ -246,6 +258,23 @@ a new hook) is an architecture change and takes the same rows as a
   reach the worker installed on the machine.
 - **Mutation checks treat a build failure as not caught**: an unrelated
   uncommitted file that breaks the build makes every mutation "fail".
+- **A runbook's `Hash` is its fingerprint** (design §12.2a): bytes, resolved
+  tools, shell lane and the named MCP servers' definitions as written
+  (`mcpDefinitions`, both scopes, nothing expanded). Approvals and
+  `Spec.Hash` bind to it; the child gets `Runbook.Tools` and `ShellLane`,
+  never `Head.Tools`. `Runbook.Disabled` is the zero-safe field: a
+  `Runbook` built in a test is enabled.
+- **The runbook set is written only through `runbook.Apply`**, under the
+  set's `.lock` (Load takes it shared). The lock is opened by path: on macOS
+  an `openat` with `O_CREAT` from a directory descriptor — `os.Root`'s
+  `OpenFile` too — fails with ENOENT for some of several callers creating
+  the same name at once (measured; path `open` does not).
+- **The /runbook family runs as a turn in the TUI** (`tui.SlashTurn`, G7):
+  it asks and loads off the event loop. A TUI message carrying outside text
+  needs exported fields — `inertMsg` sets only the fields it can.
+- **Code that `rootCmd` reaches reads `appVersion`, not `rootCmd.Version`**:
+  the latter is an initialization cycle (`workerSink` hit it once /ledger
+  reached it from the TUI).
 
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name

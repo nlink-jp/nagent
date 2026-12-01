@@ -4,6 +4,48 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Making runbooks in a session.** Ask for a job in a session at a
+  terminal and the model drafts a runbook (`runbook_options`,
+  `propose_runbook`); nagent checks the draft with the whole set and
+  numbers it. `save_runbook`, or `/runbook save #<n>` typed by you, prints
+  the runbook plainly — when it runs, where it works, what it can and
+  cannot do, where a discovery's findings go, the whole body and the diff,
+  every body and diff line behind a `│ ` only nagent writes, and a summary
+  last — then asks; "Do not save" is the default, and only your "Save"
+  writes. The model may ask once per message of yours. Not in `-p`, with
+  piped input, or in the worker's runs (manual 15.15).
+- **`can`**: a runbook may declare what it can do in fixed words
+  (`read_project`, `edit_project`, `run_read_commands`, `run_commands`,
+  `search_web`, `fetch_web`, `use_skills`). `run_read_commands` holds the
+  child's shell to the `read` lane.
+- **`/runbook`, `/ledger`, `/worker`** in the TUI and the plain REPL: list,
+  show, save, disable, enable, remove, earlier versions and restore,
+  daily limits; the ledger as `nagent worker ledger`; the worker's state and
+  controls. In the TUI `/worker` opens a screen of the runbooks, the ledger
+  and the worker, each row with its actions.
+- **Turning a runbook off**: `enabled = false` as the head's first line
+  keeps it in the set but out of use, its tasks held.
+- Each change keeps the earlier version (the last 10, in the set's
+  `.history/`) and is written under the set's lock only if the version on
+  disk is the one shown; afterwards the worker is asked to reload and you
+  are told whether the new set is in effect. The worker's heartbeat now
+  names the set it runs.
+- The telemetry event `runbook.change`; `discovery.result` counts tasks
+  sent to a runbook turned off.
+
+### Changed
+
+- **Approvals bind to a runbook's fingerprint**: its bytes, the tools it
+  resolves to, its shell's lane, and the definitions of the MCP servers it
+  names. Upgrading changes every fingerprint, so approved tasks that have
+  not started go back to review once.
+- With no `[worker].runbooks`, the set is `~/.config/nagent/runbooks`; a
+  set with only `set.toml` is valid.
+
 ## [0.3.3] - 2026-12-01
 
 ### Security

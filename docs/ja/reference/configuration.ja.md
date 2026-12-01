@@ -136,8 +136,8 @@ insecure = false
 enabled = false
 # project = "..."          # 既定: main の vertex プロファイルの、または唯一の vertex プロファイルの
 
-[worker]                   # 常駐の worker（manual 15.13・15.14）。このファイルからだけ読む
-# runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）
+[worker]                   # 常駐の worker（manual 15.13・15.14・15.15）。このファイルからだけ読む
+# runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）。既定は ~/.config/nagent/runbooks
 [worker.env]               # `nagent worker install` がログインシェルから読むものを、名前ごとに上書きする
 # PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # PATH・LANG・LC_ALL・GOOGLE_APPLICATION_CREDENTIALS・CLOUDSDK_CONFIG・NO_PROXY だけ。秘密は書かない
 
@@ -540,7 +540,8 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 （`nagent import` がしたことを、項目の種類ごとの数で）・worker の `worker.state`
 （前・後・理由・版）・`trigger.fired`（種類・予定・手順書・状態のトリガーならそのきっかけ・
 予定の時刻・発火の時刻・遅れの秒数・結果）・`trigger.missed`（種類・予定・回数・期間・理由。
-詳細設計 §10.10）・`discovery.result`（報告・受け付け・重複・落とした数）・`ledger.state`
+詳細設計 §10.10）・`discovery.result`（報告・受け付け・重複・落とした数と、使っていない手順書へ送られた数）・
+`runbook.change`（手順書・操作・新しい指紋と前の指紋・worker が新しいセットを読み込んだか。詳細設計 §12.10）・`ledger.state`
 （項目の id・手順書・前・後・理由のコード・試行の回数。worker と操作者の両方の操作）・`intake.evaluation`（項目の id・手順書・評価器・判定）・`run.start` と `run.end`（子の
 手順書・種類・実行と項目の id・試行。結果・理由のコード・起きていた秒数・無かった道具の数）
 （詳細設計 §11.13。手順書の本文・タスクの文章・要約は書かない）—
