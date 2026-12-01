@@ -149,35 +149,43 @@ func thinkingError(key string, k Kind, got string) error {
 // Resolve assigns profiles to the four uses. profiles maps a profile name
 // to its profile (Name already set); uses holds what [model.<use>] wrote.
 func Resolve(profiles map[string]Profile, uses map[Purpose]UseConfig) (Assignment, error) {
-	main, err := resolveMain(profiles, uses[Main])
+	return ResolveTable("model", profiles, uses)
+}
+
+// ResolveTable is Resolve for the uses written under [<table>.<use>]: "model"
+// for the configuration's own, "models.<set>" for a named model set (nagent
+// design §14.2), so an error names the table it is about.
+func ResolveTable(table string, profiles map[string]Profile, uses map[Purpose]UseConfig) (Assignment, error) {
+	main, err := resolveMain(table, profiles, uses[Main])
 	if err != nil {
 		return Assignment{}, err
 	}
-	risk, err := resolveSlot(Risk, main, main, profiles, uses[Risk])
+	risk, err := resolveSlot(table, Risk, main, main, profiles, uses[Risk])
 	if err != nil {
 		return Assignment{}, err
 	}
-	summary, err := resolveSlot(Summary, main, main, profiles, uses[Summary])
+	summary, err := resolveSlot(table, Summary, main, main, profiles, uses[Summary])
 	if err != nil {
 		return Assignment{}, err
 	}
 	// The librarian rides risk when nothing is written, but a slot of its
 	// own takes its defaults from main, as gem-agent's does
 	// (sess.backend.WithModel(cfg.Model.LibrarianModel())).
-	librarian, err := resolveSlot(Librarian, risk, main, profiles, uses[Librarian])
+	librarian, err := resolveSlot(table, Librarian, risk, main, profiles, uses[Librarian])
 	if err != nil {
 		return Assignment{}, err
 	}
 	return Assignment{Main: main, Risk: risk, Summary: summary, Librarian: librarian}, nil
 }
 
-func resolveMain(profiles map[string]Profile, u UseConfig) (Use, error) {
+func resolveMain(table string, profiles map[string]Profile, u UseConfig) (Use, error) {
+	key := "[" + table + ".main]"
 	var p Profile
 	switch {
 	case u.Backend != "":
 		var ok bool
 		if p, ok = profiles[u.Backend]; !ok {
-			return Use{}, fmt.Errorf("[model.main].backend = %q names no [backend.%s] profile (have: %s)", u.Backend, u.Backend, names(profiles))
+			return Use{}, fmt.Errorf("%s.backend = %q names no [backend.%s] profile (have: %s)", key, u.Backend, u.Backend, names(profiles))
 		}
 	case len(profiles) == 1:
 		for _, only := range profiles {
@@ -186,13 +194,16 @@ func resolveMain(profiles map[string]Profile, u UseConfig) (Use, error) {
 	case len(profiles) == 0:
 		return Use{}, fmt.Errorf("no backend profile: define a [backend.<name>] table (kind = \"vertex\" or \"openai\"), or set NAGENT_PROJECT for a Vertex AI profile")
 	default:
-		return Use{}, fmt.Errorf("[model.main].backend is required when more than one profile is defined (have: %s)", names(profiles))
+		return Use{}, fmt.Errorf("%s.backend is required when more than one profile is defined (have: %s)", key, names(profiles))
 	}
 	if u.Name == "" {
-		return Use{}, fmt.Errorf("missing required config: [model.main].name (or NAGENT_MODEL)")
+		if table == "model" {
+			return Use{}, fmt.Errorf("missing required config: [model.main].name (or NAGENT_MODEL)")
+		}
+		return Use{}, fmt.Errorf("missing required config: %s.name (a model set is complete in itself: it takes nothing from [model.*])", key)
 	}
 	if !ValidThinking(p.Kind, u.Thinking) {
-		return Use{}, thinkingError("[model.main].thinking", p.Kind, u.Thinking)
+		return Use{}, thinkingError(key+".thinking", p.Kind, u.Thinking)
 	}
 	return Use{Purpose: Main, Profile: p, Model: u.Name, Thinking: u.Thinking, ContextWindow: u.ContextWindow, Own: true}, nil
 }
@@ -200,7 +211,7 @@ func resolveMain(profiles map[string]Profile, u UseConfig) (Use, error) {
 // resolveSlot resolves one use other than main. follows is the use it
 // rides when nothing is written; base gives the defaults of a slot of its
 // own (always main).
-func resolveSlot(purpose Purpose, follows, base Use, profiles map[string]Profile, u UseConfig) (Use, error) {
+func resolveSlot(table string, purpose Purpose, follows, base Use, profiles map[string]Profile, u UseConfig) (Use, error) {
 	if !u.written() {
 		out := follows
 		// Follows names the use ridden, as written in the design: the
@@ -209,7 +220,7 @@ func resolveSlot(purpose Purpose, follows, base Use, profiles map[string]Profile
 		out.ContextWindow = u.ContextWindow
 		return out, nil
 	}
-	key := "[model." + string(purpose) + "]"
+	key := "[" + table + "." + string(purpose) + "]"
 	p := base.Profile
 	if u.Backend != "" {
 		var ok bool
