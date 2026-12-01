@@ -1,0 +1,184 @@
+package cmd
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/runbook"
+)
+
+// The operations on the runbook set, as runbook.change names them
+// (design §12.10).
+const (
+	opCreate  = "create"
+	opChange  = "change"
+	opRemove  = "remove"
+	opDisable = "disable"
+	opEnable  = "enable"
+	opRestore = "restore"
+	opBudget  = "budget"
+)
+
+// runbookPlan is one change to the runbook set, checked and ready to be
+// shown and, on the operator's "save", written (design §12.4, §12.6).
+// What is shown is what is written: Write carries the bytes shown and
+// the versions they replace.
+type runbookPlan struct {
+	Op   string
+	Name string // "" for a budget change
+	// Old and New are the runbook's bytes before and after (nil: none).
+	Old, New []byte
+	// OldSet and NewSet are set.toml before and after, when it changes.
+	OldSet, NewSet []byte
+	// Before is the set on disk (nil when it does not load or does not
+	// exist yet); After is the set as it would be.
+	Before, After *runbook.Set
+	Write         runbook.Write
+}
+
+// NewFingerprint is the fingerprint the change gives the runbook ("" for
+// a removal or a budget change).
+func (p *runbookPlan) NewFingerprint() string {
+	if p.Name == "" || p.New == nil || p.After == nil {
+		return ""
+	}
+	rb, _ := p.After.Find(p.Name)
+	return rb.Hash
+}
+
+// OldFingerprint is the runbook's fingerprint on disk ("" when there was
+// none, or the set on disk does not load).
+func (p *runbookPlan) OldFingerprint() string {
+	if p.Name == "" || p.Before == nil {
+		return ""
+	}
+	rb, _ := p.Before.Find(p.Name)
+	return rb.Hash
+}
+
+// runbookTarget is the set the operations change: the worker's (design
+// §12.7, G12).
+type runbookTarget struct {
+	Dir string
+	Env runbook.Env
+}
+
+// plan checks a change to one runbook (newRaw nil removes it) and, when
+// setTOML is not nil, to set.toml. op "" names it create or change.
+func (t runbookTarget) plan(op, name string, newRaw, setTOML []byte) (*runbookPlan, error) {
+	p := &runbookPlan{Op: op, Name: name, New: newRaw, NewSet: setTOML}
+	ov := runbook.Overlay{SetTOML: setTOML}
+	if name != "" {
+		old, err := runbook.ReadCurrent(t.Dir, t.Env.Home, name)
+		if err != nil {
+			return nil, err
+		}
+		if old == nil && newRaw == nil {
+			return nil, fmt.Errorf("the set has no runbook %q", name)
+		}
+		p.Old = old
+		ov.Runbooks = map[string][]byte{name: newRaw}
+		p.Write.Prev = map[string]string{name: runbook.RawHash(old)}
+		if p.Op == "" {
+			p.Op = opChange
+			if old == nil {
+				p.Op = opCreate
+			}
+		}
+	}
+	if setTOML != nil {
+		old, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
+		if err != nil {
+			return nil, err
+		}
+		p.OldSet = old
+		p.Write.PrevSet = runbook.RawHash(old)
+	}
+	p.Write.Overlay = ov
+	if before, err := runbook.Load(t.Dir, t.Env); err == nil {
+		p.Before = before
+	}
+	after, err := runbook.LoadWith(t.Dir, t.Env, ov)
+	if err != nil {
+		return nil, err
+	}
+	p.After = after
+	if fp := p.NewFingerprint(); fp != "" {
+		p.Write.Want = map[string]string{name: fp}
+	}
+	return p, nil
+}
+
+// planSave is a draft written to the set: a new set gets set.toml with
+// the draft's daily limits (design §12.6).
+func (t runbookTarget) planSave(name string, raw []byte, dailyTokens int64, dailyRuns int) (*runbookPlan, error) {
+	var setTOML []byte
+	cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
+	if err != nil {
+		return nil, err
+	}
+	if cur == nil {
+		if dailyTokens <= 0 || dailyRuns <= 0 {
+			return nil, errors.New("the set has no set.toml yet: the draft must give the daily limits (daily_tokens and daily_runs)")
+		}
+		setTOML = runbook.SetTOML(dailyTokens, dailyRuns)
+	}
+	return t.plan("", name, raw, setTOML)
+}
+
+// planEnabled disables or enables a runbook by its head's first line
+// alone (G5, G11).
+func (t runbookTarget) planEnabled(name string, on bool) (*runbookPlan, error) {
+	old, err := runbook.ReadCurrent(t.Dir, t.Env.Home, name)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil {
+		return nil, fmt.Errorf("the set has no runbook %q", name)
+	}
+	next, err := runbook.SetEnabled(old, on)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	op := opDisable
+	if on {
+		op = opEnable
+	}
+	if string(next) == string(old) {
+		state := "disabled"
+		if on {
+			state = "enabled"
+		}
+		return nil, fmt.Errorf("%s is already %s", name, state)
+	}
+	return t.plan(op, name, next, nil)
+}
+
+func (t runbookTarget) planRemove(name string) (*runbookPlan, error) {
+	return t.plan(opRemove, name, nil, nil)
+}
+
+// planRestore puts back the earlier version with this number in the
+// history listing (G12).
+func (t runbookTarget) planRestore(name string, number int) (*runbookPlan, error) {
+	raw, err := runbook.ReadVersion(t.Dir, t.Env.Home, name, number, t.Env.UID)
+	if err != nil {
+		return nil, err
+	}
+	return t.plan(opRestore, name, raw, nil)
+}
+
+func (t runbookTarget) planBudget(dailyTokens int64, dailyRuns int) (*runbookPlan, error) {
+	if dailyTokens <= 0 || dailyRuns <= 0 {
+		return nil, errors.New("the daily limits must be positive: tokens, then runs")
+	}
+	return t.plan(opBudget, "", nil, runbook.SetTOML(dailyTokens, dailyRuns))
+}
+
+// apply writes the plan under the set's lock (design §12.6).
+func (t runbookTarget) apply(p *runbookPlan, now time.Time) (*runbook.Set, error) {
+	w := p.Write
+	w.Now = now
+	return runbook.Apply(t.Dir, t.Env, w)
+}

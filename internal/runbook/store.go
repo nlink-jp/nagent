@@ -288,6 +288,29 @@ func versionNames(root *os.Root, name string) []string {
 	return out
 }
 
+// ReadCurrent reads a runbook's file as it is on disk, without following
+// a link — nil when there is none; name "" reads set.toml. A writer
+// shows these bytes, and Apply compares them with what is there when it
+// writes (G6).
+func ReadCurrent(dir, home, name string) ([]byte, error) {
+	file, limit := SetFile, MaxSetBytes
+	if name != "" {
+		if !ValidName(name) {
+			return nil, fmt.Errorf("%q is not a runbook's name", name)
+		}
+		file, limit = name+".md", MaxRunbookBytes
+	}
+	root, err := os.OpenRoot(expandHome(dir, home))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return readNoFollow(root, file, limit)
+}
+
 // Version is one earlier version of a runbook.
 type Version struct {
 	// Number is its place in the listing, newest first, from 1.
