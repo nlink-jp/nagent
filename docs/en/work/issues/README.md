@@ -56,16 +56,16 @@ The other finding from the same review (putting the reason for a reference that 
 
 ## Found in Phase 3 step 2b
 
-> Status: drafts, not filed (the operator checks the wording first)
-> How they were found: on 2026-11-30, the independent pass on nagent's design §12 found that the runbook set could be written by a session whose project contained it (G1). Listing the entries of the same kind led to the configuration and state directories, whose protection came from gem-agent and lagent. Confirmed in the code at gem-agent's HEAD (1cbbb21) and lagent's HEAD (414e0fe)
+> Status: filed on 2026-12-01, after the operator checked the wording
+> How they were found: on 2026-11-30, the independent pass on nagent's design §12 found that the runbook set could be written by a session whose project contained it (G1). Listing the entries of the same kind led to the configuration and state directories, whose protection came from gem-agent and lagent. Confirmed in the code at gem-agent's HEAD (1cbbb21) and lagent's HEAD (414e0fe). The write-after-swap and link-name issues came from nagent v0.3.2's pre-release pass and the automated review of its fixes, measured in nagent and confirmed in the same code
 
 | File | Filed at | Title |
 |---|---|---|
-| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.md) | not filed | Under auto-approval, a session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state |
-| [lagent-own-places-writable.md](lagent-own-places-writable.md) | not filed | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
-| [gem-agent-write-after-swap.md](gem-agent-write-after-swap.md) | not filed | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
-| [lagent-write-after-swap.md](lagent-write-after-swap.md) | not filed | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
-| [gem-agent-link-name-judged-by-target.md](gem-agent-link-name-judged-by-target.md) | not filed | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
-| [lagent-link-name-judged-by-target.md](lagent-link-name-judged-by-target.md) | not filed | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
+| [gem-agent-own-places-writable.md](gem-agent-own-places-writable.md) | [nlink-jp/gem-agent#11](https://github.com/nlink-jp/gem-agent/issues/11) | Under auto-approval, a session whose project contains ~/.config/gem-agent can rewrite gem-agent's own configuration and state |
+| [lagent-own-places-writable.md](lagent-own-places-writable.md) | [nlink-jp/lagent#10](https://github.com/nlink-jp/lagent/issues/10) | Under auto-approval, a session whose project contains ~/.config/lagent can rewrite lagent's own configuration and state |
+| [gem-agent-write-after-swap.md](gem-agent-write-after-swap.md) | [nlink-jp/gem-agent#10](https://github.com/nlink-jp/gem-agent/issues/10) | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
+| [lagent-write-after-swap.md](lagent-write-after-swap.md) | [nlink-jp/lagent#9](https://github.com/nlink-jp/lagent/issues/9) | A file write judged as an ordinary project file can land in .git/hooks or .claude when a directory on the way is swapped for a link before it runs |
+| [gem-agent-link-name-judged-by-target.md](gem-agent-link-name-judged-by-target.md) | [nlink-jp/gem-agent#12](https://github.com/nlink-jp/gem-agent/issues/12) | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
+| [lagent-link-name-judged-by-target.md](lagent-link-name-judged-by-target.md) | [nlink-jp/lagent#11](https://github.com/nlink-jp/lagent/issues/11) | Under auto-approval, an AGENTS.md (or .claude file) kept as a link to an ordinary project file can be rewritten without asking |
 
 The text is in English, because the repositories are public and third-party users read them too. The drafts here are the filed originals; their Japanese translations are listed at [../../../ja/work/issues/README.ja.md](../../../ja/work/issues/README.ja.md).
