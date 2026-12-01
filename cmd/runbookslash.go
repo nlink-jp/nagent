@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/runbook"
@@ -350,7 +353,18 @@ func (sess *liveSession) runbookCommands(cfgPath string) runbookSlash {
 		target: func() (runbookTarget, string, string, error) { return defaultRunbookTarget(cfgPath) },
 		render: runbookRenderer{msgs: sess.msgs, mcp: sessionMCPView{
 			globalPath: mcp.GlobalConfigPath(), sessionProject: sess.projectDir,
-			sessionReadsProject: sess.grant.mcp(), registry: sess.registry}},
+			sessionReadsProject: sess.grant.mcp(), registry: sess.registry},
+			width: terminalWidth},
 		emit: sess.surf.output,
 	}
+}
+
+// terminalWidth is standard output's width in cells, 0 when it is not a
+// terminal.
+func terminalWidth() int {
+	w, _, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil {
+		return 0
+	}
+	return w
 }

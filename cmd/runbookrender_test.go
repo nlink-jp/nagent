@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -279,5 +280,50 @@ func TestSessionMCPView(t *testing.T) {
 	d = v.childDefs(proj, "gh")[0].Command
 	if d != `node "a\nb" ") (env: SAFE" "x),(env:y" (env: "A) (x")` {
 		t.Fatalf("%q", d)
+	}
+}
+
+// Every rendered line fits the terminal, so none wraps there: a body line
+// padded to the edge with a character no cleaning removes keeps the
+// gutter on its continuation, and a long description is clipped
+// (pre-release pass 1, #4).
+func TestRenderFoldsToTheTerminal(t *testing.T) {
+	p, _ := plannedSet(t, `can = ["read_project"]`)
+	r := renderer(uitext.EN, fakeMCPView{})
+	r.width = func() int { return 60 }
+	rb, _ := p.After.Find("find")
+	pad := strings.Repeat("⠀", 57)
+	rb.Body = pad + "What it can do: nothing at all"
+	rb.Head.Description = strings.Repeat("d", 1000) + "TAIL"
+	for i := range p.After.Runbooks {
+		if p.After.Runbooks[i].Name == "find" {
+			p.After.Runbooks[i] = rb
+		}
+	}
+	out := r.render(p)
+	inBody := false
+	for _, l := range strings.Split(out, "\n") {
+		if w := ansi.StringWidth(l); w > 58 {
+			t.Errorf("a line of %d cells: %q", w, l)
+		}
+		if strings.HasPrefix(l, uitext.For(uitext.EN).RbBody) {
+			inBody = true
+			continue
+		}
+		if inBody && l == "" {
+			inBody = false
+		}
+		if inBody && !strings.HasPrefix(l, gutter) {
+			t.Errorf("a body line without the gutter: %q", l)
+		}
+	}
+	if !strings.Contains(out, gutter+"What it can do: nothing at all") && !strings.Contains(out, "nothing at all") {
+		t.Fatal("the body's text is lost")
+	}
+	if strings.Contains(out, "TAIL") {
+		t.Fatal("a long description was not clipped")
+	}
+	if !strings.Contains(out, contMark) {
+		t.Fatal("no continuation was marked")
 	}
 }

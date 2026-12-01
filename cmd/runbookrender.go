@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -41,6 +43,51 @@ type mcpView interface {
 type runbookRenderer struct {
 	msgs *uitext.Messages
 	mcp  mcpView
+	// width is the terminal's, in cells (0: unknown, nothing is folded).
+	width func() int
+}
+
+// contMark starts a folded line's continuation outside the gutter.
+const contMark = "  ↪ "
+
+// fold breaks every line narrower than the terminal before it is shown,
+// so the terminal never wraps one: a wrapped row starts at column 0, and
+// a body line padded to the edge could start one there without the
+// gutter, looking like the runtime's own (pre-release pass 1, #4). A
+// body or diff line's continuation keeps the gutter; any other line's
+// starts with contMark. The TUI wraps at width-1, so the lines here are
+// at most width-2.
+func (r runbookRenderer) fold(text string) string {
+	if r.width == nil {
+		return text
+	}
+	w := r.width() - 2
+	if w < 20 {
+		return text
+	}
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if ansi.StringWidth(l) <= w {
+			out = append(out, l)
+			continue
+		}
+		body, cont := l, contMark
+		if strings.HasPrefix(l, gutter) {
+			body, cont = strings.TrimPrefix(l, gutter), gutter
+		}
+		pieces := strings.Split(ansi.Hardwrap(body, w-ansi.StringWidth(cont), true), "\n")
+		for i, p := range pieces {
+			switch {
+			case cont == gutter:
+				out = append(out, gutter+p)
+			case i == 0:
+				out = append(out, p)
+			default:
+				out = append(out, cont+p)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // whole folds text to one line, as step 2's B3 has it, and cuts
@@ -58,6 +105,10 @@ func line(s string) string { return clipRunes(whole(s), oneLineCap) }
 // (design §12.4, §12.5). The summary comes last, right above the
 // question, so no forged block sits there.
 func (r runbookRenderer) render(p *runbookPlan) string {
+	return r.fold(r.renderLines(p))
+}
+
+func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	var b strings.Builder
 	m := r.msgs
 	switch p.Op {
@@ -94,7 +145,7 @@ func (r runbookRenderer) render(p *runbookPlan) string {
 		kind = m.RbChanging
 	}
 	// 1. Name, kind and description; new or a change.
-	fmt.Fprintf(&b, m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), whole(rb.Head.Description))
+	fmt.Fprintf(&b, m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
 	b.WriteString("  " + kind + "\n")
 	// 2. When.
 	b.WriteString("\n" + m.RbWhen + "\n  " + r.whenText(*rb) + "\n")
@@ -413,7 +464,7 @@ func (r runbookRenderer) powerShort(rb runbook.Runbook) string {
 // summary is item 11: what the operator decides on, made by the runtime.
 func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *runbook.Set) {
 	m := r.msgs
-	fmt.Fprintf(b, "  "+m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), whole(rb.Head.Description))
+	fmt.Fprintf(b, "  "+m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
 	b.WriteString("  " + r.whenText(*rb) + "\n")
 	r.where(b, *rb)
 	fmt.Fprintf(b, "  "+m.RbCanShortFmt+"\n", strings.Join(r.canLines(*rb, false), m.RbListSep))
