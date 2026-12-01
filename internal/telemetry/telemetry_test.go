@@ -345,6 +345,7 @@ func TestRunbookEvents(t *testing.T) {
 	s.LedgerState("e1", "label", "queued", "running", "", 1)
 	s.RunStart("label", "task", "r2", "e1", 1)
 	s.RunEnd("label", "task", "r2", "e1", 1, "failed", "awake_cap", 1200, 2)
+	s.RunbookChange("label", "change", "fp-new", "fp-old", true)
 	for i, want := range []struct {
 		name  string
 		attrs map[string]string
@@ -354,6 +355,7 @@ func TestRunbookEvents(t *testing.T) {
 		{"ledger.state", map[string]string{"id": "e1", "runbook": "label", "from": "queued", "to": "running", "reason": "", "attempts": "1"}},
 		{"run.start", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1"}},
 		{"run.end", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "outcome": "failed", "reason": "awake_cap", "awake_sec": "1200", "missing_tools": "2"}},
+		{"runbook.change", map[string]string{"runbook": "label", "op": "change", "fingerprint": "fp-new", "previous": "fp-old", "loaded": "true"}},
 	} {
 		got := attrsOf(rec.recs[i])
 		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {

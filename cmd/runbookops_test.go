@@ -10,6 +10,8 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/runbook"
+	"github.com/nlink-jp/nagent/internal/telemetry"
+	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
 // opsTarget is the worker's default set in a home of its own, with a
@@ -136,4 +138,55 @@ func TestRunbookPlanChecksTheWholeSet(t *testing.T) {
 	if _, err := tg.planRemove("label"); err == nil || !strings.Contains(err.Error(), `feeds names "label"`) {
 		t.Fatalf("%v", err)
 	}
+}
+
+// After a write the worker is asked to reload, the operator is told
+// whether the new set is in effect, and runbook.change is recorded with
+// the fingerprints (design §12.6, §12.10, G10).
+func TestRunbookWrittenReloadsAndRecords(t *testing.T) {
+	tg, proj := opsTarget(t)
+	m := uitext.For(uitext.EN)
+	type ev struct {
+		name, op, fp, prev string
+		loaded             bool
+	}
+	var got []ev
+	record := func(name, op, fp, prev string, loaded bool) { got = append(got, ev{name, op, fp, prev, loaded}) }
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	set, err := tg.apply(p, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := runbookWritten(m, p, set, "v-test", record)
+	dir, _ := workerDir()
+	if _, err := os.Stat(filepath.Join(dir, "reload")); err != nil {
+		t.Fatal("the worker was not asked to reload")
+	}
+	if len(lines) != 2 || !strings.Contains(lines[0], "label written") || !strings.Contains(lines[1], "not in effect yet: the worker is not running") {
+		t.Fatalf("%q", lines)
+	}
+	if len(got) != 1 || got[0] != (ev{"label", opCreate, p.NewFingerprint(), "", false}) {
+		t.Fatalf("%+v", got)
+	}
+	b, _ := tg.planBudget(9, 9)
+	set2, err := tg.apply(b, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runbookWritten(m, b, set2, "v-test", record)
+	if got[1] != (ev{"", opBudget, set2.Fingerprint, set.Fingerprint, false}) {
+		t.Fatalf("%+v", got[1])
+	}
+}
+
+// The session's runbook.change reaches its telemetry.
+func TestSessionRecordsRunbookChange(t *testing.T) {
+	sink, rec := telemetry.NewRecording()
+	sess := &liveSession{sink: sink}
+	sess.runbookEvent("label", opDisable, "fp", "prev", true)
+	evs := rec.Events()
+	if len(evs) != 1 || evs[0].Name != "runbook.change" || evs[0].Attrs["op"] != opDisable {
+		t.Fatalf("%+v", evs)
+	}
+	(&liveSession{}).runbookEvent("label", opDisable, "fp", "prev", true) // no sink: nothing
 }

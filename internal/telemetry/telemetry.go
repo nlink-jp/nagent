@@ -494,6 +494,16 @@ func (s *Sink) DiscoveryResult(runbook, runID string, reported, accepted, duplic
 		attribute.Int("runbook_disabled", disabled))
 }
 
+// RunbookChange records one change to the runbook set (design §12.10):
+// the runbook's name ("" for a budget change), the operation, the new
+// and earlier fingerprints, and whether the worker loaded the new set.
+// Never a body, a description or completion criteria.
+func (s *Sink) RunbookChange(runbook, op, fingerprint, previous string, loaded bool) {
+	s.emit("runbook.change", attribute.String("runbook", runbook), attribute.String("op", op),
+		attribute.String("fingerprint", fingerprint), attribute.String("previous", previous),
+		attribute.Bool("loaded", loaded))
+}
+
 // LedgerState records one ledger entry's move (design §11.13): never its
 // title or text.
 func (s *Sink) LedgerState(id, runbook, from, to, reason string, attempts int) {

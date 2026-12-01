@@ -528,7 +528,7 @@ func wireRunbookDesk(sess *liveSession, cfgPath string, ask askFunc) *runbookDes
 	d.message = sess.operatorMessages.Load
 	d.catalogue = func() []string { return globalMCPCatalogue(sess.registry, sess.mcpInv.Scopes) }
 	d.written = func(p *runbookPlan, set *runbook.Set) []string {
-		return runbookWritten(sess.msgs, p, set, appVersion)
+		return runbookWritten(sess.msgs, p, set, appVersion, sess.runbookEvent)
 	}
 	return d
 }
@@ -559,29 +559,51 @@ func globalMCPCatalogue(registry *tools.Registry, scopes map[string]string) []st
 	return out
 }
 
+// runbookChangeEvent records a change to the set (design §12.10).
+type runbookChangeEvent func(runbook, op, fingerprint, previous string, loaded bool)
+
+// runbookEvent is runbook.change on the session's telemetry.
+func (sess *liveSession) runbookEvent(name, op, fp, prev string, loaded bool) {
+	if sess.sink != nil {
+		sess.sink.RunbookChange(name, op, fp, prev, loaded)
+	}
+}
+
 // runbookWritten follows a write (design §12.6, G10): the worker is asked
 // to reload, and the change is in effect once its heartbeat names the
-// new set.
-func runbookWritten(msgs *uitext.Messages, p *runbookPlan, set *runbook.Set, version string) []string {
+// new set. It is recorded as runbook.change (§12.10): for a budget
+// change, the fingerprints are the set's.
+func runbookWritten(msgs *uitext.Messages, p *runbookPlan, set *runbook.Set, version string, event runbookChangeEvent) []string {
 	what := p.Name
 	if what == "" {
 		what = msgs.RbSetName
 	}
-	fp := p.NewFingerprint()
-	if fp == "" {
-		fp = set.Fingerprint
+	fp, prev := p.NewFingerprint(), p.OldFingerprint()
+	if p.Name == "" {
+		fp, prev = set.Fingerprint, ""
+		if p.Before != nil {
+			prev = p.Before.Fingerprint
+		}
 	}
-	lines := []string{fmt.Sprintf(msgs.RbWrittenFmt, what, runbook.Fingerprint(fp))}
-	dir, err := workerDir()
-	if err != nil {
-		return append(lines, fmt.Sprintf(msgs.RbNotInEffectFmt, err))
+	shown := fp
+	if shown == "" {
+		shown = set.Fingerprint
 	}
-	if err := worker.RequestReload(dir); err != nil {
-		return append(lines, fmt.Sprintf(msgs.RbNotInEffectFmt, err))
+	lines := []string{fmt.Sprintf(msgs.RbWrittenFmt, what, runbook.Fingerprint(shown))}
+	loaded, why := false, ""
+	if dir, err := workerDir(); err != nil {
+		why = err.Error()
+	} else if err := worker.RequestReload(dir); err != nil {
+		why = err.Error()
+	} else {
+		ctl := workerController(dir)
+		_ = ctl.Notify()
+		loaded, why = ctl.InEffect(set.Fingerprint, version, 5*time.Second)
 	}
-	ctl := workerController(dir)
-	_ = ctl.Notify()
-	if ok, why := ctl.InEffect(set.Fingerprint, version, 5*time.Second); !ok {
+	if event != nil {
+		event(p.Name, p.Op, fp, prev, loaded)
+	}
+	if !loaded {
 		return append(lines, fmt.Sprintf(msgs.RbNotInEffectFmt, why))
 	}
 	return append(lines, msgs.RbInEffect)

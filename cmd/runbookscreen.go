@@ -229,7 +229,7 @@ func (sess *liveSession) workerScreenFor(cfgPath string) tui.WorkerScreen {
 		msgs: sess.msgs, render: sess.runbookCommands(cfgPath).render, now: time.Now,
 		target: func() (runbookTarget, string, string, error) { return defaultRunbookTarget(cfgPath) },
 		written: func(p *runbookPlan, set *runbook.Set) []string {
-			return runbookWritten(sess.msgs, p, set, appVersion)
+			return runbookWritten(sess.msgs, p, set, appVersion, sess.runbookEvent)
 		},
 	}
 	return tui.WorkerScreen{Load: w.load, Do: w.do}
