@@ -163,6 +163,12 @@ func testSet(project string, daily int, rbs ...runbook.Runbook) *runbook.Set {
 		}
 		s.Runbooks = append(s.Runbooks, r)
 	}
+	// Confirmed as they are, as after a save (design §14.13); a test of an
+	// unconfirmed runbook removes its entry.
+	s.Confirmed = map[string]runbook.Confirmation{}
+	for _, r := range s.Runbooks {
+		s.Confirmed[r.Name] = runbook.Confirmation{Fingerprint: r.Hash}
+	}
 	return s
 }
 
@@ -1411,7 +1417,7 @@ func TestALockedOutStartIsRetried(t *testing.T) {
 // that reason, nothing else starts on that set, and the set is reloaded
 // (design §14.6, D1, decision Q14-4).
 func TestModelSetChangedSendsTheWorkBack(t *testing.T) {
-	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing} {
+	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing, ReasonMCPChanged} {
 		rb := rbTask("label", "x")
 		rb.ModelSet = "local"
 		rb.Dests = []runbook.UseDest{{Use: "main", Dest: "openai origin=http://localhost:1234"}}
@@ -1457,7 +1463,9 @@ func TestModelSetChangedSendsTheWorkBack(t *testing.T) {
 		}
 		f.end(t, h, StatusDone)
 
-		// A timed fire, with nothing approved behind it, goes back too.
+		// A timed fire, with nothing approved behind it, is stopped with the
+		// reason: its runbook is unconfirmed after the reload (§14.13.2,
+		// amending §14.6).
 		h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
 		h.step(false, false)
 		spec := f.started[len(f.started)-1]
@@ -1470,7 +1478,7 @@ func TestModelSetChangedSendsTheWorkBack(t *testing.T) {
 		found := false
 		for _, x := range all {
 			if x.Runbook == "report" {
-				found = x.State == ledger.Review && x.Attempts == 0 && x.LastReason == reason
+				found = x.State == ledger.Stopped && x.LastReason == reason
 			}
 		}
 		if !found {
@@ -1579,7 +1587,7 @@ func TestABouncedRunbookIsHeldUntilTheSetReloads(t *testing.T) {
 // back to review, the attempt not counted (first pre-release pass of
 // addendum B, L3).
 func TestCleanupSendsABouncedRunBack(t *testing.T) {
-	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing} {
+	for _, reason := range []string{ReasonModelSetChanged, ReasonModelSetMissing, ReasonMCPChanged} {
 		h, f := newFakeHarness(t, 50, rbTask("label", "x"))
 		e := h.queueN("label", "", 1)
 		h.step(false, false)
@@ -1594,5 +1602,171 @@ func TestCleanupSendsABouncedRunBack(t *testing.T) {
 		if got.State != ledger.Review || got.Attempts != 0 || got.LastReason != reason {
 			t.Fatalf("%s: %+v", reason, got)
 		}
+	}
+}
+
+// unconfirm drops the confirmations of the named runbooks.
+func (h *harness) unconfirm(names ...string) {
+	for _, n := range names {
+		delete(h.set.Confirmed, n)
+	}
+	h.d.Reload()
+}
+
+// A run no ledger approval stands behind starts only on a confirmed
+// runbook; a ledger task approved against the current fingerprint runs
+// anyway (design §14.13.2).
+func TestUnconfirmedRunbooksAreHeld(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	tidy := runbook.Runbook{Name: "tidy", Body: "x", Idle: time.Minute, Head: runbook.Head{Kind: runbook.KindIdle}}
+	report := rbTask("report", "x")
+	report.Every = time.Hour
+	h, f := newFakeHarness(t, 50, find, tidy, report, rbTask("label", "x"))
+	h.unconfirm("find", "tidy", "report", "label")
+	if h.d.HeldReason("find") != ReasonUnconfirmed || h.d.HeldReason("report") != ReasonUnconfirmed {
+		t.Fatal("not held")
+	}
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+	if !h.ev.has("missed find "+ReasonUnconfirmed) || !h.ev.has("missed report "+ReasonUnconfirmed) {
+		t.Fatalf("%v", h.ev.lines)
+	}
+	if all, _, _ := h.d.Ledger.List(); len(all) != 0 {
+		t.Fatalf("a held timed fire made an entry: %+v", all)
+	}
+	// Idle: the period passes, nothing starts, no event.
+	for i := 0; i < 3; i++ {
+		h.awake += time.Minute
+		h.step(false, false)
+	}
+	if len(f.started) != 0 {
+		t.Fatalf("%+v", f.started)
+	}
+	// A ledger task approved against the current fingerprint runs.
+	e := h.queue("label", "")
+	h.step(false, false)
+	if len(f.started) != 1 || f.started[0].EntryID != e.ID || !h.ev.has("start label "+e.ID) {
+		t.Fatalf("%+v", f.started)
+	}
+	f.end(t, h, StatusDone)
+	// Confirmed, the discovery starts.
+	h.set.Confirmed["find"] = runbook.Confirmation{Fingerprint: "h-find"}
+	h.d.Reload()
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.step(false, false)
+	if len(f.started) != 2 || f.started[1].Runbook != "find" {
+		t.Fatalf("%+v", f.started)
+	}
+}
+
+// A discovery fire that waited from before a reload that left its
+// runbook unconfirmed does not start; a queued timed entry is stopped,
+// and confirming later does not run it (§14.13.2, V7).
+func TestUnconfirmedAfterAReload(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	report := rbTask("report", "x")
+	report.Every = time.Hour
+	h, f := newFakeHarness(t, 50, find, report, rbTask("label", "x"))
+	// Something runs, so the fire waits and the entry stays queued.
+	busy := h.queue("label", "")
+	h.step(false, false)
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+	var timed ledger.Entry
+	all, _, _ := h.d.Ledger.List()
+	for _, x := range all {
+		if x.Runbook == "report" {
+			timed = x
+		}
+	}
+	if timed.State != ledger.Queued {
+		t.Fatalf("%+v", all)
+	}
+	h.unconfirm("find", "report")
+	if got := h.entry(timed.ID); got.State != ledger.Stopped || got.LastReason != ReasonUnconfirmed {
+		t.Fatalf("%+v", got)
+	}
+	f.end(t, h, StatusDone)
+	_ = busy
+	h.step(false, false)
+	if len(f.started) != 1 || !h.ev.has("missed find "+ReasonUnconfirmed) {
+		t.Fatalf("started %d: %v", len(f.started), h.ev.lines)
+	}
+	h.set.Confirmed["report"] = runbook.Confirmation{Fingerprint: "h-report"}
+	h.d.Reload()
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatal("a stopped timed entry ran after confirming")
+	}
+}
+
+// What let a run start is recorded, and the spec carries the MCP
+// definitions' hashes (design §14.13.3, §14.13.6).
+func TestRunStartSaysWhatClearedIt(t *testing.T) {
+	find := runbook.Runbook{Name: "find", Body: "x", MCPDefs: map[string]string{"gh": "abc"}, Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	h, f := newFakeHarness(t, 50, find, rbTask("label", "x"))
+	var infos []RunInfo
+	h.d.Events = &infoEvents{runEvents: h.ev, infos: &infos}
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+	h.step(false, false)
+	f.end(t, h, StatusDone)
+	h.queue("label", "")
+	h.step(false, false)
+	if len(infos) != 2 || infos[0].ClearedBy != "confirmed" || infos[1].ClearedBy != "ledger" || f.started[0].MCPDefs["gh"] != "abc" {
+		t.Fatalf("%+v %+v", infos, f.started[0].MCPDefs)
+	}
+}
+
+type infoEvents struct {
+	*runEvents
+	infos *[]RunInfo
+}
+
+func (e *infoEvents) RunStart(r RunInfo) { *e.infos = append(*e.infos, r); e.runEvents.RunStart(r) }
+
+// A bounced timed entry settled at start is stopped, as finish would
+// (§14.13.2).
+func TestCleanupStopsABouncedTimedEntry(t *testing.T) {
+	report := rbTask("report", "x")
+	report.Every = time.Hour
+	h, f := newFakeHarness(t, 50, report)
+	h.d.Fire(Fire{Schedule: "report", Kind: KindTime, Scheduled: h.now})
+	h.step(false, false)
+	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{Stopped: ReasonMCPChanged})
+	if err := os.Remove(filepath.Join(h.dir, childrenFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.dispatcher(h.d.Ledger).Cleanup()
+	all, _, _ := h.d.Ledger.List()
+	if len(all) != 1 || all[0].State != ledger.Stopped || all[0].LastReason != ReasonMCPChanged {
+		t.Fatalf("%+v", all)
+	}
+}
+
+// A timed entry approved after a review runs by its approval though its
+// runbook is unconfirmed; a disabled runbook is said disabled, not held
+// (§14.13.2, §14.13.6).
+func TestApprovedTimedEntryAndDisabledRunbook(t *testing.T) {
+	report := rbTask("report", "x")
+	report.Every = time.Hour
+	off := rbTask("off", "x")
+	off.Every = time.Hour
+	off.Disabled = true
+	h, f := newFakeHarness(t, 50, report, off)
+	e, err := h.d.Ledger.Add(ledger.New{Runbook: "report", Source: "time", Key: "time:x", RunbookHash: "h-report", MaxAttempts: 1, State: ledger.Review, Timed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.d.Ledger.Decide(e.ID, ledger.Decision{Name: "operator", Approved: true}, "h-report"); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Refresh()
+	h.unconfirm("report", "off")
+	h.step(false, false)
+	if len(f.started) != 1 || f.started[0].EntryID != e.ID {
+		t.Fatalf("%+v", f.started)
+	}
+	if h.d.HeldReason("off") != "" {
+		t.Fatal("a disabled runbook was said held")
 	}
 }

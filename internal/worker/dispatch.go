@@ -71,6 +71,16 @@ type RunInfo struct {
 	Attempt int
 	// ModelSet is the set the child runs on (design §14.9).
 	ModelSet string
+	// ClearedBy is what let the run start: "ledger", an approval, or
+	// "confirmed", the operator's confirmation (design §14.13.6).
+	ClearedBy string
+}
+
+// bounces are the reasons a child stops before doing the work: not an
+// attempt, a ledger task back to review, the set reloaded (design §14.6,
+// §14.13.3).
+func bounce(reason string) bool {
+	return reason == ReasonModelSetChanged || reason == ReasonModelSetMissing || reason == ReasonMCPChanged
 }
 
 // ChildProc is a started child.
@@ -101,6 +111,13 @@ const (
 	// ReasonModelSetHeld is a fire missed because its runbook is held
 	// after its model set moved and the set did not reload.
 	ReasonModelSetHeld = "model_set_held"
+	// ReasonMCPChanged: the child found a named MCP server's definition
+	// changed since the set was loaded (design §14.13.3).
+	ReasonMCPChanged = "mcp_changed"
+	// ReasonUnconfirmed: the runbook's fingerprint is not the one the
+	// operator last confirmed, and no ledger approval stands behind the
+	// run (design §14.13.2).
+	ReasonUnconfirmed = "unconfirmed"
 )
 
 // Bounds of the dispatcher (design §11.5, §11.9).
@@ -248,6 +265,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.bounced = nil
 	d.settleMissing()
+	d.stopUnconfirmed()
 	d.ingestLeft()
 	return schedulesOf(set), nil
 }
@@ -398,9 +416,9 @@ func (d *RunbookDispatcher) Fire(f Fire) {
 	if !ok || rb.Disabled {
 		return
 	}
-	if d.setHeld(rb.Name) {
+	if why := d.heldReason(rb); why != "" {
 		if d.Events != nil {
-			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: ReasonModelSetHeld})
+			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: why})
 		}
 		return
 	}
@@ -509,7 +527,7 @@ func (d *RunbookDispatcher) Cleanup() {
 			if err == nil && info.PID > 0 {
 				d.stopLeftover(childRecord{RunID: runID, PID: info.PID, Start: info.Start})
 			}
-			if info.Stopped == ReasonModelSetChanged || info.Stopped == ReasonModelSetMissing {
+			if bounce(info.Stopped) {
 				setGone = info.Stopped
 			}
 			if res, ok, _ := ReadResult(runDir); ok {
@@ -520,7 +538,7 @@ func (d *RunbookDispatcher) Cleanup() {
 			// It stopped before doing the work, as finish would have
 			// settled it had the worker lived (first pre-release pass of
 			// addendum B, L3).
-			if ne, err := d.Ledger.BackToReview(id, setGone); err == nil {
+			if ne, err := d.sendBack(e, setGone); err == nil {
 				d.ledgerEvent(e, ne)
 			}
 			continue
@@ -712,6 +730,70 @@ func (d *RunbookDispatcher) held(e ledger.Entry) bool {
 	return ok && (rb.Disabled || d.setHeld(rb.Name))
 }
 
+// HeldReason implements HeldReporter: why a fire of the schedule would
+// not start now, "" when nothing holds it (design §14.13.2, V6).
+func (d *RunbookDispatcher) HeldReason(schedule string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.set == nil {
+		return ""
+	}
+	rb, ok := d.set.Find(schedule)
+	if !ok || rb.Disabled {
+		return ""
+	}
+	return d.heldReason(rb)
+}
+
+// heldReason is why a run no ledger approval stands behind does not
+// start: the set did not reload after a bounce, or the runbook is not
+// confirmed as it is.
+func (d *RunbookDispatcher) heldReason(rb runbook.Runbook) string {
+	switch {
+	case d.setHeld(rb.Name):
+		return ReasonModelSetHeld
+	case !d.set.IsConfirmed(rb):
+		return ReasonUnconfirmed
+	}
+	return ""
+}
+
+// timedUnapproved is a timed entry no ledger approval stands behind: it
+// runs only on a confirmed runbook (§14.13.2).
+func timedUnapproved(e ledger.Entry) bool { return e.Timed && e.ApprovedHash == "" }
+
+// stopUnconfirmed stops the queued timed entries of runbooks that are
+// not confirmed as they are: confirming later does not run a fire from
+// before (V7).
+func (d *RunbookDispatcher) stopUnconfirmed() {
+	if d.set == nil {
+		return
+	}
+	for id, e := range d.index {
+		if e.State != ledger.Queued || !timedUnapproved(e) {
+			continue
+		}
+		rb, ok := d.set.Find(e.Runbook)
+		if !ok || rb.Disabled || d.set.IsConfirmed(rb) {
+			continue
+		}
+		if ne, err := d.Ledger.Move(id, []string{ledger.Queued}, ledger.Stopped, ReasonUnconfirmed, nil); err == nil {
+			d.ledgerEvent(e, ne)
+			delete(d.index, id)
+		}
+	}
+}
+
+// sendBack settles a bounced run's entry (§14.6, §14.13.2): a ledger
+// task goes back to review uncounted; a timed entry no approval stands
+// behind is stopped, its runbook now unconfirmed.
+func (d *RunbookDispatcher) sendBack(e ledger.Entry, reason string) (ledger.Entry, error) {
+	if timedUnapproved(e) {
+		return d.Ledger.Move(e.ID, []string{ledger.Running}, ledger.Stopped, reason, nil)
+	}
+	return d.Ledger.BackToReview(e.ID, reason)
+}
+
 // setHeld reports whether a runbook is held because its child found its
 // model set changed or gone and the set has not reloaded since.
 func (d *RunbookDispatcher) setHeld(name string) bool {
@@ -754,7 +836,15 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		d.ledgerNow = true
 		d.idleOn = false
 		rb, ok := d.set.Find(f.Schedule)
-		if !ok || rb.Disabled || d.setHeld(rb.Name) {
+		if !ok || rb.Disabled {
+			return false
+		}
+		// A fire that waited from before a reload that left it unconfirmed
+		// does not start (§14.13.8).
+		if why := d.heldReason(rb); why != "" {
+			if d.Events != nil {
+				d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: why})
+			}
 			return false
 		}
 		late := now.Sub(f.Scheduled)
@@ -782,6 +872,11 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 				d.index[e.ID] = ne
 				d.ledgerEvent(e, ne)
 			}
+			return false
+		}
+		if timedUnapproved(e) && !d.set.IsConfirmed(rb) {
+			// Back from a cleanup, or queued before its runbook changed.
+			d.stopUnconfirmed()
 			return false
 		}
 		if e.ApprovedHash != "" && e.ApprovedHash != rb.Hash {
@@ -822,7 +917,7 @@ func (d *RunbookDispatcher) idle(now time.Time, awake time.Duration) bool {
 		return false
 	}
 	for _, rb := range d.set.Runbooks {
-		if rb.Head.Kind != runbook.KindIdle || rb.Disabled || d.setHeld(rb.Name) || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
+		if rb.Head.Kind != runbook.KindIdle || rb.Disabled || d.heldReason(rb) != "" || d.idleDone[rb.Name] || awake-d.idleFrom < rb.Idle {
 			continue
 		}
 		d.idleDone[rb.Name] = true
@@ -840,8 +935,11 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	spec := Spec{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, Body: rb.Body, Hash: rb.Hash,
 		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
 		Tools: rb.Tools, ShellLane: rb.ShellLane, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config,
-		ModelSet: rb.ModelSet, Dests: rb.Dests}
-	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, ModelSet: rb.ModelSet}
+		ModelSet: rb.ModelSet, Dests: rb.Dests, MCPDefs: rb.MCPDefs}
+	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, ModelSet: rb.ModelSet, ClearedBy: "confirmed"}
+	if e != nil && e.ApprovedHash != "" {
+		info.ClearedBy = "ledger"
+	}
 	stdin := ""
 	if e != nil {
 		ne, err := d.Ledger.Start(e.ID, runID)
@@ -964,7 +1062,7 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	default:
 		reason = ReasonNoResult
 	}
-	setGone := a.reason == "" && (reason == ReasonModelSetChanged || reason == ReasonModelSetMissing)
+	setGone := a.reason == "" && bounce(reason)
 	if a.info.Kind == runbook.KindDiscovery && !setGone {
 		d.ingest(a.spec, a.runDir)
 	}
@@ -983,7 +1081,7 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		}
 		if a.info.EntryID != "" {
 			before := d.index[a.info.EntryID]
-			if ne, err := d.Ledger.BackToReview(a.info.EntryID, reason); err == nil {
+			if ne, err := d.sendBack(before, reason); err == nil {
 				if ne.Terminal() {
 					delete(d.index, ne.ID)
 				} else {

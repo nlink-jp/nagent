@@ -74,6 +74,9 @@ type Spec struct {
 	// the configuration now sends data elsewhere (design §14.6).
 	ModelSet string            `json:"model_set,omitempty"`
 	Dests    []runbook.UseDest `json:"dests,omitempty"`
+	// MCPDefs is, per named MCP server, the hash of its definitions as
+	// the worker loaded them: the child compares (design §14.13.3).
+	MCPDefs map[string]string `json:"mcp_defs,omitempty"`
 }
 
 // Result is result.json, written by report_result (design §11.7).

@@ -522,10 +522,10 @@ func (s *Sink) IntakeEvaluation(id, runbook, evaluator, verdict string) {
 
 // RunStart records a worker's child starting (design §11.13), and the
 // model set it runs on (design §14.9).
-func (s *Sink) RunStart(runbook, kind, runID, entryID string, attempt int, modelSet string) {
+func (s *Sink) RunStart(runbook, kind, runID, entryID string, attempt int, modelSet, clearedBy string) {
 	s.emit("run.start", attribute.String("runbook", runbook), attribute.String("kind", kind),
 		attribute.String("run_id", runID), attribute.String("entry_id", entryID), attribute.Int("attempt", attempt),
-		attribute.String("model_set", modelSet))
+		attribute.String("model_set", modelSet), attribute.String("cleared_by", clearedBy))
 }
 
 // RunEnd records how a worker's child ended (design §11.13): the

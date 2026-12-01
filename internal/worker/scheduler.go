@@ -117,6 +117,13 @@ type Dispatcher interface {
 	Fire(f Fire)
 }
 
+// HeldReporter is a Dispatcher that can say why a schedule's fire would
+// be held: asked before Running, so a held runbook's misses say why
+// rather than previous_running (design §14.13.2, V6).
+type HeldReporter interface {
+	HeldReason(schedule string) string
+}
+
 // scheduleState is what the worker keeps per schedule across restarts.
 type scheduleState struct {
 	// LastEval is the wall time the schedule was last evaluated up to.
@@ -346,6 +353,8 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		switch {
 		case paused:
 			fires = append(fires, Fire{Schedule: sc.Name, Kind: sc.kind(), Scheduled: last, At: wall, Late: late, Outcome: OutcomePaused})
+		case s.heldReason(sc.Name) != "":
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: s.heldReason(sc.Name)})
 		case s.Dispatch != nil && s.Dispatch.Running(sc.Name):
 			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: ReasonPreviousRunning})
 		case late > onTimeWithin && sc.NoCatchUp:
@@ -368,6 +377,13 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		s.heldSince = time.Time{}
 	}
 	return fires, missed, save
+}
+
+func (s *Scheduler) heldReason(name string) string {
+	if h, ok := s.Dispatch.(HeldReporter); ok {
+		return h.HeldReason(name)
+	}
+	return ""
 }
 
 // reason names why scheduled times between from and to were missed:

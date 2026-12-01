@@ -228,3 +228,31 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatalf("round trip: %v %v", back, err)
 	}
 }
+
+type heldDispatch struct {
+	fakeDispatch
+	held map[string]string
+}
+
+func (h *heldDispatch) HeldReason(s string) string { return h.held[s] }
+
+// A held runbook's fires are missed with why it is held, asked before
+// whether it is running (design §14.13.2, V6).
+func TestSchedulerAsksWhyHeldFirst(t *testing.T) {
+	d := &heldDispatch{fakeDispatch: fakeDispatch{running: map[string]bool{"m": true}}, held: map[string]string{"m": ReasonUnconfirmed}}
+	s := &Scheduler{Schedules: []Schedule{{Name: "m", Cron: mustCron(t, "* * * * *")}}, Loc: time.UTC, State: &State{}, Dispatch: d}
+	c := start()
+	s.Tick(c.wall, c.mono, false)
+	c.awake(time.Minute)
+	_, m, _ := s.Tick(c.wall, c.mono, false)
+	if len(d.fired) != 0 || len(m) != 1 || m[0].Reason != ReasonUnconfirmed {
+		t.Fatalf("fired %v missed %+v", d.fired, m)
+	}
+	d.held["m"] = ""
+	d.running["m"] = false
+	c.awake(time.Minute)
+	s.Tick(c.wall, c.mono, false)
+	if len(d.fired) != 1 {
+		t.Fatalf("not fired once released: %v", d.fired)
+	}
+}
