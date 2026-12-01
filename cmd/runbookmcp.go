@@ -42,9 +42,10 @@ func defsIn(path, scope, server string) ([]mcpDef, []mcp.ServerConfig) {
 }
 
 // commandText shows what a definition runs, as written: the command and
-// each argument (quoted when a space or quote would hide where it ends),
-// the names of the environment variables it sets — never their values
-// (design §12.2a) — and a transport the child does not run.
+// each argument, the names of the environment variables it sets — never
+// their values (design §12.2a) — and a transport the child does not run.
+// Every part that could look like more than itself once folded to one
+// line is quoted (automated security review of 9c20b1c).
 func commandText(sc mcp.ServerConfig) string {
 	parts := []string{quoteArg(sc.Command)}
 	for _, a := range sc.Args {
@@ -52,7 +53,11 @@ func commandText(sc mcp.ServerConfig) string {
 	}
 	s := strings.Join(parts, " ")
 	if len(sc.Env) > 0 {
-		s += " (env: " + strings.Join(sortedKeys(sc.Env), ", ") + ")"
+		keys := sortedKeys(sc.Env)
+		for i, k := range keys {
+			keys[i] = quoteArg(k)
+		}
+		s += " (env: " + strings.Join(keys, ", ") + ")"
 	}
 	if sc.Type != "" && sc.Type != "stdio" {
 		s += " (transport " + quoteArg(sc.Type) + ": not run by nagent)"
@@ -60,9 +65,14 @@ func commandText(sc mcp.ServerConfig) string {
 	return s
 }
 
+// quoteArg quotes a part, escaping it to ASCII, when it is empty or holds
+// a space, a control or format character, anything outside printable
+// ASCII, a quote or backslash, or a delimiter of commandText's own.
 func quoteArg(a string) string {
-	if a == "" || strings.ContainsAny(a, " \t\"'\\") {
-		return strconv.Quote(a)
+	if a == "" || strings.ContainsFunc(a, func(r rune) bool {
+		return r <= ' ' || r >= 0x7f || strings.ContainsRune("\"'\\(),:", r)
+	}) {
+		return strconv.QuoteToASCII(a)
 	}
 	return a
 }

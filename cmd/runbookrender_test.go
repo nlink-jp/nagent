@@ -273,4 +273,11 @@ func TestSessionMCPView(t *testing.T) {
 	if d != `node "a b" --x (env: NODE_OPTIONS, TOKEN) (transport sse: not run by nagent)` || strings.Contains(d, "s3cret") {
 		t.Fatalf("%q", d)
 	}
+	// A part that would look like more than itself once on one line is
+	// quoted: a newline, a delimiter, a key that imitates the env list.
+	write(filepath.Join(proj, ".mcp.json"), `{"mcpServers":{"gh":{"command":"node","args":["a\nb",") (env: SAFE","x),(env:y"],"env":{"A) (x":"v"}}}}`)
+	d = v.childDefs(proj, "gh")[0].Command
+	if d != `node "a\nb" ") (env: SAFE" "x),(env:y" (env: "A) (x")` {
+		t.Fatalf("%q", d)
+	}
 }
