@@ -109,3 +109,48 @@ func TestAPIKeyFile(t *testing.T) {
 		t.Errorf("a vertex profile took api_key_file: %v", err)
 	}
 }
+
+// A model set on a profile with api_key_file gets the file's key, and
+// the shell's NAGENT_API_KEY never reaches it (design §14.2; the first
+// pre-release pass of addendum B, H1).
+func TestModelSetTakesTheKeyFile(t *testing.T) {
+	clearEnv(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	keys := filepath.Join(home, ".config", "nagent", "keys")
+	if err := os.MkdirAll(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keys, "local.key"), []byte("sk-from-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := writeCfg(t, "[backend.l]\nkind = \"openai\"\napi_key_file = \"~/.config/nagent/keys/local.key\"\n[model.main]\nname = \"m\"\n[models.s.main]\nname = \"m2\"\n[models.s.risk]\nname = \"judge\"\n")
+	for _, env := range []string{"", "sk-shell"} {
+		t.Setenv("NAGENT_API_KEY", env)
+		for _, load := range []func(string) (*Config, error){Load, LoadAsWorker} {
+			cfg, err := load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, _ := cfg.ModelSet("s")
+			for _, u := range s.Uses() {
+				if u.Profile.APIKey != "sk-from-file" {
+					t.Fatalf("env %q: the set's %s has key %q", env, u.Purpose, u.Profile.APIKey)
+				}
+			}
+		}
+	}
+	// An unreadable key file is an error naming the profile.
+	if err := os.Remove(filepath.Join(keys, "local.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadAsWorker(path); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") {
+		t.Fatalf("%v", err)
+	}
+	// Also when the shell's key spares [model.*] the file: the set still
+	// needs it.
+	t.Setenv("NAGENT_API_KEY", "sk-shell")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") {
+		t.Fatalf("%v", err)
+	}
+}

@@ -868,6 +868,7 @@ func (c *Config) settleSets() error {
 		profiles = c.profiles()
 	}
 	c.SetUses = map[string]backend.Assignment{}
+	keys := map[string]string{}
 	for _, name := range c.ModelSetNames() {
 		table := "models." + name
 		switch {
@@ -882,10 +883,37 @@ func (c *Config) settleSets() error {
 		if err != nil {
 			return err
 		}
+		if err := c.setKeys(&uses, keys); err != nil {
+			return err
+		}
 		if err := checkContextWindow(table, uses); err != nil {
 			return err
 		}
 		c.SetUses[name] = uses
+	}
+	return nil
+}
+
+// setKeys gives a set's uses on a profile with api_key_file the file's
+// key. The profiles a set resolves against are copied before the
+// environment and before validation reads the file, so the key would be
+// empty; and NAGENT_API_KEY, which wins for [model.*], never reaches a
+// set (design §14.2, D2). keys caches each profile's key.
+func (c *Config) setKeys(a *backend.Assignment, keys map[string]string) error {
+	for _, u := range []*backend.Use{&a.Main, &a.Risk, &a.Summary, &a.Librarian} {
+		b := c.Backend[u.Profile.Name]
+		if u.Profile.Kind != backend.OpenAI || b.APIKeyFile == "" {
+			continue
+		}
+		k, ok := keys[u.Profile.Name]
+		if !ok {
+			var err error
+			if k, err = readAPIKeyFile(b.APIKeyFile); err != nil {
+				return fmt.Errorf("[backend.%s].api_key_file: %w", u.Profile.Name, err)
+			}
+			keys[u.Profile.Name] = k
+		}
+		u.Profile.APIKey = k
 	}
 	return nil
 }
