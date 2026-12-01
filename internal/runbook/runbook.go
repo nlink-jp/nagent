@@ -111,6 +111,28 @@ type Head struct {
 	// Enabled false keeps the runbook in the set but out of use
 	// (design §12.6, G5); absent means enabled.
 	Enabled *bool `toml:"enabled"`
+	// ModelSet names the configuration's model set the child runs on
+	// (design §14.4); absent means DefaultModelSet, [model.*].
+	ModelSet string `toml:"model_set"`
+}
+
+// DefaultModelSet is the configuration's own [model.*] (design §14.4).
+const DefaultModelSet = "default"
+
+// UseDest is one use of a model set as the worker's configuration
+// resolves it (design §14.4, §14.5). Dest is where the use sends data, as
+// one line: it alone of these goes into the fingerprint. The rest is for
+// showing; none of it holds a secret.
+type UseDest struct {
+	Use      string // main, risk, summary, librarian
+	Profile  string
+	Kind     string // vertex or openai
+	Model    string
+	Thinking string
+	Dest     string
+	// Project, Location and Bucket (main's) for vertex; Origin
+	// (scheme://host:port) for openai.
+	Project, Location, Bucket, Origin string
 }
 
 // Runbook is one loaded, checked runbook. Paths are the real ones and
@@ -138,6 +160,10 @@ type Runbook struct {
 	ShellLane string
 	// Disabled is a runbook declared enabled = false (G5).
 	Disabled bool
+	// ModelSet is the set the child runs on, DefaultModelSet when not
+	// written, and Dests its uses as loaded (design §14.4).
+	ModelSet string
+	Dests    []UseDest
 	Project  string
 	AddDirs  []string
 	ReadDirs []string
@@ -225,6 +251,11 @@ type Env struct {
 	// project could use; they go into the fingerprint only (§12.2a, G4).
 	// nil adds nothing.
 	MCPDefinition func(project, server string) []byte
+	// ModelSets resolves a model set's name, DefaultModelSet included,
+	// against the worker's configuration (design §14.4); false for a
+	// name it does not define. nil knows DefaultModelSet only, with no
+	// uses.
+	ModelSets func(name string) ([]UseDest, bool)
 }
 
 // DefaultSharedRoots is the sandbox's list of directories every lane
@@ -606,6 +637,7 @@ func (c *checker) head(rb *Runbook, md toml.MetaData) {
 	c.tools(rb)
 	c.trigger(rb)
 	c.limits(rb, md)
+	c.modelSet(rb, md)
 	if !md.IsDefined("budget", "tokens_per_run") || h.Budget.TokensPerRun <= 0 {
 		c.bad("%s: [budget].tokens_per_run must be a positive number of tokens", n)
 	}
@@ -793,6 +825,28 @@ func (c *checker) trigger(rb *Runbook) {
 			c.bad("%s: idle_after is for idle runbooks", n)
 		}
 	}
+}
+
+// modelSet resolves model_set (design §14.4): a name the worker's
+// configuration does not define makes the set invalid.
+func (c *checker) modelSet(rb *Runbook, md toml.MetaData) {
+	name := DefaultModelSet
+	if md.IsDefined("model_set") {
+		name = rb.Head.ModelSet
+	}
+	rb.ModelSet = name
+	if c.env.ModelSets == nil {
+		if name != DefaultModelSet {
+			c.bad("%s: model_set %q is not a model set of the worker's configuration (write one of its [models.<set>] names, or %q for [model.*])", rb.Name, name, DefaultModelSet)
+		}
+		return
+	}
+	dests, ok := c.env.ModelSets(name)
+	if !ok {
+		c.bad("%s: model_set %q is not a model set of the worker's configuration (write one of its [models.<set>] names, or %q for [model.*])", rb.Name, name, DefaultModelSet)
+		return
+	}
+	rb.Dests = dests
 }
 
 func (c *checker) limits(rb *Runbook, md toml.MetaData) {

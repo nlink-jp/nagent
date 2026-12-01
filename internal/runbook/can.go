@@ -127,14 +127,20 @@ func field(h hash.Hash, b []byte) {
 }
 
 // fingerprint is the runbook's (design §12.2a, G9): the raw bytes, the
-// resolved tools and the shell's lane, and the definition of every MCP
-// server it names in the project it runs in.
+// resolved tools and the shell's lane, the model set's name and where
+// each of its uses sends data (design §14.5), and the definition of
+// every MCP server it names in the project it runs in.
 func (c *checker) fingerprint(rb Runbook) string {
 	h := sha256.New()
-	field(h, []byte("nagent runbook fingerprint 1"))
+	field(h, []byte("nagent runbook fingerprint 2"))
 	field(h, rb.Raw)
 	field(h, []byte(strings.Join(rb.Tools, "\n")))
 	field(h, []byte(rb.ShellLane))
+	field(h, []byte(rb.ModelSet))
+	for _, d := range rb.Dests {
+		field(h, []byte(d.Use))
+		field(h, []byte(d.Dest))
+	}
 	for _, srv := range MCPServers(rb.Tools) {
 		field(h, []byte(srv))
 		var def []byte
