@@ -187,6 +187,70 @@ func TestRunbookWrittenReloadsAndRecords(t *testing.T) {
 	}
 }
 
+// A confirm's runbook.change names, as the earlier fingerprint, the one
+// confirmed before it ("" when never), not the file's, which a confirm
+// does not change (found on the real machine: both were the same).
+func TestRunbookConfirmRecordsWhatWasConfirmedBefore(t *testing.T) {
+	tg, proj := opsTarget(t)
+	m := uitext.For(uitext.EN)
+	var prevs, fps []string
+	record := func(_, op, fp, prev string, _ bool) {
+		if op == opConfirm {
+			prevs, fps = append(prevs, prev), append(fps, fp)
+		}
+	}
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	saved, err := tg.apply(p, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := saved.Confirmed["label"].Fingerprint
+	path := filepath.Join(tg.Dir, "label.md")
+	b, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, append(b, []byte("And again.\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := tg.planConfirm("label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := tg.apply(c, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runbookWritten(m, c, set, "v-test", record)
+	now := set.Confirmed["label"].Fingerprint
+	if was == "" || now == was || len(prevs) != 1 || prevs[0] != was || fps[0] != now {
+		t.Fatalf("confirmed %q then %q; recorded %q → %q", was, now, prevs, fps)
+	}
+	// Never confirmed: the earlier is "".
+	c.Before.Confirmed = map[string]runbook.Confirmation{}
+	runbookWritten(m, c, set, "v-test", record)
+	if len(prevs) != 2 || prevs[1] != "" {
+		t.Fatalf("%q", prevs)
+	}
+	// Any other operation keeps the file's earlier fingerprint: a change
+	// of a hand-edited runbook names the edit, not the confirmed one.
+	b, _ = os.ReadFile(path)
+	if err := os.WriteFile(path, append(b, []byte("Once more.\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := tg.planSave("label", opsRunbook(proj, ""), 0, 0)
+	if err != nil || ch.Op != opChange {
+		t.Fatalf("%v %+v", err, ch)
+	}
+	edited, confirmed := ch.OldFingerprint(), ch.Before.Confirmed["label"].Fingerprint
+	set3, err := tg.apply(ch, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changePrev string
+	runbookWritten(m, ch, set3, "v-test", func(_, op, _, prev string, _ bool) { changePrev = prev })
+	if edited == confirmed || changePrev != edited {
+		t.Fatalf("the file's %q, the confirmed %q; recorded %q", edited, confirmed, changePrev)
+	}
+}
+
 // The session's runbook.change reaches its telemetry.
 func TestSessionRecordsRunbookChange(t *testing.T) {
 	sink, rec := telemetry.NewRecording()

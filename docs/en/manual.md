@@ -3511,7 +3511,7 @@ What is recorded is a **summary** of each event.
 | `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([15.14](#1514-the-runbook-set-and-the-ledger)) |
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
-| `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, `confirm`), the new and earlier fingerprints, and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
+| `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, `confirm`), the new and earlier fingerprints (for `confirm`, the earlier is the one confirmed before, empty when never), and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
 | `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, an approval, or `confirmed`); at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and

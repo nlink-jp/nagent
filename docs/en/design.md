@@ -1402,7 +1402,7 @@ Otherwise the runbook is **unconfirmed** for that run, and the run does not star
 - **From the disk** (the set and `.confirmed` as they are): `/runbook`, the `/worker` screen's runbook rows and `nagent worker runbooks` say "unconfirmed" beside such a runbook — "disabled" wins when both hold (V11) — and the screen's row offers confirming (running `/runbook confirm <name>`).
 - **From the worker** (the set it runs): the heartbeat names each unconfirmed runbook it holds and the command to confirm it; `nagent worker status` prints it.
 - **The count** (V5): a session at a terminal says at start, and the `/worker` screen's worker row says, "N runbooks are held until confirmed", from the disk. `install` says how many will be held (V11).
-- **Telemetry**: `runbook.change` gains the operation `confirm`; `trigger.missed` the reasons `unconfirmed` and `model_set_held` through the scheduler; `run.end` the reason `mcp_changed`; `run.start` gains `cleared_by`, `ledger` or `confirmed` (V11).
+- **Telemetry**: `runbook.change` gains the operation `confirm`, whose earlier fingerprint is the one confirmed before it, empty when it never was (a confirm writes no new version; found on the real machine, where both were the same); `trigger.missed` the reasons `unconfirmed` and `model_set_held` through the scheduler; `run.end` the reason `mcp_changed`; `run.start` gains `cleared_by`, `ledger` or `confirmed` (V11).
 
 #### 14.13.7 Upgrading, and hand-written runbooks (decision Q14-8)
 

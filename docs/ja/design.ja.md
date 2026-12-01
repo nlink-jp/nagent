@@ -1373,7 +1373,7 @@ CHANGELOG（v0.3.3 より前の残り: `origin` の無い記録と、`/learn` �
 - **ディスクから**（いまのセットと `.confirmed`）：`/runbook`・`/worker` の画面の手順書の行・`nagent worker runbooks` は、そうした手順書の横に「確かめていない」と出す。使わないものでもあれば「使わない」を出す（V11）。画面の行は確かめる操作を出す（`/runbook confirm <名前>` を走らせる）。
 - **worker から**（それが動かすセット）：心拍は、保留にしている確かめていない手順書と、確かめるコマンドを名指す。`nagent worker status` が出す。
 - **本数**（V5）：端末のセッションは起動の時に、`/worker` の画面の worker の行は、ディスクから見て「N 本の手順書を確かめるまで保留」と言う。`install` も保留になる本数を言う（V11）。
-- **テレメトリ**：`runbook.change` は操作 `confirm` を、`trigger.missed` はスケジューラを通して理由 `unconfirmed` と `model_set_held` を、`run.end` は理由 `mcp_changed` を加える。`run.start` は `cleared_by`（`ledger` か `confirmed`）を加える（V11）。
+- **テレメトリ**：`runbook.change` は操作 `confirm` を加える。その前の版の指紋は、その前に確かめていた指紋で、一度も確かめていなければ空とする（確かめても新しい版は書かれない。実機で両方が同じ値になっていたのを見つけた）。`trigger.missed` はスケジューラを通して理由 `unconfirmed` と `model_set_held` を、`run.end` は理由 `mcp_changed` を加える。`run.start` は `cleared_by`（`ledger` か `confirmed`）を加える（V11）。
 
 #### 14.13.7 更新と、手で書いた手順書（決定 Q14-8）
 
