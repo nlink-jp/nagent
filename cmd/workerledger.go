@@ -148,21 +148,29 @@ func triggerText(r runbook.Runbook) string {
 }
 
 func runWorkerReload(cmd *cobra.Command, _ []string) error {
+	return workerReload(cmd.OutOrStdout(), cmd.ErrOrStderr())
+}
+
+// workerReload is `worker reload` and /worker reload.
+func workerReload(out, errOut io.Writer) error {
 	dir, err := workerDir()
 	if err != nil {
 		return err
 	}
 	if _, err := loadRunbookSet(); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "note: the set does not load now (%v); the worker keeps the one it has\n", err)
+		fmt.Fprintf(errOut, "note: the set does not load now (%v); the worker keeps the one it has\n", err)
 	}
 	if err := worker.RequestReload(dir); err != nil {
 		return err
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
+	fmt.Fprintln(out, workerController(dir).Notify().String())
 	return nil
 }
 
-func runLedgerList(cmd *cobra.Command, _ []string) error {
+func runLedgerList(cmd *cobra.Command, _ []string) error { return ledgerList(cmd.OutOrStdout()) }
+
+// ledgerList is `worker ledger` and /ledger (design §12.8).
+func ledgerList(out io.Writer) error {
 	s, _, err := workerLedger()
 	if err != nil {
 		return err
@@ -171,7 +179,7 @@ func runLedgerList(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	writeLedgerList(cmd.OutOrStdout(), all, bad)
+	writeLedgerList(out, all, bad)
 	return nil
 }
 
@@ -208,15 +216,19 @@ func writeLedgerList(out io.Writer, all []ledger.Entry, bad int) {
 }
 
 func runLedgerShow(cmd *cobra.Command, args []string) error {
+	return ledgerShow(cmd.OutOrStdout(), args[0])
+}
+
+// ledgerShow is `worker ledger show` and /ledger show.
+func ledgerShow(out io.Writer, id string) error {
 	s, _, err := workerLedger()
 	if err != nil {
 		return err
 	}
-	e, err := s.Get(args[0])
+	e, err := s.Get(id)
 	if err != nil {
 		return err
 	}
-	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "%s  %s  runbook %s\n", e.ID, e.State, e.Runbook)
 	for _, kv := range [][2]string{{"title", e.Title}, {"source", e.Source}, {"key", e.Key}, {"last reason", e.LastReason}} {
 		if kv[1] != "" {
@@ -262,79 +274,94 @@ func orDash(s string) string {
 
 func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		s, dir, err := workerLedger()
-		if err != nil {
-			return err
-		}
-		before, err := s.Get(args[0])
-		if err != nil {
-			return err
-		}
-		e := before
-		hash := ""
-		if approve {
-			// The approval is for the runbook as it is now: a later change
-			// sends the entry back to review (F8).
-			set, err := loadRunbookSet()
-			if err != nil {
-				return fmt.Errorf("cannot approve while the runbook set does not load: %w", err)
-			}
-			rb, ok := set.Find(e.Runbook)
-			if !ok {
-				return fmt.Errorf("the runbook set has no runbook %q", e.Runbook)
-			}
-			if rb.Disabled {
-				// Its entries are held (design §12.6, G5).
-				return fmt.Errorf("the runbook %q is disabled: enable it before approving its tasks", e.Runbook)
-			}
-			hash = rb.Hash
-		}
-		e, err = s.Decide(args[0], ledger.Decision{Name: "operator", Approved: approve, Reason: flagLedgerReason}, hash)
-		if err != nil {
-			return err
-		}
-		ledgerEvents(e)
-		fmt.Fprintf(cmd.OutOrStdout(), "%s is %s\n", e.ID, e.State)
-		if approve {
-			// Approved for the runbook on disk; the worker runs the set it
-			// loaded, and sends the task back to review if they differ (B4).
-			fmt.Fprintf(cmd.OutOrStdout(), "approved for %s as it is now (version %s); if you changed it since the worker last loaded it, run `nagent worker reload`\n", e.Runbook, runbook.Fingerprint(hash))
-		}
-		fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
-		return nil
+		return ledgerDecide(cmd.OutOrStdout(), args[0], approve, flagLedgerReason)
 	}
 }
 
-func runLedgerCancel(cmd *cobra.Command, args []string) error {
+// ledgerDecide approves or rejects an entry under review: an approval
+// binds to the runbook as it is loaded now (F8), and one for a disabled
+// runbook is refused (G5).
+func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 	s, dir, err := workerLedger()
 	if err != nil {
 		return err
 	}
-	e, err := s.Cancel(args[0])
+	before, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	e := before
+	hash := ""
+	if approve {
+		// The approval is for the runbook as it is now: a later change
+		// sends the entry back to review (F8).
+		set, err := loadRunbookSet()
+		if err != nil {
+			return fmt.Errorf("cannot approve while the runbook set does not load: %w", err)
+		}
+		rb, ok := set.Find(e.Runbook)
+		if !ok {
+			return fmt.Errorf("the runbook set has no runbook %q", e.Runbook)
+		}
+		if rb.Disabled {
+			// Its entries are held (design §12.6, G5).
+			return fmt.Errorf("the runbook %q is disabled: enable it before approving its tasks", e.Runbook)
+		}
+		hash = rb.Hash
+	}
+	e, err = s.Decide(id, ledger.Decision{Name: "operator", Approved: approve, Reason: reason}, hash)
+	if err != nil {
+		return err
+	}
+	ledgerEvents(e)
+	fmt.Fprintf(out, "%s is %s\n", e.ID, e.State)
+	if approve {
+		// Approved for the runbook on disk; the worker runs the set it
+		// loaded, and sends the task back to review if they differ (B4).
+		fmt.Fprintf(out, "approved for %s as it is now (version %s); if you changed it since the worker last loaded it, run `nagent worker reload`\n", e.Runbook, runbook.Fingerprint(hash))
+	}
+	fmt.Fprintln(out, workerController(dir).Notify().String())
+	return nil
+}
+
+func runLedgerCancel(cmd *cobra.Command, args []string) error {
+	return ledgerCancel(cmd.OutOrStdout(), args[0])
+}
+
+func ledgerCancel(out io.Writer, id string) error {
+	s, dir, err := workerLedger()
+	if err != nil {
+		return err
+	}
+	e, err := s.Cancel(id)
 	if err != nil {
 		return err
 	}
 	ledgerEvents(e)
 	if e.State == ledger.Running {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s: the worker stops its run and marks it stopped\n", e.ID)
+		fmt.Fprintf(out, "%s: the worker stops its run and marks it stopped\n", e.ID)
 	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "%s is %s\n", e.ID, e.State)
+		fmt.Fprintf(out, "%s is %s\n", e.ID, e.State)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
+	fmt.Fprintln(out, workerController(dir).Notify().String())
 	return nil
 }
 
 func runLedgerRetry(cmd *cobra.Command, args []string) error {
+	return ledgerRetry(cmd.OutOrStdout(), args[0])
+}
+
+func ledgerRetry(out io.Writer, id string) error {
 	s, dir, err := workerLedger()
 	if err != nil {
 		return err
 	}
-	e, err := s.Retry(args[0])
+	e, err := s.Retry(id)
 	if err != nil {
 		return err
 	}
 	ledgerEvents(e)
-	fmt.Fprintf(cmd.OutOrStdout(), "%s is %s (attempt %d of %d)\n", e.ID, e.State, e.Attempts+1, e.MaxAttempts)
-	fmt.Fprintln(cmd.OutOrStdout(), workerController(dir).Notify().String())
+	fmt.Fprintf(out, "%s is %s (attempt %d of %d)\n", e.ID, e.State, e.Attempts+1, e.MaxAttempts)
+	fmt.Fprintln(out, workerController(dir).Notify().String())
 	return nil
 }

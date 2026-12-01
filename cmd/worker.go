@@ -118,12 +118,14 @@ func runWorkerControl(op string) func(*cobra.Command, []string) error {
 	}
 }
 
-func runWorkerStatus(cmd *cobra.Command, _ []string) error {
+func runWorkerStatus(cmd *cobra.Command, _ []string) error { return workerStatus(cmd.OutOrStdout()) }
+
+// workerStatus is `worker status`, and /worker in the plain REPL.
+func workerStatus(out io.Writer) error {
 	dir, err := workerDir()
 	if err != nil {
 		return err
 	}
-	out := cmd.OutOrStdout()
 	fmt.Fprintln(out, workerController(dir).Status().String())
 	switch set, err := loadRunbookSet(); {
 	case errors.Is(err, errNoRunbooks):
@@ -308,7 +310,7 @@ func workerSink() (*telemetry.Sink, error) {
 			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: 16 << 20, RetainDays: 30}
 		}
 	}
-	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: rootCmd.Version}, session.NewID(), func(string) {})
+	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: appVersion}, session.NewID(), func(string) {})
 	if err != nil {
 		return nil, cfgErr
 	}
