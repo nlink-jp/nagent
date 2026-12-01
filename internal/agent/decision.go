@@ -152,7 +152,7 @@ func (a *Agent) decide(tc llm.ToolCall) Decision {
 	if name, ok := a.writtenName(tc); ok {
 		d.Target = name
 	}
-	ceiling := a.Ceiling()
+	ceiling := a.laneCeiling(tc.Name)
 	if kind, reason := overCeiling(tc.Name, mutating, laneOrDefault(tc), ceiling); kind != ceilingWithin {
 		d.OverCeiling, d.CeilingKind, d.CeilingReason = true, kind, reason
 	}
@@ -331,7 +331,7 @@ func overCeiling(name string, mutating bool, declared, ceiling sandbox.Lane) (ce
 // ceilingPrompt renders the refusal for the operator, from the language
 // catalog rather than the model-facing sentence.
 func (a *Agent) ceilingPrompt(d Decision, tc llm.ToolCall) string {
-	ceiling := a.Ceiling()
+	ceiling := a.laneCeiling(tc.Name)
 	switch d.CeilingKind {
 	case ceilingShell:
 		return fmt.Sprintf(a.msgs.CeilingShellFmt, ceiling, laneOrDefault(tc))

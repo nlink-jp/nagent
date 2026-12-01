@@ -62,6 +62,37 @@ func shellLane(command, access string) llm.ToolCall {
 	return llm.ToolCall{ID: "c", Name: "shell_exec", Args: args}
 }
 
+// A worker's child whose runbook may only run read-only commands holds
+// the shell to the read lane with no ceiling in force, and only the
+// shell (nagent design §12.2, G3).
+func TestShellLaneHoldsOnlyTheShell(t *testing.T) {
+	held := ceilingAgent(t, "off")
+	held.shellCap = shellCapOf(Options{ShellLane: sandbox.LaneRead, ShellLaneSet: true})
+	for _, c := range []struct {
+		call    llm.ToolCall
+		refused bool
+	}{
+		{shellLane("touch x", "write"), true},
+		{shellLane("git config a b", "operator"), true},
+		{shellLane("ls", "read"), false},
+		{shellLane("ls", ""), false},
+		{writeCall("f.txt"), false},
+	} {
+		d := held.decide(c.call)
+		if d.OverCeiling != c.refused {
+			t.Errorf("%s %v: OverCeiling = %v, want %v", c.call.Name, c.call.Args, d.OverCeiling, c.refused)
+		}
+		if c.refused && !strings.Contains(held.ceilingPrompt(d, c.call), "read") {
+			t.Errorf("the refusal does not name the read lane: %q", held.ceilingPrompt(d, c.call))
+		}
+	}
+	// Unset, nothing is held: the zero lane is not a cap.
+	free := ceilingAgent(t, "off")
+	if free.decide(shellLane("touch x", "write")).OverCeiling {
+		t.Error("a session without the hold capped the shell")
+	}
+}
+
 func TestCeilingRefusesWhatNeedsAHigherLane(t *testing.T) {
 	mcp := &tools.Tool{Name: "mcp__srv__patch", Description: "Patch a remote note.", Mutating: true,
 		Parameters: map[string]any{"type": "object"},

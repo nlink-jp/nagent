@@ -117,6 +117,9 @@ type Agent struct {
 	// so raising the ceiling leaves the watcher armed and lifting it
 	// does not disarm what the operator asked for.
 	ceiling sandbox.Ceiling
+	// shellCap is Options.ShellLane (LaneOperator when unset): fixed,
+	// so read without mu.
+	shellCap sandbox.Lane
 	// liftDeclined records that the operator refused to lift the ceiling
 	// this turn; it is reset at the start of each turn.
 	liftDeclined bool
@@ -292,6 +295,13 @@ type Options struct {
 	// Ceiling is the session's starting lane ceiling and watcher
 	// (gem-agent ADR-0080 §1). The zero value is today's behaviour.
 	Ceiling sandbox.Ceiling
+	// ShellLane holds shell_exec to a lane whatever the ceiling: a
+	// worker's child whose runbook may only run read-only commands
+	// (nagent design §12.2, G3). Fixed for the session; the zero value
+	// (LaneRead) is not "no cap", so ShellLaneSet says whether it is in
+	// force.
+	ShellLane    sandbox.Lane
+	ShellLaneSet bool
 	// Model names the model these calls bill against. Record-keeping
 	// only (gem-agent ADR-0057): it goes into the usage records so a transcript
 	// can be priced without joining the header, and into an
@@ -447,6 +457,7 @@ func New(opts Options) *Agent {
 		afterTool:     opts.AfterTool,
 		unattended:    opts.Unattended,
 		ceiling:       opts.Ceiling,
+		shellCap:      shellCapOf(opts),
 		system:        opts.System,
 		maxTurns:      opts.MaxTurns,
 		onToolCall:    opts.OnToolCall,
@@ -809,6 +820,23 @@ func (a *Agent) recordModeChange(setting string, on bool, by string) {
 
 // Ceiling is the highest lane this session may reach.
 func (a *Agent) Ceiling() sandbox.Lane { return a.CeilingState().Lane() }
+
+func shellCapOf(opts Options) sandbox.Lane {
+	if opts.ShellLaneSet {
+		return opts.ShellLane
+	}
+	return sandbox.LaneOperator
+}
+
+// laneCeiling is the ceiling a call is held to: the session's, and for
+// the shell the lower of it and the fixed shell cap.
+func (a *Agent) laneCeiling(name string) sandbox.Lane {
+	c := a.Ceiling()
+	if name == tools.ShellExecName && a.shellCap < c {
+		c = a.shellCap
+	}
+	return c
+}
 
 // AutoCompact reports whether automatic compaction is on.
 func (a *Agent) AutoCompact() bool {
