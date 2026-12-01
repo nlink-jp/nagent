@@ -250,8 +250,40 @@ func (c *checker) bad(format string, a ...any) {
 	c.problems = append(c.problems, fmt.Sprintf(format, a...))
 }
 
-// Load reads and checks the runbook set in dir.
+// Load reads and checks the runbook set in dir. It holds the set's lock
+// shared while it reads, so it never reads half of a change a writer is
+// making to several files (design §12.6, G6). A set no writer has
+// written yet has no lock file, and is read without one.
 func Load(dir string, env Env) (*Set, error) {
+	if real, err := sandbox.CanonicalDir(expandHome(dir, env.Home)); err == nil {
+		if f, err := os.OpenFile(filepath.Join(real, LockFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0); err == nil {
+			defer func() { _ = f.Close() }()
+			if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH); err == nil {
+				defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
+			}
+		}
+	}
+	return load(dir, env, Overlay{})
+}
+
+// Overlay is a change the set is loaded with, as if it were on disk
+// (design §12.6): runbooks written or added (name → bytes), removed (name
+// → nil), and set.toml replaced.
+type Overlay struct {
+	Runbooks map[string][]byte
+	SetTOML  []byte
+}
+
+// LoadWith checks the set in dir as it would be after the change ov: the
+// whole-set checks — feeds named across runbooks, the set's place —
+// apply as they are. A directory that does not exist yet is an empty
+// set. It takes no lock: a writer holds the set's lock exclusively while
+// it calls this.
+func LoadWith(dir string, env Env, ov Overlay) (*Set, error) {
+	return load(dir, env, ov)
+}
+
+func load(dir string, env Env, ov Overlay) (*Set, error) {
 	if env.UID == 0 {
 		env.UID = os.Getuid()
 	}
@@ -263,34 +295,45 @@ func Load(dir string, env Env) (*Set, error) {
 		env.RefuseRoot = func(p string, write bool) (string, error) { return sandbox.RefuseRoot(p, write, ctx) }
 	}
 	c := &checker{env: env}
+	dir = expandHome(dir, env.Home)
 	// The kernel's name for it, not the typed one: the containment
 	// checks below compare strings, and the default volume folds case
 	// (the same reason RefuseRoot judges on CanonicalDir).
-	real, err := sandbox.CanonicalDir(expandHome(dir, env.Home))
+	real, err := sandbox.CanonicalDir(dir)
+	exists := err == nil
 	if err != nil {
-		return nil, &Invalid{Dir: dir, Problems: []string{fmt.Sprintf("cannot open the directory: %v", err)}}
+		// A set the first save creates: judged where it will be.
+		parent, perr := sandbox.CanonicalDir(filepath.Dir(dir))
+		if !errors.Is(err, os.ErrNotExist) || perr != nil || ov.SetTOML == nil {
+			return nil, &Invalid{Dir: dir, Problems: []string{fmt.Sprintf("cannot open the directory: %v", err)}}
+		}
+		real = filepath.Join(parent, filepath.Base(dir))
 	}
 	set := &Set{Dir: real}
-	if !c.ownedDir(real) {
+	if exists && !c.ownedDir(real) {
 		return nil, &Invalid{Dir: real, Problems: c.problems}
 	}
 	c.sharedRoot(real)
-	d, err := os.Open(real)
-	if err != nil {
-		return nil, &Invalid{Dir: real, Problems: []string{err.Error()}}
+	var entries []os.DirEntry
+	if exists {
+		d, err := os.Open(real)
+		if err != nil {
+			return nil, &Invalid{Dir: real, Problems: []string{err.Error()}}
+		}
+		var more bool
+		entries, more, err = bounded.ReadDir(d, maxDirEntries)
+		_ = d.Close()
+		if err != nil {
+			return nil, &Invalid{Dir: real, Problems: []string{err.Error()}}
+		}
+		if more {
+			c.bad("the directory has more than %d entries", maxDirEntries)
+		}
 	}
-	entries, more, err := bounded.ReadDir(d, maxDirEntries)
-	_ = d.Close()
-	if err != nil {
-		return nil, &Invalid{Dir: real, Problems: []string{err.Error()}}
-	}
-	if more {
-		c.bad("the directory has more than %d entries", maxDirEntries)
-	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	onDisk := map[string]bool{}
 	var names []string
 	var setRaw []byte
-	haveSet := false
+	haveSet := ov.SetTOML != nil
 	for _, e := range entries {
 		n := e.Name()
 		switch {
@@ -300,13 +343,27 @@ func Load(dir string, env Env) (*Set, error) {
 		case n == SetFile:
 			haveSet = true
 		case strings.HasSuffix(n, ".md") && !e.IsDir():
-			names = append(names, n)
+			if _, over := ov.Runbooks[strings.TrimSuffix(n, ".md")]; !over {
+				names = append(names, n)
+			}
+			onDisk[n] = true
 		default:
 			set.Skipped++
 		}
 	}
+	for name, raw := range ov.Runbooks {
+		if raw != nil {
+			names = append(names, name+".md")
+		}
+	}
+	sort.Strings(names)
 	if !haveSet {
 		c.bad("%s is missing: the daily budget is required", SetFile)
+	} else if ov.SetTOML != nil {
+		if raw, ok := c.checkBytes(SetFile, ov.SetTOML, MaxSetBytes); ok {
+			c.setDecl(raw, &set.Decl)
+			setRaw = raw
+		}
 	} else if raw, ok := c.readFile(filepath.Join(real, SetFile), MaxSetBytes); ok {
 		c.setDecl(raw, &set.Decl)
 		setRaw = raw
@@ -316,7 +373,14 @@ func Load(dir string, env Env) (*Set, error) {
 		names = names[:MaxRunbooks]
 	}
 	for _, n := range names {
-		rb, ok := c.runbook(real, n)
+		raw, over := ov.Runbooks[strings.TrimSuffix(n, ".md")]
+		var rb Runbook
+		var ok bool
+		if over {
+			rb, ok = c.runbookBytes(real, n, raw)
+		} else {
+			rb, ok = c.runbook(real, n)
+		}
 		if ok {
 			set.Runbooks = append(set.Runbooks, rb)
 		}
@@ -446,16 +510,56 @@ func SplitHead(raw []byte) (head, body string, err error) {
 }
 
 func (c *checker) runbook(dir, file string) (Runbook, bool) {
-	name := strings.TrimSuffix(file, ".md")
-	before := len(c.problems)
-	if len(name) > maxNameLen || !nameRE.MatchString(name) {
-		c.bad("%s: a runbook's name may hold only lowercase letters, digits and '-' (at most %d)", file, maxNameLen)
+	if !c.name(file) {
 		return Runbook{}, false
 	}
 	raw, ok := c.readFile(filepath.Join(dir, file), MaxRunbookBytes)
 	if !ok {
 		return Runbook{}, false
 	}
+	return c.parse(dir, file, raw)
+}
+
+// runbookBytes checks a runbook given as bytes (an overlay's), with the
+// bounds a file is read with.
+func (c *checker) runbookBytes(dir, file string, raw []byte) (Runbook, bool) {
+	if !c.name(file) {
+		return Runbook{}, false
+	}
+	raw, ok := c.checkBytes(strings.TrimSuffix(file, ".md"), raw, MaxRunbookBytes)
+	if !ok {
+		return Runbook{}, false
+	}
+	return c.parse(dir, file, raw)
+}
+
+func (c *checker) name(file string) bool {
+	name := strings.TrimSuffix(file, ".md")
+	if len(name) > maxNameLen || !nameRE.MatchString(name) {
+		c.bad("%s: a runbook's name may hold only lowercase letters, digits and '-' (at most %d)", file, maxNameLen)
+		return false
+	}
+	return true
+}
+
+// ValidName reports whether name may name a runbook.
+func ValidName(name string) bool { return len(name) <= maxNameLen && nameRE.MatchString(name) }
+
+func (c *checker) checkBytes(name string, raw []byte, limit int) ([]byte, bool) {
+	if len(raw) > limit {
+		c.bad("%s is larger than %d bytes", name, limit)
+		return nil, false
+	}
+	if !utf8.Valid(raw) {
+		c.bad("%s is not UTF-8", name)
+		return nil, false
+	}
+	return raw, true
+}
+
+func (c *checker) parse(dir, file string, raw []byte) (Runbook, bool) {
+	name := strings.TrimSuffix(file, ".md")
+	before := len(c.problems)
 	headText, body, err := SplitHead(raw)
 	if err != nil {
 		c.bad("%s: %v", name, err)
