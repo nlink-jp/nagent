@@ -905,8 +905,8 @@ func runDirectShell(ctx context.Context, registry *tools.Registry, ag *agent.Age
 func slashCompletions(getSkills func() []skills.Skill) func(string) []string {
 	commands := []string{
 		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/forget", "/help", "/mcp", "/memory",
-		"/quit", "/read-dir", "/readonly", "/remember", "/riskbook", "/settings", "/show", "/skill", "/skills",
-		"/thinking", "/tools", "/usage", "/version",
+		"/ledger", "/quit", "/read-dir", "/readonly", "/remember", "/riskbook", "/runbook", "/settings", "/show",
+		"/skill", "/skills", "/thinking", "/tools", "/usage", "/version", "/worker",
 	}
 	return func(prefix string) []string {
 		if rest, ok := strings.CutPrefix(prefix, "/skill "); ok {

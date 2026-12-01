@@ -151,6 +151,15 @@ type CompactStarter func(ctx context.Context)
 // would deadlock on the first question. Completion arrives as TurnDone.
 type RiskbookLearn func(ctx context.Context)
 
+// SlashTurn is a family of slash commands that run like a turn: they
+// may ask the operator, write, or load what waits on the system (design
+// §12.4, G7). Match picks them by prefix — they take arguments — and
+// Run launches one in a goroutine; completion arrives as TurnDone.
+type SlashTurn struct {
+	Match func(input string) bool
+	Run   func(ctx context.Context, input string)
+}
+
 // SlashHandler executes a /command and returns its output, whether the
 // output is an error (rendered so it stands out — an unknown command
 // must never look like dim meta text), and whether the program should
@@ -163,6 +172,7 @@ type Options struct {
 	Shell     ShellStarter
 	Compact   CompactStarter
 	Riskbook  RiskbookLearn
+	SlashTurn SlashTurn
 	Slash     SlashHandler
 	BaseCtx   context.Context
 	// Msgs is the resolved language catalog (gem-agent ADR-0029); nil means
@@ -334,6 +344,7 @@ type Model struct {
 	shell           ShellStarter
 	compact         CompactStarter
 	riskbook        RiskbookLearn
+	slashTurn       SlashTurn
 	slash           SlashHandler
 	toggleAuto      func() bool
 	autoMode        bool
@@ -449,6 +460,7 @@ func New(opts Options) Model {
 		shell:           opts.Shell,
 		compact:         opts.Compact,
 		riskbook:        opts.Riskbook,
+		slashTurn:       opts.SlashTurn,
 		slash:           inertSlash(opts.Slash),
 		toggleAuto:      opts.ToggleAuto,
 		autoMode:        opts.AutoMode,
@@ -1977,6 +1989,19 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 		ctx, cancel := context.WithCancel(m.baseCtx)
 		m.cancelTurn = cancel
 		m.riskbook(ctx)
+		return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
+	}
+
+	// The /runbook family asks and loads off the event loop: run inline,
+	// its first question would wait on the loop it blocks (G7).
+	if m.slashTurn.Match != nil && m.slashTurn.Run != nil && m.slashTurn.Match(input) {
+		m.phase = phaseRunning
+		m.status = m.msgs.StatusSlashWorking
+		m.beginTurnStats()
+		m.toolRunning = true
+		ctx, cancel := context.WithCancel(m.baseCtx)
+		m.cancelTurn = cancel
+		m.slashTurn.Run(ctx, input)
 		return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
 	}
 

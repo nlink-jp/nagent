@@ -233,6 +233,15 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 				prog.Send(tui.TurnDone{})
 			}()
 		},
+		SlashTurn: tui.SlashTurn{
+			Match: runbookSlashTurnTUI,
+			Run: func(slashCtx context.Context, input string) {
+				go func() {
+					sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
+					prog.Send(tui.TurnDone{})
+				}()
+			},
+		},
 		Slash: func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
 	})
 	prog = tea.NewProgram(model, tea.WithOutput(sweep))
@@ -328,6 +337,15 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 		// reaches it through the shared context.
 		if input == "/riskbook learn" {
 			as.rbRunner.Learn(sess.ctx)
+			continue
+		}
+		// The /runbook family: inline, as /riskbook learn — its questions
+		// read the same stdin (design §12.8).
+		if runbookSlashTurn(input) || strings.TrimSpace(input) == "/worker" {
+			_ = runTurnWith(sess.ctx, rs.ladder, func(slashCtx context.Context) error {
+				sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
+				return nil
+			})
 			continue
 		}
 		if input == "/compact" {

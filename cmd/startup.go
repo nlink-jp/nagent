@@ -922,7 +922,8 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 
 	// --- the runbook drafting tools (design §12.3, G8): only a session
 	// interactive at a terminal on both ends ---
-	if runbookToolsAllowed(rs.oneShot, term.IsTerminal(int(os.Stdin.Fd())), term.IsTerminal(int(os.Stdout.Fd())), sess.workerChild) {
+	sess.atTerminal = term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+	if runbookToolsAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {
 		sess.runbooks = wireRunbookDesk(sess, rs.cfgPath, askOperator)
 		if err := registerRunbookTools(sess.registry, sess.runbooks); err != nil {
 			return toolsRegistered{}, err

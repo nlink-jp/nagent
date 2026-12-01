@@ -64,7 +64,7 @@ func TestSlashSurfacesAgree(t *testing.T) {
 	handled := slashOutputCases(t)
 	for _, c := range comps {
 		switch c {
-		case "/settings", "/compact", "/skill":
+		case "/settings", "/compact", "/skill", "/runbook", "/ledger", "/worker":
 			continue // intercepted upstream of slashOutput in both UIs
 		case "/show":
 			continue // handled in slashOutput by an if ahead of its switch

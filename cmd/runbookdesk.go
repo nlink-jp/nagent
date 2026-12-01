@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/config"
-	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/pathid"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -173,6 +172,11 @@ func (d *runbookDesk) save(ctx context.Context, n int, byModel bool) string {
 		return "the operator did not save"
 	}
 	return "saved (" + runbook.Fingerprint(p.NewFingerprint()) + ")"
+}
+
+// change is one of the operator's other changes, through the same path.
+func (d *runbookDesk) change(ctx context.Context, p *runbookPlan) (bool, error) {
+	return d.decide(ctx, p, d.msgs.RbAskChange, d.msgs.RbDontChange, d.msgs.RbChangeIt)
 }
 
 // decide renders the plan into the screen's flow, asks with "no" first
@@ -485,29 +489,29 @@ func intArg(m map[string]any, k string) (int64, error) {
 }
 
 // defaultRunbookTarget is the worker's set (design §12.7, G12): the
-// default configuration's [worker].runbooks, or the default place. A
-// session that read another configuration is told when that one names
-// another set.
-func defaultRunbookTarget(sessionCfgPath string) (runbookTarget, string, error) {
+// default configuration's [worker].runbooks, or the default place. When
+// the session read another configuration that names another set, that
+// configuration and its set are returned too, for the operator to be
+// told.
+func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, otherDir string, err error) {
 	def, err := config.DefaultPath()
 	if err != nil {
-		return runbookTarget{}, "", err
+		return runbookTarget{}, "", "", err
 	}
 	dir, err := config.WorkerRunbooks(def)
 	if err != nil {
-		return runbookTarget{}, "", err
+		return runbookTarget{}, "", "", err
 	}
 	var cfg *config.Config
 	if c, err := config.Load(def); err == nil {
 		cfg = c
 	}
-	note := ""
 	if sessionCfgPath != "" && !pathid.Same(filepath.Clean(sessionCfgPath), filepath.Clean(def)) {
 		if other, err := config.WorkerRunbooks(sessionCfgPath); err == nil && other != dir {
-			note = fmt.Sprintf("this session read %s, whose runbook set is %s; the worker's set, which is changed here, is %s (from %s)", sessionCfgPath, other, dir, def)
+			otherCfg, otherDir = sessionCfgPath, other
 		}
 	}
-	return runbookTarget{Dir: dir, Env: runbookEnv(cfg, def)}, note, nil
+	return runbookTarget{Dir: dir, Env: runbookEnv(cfg, def)}, otherCfg, otherDir, nil
 }
 
 // wireRunbookDesk builds the session's desk (design §12.3, §12.4).
@@ -515,12 +519,10 @@ func wireRunbookDesk(sess *liveSession, cfgPath string, ask askFunc) *runbookDes
 	d := newRunbookDesk()
 	d.msgs = sess.msgs
 	d.target = func() (runbookTarget, error) {
-		t, _, err := defaultRunbookTarget(cfgPath)
+		t, _, _, err := defaultRunbookTarget(cfgPath)
 		return t, err
 	}
-	d.render = runbookRenderer{msgs: sess.msgs, mcp: sessionMCPView{
-		globalPath: mcp.GlobalConfigPath(), sessionProject: sess.projectDir,
-		sessionReadsProject: sess.grant.mcp(), registry: sess.registry}}
+	d.render = sess.runbookCommands(cfgPath).render
 	d.ask = ask
 	d.emit = sess.surf.output
 	d.message = sess.operatorMessages.Load

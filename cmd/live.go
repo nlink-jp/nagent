@@ -117,6 +117,8 @@ type liveSession struct {
 	// runbooks is the runbook desk (design §12.3); nil where the drafting
 	// tools are not registered.
 	runbooks *runbookDesk
+	// atTerminal: standard input and output are both a terminal (G8).
+	atTerminal bool
 	*transcript
 	*workArea
 	*grantHolder

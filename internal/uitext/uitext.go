@@ -181,6 +181,8 @@ type Messages struct {
 	// RiskbookStatusLearning is the running-status line while the
 	// summary model drafts.
 	RiskbookStatusLearning string
+	// running-status line while a /runbook, /ledger or /worker command runs
+	StatusSlashWorking string
 	// RiskbookNoDataFmt: %d sessions scanned, no gate decisions found.
 	// Saying how much was read distinguishes "nothing yet" from
 	// "nothing looked at".
@@ -541,6 +543,23 @@ type Messages struct {
 	RbInEffect           string
 	RbNotInEffectFmt     string // %s reason
 	RbSetName            string
+	RbAsItIs             string
+	RbNotAtTerminal      string
+	RbUsage              string
+	LedgerUsage          string
+	WorkerUsage          string
+	RbOtherConfigFmt     string // %s config, %s its set, %s the worker's set
+	RbNoSetFmt           string // %s dir
+	RbSetInvalidFmt      string // %s dir
+	RbSetFmt             string // %s dir, %d runbooks, %d tokens, %d runs
+	RbListLineFmt        string // %s name, %s kind, %s when, %s fingerprint, %s state
+	RbNoDraftFmt         string // %d number
+	RbNoRunbookFmt       string // %s name
+	RbNoDrafts           string
+	RbDraftLineFmt       string // %d number, %s name, %d bytes
+	RbNoHistoryFmt       string // %s name
+	RbHistoryLineFmt     string // %d number, %s time
+	RbRestoreHintFmt     string // %s name
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -627,6 +646,7 @@ var en = Messages{
 	RoundStop:               "stop here",
 
 	RiskbookStatusLearning: "drafting project risk rules from your decision record…",
+	StatusSlashWorking:     "working on the runbook set…",
 	RiskbookNoDataFmt:      "read %d sessions — no gate decisions recorded yet. The rulebook learns from your own answers at the approval gate; you can also write ~/.config/nagent/risk-rules.md by hand.",
 	RiskbookScannedFmt:     "read %d sessions / %d gate decisions — drafting…",
 	RiskbookUnreadableFmt:  "%d sessions could not be read and were skipped",
@@ -664,6 +684,9 @@ var en = Messages{
   /compact   summarise the older part of the conversation
   /settings  view and edit settings, with provenance
   /riskbook  view the risk rules; /riskbook learn drafts them from your answers
+  /runbook   the worker's runbooks: list, show, save a draft, disable, enable, remove, history, restore, budget
+  /ledger    the worker's ledger: list, show, approve, reject, cancel, retry
+  /worker    the worker's state (in the TUI, its screen); /worker pause|resume|reload
   /show <path>   draw an image in this terminal (the model uses show_image for the same thing)
   /usage     token statement for this session
   /memory    list persisted memories
@@ -876,6 +899,23 @@ keys:
 	RbInEffect:                  "The worker runs the new set.",
 	RbNotInEffectFmt:            "The change is not in effect yet: %s",
 	RbSetName:                   "the runbook set",
+	RbAsItIs:                    "as it is on disk",
+	RbNotAtTerminal:             "This works only in a session at a terminal (standard input and output both a terminal): piped text could type the command and the answer to its question.",
+	RbUsage:                     "usage: /runbook [list] | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | budget <tokens> <runs>",
+	LedgerUsage:                 "usage: /ledger | show <id> | approve <id> | reject <id> [reason] | cancel <id> | retry <id>",
+	WorkerUsage:                 "usage: /worker | pause | resume | reload",
+	RbOtherConfigFmt:            "This session read %s, whose runbook set is %s; the worker's set, the one changed here, is %s.",
+	RbNoSetFmt:                  "No runbook set yet (%s). Ask for a runbook in the conversation, or write one there by hand.",
+	RbSetInvalidFmt:             "The runbook set %s does not load; the worker keeps the set it has:",
+	RbSetFmt:                    "runbook set %s: %d runbooks; a day, %d tokens and %d runs",
+	RbListLineFmt:               "  %s — %s — %s — %s%s",
+	RbNoDraftFmt:                "There is no draft #%d in this session (/runbook drafts lists them).",
+	RbNoRunbookFmt:              "The set has no runbook %s.",
+	RbNoDrafts:                  "This session has no drafts.",
+	RbDraftLineFmt:              "  #%d  %s  (%d bytes)",
+	RbNoHistoryFmt:              "No earlier versions of %s are kept.",
+	RbHistoryLineFmt:            "  %d  replaced %s",
+	RbRestoreHintFmt:            "Restore one with /runbook restore %s <number>.",
 }
 
 var ja = Messages{
@@ -948,6 +988,7 @@ var ja = Messages{
 	RoundStop:               "ここで停止",
 
 	RiskbookStatusLearning: "判断記録からプロジェクトのリスクルールを起草しています…",
+	StatusSlashWorking:     "手順書のセットを扱っています…",
 	RiskbookNoDataFmt:      "%d セッションを読みました — 記録されたゲート判断はまだありません。ルールブックは承認ゲートでのあなた自身の回答から学びます。~/.config/nagent/risk-rules.md を手で書くこともできます。",
 	RiskbookScannedFmt:     "%d セッション / %d 件のゲート判断を読みました — 起草中…",
 	RiskbookUnreadableFmt:  "%d 件のセッションは読めなかったため飛ばしました",
@@ -985,6 +1026,9 @@ var ja = Messages{
   /compact   会話の古い部分を要約
   /settings  設定の表示と編集（出所つき）
   /riskbook  リスクルールの表示。/riskbook learn は回答記録から起草
+  /runbook   worker の手順書：一覧・表示・下書きの保存・使わない・使う・削除・以前の版・戻す・日々の上限
+  /ledger    worker の台帳：一覧・表示・承認・却下・取り消し・やり直し
+  /worker    worker の状態（TUI では専用の画面）。/worker pause|resume|reload
   /show <path>   画像をこの端末に描く（モデルは同じことを show_image で行う）
   /usage     このセッションのトークン明細
   /memory    永続メモリの一覧
@@ -1197,4 +1241,21 @@ var ja = Messages{
 	RbInEffect:                  "worker は新しいセットで動いています。",
 	RbNotInEffectFmt:            "変更はまだ効いていません：%s",
 	RbSetName:                   "手順書のセット",
+	RbAsItIs:                    "いまディスクにある版",
+	RbNotAtTerminal:             "端末で動くセッション（標準入力と標準出力がどちらも端末）でだけ使えます：パイプで渡した文字が、コマンドとその問いへの答えの両方を打ててしまうためです。",
+	RbUsage:                     "使い方：/runbook [list] | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | budget <トークン> <回数>",
+	LedgerUsage:                 "使い方：/ledger | show <id> | approve <id> | reject <id> [理由] | cancel <id> | retry <id>",
+	WorkerUsage:                 "使い方：/worker | pause | resume | reload",
+	RbOtherConfigFmt:            "このセッションは %s を読んでおり、その手順書のセットは %s です。ここで変えるのは worker のセット %s です。",
+	RbNoSetFmt:                  "手順書のセットはまだありません（%s）。会話で手順書を頼むか、そこに手で書いてください。",
+	RbSetInvalidFmt:             "手順書のセット %s は読み込めません。worker はいまのセットのまま動きます：",
+	RbSetFmt:                    "手順書のセット %s：%d 件、1 日に %d トークン・%d 回",
+	RbListLineFmt:               "  %s — %s — %s — %s%s",
+	RbNoDraftFmt:                "このセッションに下書き #%d はありません（/runbook drafts で一覧できます）。",
+	RbNoRunbookFmt:              "セットに手順書 %s はありません。",
+	RbNoDrafts:                  "このセッションに下書きはありません。",
+	RbDraftLineFmt:              "  #%d  %s（%d バイト）",
+	RbNoHistoryFmt:              "%s の以前の版は残っていません。",
+	RbHistoryLineFmt:            "  %d  %s に置き換えた版",
+	RbRestoreHintFmt:            "戻すには /runbook restore %s <番号>。",
 }

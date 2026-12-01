@@ -177,3 +177,33 @@ func TestAskZeroOptionsNoPanic(t *testing.T) {
 		t.Error("zero-option ask not declined")
 	}
 }
+
+// A /runbook command runs like a turn, off the event loop, matched by
+// prefix: the slash handler is not called, and its questions are
+// answered on this loop while it runs (design §12.4, G7).
+func TestSlashTurnRunsLikeATurn(t *testing.T) {
+	c := &capture{}
+	m := newTestModel(c)
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m = next.(Model)
+	var ran []string
+	m.slashTurn = SlashTurn{
+		Match: func(in string) bool { return strings.HasPrefix(in, "/runbook") },
+		Run:   func(_ context.Context, in string) { ran = append(ran, in) },
+	}
+	slashCalled := false
+	m.slash = func(string) (string, bool, bool) { slashCalled = true; return "", false, false }
+	m.ta.SetValue("/runbook save #2")
+	m = press(m, enter())
+	if len(ran) != 1 || ran[0] != "/runbook save #2" || slashCalled || m.phase != phaseRunning || !m.toolRunning || m.cancelTurn == nil {
+		t.Fatalf("ran %q, slash %v, phase %v", ran, slashCalled, m.phase)
+	}
+	// Another slash command still goes to the handler.
+	next, _ = m.Update(TurnDone{})
+	m = next.(Model)
+	m.ta.SetValue("/help")
+	m = press(m, enter())
+	if !slashCalled || len(ran) != 1 {
+		t.Fatalf("ran %q, slash %v", ran, slashCalled)
+	}
+}

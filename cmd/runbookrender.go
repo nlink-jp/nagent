@@ -84,6 +84,8 @@ func (r runbookRenderer) render(p *runbookPlan) string {
 	}
 	kind := m.RbNew
 	switch {
+	case p.Op == opShow:
+		kind = m.RbAsItIs
 	case p.Op == opEnable:
 		kind = m.RbEnabling
 	case p.Op == opRestore:
