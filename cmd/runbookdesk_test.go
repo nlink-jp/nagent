@@ -292,3 +292,34 @@ func TestSaveRunbookIsNotTheGatesCall(t *testing.T) {
 		t.Fatal("written")
 	}
 }
+
+// The wiring the pure checks rely on (pre-release pass 1, #10): the
+// drafting tools are registered on both ends being a terminal, and the
+// "once per operator message" count moves only on an operator's turn.
+// G3's "cannot reach the network" is the read lane's, held by
+// internal/sandbox's profile and real-kernel tests.
+func TestRunbookToolsWiring(t *testing.T) {
+	_, src := cmdSources(t)
+	for file, want := range map[string][]string{
+		"startup.go": {
+			"sess.atTerminal = term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))",
+			"if runbookToolsAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {",
+		},
+		"live.go":        {"func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {\n\tsess.operatorMessages.Add(1)"},
+		"runbookdesk.go": {"d.message = sess.operatorMessages.Load"},
+	} {
+		for _, w := range want {
+			if !strings.Contains(src[file], w) {
+				t.Errorf("%s no longer has %q", file, w)
+			}
+		}
+	}
+	// Only sess.turn counts: nothing else adds to the count.
+	n := 0
+	for _, s := range src {
+		n += strings.Count(s, "operatorMessages.Add(")
+	}
+	if n != 1 {
+		t.Errorf("operatorMessages is added to in %d places", n)
+	}
+}
