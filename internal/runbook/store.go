@@ -177,10 +177,21 @@ var LockWait = 5 * time.Second
 // ErrLocked is the set's lock held past LockWait.
 var ErrLocked = errors.New("the runbook set is locked by another process; try again, and if it stays locked, find what holds .lock in the set's directory")
 
+// flock is syscall.Flock; a test stands in a file system without locks.
+var flock = syscall.Flock
+
+// lockUnsupported reports a file system that has no flock (a network
+// volume mounted without locks): a reader reads such a set unlocked, as
+// it did before the wait was bounded (pre-release pass 2, #5); a writer
+// still refuses to write without the lock.
+func lockUnsupported(err error) bool {
+	return errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP)
+}
+
 func lockWithin(f *os.File, how int) error {
 	deadline := time.Now().Add(LockWait)
 	for {
-		err := syscall.Flock(int(f.Fd()), how|syscall.LOCK_NB)
+		err := flock(int(f.Fd()), how|syscall.LOCK_NB)
 		if err == nil {
 			return nil
 		}

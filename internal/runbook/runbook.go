@@ -258,10 +258,12 @@ func Load(dir string, env Env) (*Set, error) {
 	if real, err := sandbox.CanonicalDir(expandHome(dir, env.Home)); err == nil {
 		if f, err := os.OpenFile(filepath.Join(real, LockFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0); err == nil {
 			defer func() { _ = f.Close() }()
-			if err := lockWithin(f, syscall.LOCK_SH); err != nil {
+			switch err := lockWithin(f, syscall.LOCK_SH); {
+			case err == nil:
+				defer func() { _ = flock(int(f.Fd()), syscall.LOCK_UN) }()
+			case !lockUnsupported(err):
 				return nil, err
 			}
-			defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
 		}
 	}
 	return load(dir, env, Overlay{})

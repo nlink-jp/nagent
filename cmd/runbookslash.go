@@ -155,8 +155,13 @@ func (r runbookSlash) runbook(ctx context.Context, args []string) {
 				r.say("%s", m.RbUsage)
 				return
 			}
-			r.say(m.RbRestoringFmt, n, r.versionMark(t, args[1], n), args[1])
+			// The mark is made from the bytes the plan read, not read again:
+			// a save between two reads would name another version
+			// (pre-release pass 2, #6).
 			p, err := t.planRestore(args[1], n)
+			if err == nil {
+				r.say(m.RbRestoringFmt, n, runbook.Fingerprint(runbook.RawHash(p.New)), args[1])
+			}
 			r.change(ctx, p, err)
 		}
 	case "budget":

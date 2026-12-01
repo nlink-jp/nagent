@@ -472,3 +472,21 @@ func TestTheSetsLockIsWaitedOnForABoundedTime(t *testing.T) {
 		t.Fatal("written under another's lock")
 	}
 }
+
+// A file system without flock: the set is still read, unlocked, as
+// before the wait was bounded; it is not written (pre-release pass 2, #5).
+func TestASetWithoutLocks(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	f.write(LockFile, "")
+	saved := flock
+	flock = func(int, int) error { return syscall.ENOTSUP }
+	t.Cleanup(func() { flock = saved })
+	if _, err := f.loadCan(); err != nil {
+		t.Fatalf("a set on a volume without locks did not load: %v", err)
+	}
+	old := f.raw("label.md")
+	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": nil}}, Prev: map[string]string{"label": RawHash(old)}}); err == nil {
+		t.Fatal("written without the lock")
+	}
+}
