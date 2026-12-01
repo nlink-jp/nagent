@@ -204,3 +204,47 @@ func TestChanges(t *testing.T) {
 		t.Fatalf("%+v", ch)
 	}
 }
+
+// Only runbook.Apply writes .confirmed: no other code of the tree names
+// the file (design §14.13.4, V12). The worker and its children read the
+// set through Load and never reach Apply.
+func TestOnlyApplyWritesConfirmed(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowed := map[string]bool{"internal/runbook/confirm.go": true, "internal/runbook/store.go": true}
+	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "dist" || d.Name() == "docs") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if (strings.Contains(string(b), "ConfirmedFile") || strings.Contains(string(b), `".confirmed"`)) && !allowed[rel] {
+			t.Errorf("%s names .confirmed", rel)
+		}
+		// Apply is reached only through the operator's plans (the TUI's
+		// and the confirm command's), never from the worker or a child.
+		if strings.Contains(string(b), "runbook.Apply(") && rel != "cmd/runbookops.go" {
+			t.Errorf("%s calls runbook.Apply", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// And within the runbook package, only Apply writes it.
+	b, _ := os.ReadFile("store.go")
+	if n := strings.Count(string(b), "replace(root, ConfirmedFile"); n != 1 {
+		t.Fatalf("%d writes of .confirmed in store.go", n)
+	}
+}
