@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -105,5 +107,50 @@ func TestWorkerChildStopsOnAChangedSet(t *testing.T) {
 		if !strings.Contains(r.stderr, tc.words) {
 			t.Fatalf("%s: %s", tc.reason, r.stderr)
 		}
+	}
+}
+
+// A named MCP server redefined after the worker loaded the runbook stops
+// the child before any backend or server is called; an unchanged one
+// runs (design §14.13.3, V1).
+func TestWorkerChildStopsOnAChangedMCPServer(t *testing.T) {
+	e := newCharEnvWith(t, "")
+	log := withFakeMCP(t, e)
+	spec := asTheWorkerWrites(t, e, worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Look.", Criteria: "looked",
+		Tools: []string{"read_file", "mcp__alpha__read_x"}, MaxTurns: 5, RunID: "20261130T100000Z-0000dd01"})
+	// The global list changes after the worker loaded the set.
+	path := filepath.Join(filepath.Dir(e.config), "mcp.json")
+	b, _ := os.ReadFile(path)
+	moved := strings.Replace(string(b), `"-test.run=^$"`, `"-test.run=^$","-test.v=false"`, 1)
+	if moved == string(b) {
+		t.Fatal("the fixture did not change")
+	}
+	if err := os.WriteFile(path, []byte(moved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, runDir := runWorkerChildProc(t, e, reportTurns, spec, "")
+	if r.status == 0 || strings.TrimSpace(r.calls) != "" || !strings.Contains(r.stderr, "alpha") {
+		t.Fatalf("status %d, calls %q\n%s", r.status, r.calls, r.stderr)
+	}
+	if info, _ := worker.ReadChildInfo(runDir); info.Stopped != worker.ReasonMCPChanged {
+		t.Fatalf("%+v", info)
+	}
+	if started, _ := os.ReadFile(log); strings.TrimSpace(string(started)) != "" {
+		t.Fatalf("a server started: %q", started)
+	}
+	// A spec without the server's hash (an older worker's) is not trusted.
+	old := spec
+	old.MCPDefs, old.RunID = map[string]string{}, "20261130T100000Z-0000dd03"
+	if r, runDir := runWorkerChildProc(t, e, reportTurns, old, ""); r.status == 0 {
+		t.Fatal("a spec without the server's hash ran")
+	} else if info, _ := worker.ReadChildInfo(runDir); info.Stopped != worker.ReasonMCPChanged {
+		t.Fatalf("%+v", info)
+	}
+	// As loaded now, it runs.
+	spec2 := spec
+	spec2.MCPDefs, spec2.RunID = nil, "20261130T100000Z-0000dd02"
+	spec2 = asTheWorkerWrites(t, e, spec2)
+	if r, _ := runWorkerChildProc(t, e, reportTurns, spec2, ""); r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
 	}
 }

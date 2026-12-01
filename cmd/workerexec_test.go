@@ -77,7 +77,8 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 
 // asTheWorkerWrites fills a spec's project, configuration and, when it
 // names no model set, [model.*]'s destinations as the worker loaded them
-// (design §14.6).
+// (design §14.6), and the named MCP servers' definition hashes
+// (§14.13.3). Call it after the configuration and .mcp.json are written.
 func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {
 	t.Helper()
 	spec.Project, spec.Config = e.project, e.config
@@ -87,6 +88,13 @@ func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {
 			t.Fatal(err)
 		}
 		spec.ModelSet, spec.Dests = config.DefaultModelSet, useDests(cfg.Uses)
+	}
+	if spec.MCPDefs == nil {
+		// The child's home is e.home: its global list is there.
+		spec.MCPDefs = map[string]string{}
+		for _, srv := range runbook.MCPServers(spec.Tools) {
+			spec.MCPDefs[srv] = runbook.DefHash(mcpDefinitions(filepath.Join(e.home, ".config", "nagent", "mcp.json"), filepath.Join(e.project, ".mcp.json"), srv))
+		}
 	}
 	return spec
 }

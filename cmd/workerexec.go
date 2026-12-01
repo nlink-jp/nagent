@@ -301,7 +301,25 @@ func (w *workerChild) useModelSet(cfg *config.Config) error {
 	if changes := destChanges(w.spec.Dests, useDests(a)); len(changes) > 0 {
 		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run, and the worker sends the work back to review", name, w.spec.Runbook, strings.Join(changes, "; ")))
 	}
+	if changed := w.mcpChanged(); len(changed) > 0 {
+		return w.stopped(worker.ReasonMCPChanged, fmt.Errorf("the MCP server definition(s) of %s changed since the worker loaded the runbook %q; nothing was run, and the worker sends the work back", strings.Join(changed, ", "), w.spec.Runbook))
+	}
 	return cfg.UseModelSet(name)
+}
+
+// mcpChanged names the servers the runbook names whose definitions —
+// the global list and the project's .mcp.json, as written — are not the
+// ones the worker loaded (design §14.13.3). It runs before any MCP
+// server starts.
+func (w *workerChild) mcpChanged() []string {
+	var out []string
+	for _, srv := range runbook.MCPServers(w.spec.Tools) {
+		now := runbook.DefHash(mcpDefinitions(mcp.GlobalConfigPath(), filepath.Join(w.spec.Project, ".mcp.json"), srv))
+		if was, ok := w.spec.MCPDefs[srv]; !ok || was != now {
+			out = append(out, srv)
+		}
+	}
+	return out
 }
 
 // destChanges says, per use, where the destination the worker loaded
