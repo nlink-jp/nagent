@@ -111,14 +111,18 @@ func (r *Runner) Run(ctx context.Context) int {
 
 	statePath := filepath.Join(r.Dir, scheduleFile)
 	st, err := LoadState(statePath)
-	notices := append(append([]string(nil), r.Notices...), supNotes...)
+	notices := append([]string(nil), r.Notices...)
 	if err != nil {
 		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
 		st = &State{}
 	}
-	// A schedule the scheduler cannot keep is left out and named, not
-	// skipped in silence (second review).
-	schedules := keepValid(r.Schedules, &notices)
+	// What is said of the runbook set belongs to the set loaded: a reload
+	// replaces it. Kept with the start's notices, "the set is not in use"
+	// outlived the set saved from a session (measured on the real
+	// machine, step 2b). A schedule the scheduler cannot keep is left out
+	// and named, not skipped in silence (second review).
+	setNotes := append([]string(nil), supNotes...)
+	schedules := keepValid(r.Schedules, &setNotes)
 	sched := &Scheduler{Schedules: schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
 		GateAtStart: r.WokeRecently != nil && r.WokeRecently(),
 		MissReason: func(from, to time.Time) string {
@@ -144,7 +148,6 @@ func (r *Runner) Run(ctx context.Context) int {
 	defer t.Stop()
 	start := time.Now() // its monotonic reading measures awake time
 	upgrading, binaryMissing := false, false
-	var reloadNotes []string
 
 	for {
 		select {
@@ -159,7 +162,7 @@ func (r *Runner) Run(ctx context.Context) int {
 					if takeReload(r.Dir) {
 						fresh, notes := sup.Reload()
 						sched.Schedules = keepValid(fresh, &notes)
-						reloadNotes = notes
+						setNotes = notes
 					}
 				}
 				break
@@ -189,6 +192,7 @@ func (r *Runner) Run(ctx context.Context) int {
 
 		var hbNotices []string
 		hbNotices = append(hbNotices, notices...)
+		hbNotices = append(hbNotices, setNotes...)
 		if !d.Readable {
 			hbNotices = append(hbNotices, d.Problem)
 		}
@@ -235,7 +239,6 @@ func (r *Runner) Run(ctx context.Context) int {
 			}
 		}
 		if sup != nil {
-			hbNotices = append(hbNotices, reloadNotes...)
 			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, upgrading)...)
 		}
 		for _, m := range missed {

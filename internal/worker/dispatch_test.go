@@ -1327,3 +1327,31 @@ func TestReloadReadsOutsideTheDispatchersLock(t *testing.T) {
 	close(release)
 	<-done
 }
+
+// What the heartbeat says of the runbook set follows the set loaded: a
+// start without a set said "not in use", and that stayed after the set
+// saved from a session was reloaded (measured on the real machine, step
+// 2b).
+func TestTheSetsNoticeFollowsAReload(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	set := h.set
+	set.Fingerprint = "fp-set"
+	h.d = h.dispatcher(h.d.Ledger) // none loaded yet
+	h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("no runbook set") }
+	_ = WriteDesired(h.dir, Running, time.Now())
+	notices := func() string {
+		hb, _ := ReadHeartbeat(h.dir)
+		return strings.Join(hb.Notices, " | ")
+	}
+	runFor(t, &Runner{Dir: h.dir, Dispatch: h.d}, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { return strings.Contains(notices(), "not in use: no runbook set") })
+		h.d.Load = func() (*runbook.Set, error) { return set, nil }
+		if err := RequestReload(h.dir); err != nil {
+			t.Error(err)
+		}
+		sig <- syscall.SIGUSR1
+		waitFor(t, func() bool { fp, _ := h.d.SetState(); return fp == set.Fingerprint })
+		waitFor(t, func() bool { return !strings.Contains(notices(), "not in use") })
+		sig <- syscall.SIGTERM
+	})
+}
