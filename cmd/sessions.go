@@ -104,8 +104,12 @@ func originMark(origin string) string {
 		return " [-p]"
 	case session.OriginWorker:
 		return " [worker]"
+	case "":
+		return ""
 	}
-	return ""
+	// An origin this version does not know (a later one wrote it):
+	// shown as it is, since --continue passes it over too.
+	return " [" + origin + "]"
 }
 
 // resolveResume finds the session --continue / --resume names and loads

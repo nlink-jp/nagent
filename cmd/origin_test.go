@@ -191,3 +191,13 @@ func TestSessionsListingMarksOrigins(t *testing.T) {
 		t.Errorf("listed %d sessions, want 3:\n%s", n, out.String())
 	}
 }
+
+// An origin this version does not know is shown as it is.
+func TestOriginMarkShowsAnUnknownOrigin(t *testing.T) {
+	if got := originMark("later"); got != " [later]" {
+		t.Errorf("originMark(later) = %q", got)
+	}
+	if got := originMark(""); got != "" {
+		t.Errorf("originMark(\"\") = %q", got)
+	}
+}

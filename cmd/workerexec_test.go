@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/nlink-jp/nagent/internal/session"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -237,5 +238,39 @@ func TestWorkerBuiltinsAreRegistered(t *testing.T) {
 		if !found {
 			t.Errorf("agentic_file_search uses %s, which a runbook cannot declare", n)
 		}
+	}
+}
+
+// A worker's child records its session under the project's worker/
+// directory with origin "worker" (design §13.4), through the real child
+// path, not only sessionOrigin (pre-release review of v0.3.3, B-8).
+func TestWorkerChildTranscriptIsKeptApart(t *testing.T) {
+	e := newCharEnvWith(t, "")
+	turns := []scriptTurn{
+		{Tool: runbook.ReportResult, Args: map[string]any{"status": "done", "summary": "nothing to do"}},
+		{Text: "Finished."},
+	}
+	spec := worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Do nothing.", Criteria: "done",
+		Tools: []string{"read_file"}, MaxTurns: 5}
+	r, _ := runWorkerChildProc(t, e, turns, spec, "a task")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	var found []string
+	_ = filepath.WalkDir(filepath.Join(e.home, ".local", "state", "nagent", "sessions"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
+			found = append(found, p)
+		}
+		return nil
+	})
+	if len(found) != 1 {
+		t.Fatalf("transcripts %v, want the child's one", found)
+	}
+	if filepath.Base(filepath.Dir(found[0])) != session.WorkerSubdir {
+		t.Errorf("the child's transcript is in %s, want the project's worker/", filepath.Dir(found[0]))
+	}
+	_, header, _, err := session.Load(found[0])
+	if err != nil || header.Origin != session.OriginWorker {
+		t.Errorf("header origin %q (%v), want worker", header.Origin, err)
 	}
 }
