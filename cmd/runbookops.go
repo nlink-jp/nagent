@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/runbook"
 )
 
@@ -62,6 +63,19 @@ func (p *runbookPlan) OldFingerprint() string {
 type runbookTarget struct {
 	Dir string
 	Env runbook.Env
+	// Sets are the model sets a runbook may name, default first (design
+	// §14.8); nil when the worker's configuration does not load.
+	Sets []string
+}
+
+// targetFor is the set in dir judged against cfg, the configuration at
+// path as the worker reads it (nil when it does not load).
+func targetFor(dir string, cfg *config.Config, path string) runbookTarget {
+	t := runbookTarget{Dir: dir, Env: runbookEnv(cfg, path)}
+	if cfg != nil {
+		t.Sets = append([]string{config.DefaultModelSet}, cfg.ModelSetNames()...)
+	}
+	return t
 }
 
 // plan checks a change to one runbook (newRaw nil removes it) and, when

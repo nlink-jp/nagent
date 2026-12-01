@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -105,6 +106,18 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 	t, err := d.target()
 	if err != nil {
 		return "", err
+	}
+	// Checked against the configuration as it is now, whatever the
+	// schema listed when the tool was registered (D14).
+	if !slices.Contains(t.Sets, dr.ModelSet) {
+		if len(t.Sets) == 0 {
+			return "", errors.New("the worker's configuration does not load now, so no model set can be named; the operator can check it with `nagent worker runbooks`")
+		}
+		what := "model_set is required"
+		if dr.ModelSet != "" {
+			what = fmt.Sprintf("model_set %q is not a model set of the worker's configuration", dr.ModelSet)
+		}
+		return "", fmt.Errorf("%s: name one of %s (default is the configuration's [model.*])", what, strings.Join(t.Sets, ", "))
 	}
 	p, err := t.planSave(dr.Name, raw, dailyTokens, dailyRuns)
 	if err != nil {
@@ -231,6 +244,19 @@ func (d *runbookDesk) options() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	b.WriteString("\nModel sets a runbook may name in model_set (required). The child runs on the one named; where its data goes is part of what the operator approves:\n")
+	if len(t.Sets) == 0 || t.Env.ModelSets == nil {
+		b.WriteString("- none: the worker's configuration does not load now\n")
+	}
+	for _, name := range t.Sets {
+		dests, _ := t.Env.ModelSets(name)
+		// With the web tools, so the notice says whether the set offers them.
+		lines := r.modelLines(runbook.Runbook{ModelSet: name, Dests: dests, Tools: []string{"web_search", "web_fetch"}})
+		b.WriteString("- " + lines[0] + "\n")
+		for _, l := range lines[1:] {
+			b.WriteString("  - " + l + "\n")
+		}
+	}
 	set, err := runbook.Load(t.Dir, t.Env)
 	b.WriteString("\nThe runbook set (" + t.Dir + "):\n")
 	switch {
@@ -245,7 +271,7 @@ func (d *runbookDesk) options() (string, error) {
 		b.WriteString("- no runbooks yet\n")
 	}
 	for _, rb := range set.Runbooks {
-		fmt.Fprintf(&b, "- %s (%s)", rb.Name, rb.Head.Kind)
+		fmt.Fprintf(&b, "- %s (%s, model_set %s)", rb.Name, rb.Head.Kind, rb.ModelSet)
 		if len(rb.Head.Feeds) > 0 {
 			fmt.Fprintf(&b, ", feeds %s", strings.Join(rb.Head.Feeds, ", "))
 		}
@@ -266,6 +292,12 @@ func runbookSetMissing(t runbookTarget) bool {
 // registerRunbookTools registers the three drafting tools (design §12.3).
 func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 	str := map[string]any{"type": "string"}
+	// The sets as they are now, as a hint; propose checks the name again
+	// when it is called (design §14.8, D14).
+	modelSet := map[string]any{"type": "string"}
+	if t, err := d.target(); err == nil && len(t.Sets) > 0 {
+		modelSet["enum"] = t.Sets
+	}
 	list := map[string]any{"type": "array", "items": str}
 	num := map[string]any{"type": "integer"}
 	for _, t := range []*tools.Tool{
@@ -284,12 +316,13 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 			Description: "Draft a runbook for the worker: every item of its declaration and its body. Writes nothing. " +
 				"The runtime checks the draft with the whole set and numbers it; an error says what to fix. Put in `can` " +
 				"and the MCP functions only what the job needs. To change a runbook, draft it whole under its name. " +
-				"Give daily_tokens and daily_runs when the set has none yet. Then the operator can save it.",
+				"Give daily_tokens and daily_runs when the set has none yet. model_set names the models the worker's " +
+				"child runs on (runbook_options lists them; default is the configuration's). Then the operator can save it.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"name": str, "kind": map[string]any{"type": "string", "enum": []string{runbook.KindDiscovery, runbook.KindTask, runbook.KindIdle}},
-					"description": str, "project": str, "add_dirs": list, "read_dirs": list,
+					"description": str, "project": str, "model_set": modelSet, "add_dirs": list, "read_dirs": list,
 					"can":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": runbook.CanWordNames()}},
 					"tools": list,
 					"trigger": map[string]any{"type": "object", "properties": map[string]any{
@@ -301,7 +334,7 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 					"enabled": map[string]any{"type": "boolean"}, "body": str,
 					"daily_tokens": num, "daily_runs": num,
 				},
-				"required": []string{"name", "kind", "description", "project", "limits", "budget", "body"},
+				"required": []string{"name", "kind", "description", "project", "model_set", "limits", "budget", "body"},
 			},
 			Run: func(_ context.Context, args map[string]any) (string, error) {
 				dr, tokens, runs, err := draftFromArgs(args)
@@ -338,7 +371,7 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 // draftFromArgs reads propose_runbook's arguments strictly: an unknown
 // key or a wrong type is an error the model can fix.
 func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
-	known := map[string]bool{"name": true, "kind": true, "description": true, "project": true, "add_dirs": true, "read_dirs": true,
+	known := map[string]bool{"name": true, "kind": true, "description": true, "project": true, "model_set": true, "add_dirs": true, "read_dirs": true,
 		"can": true, "tools": true, "trigger": true, "limits": true, "budget": true, "criteria": true, "feeds": true,
 		"max_tasks": true, "enabled": true, "body": true, "daily_tokens": true, "daily_runs": true}
 	for k := range args {
@@ -369,6 +402,7 @@ func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
 	get(args, "kind", &d.Kind)
 	get(args, "description", &d.Description)
 	get(args, "project", &d.Project)
+	get(args, "model_set", &d.ModelSet)
 	get(args, "criteria", &d.Criteria)
 	get(args, "body", &d.Body)
 	getList("add_dirs", &d.AddDirs)
@@ -511,7 +545,7 @@ func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, oth
 			otherCfg, otherDir = sessionCfgPath, other
 		}
 	}
-	return runbookTarget{Dir: dir, Env: runbookEnv(cfg, def)}, otherCfg, otherDir, nil
+	return targetFor(dir, cfg, def), otherCfg, otherDir, nil
 }
 
 // wireRunbookDesk builds the session's desk (design §12.3, §12.4).

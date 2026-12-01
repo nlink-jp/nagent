@@ -36,7 +36,7 @@ func opsTargetWith(t *testing.T, extra string) (runbookTarget, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return runbookTarget{Dir: config.DefaultRunbooks(), Env: runbookEnv(cfg, path)}, proj
+	return targetFor(config.DefaultRunbooks(), cfg, path), proj
 }
 
 func opsRunbook(proj, extra string) []byte {

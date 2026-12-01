@@ -52,7 +52,13 @@ type deskRec struct {
 
 func deskFor(t *testing.T) (*runbookDesk, *deskRec, string) {
 	t.Helper()
-	tg, proj := opsTarget(t)
+	return deskForWith(t, "")
+}
+
+// deskForWith is deskFor with extra in the configuration (opsTargetWith).
+func deskForWith(t *testing.T, extra string) (*runbookDesk, *deskRec, string) {
+	t.Helper()
+	tg, proj := opsTargetWith(t, extra)
 	rec := &deskRec{answer: 1}
 	d := newRunbookDesk()
 	d.msgs = uitext.For(uitext.EN)
@@ -73,7 +79,7 @@ func deskFor(t *testing.T) (*runbookDesk, *deskRec, string) {
 }
 
 func taskDraft(proj, body string) runbook.Draft {
-	return runbook.Draft{Name: "label", Kind: runbook.KindTask, Description: "label issues", Project: proj,
+	return runbook.Draft{Name: "label", Kind: runbook.KindTask, Description: "label issues", Project: proj, ModelSet: "default",
 		Can: []string{"read_project"}, Limits: runbook.Limits{MaxAwake: "5m"}, Budget: runbook.Budget{TokensPerRun: 100},
 		Criteria: "labelled", Body: body}
 }
@@ -216,7 +222,7 @@ func TestRunbookOptions(t *testing.T) {
 		t.Fatal(got)
 	}
 	out, _ = d.options()
-	if !strings.Contains(out, "- label (task)") || !strings.Contains(out, "1000 tokens, 5 runs") {
+	if !strings.Contains(out, "- label (task, model_set default)") || !strings.Contains(out, "1000 tokens, 5 runs") {
 		t.Fatalf("%s", out)
 	}
 }

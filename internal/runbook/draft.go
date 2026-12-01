@@ -16,16 +16,19 @@ type Draft struct {
 	Kind        string
 	Description string
 	Project     string
-	AddDirs     []string
-	ReadDirs    []string
-	Can         []string
-	Tools       []string
-	Feeds       []string
-	MaxTasks    int
-	Trigger     Trigger
-	Limits      Limits
-	Budget      Budget
-	Criteria    string
+	// ModelSet is the configuration's model set the child runs on
+	// (design §14.8); written whenever given, "default" included.
+	ModelSet string
+	AddDirs  []string
+	ReadDirs []string
+	Can      []string
+	Tools    []string
+	Feeds    []string
+	MaxTasks int
+	Trigger  Trigger
+	Limits   Limits
+	Budget   Budget
+	Criteria string
 	// Enabled false writes enabled = false; nil and true write nothing.
 	Enabled *bool
 	Body    string
@@ -79,6 +82,9 @@ func (d Draft) Bytes() []byte {
 	kv("kind", tomlString(d.Kind))
 	kv("description", tomlString(d.Description))
 	kv("project", tomlString(d.Project))
+	if d.ModelSet != "" {
+		kv("model_set", tomlString(d.ModelSet))
+	}
 	if len(d.AddDirs) > 0 {
 		kv("add_dirs", tomlList(d.AddDirs))
 	}
@@ -144,11 +150,11 @@ func CheckDraft(d Draft, rb Runbook) error {
 	}
 	h := rb.Head
 	enabled := d.Enabled == nil || *d.Enabled
-	got := []any{h.Kind, h.Description, h.Project, h.AddDirs, h.ReadDirs, h.Can, h.Tools, h.Feeds, h.MaxTasks,
+	got := []any{h.Kind, h.Description, h.Project, h.ModelSet, h.AddDirs, h.ReadDirs, h.Can, h.Tools, h.Feeds, h.MaxTasks,
 		h.Trigger.Cron, h.Trigger.Every, h.Trigger.CatchUp, h.Trigger.IdleAfter, h.Limits, h.Budget, h.Done.Criteria, !rb.Disabled, rb.Body}
-	want := []any{d.Kind, d.Description, d.Project, d.AddDirs, d.ReadDirs, d.Can, d.Tools, d.Feeds, d.MaxTasks,
+	want := []any{d.Kind, d.Description, d.Project, d.ModelSet, d.AddDirs, d.ReadDirs, d.Can, d.Tools, d.Feeds, d.MaxTasks,
 		d.Trigger.Cron, d.Trigger.Every, d.Trigger.CatchUp, d.Trigger.IdleAfter, d.Limits, d.Budget, d.Criteria, enabled, strings.TrimSpace(d.Body)}
-	names := []string{"kind", "description", "project", "add_dirs", "read_dirs", "can", "tools", "feeds", "max_tasks",
+	names := []string{"kind", "description", "project", "model_set", "add_dirs", "read_dirs", "can", "tools", "feeds", "max_tasks",
 		"trigger.cron", "trigger.every", "trigger.catch_up", "trigger.idle_after", "limits", "budget", "criteria", "enabled", "body"}
 	for i := range got {
 		if !reflect.DeepEqual(emptyAsNil(got[i]), emptyAsNil(want[i])) {
