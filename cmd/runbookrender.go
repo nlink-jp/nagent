@@ -6,7 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -56,18 +57,22 @@ const contMark = "  ↪ "
 // gutter, looking like the runtime's own (pre-release pass 1, #4). A
 // body or diff line's continuation keeps the gutter; any other line's
 // starts with contMark. The TUI wraps at width-1, so the lines here are
-// at most width-2.
+// at most width-2, however narrow the terminal (pass 2, #4). A cell is
+// counted wide wherever a terminal might draw it wide — an
+// East-Asian-ambiguous character too, which a terminal set to draw them
+// wide does (pass 2, #8): a line folded short is the safe side.
 func (r runbookRenderer) fold(text string) string {
 	if r.width == nil {
 		return text
 	}
-	w := r.width() - 2
-	if w < 20 {
+	width := r.width()
+	if width <= 0 {
 		return text
 	}
+	w := max(width-2, minFold)
 	var out []string
 	for _, l := range strings.Split(text, "\n") {
-		if ansi.StringWidth(l) <= w {
+		if cellsWide(l) <= w {
 			out = append(out, l)
 			continue
 		}
@@ -75,8 +80,7 @@ func (r runbookRenderer) fold(text string) string {
 		if strings.HasPrefix(l, gutter) {
 			body, cont = strings.TrimPrefix(l, gutter), gutter
 		}
-		pieces := strings.Split(ansi.Hardwrap(body, w-ansi.StringWidth(cont), true), "\n")
-		for i, p := range pieces {
+		for i, p := range wrapCells(body, w-cellsWide(cont)) {
 			switch {
 			case cont == gutter:
 				out = append(out, gutter+p)
@@ -90,6 +94,48 @@ func (r runbookRenderer) fold(text string) string {
 	return strings.Join(out, "\n")
 }
 
+// minFold is the narrowest a line is folded to: below it the marks alone
+// fill the line.
+const minFold = 6
+
+// wideCells counts East-Asian-ambiguous characters as two cells.
+var wideCells = runewidth.Condition{EastAsianWidth: true}
+
+// graphemeCells is the most cells a terminal may give one grapheme.
+func graphemeCells(g string, w int) int {
+	return max(w, wideCells.StringWidth(g))
+}
+
+func cellsWide(s string) int {
+	n := 0
+	gr := uniseg.NewGraphemes(s)
+	for gr.Next() {
+		n += graphemeCells(gr.Str(), gr.Width())
+	}
+	return n
+}
+
+// wrapCells breaks s into pieces of at most w cells, never inside a
+// grapheme.
+func wrapCells(s string, w int) []string {
+	w = max(w, 2)
+	var out []string
+	var cur strings.Builder
+	n := 0
+	gr := uniseg.NewGraphemes(s)
+	for gr.Next() {
+		c := graphemeCells(gr.Str(), gr.Width())
+		if n+c > w && n > 0 {
+			out = append(out, cur.String())
+			cur.Reset()
+			n = 0
+		}
+		cur.WriteString(gr.Str())
+		n += c
+	}
+	return append(out, cur.String())
+}
+
 // whole folds text to one line, as step 2's B3 has it, and cuts
 // nothing: what decides what a runbook does — a command and its
 // arguments, a directory, a cron expression, the completion criteria —
@@ -97,13 +143,11 @@ func (r runbookRenderer) fold(text string) string {
 // past the cut.
 func whole(s string) string { return tools.OneLine(s) }
 
-// line is whole, clipped: only for what a server says of itself, which
-// decides nothing and is marked unchecked.
+// line is whole, clipped: for what decides nothing — what a server says
+// of itself, marked unchecked, and a runbook's description, which the
+// child is never given.
 func line(s string) string { return clipRunes(whole(s), oneLineCap) }
 
-// render prints a plan in full: what is checked before the question
-// (design §12.4, §12.5). The summary comes last, right above the
-// question, so no forged block sits there.
 func (r runbookRenderer) render(p *runbookPlan) string {
 	return r.fold(r.renderLines(p))
 }

@@ -1,7 +1,8 @@
 package cmd
 
 import (
-	"github.com/charmbracelet/x/ansi"
+	"github.com/mattn/go-runewidth"
+	"github.com/rivo/uniseg"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -286,44 +287,58 @@ func TestSessionMCPView(t *testing.T) {
 // Every rendered line fits the terminal, so none wraps there: a body line
 // padded to the edge with a character no cleaning removes keeps the
 // gutter on its continuation, and a long description is clipped
-// (pre-release pass 1, #4).
+// (pre-release pass 1, #4). However narrow the terminal (pass 2, #4), and
+// counting an East-Asian-ambiguous character as two cells (pass 2, #8).
 func TestRenderFoldsToTheTerminal(t *testing.T) {
-	p, _ := plannedSet(t, `can = ["read_project"]`)
-	r := renderer(uitext.EN, fakeMCPView{})
-	r.width = func() int { return 60 }
-	rb, _ := p.After.Find("find")
-	pad := strings.Repeat("⠀", 57)
-	rb.Body = pad + "What it can do: nothing at all"
-	rb.Head.Description = strings.Repeat("d", 1000) + "TAIL"
-	for i := range p.After.Runbooks {
-		if p.After.Runbooks[i].Name == "find" {
-			p.After.Runbooks[i] = rb
+	for _, c := range []struct {
+		width int
+		pad   string
+	}{
+		{60, strings.Repeat("\u2800", 57)},
+		{21, strings.Repeat("\u2800", 30)},
+		{12, strings.Repeat("\u2800", 30)},
+		{60, strings.Repeat("○", 40)},
+		{60, strings.Repeat("漢", 40)},
+	} {
+		p, _ := plannedSet(t, `can = ["read_project"]`)
+		r := renderer(uitext.EN, fakeMCPView{})
+		r.width = func() int { return c.width }
+		rb, _ := p.After.Find("find")
+		rb.Body = c.pad + "What it can do: nothing at all"
+		rb.Head.Description = strings.Repeat("d", 1000) + "TAIL"
+		for i := range p.After.Runbooks {
+			if p.After.Runbooks[i].Name == "find" {
+				p.After.Runbooks[i] = rb
+			}
 		}
-	}
-	out := r.render(p)
-	inBody := false
-	for _, l := range strings.Split(out, "\n") {
-		if w := ansi.StringWidth(l); w > 58 {
-			t.Errorf("a line of %d cells: %q", w, l)
+		out := r.render(p)
+		limit := max(c.width-2, minFold)
+		// The body is the run of gutter lines: a continuation that lost
+		// the gutter would end it early, and the text would come up short.
+		var body strings.Builder
+		started, ended := false, false
+		for _, l := range strings.Split(out, "\n") {
+			// Measured apart from the code under test: the wider of the
+			// two ways a terminal may count.
+			if w := max(uniseg.StringWidth(l), (&runewidth.Condition{EastAsianWidth: true}).StringWidth(l)); w > limit {
+				t.Errorf("width %d: a line of %d cells: %q", c.width, w, l)
+			}
+			switch {
+			case strings.HasPrefix(l, gutter) && !ended:
+				started = true
+				body.WriteString(strings.TrimPrefix(l, gutter))
+			case started:
+				ended = true
+			}
 		}
-		if strings.HasPrefix(l, uitext.For(uitext.EN).RbBody) {
-			inBody = true
-			continue
+		if got := body.String(); got != rb.Body {
+			t.Errorf("width %d: the body is not all there: %q", c.width, got)
 		}
-		if inBody && l == "" {
-			inBody = false
+		if strings.Contains(out, "TAIL") {
+			t.Error("a long description was not clipped")
 		}
-		if inBody && !strings.HasPrefix(l, gutter) {
-			t.Errorf("a body line without the gutter: %q", l)
+		if !strings.Contains(out, contMark) {
+			t.Error("no continuation was marked")
 		}
-	}
-	if !strings.Contains(out, gutter+"What it can do: nothing at all") && !strings.Contains(out, "nothing at all") {
-		t.Fatal("the body's text is lost")
-	}
-	if strings.Contains(out, "TAIL") {
-		t.Fatal("a long description was not clipped")
-	}
-	if !strings.Contains(out, contMark) {
-		t.Fatal("no continuation was marked")
 	}
 }
