@@ -46,6 +46,11 @@ const (
 	ReasonRunbookChanged  = "runbook_changed"
 	ReasonWorkerRestarted = "worker_restarted"
 	ReasonNotReviewed     = "not_reviewed"
+	// The child did not run because the model set its runbook names is
+	// gone, or sends data elsewhere than when the worker loaded it
+	// (design §14.6).
+	ReasonModelSetMissing = "model_set_missing"
+	ReasonModelSetChanged = "model_set_changed"
 )
 
 // Bounds (design §11.8, §11.9).
@@ -66,7 +71,7 @@ const (
 var allowed = map[string]map[string]bool{
 	Review:  {Queued: true, Rejected: true, Stopped: true, Failed: true},
 	Queued:  {Running: true, Stopped: true, Review: true, Failed: true},
-	Running: {Done: true, Failed: true, Stopped: true},
+	Running: {Done: true, Failed: true, Stopped: true, Review: true},
 	Failed:  {Queued: true, Review: true},
 }
 
@@ -456,6 +461,38 @@ func (s *Store) Finish(id string, done bool, reason string) (Entry, error) {
 			e.LastReason = reason
 		}
 	}
+	return e, s.write(e)
+}
+
+// BackToReview sends a running entry back to review without counting
+// the attempt: its run did not start the work, because where the work's
+// data would go is not what was approved (design §14.6, decision Q14-4).
+// The approval is dropped; a cancel that was asked for wins.
+func (s *Store) BackToReview(id, reason string) (Entry, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Entry{}, err
+	}
+	defer unlock()
+	if !ValidID(id) {
+		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+	}
+	e, err := s.read(id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if e.State != Running {
+		return e, fmt.Errorf("%w: %s is %s", ErrState, id, e.State)
+	}
+	if e.CancelRequested {
+		s.transition(&e, Stopped, ReasonCancelled)
+		return e, s.write(e)
+	}
+	if e.Attempts > 0 {
+		e.Attempts--
+	}
+	e.ApprovedHash = ""
+	s.transition(&e, Review, reason)
 	return e, s.write(e)
 }
 
