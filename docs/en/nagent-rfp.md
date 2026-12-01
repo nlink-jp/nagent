@@ -264,7 +264,7 @@ The declaration is, at the same time, the only place that bounds what a child ca
 - **Words for what a runbook can do**: besides tool names, a runbook can declare from a list nagent defines of "what it can do", which the runtime turns into tool names. For example: "read inside the project", "change files inside the project", "run read-only commands in the project", "search the web". An MCP function's meaning is something the runtime cannot know (a server's description is not to be trusted), so MCP functions are chosen from the list of the connected servers' functions (the model suggests, and the operator confirms in the approval).
 - **Management in the TUI**: listing runbooks, showing one, setting one aside (not used), resuming it and removing it; reviewing the ledger (approve, reject with a reason), cancelling and retrying; the worker's status, pause and resume — from a TUI screen (a list like `/settings`) and slash commands.
 - **The default location**: the runbook set's location defaults to `~/.config/nagent/runbooks`; `[worker].runbooks` in the configuration is written only to change it. Step 2's checks on the location (not where a child can write; owner and mode) stay as they are.
-- **Hand-written runbooks stay**: what the TUI writes is a file in step 2's format, treated the same as one written by hand (A-Q2).
+- **Hand-written runbooks stay**: what the TUI writes is a file in step 2's format, treated the same as one written by hand (A-Q2). Since addendum B (B-Q4), a runbook written or edited by hand runs only once the operator has confirmed it as it is.
 - **Records**: creating, changing, removing and approving a runbook go to telemetry (the runbook's name, its version's hash, the kind of operation — not its body). A set number of earlier versions are kept on the machine (A-Q5).
 
 ### A.3 Design Decisions
@@ -297,7 +297,7 @@ Each went to the recommended option. The options not chosen stay in each item.
 
 ## Addendum B: the model a worker's child uses (2026-12-01)
 
-> Status: approved (2026-12-01). Decisions B-Q1 to B-Q3 were made by the user (B-Q3 revised on scrutinizing the text, B.5)
+> Status: approved (2026-12-01). Decisions B-Q1 to B-Q4 were made by the user (B-Q3 revised on scrutinizing the text; B-Q4 added after the first pre-release pass, B.5)
 > Trigger: what the real-machine check before the step 2b release (v0.4.0) showed, and the user's point (2026-12-01)
 
 ### B.1 Problem Statement
@@ -321,7 +321,7 @@ In an unattended run, the choice of model changes three things, so it is decided
 - **Named model sets**: the configuration can hold sets of models with names. A set's contents take the same shape as today's `[model.main|risk|summary|librarian]`, under the same rules of assignment to uses as design §2.2. Backends are defined, as now, by `[backend.<name>]`. The keys and their shape are left to the design (for example `backend` and `name` in `[models.local.main]`).
 - **A runbook names its set**: a runbook's head declaration can carry a set's name. The key's name is left to the design (`name` inside `[model.main]` is a model's name, so the key must read as a set; this text writes `model = "<set name>"` for now).
   - Only a set name in the configuration the worker reads (the default configuration file), or the reserved name `default`, is accepted. `default` means the configuration's `[model.*]`, and no set in the configuration may be named `default`. An unknown name is a fault in the declaration: as in step 2, the whole runbook set is invalid, and the runbook and the item are named.
-  - A runbook that does not write it is the same as one writing `default`, and runs on the configuration's `[model.*]`, as now. Step 2's hand-written runbooks run unchanged (decision A-Q2).
+  - A runbook that does not write it is the same as one writing `default`, and runs on the configuration's `[model.*]`, as now. Step 2's hand-written runbooks need no change to their text (decision A-Q2), but run only once confirmed (B-Q4).
 - **When the set is read**: the worker reads the configuration each time it loads the runbook set and checks the set names; a child reads the configuration when it starts and resolves the set it names. If the set is gone by then, the child records a failure and does not fall back to another set or to `default`.
   - Removing or renaming a set makes a runbook set with a runbook naming it invalid as a whole (step 2's rule). A reload keeps the earlier set running, but a restarted worker starts nothing. The manual says to check with `nagent worker runbooks` after changing the configuration.
 - **Drafting in conversation** (addendum A):
@@ -354,7 +354,7 @@ In an unattended run, the choice of model changes three things, so it is decided
 - Completion criteria:
   - Tests show: a runbook's `model` decides the child's model for each use (with fake backends, main's and the risk use's calls go to the set's backends); an unknown name makes the runbook set invalid; a runbook without it, and one writing `default`, run on `[model.*]`; renaming, and changing a set's backend kind or destination, change the fingerprint and send entries back to review, and changing a model's name or thinking level does not; a set gone when the child starts fails it, with no fallback; the rendering shows the models, where data goes, the notice when the risk use is local, and the sets and destinations of a discovery's targets.
   - The real machine shows: a runbook naming a local-model set runs under the worker under launchd using only the local server (calling no paid model).
-  - Step 2's hand-written runbooks and runbooks saved in step 2b run unchanged.
+  - Step 2's hand-written runbooks and runbooks saved in step 2b load without a change to their text, and run once the operator has confirmed each (B-Q4).
 
 ### B.5 Decisions (the user's, 2026-12-01)
 
@@ -365,6 +365,7 @@ Each went to the recommended option. The options not chosen stay in each item.
   - A default set name in `[worker]`: no choice per runbook, and changing the configuration silently runs approved runbooks on another model (the same shape as today).
   - Deciding it in the runbook set (`set.toml`): no choice per runbook, and putting `set.toml` into each runbook's fingerprint needs a new mechanism.
 - **Decision B-Q2 Whether a set changes the risk use too**: a set decides all four uses, and a local risk use is reported in the rendering before a save (recommended); or the risk use is held to `[model.risk]` in the worker's configuration (a runbook cannot lower the judge's quality, but even with main local, the calls' contents go to the default backend through the risk use).
+- **Decision B-Q4 What binds a run no ledger approval stands behind** (decided after the first pre-release pass, 2026-12-01; design §14.13): a discovery's or idle runbook's run and a timed fire start only when the runbook's fingerprint is the one the operator last confirmed, by saving it or by confirming it as shown; otherwise the runbook is held. A runbook written or edited by hand, and every runbook after the upgrade, runs only once confirmed; approving a task needs its runbook confirmed; a child also compares the MCP definitions with those the worker loaded. This amends A-Q2 and B.4's "run unchanged". Options not chosen: a run after one bounce goes to the new destination unreviewed; counting `nagent worker reload` as a confirmation.
 - **Decision B-Q3 Whether changing a set's contents sends entries back to review**: only the backend kind and destination go into the fingerprint, and only a change of destination sends entries back (B.3 above). It was first decided "not sent back"; scrutinizing the text showed it contradicted B.1 (where data goes is bound to the approval), and the user revised it (2026-12-01). Options not chosen: not sent back (switching a set's backend to the cloud sends tasks approved for a local run to the cloud unreviewed); not sent back but the worker reports the change of destination (not bound to the approval); all the resolved contents in the fingerprint (every change of a model's name or thinking level sends every approved waiting entry back to review).
 
 ## Discussion Log
