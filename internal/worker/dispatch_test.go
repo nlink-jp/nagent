@@ -1367,7 +1367,12 @@ func TestALockedOutStartIsRetried(t *testing.T) {
 	h.d.Load = func() (*runbook.Set, error) { return nil, runbook.ErrLocked }
 	h.d.Reload()
 	now := time.Now()
-	if !h.d.RetryLoad(now) || h.d.RetryLoad(now.Add(time.Second)) {
+	// Spaced from the try that just waited, not the start of time
+	// (pre-release pass 3, #1).
+	if h.d.RetryLoad(now) {
+		t.Fatal("retried right after the try that waited")
+	}
+	if !h.d.RetryLoad(now.Add(retryLoadEvery+time.Second)) || h.d.RetryLoad(now.Add(retryLoadEvery+2*time.Second)) {
 		t.Fatal("not retried, or retried before its spacing")
 	}
 	other, _ := newFakeHarness(t, 50, rbTask("label", "x"))
@@ -1379,6 +1384,9 @@ func TestALockedOutStartIsRetried(t *testing.T) {
 	}
 	// Through the runner: the start's load is locked out, the next one
 	// reads the set, with no reload asked for.
+	saved := retryLoadEvery
+	retryLoadEvery = 50 * time.Millisecond
+	t.Cleanup(func() { retryLoadEvery = saved })
 	h.d = h.dispatcher(h.d.Ledger)
 	calls := 0
 	h.d.Load = func() (*runbook.Set, error) {

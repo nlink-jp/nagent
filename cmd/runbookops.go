@@ -151,18 +151,15 @@ func (t runbookTarget) planEnabled(name string, on bool) (*runbookPlan, error) {
 	// the bytes: a head the edit cannot read (enabled = false with a
 	// comment, say) is disabled and the edit leaves it alone (pre-release
 	// pass 2, #1).
-	before, err := t.before()
-	if err != nil {
-		return nil, err
-	}
-	if before != nil {
-		if rb, ok := before.Find(name); ok && rb.Disabled != on {
-			state := "disabled"
-			if on {
-				state = "enabled"
-			}
-			return nil, fmt.Errorf("%s is already %s", name, state)
+	// From this runbook's head alone: a fault in another runbook, or the
+	// lock, must not turn "already" into "edit it by hand" (pre-release
+	// pass 3, #2).
+	if disabled, err := runbook.HeadDisabled(old); err == nil && disabled != on {
+		state := "disabled"
+		if on {
+			state = "enabled"
 		}
+		return nil, fmt.Errorf("%s is already %s", name, state)
 	}
 	if string(next) == string(old) {
 		return nil, fmt.Errorf("%s: the head's enabled line could not be changed safely; edit it by hand (enabled = false as the head's first line)", name)

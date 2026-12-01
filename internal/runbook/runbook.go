@@ -258,10 +258,14 @@ func Load(dir string, env Env) (*Set, error) {
 	if real, err := sandbox.CanonicalDir(expandHome(dir, env.Home)); err == nil {
 		if f, err := os.OpenFile(filepath.Join(real, LockFile), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0); err == nil {
 			defer func() { _ = f.Close() }()
+			// Held past the wait fails the load; any other failure of the
+			// lock (a volume without flock: ENOTSUP, ENOLCK, …) reads
+			// unlocked, as before the wait was bounded (pre-release passes
+			// 2 #5 and 3 #3). A writer never writes without the lock.
 			switch err := lockWithin(f, syscall.LOCK_SH); {
 			case err == nil:
 				defer func() { _ = flock(int(f.Fd()), syscall.LOCK_UN) }()
-			case !lockUnsupported(err):
+			case errors.Is(err, ErrLocked):
 				return nil, err
 			}
 		}

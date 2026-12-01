@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/bounded"
+	"github.com/nlink-jp/toml"
 )
 
 // The set's own entries (design §12.6). Loading neither reads nor counts
@@ -179,14 +180,6 @@ var ErrLocked = errors.New("the runbook set is locked by another process; try ag
 
 // flock is syscall.Flock; a test stands in a file system without locks.
 var flock = syscall.Flock
-
-// lockUnsupported reports a file system that has no flock (a network
-// volume mounted without locks): a reader reads such a set unlocked, as
-// it did before the wait was bounded (pre-release pass 2, #5); a writer
-// still refuses to write without the lock.
-func lockUnsupported(err error) bool {
-	return errors.Is(err, syscall.ENOTSUP) || errors.Is(err, syscall.EOPNOTSUPP)
-}
 
 func lockWithin(f *os.File, how int) error {
 	deadline := time.Now().Add(LockWait)
@@ -498,6 +491,23 @@ func SetEnabled(raw []byte, on bool) ([]byte, error) {
 		out = append([]string{enabledLine + eol}, lines...)
 	}
 	return []byte(open + strings.Join(out, "")), nil
+}
+
+// HeadDisabled reads whether a runbook's head disables it, from that file
+// alone: whatever else is in the set, faults or a held lock, does not
+// change the answer (pre-release pass 3, #2).
+func HeadDisabled(raw []byte) (bool, error) {
+	head, _, err := SplitHead(raw)
+	if err != nil {
+		return false, err
+	}
+	var h struct {
+		Enabled *bool `toml:"enabled"`
+	}
+	if _, err := toml.Decode(head, &h, toml.AllowUnknownKeys()); err != nil {
+		return false, err
+	}
+	return h.Enabled != nil && !*h.Enabled, nil
 }
 
 // SetTOML is set.toml with these daily limits.

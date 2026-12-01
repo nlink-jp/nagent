@@ -43,8 +43,8 @@ type LoadRetrier interface {
 	RetryLoad(now time.Time) bool
 }
 
-// retryLoadEvery spaces the retries.
-const retryLoadEvery = 30 * time.Second
+// retryLoadEvery spaces the retries; a test shortens it.
+var retryLoadEvery = 30 * time.Second
 
 // SetReporter is a Supervisor that says which runbook set it runs, for
 // the heartbeat (design §12.6, G10).
@@ -213,6 +213,11 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	if err != nil {
 		d.reloadErr = err.Error()
 		d.lockedOut = d.set == nil && errors.Is(err, runbook.ErrLocked)
+		if d.lockedOut {
+			// From the try that just waited: a retry right after it would
+			// wait again before the first heartbeat (pre-release pass 3, #1).
+			d.lastRetry = time.Now()
+		}
 		if d.set == nil {
 			d.setErr = err.Error()
 			return nil, []string{"the runbook set is not in use: " + err.Error()}

@@ -267,3 +267,19 @@ func TestAPlanNeedsTheSetAsItIs(t *testing.T) {
 		}
 	}
 }
+
+// "Already" comes from the runbook's own head: a fault elsewhere in the
+// set does not turn it into "edit it by hand" (pre-release pass 3, #2).
+func TestAlreadyEnabledWithAFaultElsewhere(t *testing.T) {
+	tg, proj := opsTarget(t)
+	p, _ := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tg.Dir, "broken.md"), []byte("+++\nkind = 1\n+++\nb\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.planEnabled("label", true); err == nil || !strings.Contains(err.Error(), "already enabled") {
+		t.Fatalf("got %v", err)
+	}
+}

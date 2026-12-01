@@ -480,10 +480,12 @@ func TestASetWithoutLocks(t *testing.T) {
 	f.write("label.md", taskWith(`can = ["read_project"]`))
 	f.write(LockFile, "")
 	saved := flock
-	flock = func(int, int) error { return syscall.ENOTSUP }
 	t.Cleanup(func() { flock = saved })
-	if _, err := f.loadCan(); err != nil {
-		t.Fatalf("a set on a volume without locks did not load: %v", err)
+	for _, errno := range []syscall.Errno{syscall.ENOTSUP, syscall.ENOLCK, syscall.EOPNOTSUPP} {
+		flock = func(int, int) error { return errno }
+		if _, err := f.loadCan(); err != nil {
+			t.Fatalf("%v: a set on a volume without locks did not load: %v", errno, err)
+		}
 	}
 	old := f.raw("label.md")
 	if _, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": nil}}, Prev: map[string]string{"label": RawHash(old)}}); err == nil {
