@@ -503,7 +503,7 @@ func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, oth
 		return runbookTarget{}, "", "", err
 	}
 	var cfg *config.Config
-	if c, err := config.Load(def); err == nil {
+	if c, err := config.LoadAsWorker(def); err == nil {
 		cfg = c
 	}
 	if sessionCfgPath != "" && !pathid.Same(filepath.Clean(sessionCfgPath), filepath.Clean(def)) {

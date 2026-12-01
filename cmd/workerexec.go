@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/mcp"
@@ -72,11 +73,33 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	env.Home, env.StateDir, env.ConfigHome, env.ConfigFile, env.Protected = ctx.Home, ctx.StateDir, ctx.ConfigHome, ctx.ConfigFile, ctx.Protected
 	if cfg != nil {
 		env.DefaultMaxTurns = cfg.Agent.MaxTurns
+		env.ModelSets = func(name string) ([]runbook.UseDest, bool) {
+			a, ok := cfg.ModelSet(name)
+			if !ok {
+				return nil, false
+			}
+			return useDests(a), true
+		}
 	}
 	env.MCPDefinition = func(project, server string) []byte {
 		return mcpDefinitions(mcp.GlobalConfigPath(), filepath.Join(project, ".mcp.json"), server)
 	}
 	return env
+}
+
+// useDests is a set's uses as a runbook holds them (design §14.4): each
+// use's profile, model and destination, nothing secret.
+func useDests(a backend.Assignment) []runbook.UseDest {
+	var out []runbook.UseDest
+	for _, u := range a.Uses() {
+		d := backend.DestOf(u, u.Purpose == backend.Main)
+		out = append(out, runbook.UseDest{
+			Use: string(u.Purpose), Profile: u.Profile.Name, Kind: string(u.Profile.Kind),
+			Model: u.Model, Thinking: u.Thinking, Dest: d.Key(),
+			Project: d.Project, Location: d.Location, Bucket: d.Bucket, Origin: d.Origin,
+		})
+	}
+	return out
 }
 
 // mcpDefinitions returns, for the fingerprint only (design §12.2a, G4),

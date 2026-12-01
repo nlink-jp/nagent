@@ -405,7 +405,7 @@ func preflightDirs() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.LoadAsWorker(path)
 	if err != nil {
 		return nil, err
 	}
@@ -447,7 +447,7 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := loadAsTheWorker(path)
+	cfg, err := config.LoadAsWorker(path)
 	if err != nil {
 		return fmt.Errorf("the worker runs on %s without your shell's NAGENT_* and GOOGLE_CLOUD_* variables, and it does not load that way: %w", path, err)
 	}
@@ -520,27 +520,6 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	fmt.Fprintln(out, "installed — `nagent worker status` shows it")
 	return nil
-}
-
-// loadAsTheWorker loads the config without the shell's NAGENT_* and
-// GOOGLE_CLOUD_* variables, which launchd does not give the worker
-// (L5): a config that loads only with them would fail under launchd
-// (pre-release review). The variables are put back afterwards.
-func loadAsTheWorker(path string) (*config.Config, error) {
-	var saved [][2]string
-	for _, kv := range os.Environ() {
-		k, v, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "NAGENT_") || strings.HasPrefix(k, "GOOGLE_CLOUD_") {
-			saved = append(saved, [2]string{k, v})
-			_ = os.Unsetenv(k)
-		}
-	}
-	defer func() {
-		for _, kv := range saved {
-			_ = os.Setenv(kv[0], kv[1])
-		}
-	}()
-	return config.Load(path)
 }
 
 // waitUnregistered waits a few seconds for launchd to finish removing a

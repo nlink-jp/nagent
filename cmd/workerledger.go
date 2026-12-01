@@ -28,7 +28,7 @@ func loadRunbookSet() (*runbook.Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.LoadAsWorker(path)
 	if err != nil {
 		return nil, err
 	}
