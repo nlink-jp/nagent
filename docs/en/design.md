@@ -1033,6 +1033,13 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 - **What decides power is shown whole** (automated security review of the rendering): a command and its arguments, a directory, a cron expression and the completion criteria are folded to one line and never cut; a definition shows each argument quoted when it holds a space, a delimiter or anything outside printable ASCII, the names of its environment variables (never the values) and a transport nagent does not run; a project-scoped definition is "this session's server" only in this session's own project. Only a server's own description is clipped.
 - **A draft that does not survive the round trip** — a body with CRLF, which loading turns into LF — is refused with the item named.
 - **`Runbook.Disabled`**, not `Enabled`: the zero value of a runbook built anywhere else is in use.
+- **From the pre-release pass 1** (record: `work/verification-v0.4.0-2026-12-01.md`):
+  - Disabling checks the loaded result: a head whose enabled line the text edit cannot find safely (one inside a multi-line string) is refused rather than reported disabled. Line endings are kept; enabling a runbook whose head says `enabled = true` changes nothing, and disabling one turns that line to `false`, which enabling then removes (the bytes differ from the start, and the entries go back to review: the safe side).
+  - The set's lock is waited on for at most 5 seconds (`runbook.LockWait`): anything that can read `.lock` can hold a lock on it. A load that gives up fails and the worker keeps the set it has; a save that gives up writes nothing. The worker reads the set outside its dispatcher's lock.
+  - The save and change questions are strict: in the TUI only the arrows and Enter answer them, so a digit typed into the input box as the question appears is not "Save".
+  - Every rendered line is folded below the terminal's width before it is shown (the TUI wraps at width-1): a body or diff line's continuation keeps the gutter, any other's starts with `↪`, so no row the terminal wraps starts at column 0. The description is clipped.
+  - An earlier version is always named after the newest kept, whatever the clock said; `set.toml` is written before the runbook; `/runbook history` and `restore` name each version by its hash head as well as its number.
+  - Not changed: `propose_runbook`'s errors name the paths it was given, so the model can learn whether a path exists, who owns it and its kernel name, and can bring up a macOS access dialog for a protected folder. The read-lane shell already learns the same without approval; the dialog is a nuisance, not a power. Recorded, not fixed (decided by the user).
 
 ## 13. v0.3.3 supplement: which session `--continue` resumes
 

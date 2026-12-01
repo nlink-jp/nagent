@@ -3261,7 +3261,10 @@ keeps a runbook in the set but out of use (`/runbook disable` writes it):
 - it stays a valid name in another runbook's `feeds`.
 
 Remove the line (`/runbook enable`) and its tasks are handled again; one
-approved for another fingerprint goes back to review.
+approved for another fingerprint goes back to review. A head that already
+says `enabled = true` has that line turned to `false`, and enabling then
+removes it, so the file is not quite what it was: its approved tasks go back
+to review once.
 
 **Where the runbook set lives.**
 
@@ -3315,7 +3318,9 @@ the model drafts a runbook. Nothing is written until you answer "Save".
 3. nagent prints the runbook plainly, in your language, then asks **"Save
    this runbook and have the worker reload?"**. "Do not save" is the first
    choice and the default; in the plain REPL an empty answer is "do not
-   save". Only your "Save" writes.
+   save". Only your "Save" writes. In the TUI the question takes only the
+   arrows and Enter, so a digit you were typing as it appeared does not
+   answer it.
 
 What is printed, in this order: the name, kind and description, and whether
 it is new or a change; when it runs (a cron in words beside it); the project
@@ -3355,7 +3360,7 @@ short summary last, with the fingerprint's first 12 characters.
 | `/runbook save #<n>` | Save a draft: print it and ask |
 | `/runbook disable <name>`, `enable <name>` | Turn a runbook off or on ([15.14](#1514-the-runbook-set-and-the-ledger)); enabling prints it in full first |
 | `/runbook remove <name>` | Remove a runbook; it is kept as an earlier version |
-| `/runbook history <name>` | Its earlier versions, numbered |
+| `/runbook history <name>` | Its earlier versions, numbered, each with the head of its hash |
 | `/runbook restore <name> <number>` | Put an earlier version back: printed with the diff, then asked |
 | `/runbook budget <tokens> <runs>` | Change the set's daily limits |
 | `/ledger`, `/ledger show <id>`, `approve <id>`, `reject <id> [reason]`, `cancel <id>`, `retry <id>` | The ledger, as `nagent worker ledger` |
