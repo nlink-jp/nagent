@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
@@ -11,9 +12,11 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -91,6 +94,8 @@ var flagLedgerReason string
 
 func init() {
 	runbooks := &cobra.Command{Use: "runbooks", Short: "Check the runbook set and list its runbooks", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerRunbooks}
+	runbooks.AddCommand(&cobra.Command{Use: "confirm <name>", Short: "Show a runbook as it is and ask whether to confirm it (at a terminal only)",
+		Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runWorkerRunbooksConfirm})
 	reload := &cobra.Command{Use: "reload", Short: "Have the worker read the runbook set again", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerReload}
 	ledgerCmd := &cobra.Command{Use: "ledger", Short: "The worker's ledger: list, show, approve, reject, cancel, retry", Args: cobra.NoArgs, SilenceUsage: true, RunE: runLedgerList}
 	show := &cobra.Command{Use: "show <id>", Short: "Show one entry in full", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerShow}
@@ -235,6 +240,77 @@ func writeLedgerList(out io.Writer, all []ledger.Entry, bad int) {
 	}
 }
 
+// workerCLITerminal says whether a command's standard input and output
+// are both a terminal; a test replaces it.
+var workerCLITerminal = func(cmd *cobra.Command) bool {
+	in, ok1 := cmd.InOrStdin().(*os.File)
+	out, ok2 := cmd.OutOrStdout().(*os.File)
+	return ok1 && ok2 && term.IsTerminal(int(in.Fd())) && term.IsTerminal(int(out.Fd()))
+}
+
+// runWorkerRunbooksConfirm is `nagent worker runbooks confirm <name>`
+// (design §14.13.5, Q14-8): the runbook rendered as /runbook confirm
+// renders it, asked on one line, an empty answer "no". Only at a
+// terminal: piped text could type the answer (G8).
+func runWorkerRunbooksConfirm(cmd *cobra.Command, args []string) error {
+	out := cmd.OutOrStdout()
+	if !workerCLITerminal(cmd) {
+		return errors.New("confirming works only when standard input and output are both a terminal: piped text could type the answer")
+	}
+	path, err := config.DefaultPath()
+	if err != nil {
+		return err
+	}
+	lang := uitext.EN
+	if cfg, err := config.LoadAsWorker(path); err == nil {
+		lang = uitext.Resolve(cfg.TUI.Language, os.Getenv)
+	}
+	msgs := uitext.For(lang)
+	t, _, _, err := defaultRunbookTarget("")
+	if err != nil {
+		return err
+	}
+	p, err := t.planConfirm(args[0])
+	switch {
+	case errors.Is(err, errAlreadyConfirmed):
+		fmt.Fprintf(out, msgs.RbAlreadyConfirmedFmt+"\n", args[0])
+		return nil
+	case errors.Is(err, errDisabled):
+		fmt.Fprintf(out, msgs.RbConfirmDisabledFmt+"\n", args[0], args[0])
+		return nil
+	case err != nil:
+		return err
+	}
+	r := runbookRenderer{msgs: msgs, mcp: sessionMCPView{globalPath: mcp.GlobalConfigPath()}, width: terminalWidth}
+	fmt.Fprint(out, r.render(p))
+	fmt.Fprintf(out, "\n%s [y/N] ", msgs.RbAskConfirm)
+	line, _ := bufio.NewReader(io.LimitReader(cmd.InOrStdin(), 64)).ReadString('\n')
+	if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
+		fmt.Fprintln(out, msgs.RbNotChanged)
+		return nil
+	}
+	set, err := t.apply(p, time.Now())
+	if err != nil {
+		fmt.Fprintf(out, msgs.RbNotWrittenFmt+"\n", err)
+		return err
+	}
+	for _, l := range runbookWritten(msgs, p, set, appVersion, cliRunbookEvent) {
+		fmt.Fprintln(out, l)
+	}
+	return nil
+}
+
+// cliRunbookEvent is runbook.change from a worker command, on the
+// worker's telemetry.
+func cliRunbookEvent(name, op, fp, prev string, loaded bool) {
+	sink, _ := workerSink()
+	if sink == nil {
+		return
+	}
+	defer sink.Shutdown()
+	sink.RunbookChange(name, op, fp, prev, loaded)
+}
+
 func runLedgerShow(cmd *cobra.Command, args []string) error {
 	return ledgerShow(cmd.OutOrStdout(), args[0])
 }
@@ -339,6 +415,12 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 		if rb.Disabled {
 			// Its entries are held (design §12.6, G5).
 			return fmt.Errorf("the runbook %q is disabled: enable it before approving its tasks", e.Runbook)
+		}
+		if !set.IsConfirmed(rb) {
+			// Confirming is for the runbook's power and destinations, seen
+			// in full; approving is for the task's text (design §14.13.5,
+			// V2).
+			return fmt.Errorf("the runbook %q is not confirmed as it is now: confirm it first (`/runbook confirm %s` in a session, or `nagent worker runbooks confirm %s`), then approve its tasks", e.Runbook, e.Runbook, e.Runbook)
 		}
 		hash, approvedRb = rb.Hash, rb
 	}

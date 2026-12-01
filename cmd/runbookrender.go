@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
@@ -186,12 +187,18 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 		kind = m.RbEnabling
 	case p.Op == opRestore:
 		kind = m.RbRestoring
+	case p.Op == opConfirm:
+		kind = m.RbConfirming
 	case p.Old != nil:
 		kind = m.RbChanging
 	}
 	// 1. Name, kind and description; new or a change.
 	fmt.Fprintf(&b, m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
 	b.WriteString("  " + kind + "\n")
+	// Why it is held, and what changed since it was confirmed (§14.13.5).
+	for _, l := range r.confirmLines(p, *rb) {
+		b.WriteString("  " + l + "\n")
+	}
 	// 2. When.
 	b.WriteString("\n" + m.RbWhen + "\n  " + r.whenText(*rb) + "\n")
 	// 3. Where.
@@ -534,6 +541,64 @@ func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *r
 		b.WriteString("  " + m.RbDisabledMark + "\n")
 	}
 	fmt.Fprintf(b, "  "+m.RbFingerprintFmt+"\n", runbook.Fingerprint(rb.Hash))
+}
+
+// confirmLines say, for a runbook not confirmed as it is, why the worker
+// holds it and what changed since it was confirmed; on a write that
+// confirms, that "yes" does (design §14.13.5, V5, V10).
+func (r runbookRenderer) confirmLines(p *runbookPlan, rb runbook.Runbook) []string {
+	m := r.msgs
+	if p.After == nil || rb.Disabled || (p.Op == opShow && p.After.IsConfirmed(rb)) {
+		return nil
+	}
+	var out []string
+	confirms := len(p.Write.Confirm) > 0 && p.Op != opConfirm
+	switch c, ok := p.After.Confirmed[rb.Name]; {
+	case p.Op == opCreate:
+	case !ok:
+		out = append(out, m.RbNeverConfirmed)
+	case c.Fingerprint == rb.Hash:
+	default:
+		out = append(out, fmt.Sprintf(m.RbChangedSinceFmt, c.ConfirmedAt.Local().Format(time.DateTime)))
+		for _, ch := range runbook.Changes(c.Elements, rb.Elements) {
+			out = append(out, "  - "+r.changeText(ch))
+		}
+	}
+	switch {
+	case confirms:
+		out = append(out, m.RbYesConfirms)
+	case p.Op == opShow:
+		out = append(out, fmt.Sprintf(m.RbConfirmHintFmt, rb.Name))
+	}
+	return out
+}
+
+func (r runbookRenderer) changeText(c runbook.Change) string {
+	m := r.msgs
+	switch c.What {
+	case "fingerprint_version":
+		return m.RbChangeFormat
+	case "model_set":
+		return fmt.Sprintf(m.RbChangeModelSetFmt, whole(c.Was), whole(c.Now))
+	case "dest":
+		return fmt.Sprintf(m.RbChangeDestFmt, whole(c.Key), orNone(m, c.Was), orNone(m, c.Now))
+	case "tools":
+		return m.RbChangeTools
+	case "shell_lane":
+		return m.RbChangeLane
+	case "mcp":
+		return fmt.Sprintf(m.RbChangeMCPFmt, whole(c.Key))
+	case "body":
+		return m.RbChangeBody
+	}
+	return m.RbChangeHead
+}
+
+func orNone(m *uitext.Messages, s string) string {
+	if s == "" {
+		return m.RbNone
+	}
+	return whole(s)
 }
 
 // setName is a model set's name as shown: default is [model.*].

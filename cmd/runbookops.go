@@ -19,7 +19,12 @@ const (
 	opEnable  = "enable"
 	opRestore = "restore"
 	opBudget  = "budget"
+	opConfirm = "confirm"
 )
+
+// errAlreadyConfirmed is a confirm of a runbook confirmed as it is:
+// said, not asked (design §14.13.5).
+var errAlreadyConfirmed = errors.New("already confirmed")
 
 // runbookPlan is one change to the runbook set, checked and ready to be
 // shown and, on the operator's "save", written (design §12.4, §12.6).
@@ -122,9 +127,38 @@ func (t runbookTarget) plan(op, name string, newRaw, setTOML []byte) (*runbookPl
 	p.After = after
 	if fp := p.NewFingerprint(); fp != "" {
 		p.Write.Want = map[string]string{name: fp}
+		// The operation decides whether the operator's "yes" confirms
+		// what was shown — a disable does not (design §14.13.4, V12).
+		switch p.Op {
+		case opCreate, opChange, opEnable, opRestore:
+			p.Write.Confirm = []string{name}
+		}
 	}
 	return p, nil
 }
+
+// planConfirm is the runbook as it is, to be confirmed (design
+// §14.13.5): nothing but the confirmation is written.
+func (t runbookTarget) planConfirm(name string) (*runbookPlan, error) {
+	set, err := runbook.Load(t.Dir, t.Env)
+	if err != nil {
+		return nil, err
+	}
+	rb, ok := set.Find(name)
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("the set has no runbook %q", name)
+	case rb.Disabled:
+		return nil, errDisabled
+	case set.IsConfirmed(rb):
+		return nil, errAlreadyConfirmed
+	}
+	return &runbookPlan{Op: opConfirm, Name: name, New: rb.Raw, Before: set, After: set,
+		Write: runbook.Write{Want: map[string]string{name: rb.Hash}, Confirm: []string{name}}}, nil
+}
+
+// errDisabled is a confirm of a disabled runbook: enabling it shows it.
+var errDisabled = errors.New("disabled")
 
 // planSave is a draft written to the set: a new set gets set.toml with
 // the draft's daily limits (design §12.6).

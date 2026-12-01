@@ -569,42 +569,64 @@ type Messages struct {
 	RbWebUnavailableFmt string // %s tool, %s use
 	RbModelsShortFmt    string // %s set, %s destinations
 	RbModelsUnknown     string
-	RbDisabledMark      string
-	RbRemoveFmt         string // %s name, %s name
-	RbDisableFmt        string // %s name
-	RbBudgetFmt         string // %s before, %s after
-	RbBudgetValFmt      string // %d tokens, %d runs
-	RbNone              string
-	RbAskSave           string
-	RbAskChange         string
-	RbDontSave          string
-	RbSave              string
-	RbDontChange        string
-	RbChangeIt          string
-	RbNotChanged        string
-	RbNotWrittenFmt     string // %v reason
-	RbWrittenFmt        string // %s what, %s fingerprint
-	RbInEffect          string
-	RbNotInEffectFmt    string // %s reason
-	RbSetName           string
-	RbAsItIs            string
-	RbNotAtTerminal     string
-	RbUsage             string
-	LedgerUsage         string
-	WorkerUsage         string
-	RbOtherConfigFmt    string // %s config, %s its set, %s the worker's set
-	RbNoSetFmt          string // %s dir
-	RbSetInvalidFmt     string // %s dir
-	RbSetFmt            string // %s dir, %d runbooks, %d tokens, %d runs
-	RbListLineFmt       string // %s name, %s kind, %s model set, %s when, %s fingerprint, %s state
-	RbNoDraftFmt        string // %d number
-	RbNoRunbookFmt      string // %s name
-	RbNoDrafts          string
-	RbDraftLineFmt      string // %d number, %s name, %d bytes
-	RbNoHistoryFmt      string // %s name
-	RbHistoryLineFmt    string // %d number, %s time, %s version
-	RbRestoreHintFmt    string // %s name
-	RbRestoringFmt      string // %d number, %s version, %s name
+	// Confirming a runbook (nagent design §14.13).
+	RbConfirming          string
+	RbNeverConfirmed      string
+	RbChangedSinceFmt     string // %s date
+	RbChangeFormat        string
+	RbChangeModelSetFmt   string // %s was, %s now
+	RbChangeDestFmt       string // %s use, %s was, %s now
+	RbChangeTools         string
+	RbChangeLane          string
+	RbChangeMCPFmt        string // %s server
+	RbChangeBody          string
+	RbChangeHead          string
+	RbYesConfirms         string
+	RbConfirmHintFmt      string // %s name
+	RbAskConfirm          string
+	RbDontConfirm         string
+	RbConfirmIt           string
+	RbAlreadyConfirmedFmt string // %s name
+	RbConfirmDisabledFmt  string // %s name, %s name
+	RbNothingToConfirm    string
+	RbUnconfirmedMark     string
+	RbHeldCountFmt        string // %d count
+	RbDisabledMark        string
+	RbRemoveFmt           string // %s name, %s name
+	RbDisableFmt          string // %s name
+	RbBudgetFmt           string // %s before, %s after
+	RbBudgetValFmt        string // %d tokens, %d runs
+	RbNone                string
+	RbAskSave             string
+	RbAskChange           string
+	RbDontSave            string
+	RbSave                string
+	RbDontChange          string
+	RbChangeIt            string
+	RbNotChanged          string
+	RbNotWrittenFmt       string // %v reason
+	RbWrittenFmt          string // %s what, %s fingerprint
+	RbInEffect            string
+	RbNotInEffectFmt      string // %s reason
+	RbSetName             string
+	RbAsItIs              string
+	RbNotAtTerminal       string
+	RbUsage               string
+	LedgerUsage           string
+	WorkerUsage           string
+	RbOtherConfigFmt      string // %s config, %s its set, %s the worker's set
+	RbNoSetFmt            string // %s dir
+	RbSetInvalidFmt       string // %s dir
+	RbSetFmt              string // %s dir, %d runbooks, %d tokens, %d runs
+	RbListLineFmt         string // %s name, %s kind, %s model set, %s when, %s fingerprint, %s state
+	RbNoDraftFmt          string // %d number
+	RbNoRunbookFmt        string // %s name
+	RbNoDrafts            string
+	RbDraftLineFmt        string // %d number, %s name, %d bytes
+	RbNoHistoryFmt        string // %s name
+	RbHistoryLineFmt      string // %d number, %s time, %s version
+	RbRestoreHintFmt      string // %s name
+	RbRestoringFmt        string // %d number, %s version, %s name
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -968,6 +990,27 @@ keys:
 	RbWebUnavailableFmt:         "%s is not available on this set: it needs %s on Vertex AI",
 	RbModelsShortFmt:            "models: %s — %s",
 	RbModelsUnknown:             "the worker's configuration does not load, so which models it runs on and where its data goes cannot be shown",
+	RbConfirming:                "confirming it: the worker runs it as shown below",
+	RbNeverConfirmed:            "never confirmed: the worker holds it until it is",
+	RbChangedSinceFmt:           "changed since it was confirmed on %s, so the worker holds it until it is confirmed again:",
+	RbChangeFormat:              "the fingerprint's form (an upgrade of nagent)",
+	RbChangeModelSetFmt:         "the model set: %s → %s",
+	RbChangeDestFmt:             "%s's destination: %s → %s",
+	RbChangeTools:               "the tools it is given",
+	RbChangeLane:                "the shell's lane",
+	RbChangeMCPFmt:              "the definition of the MCP server %s",
+	RbChangeBody:                "the body",
+	RbChangeHead:                "the declaration",
+	RbYesConfirms:               "answering yes also confirms it as shown",
+	RbConfirmHintFmt:            "the worker holds it until it is confirmed: /runbook confirm %s",
+	RbAskConfirm:                "Confirm this runbook as it is now and have the worker reload?",
+	RbDontConfirm:               "Do not confirm",
+	RbConfirmIt:                 "Confirm",
+	RbAlreadyConfirmedFmt:       "%s is confirmed as it is.",
+	RbConfirmDisabledFmt:        "%s is disabled: /runbook enable %s shows it and asks.",
+	RbNothingToConfirm:          "Every runbook in use is confirmed as it is.",
+	RbUnconfirmedMark:           "unconfirmed: held until confirmed",
+	RbHeldCountFmt:              "%d runbook(s) are held until confirmed: /runbook confirm",
 	RbDisabledMark:              "disabled: not started, and its tasks are held",
 	RbRemoveFmt:                 "remove %s — the file is kept as an earlier version (/runbook history %s)",
 	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
@@ -988,7 +1031,7 @@ keys:
 	RbSetName:                   "the runbook set",
 	RbAsItIs:                    "as it is on disk",
 	RbNotAtTerminal:             "This works only in a session at a terminal (standard input and output both a terminal): piped text could type the command and the answer to its question.",
-	RbUsage:                     "usage: /runbook [list] | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | budget <tokens> <runs>",
+	RbUsage:                     "usage: /runbook [list] | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | confirm [<name>] | budget <tokens> <runs>",
 	LedgerUsage:                 "usage: /ledger | show <id> | approve <id> | reject <id> [reason] | cancel <id> | retry <id>",
 	WorkerUsage:                 "usage: /worker | pause | resume | reload",
 	RbOtherConfigFmt:            "This session read %s, whose runbook set is %s; the worker's set, the one changed here, is %s.",
@@ -1353,6 +1396,27 @@ var ja = Messages{
 	RbWebUnavailableFmt:         "%s はこの組では使えない：%s が Vertex AI である必要がある",
 	RbModelsShortFmt:            "モデル：%s — %s",
 	RbModelsUnknown:             "worker の設定が読み込めないため、どのモデルで動き、データがどこへ行くかを示せない",
+	RbConfirming:                "確かめる：worker は下のとおりに動かす",
+	RbNeverConfirmed:            "一度も確かめていない：確かめるまで worker は保留にする",
+	RbChangedSinceFmt:           "%s に確かめた後で変わったので、確かめ直すまで worker は保留にする：",
+	RbChangeFormat:              "指紋の形（nagent の更新）",
+	RbChangeModelSetFmt:         "モデルの組：%s → %s",
+	RbChangeDestFmt:             "%s の送り先：%s → %s",
+	RbChangeTools:               "与える道具",
+	RbChangeLane:                "シェルのレーン",
+	RbChangeMCPFmt:              "MCP サーバ %s の定義",
+	RbChangeBody:                "本文",
+	RbChangeHead:                "宣言",
+	RbYesConfirms:               "「はい」と答えると、この形で確かめたことにもなる",
+	RbConfirmHintFmt:            "確かめるまで worker は保留にする：/runbook confirm %s",
+	RbAskConfirm:                "この手順書をいまの形で確かめ、worker に読み込み直させますか？",
+	RbDontConfirm:               "確かめない",
+	RbConfirmIt:                 "確かめる",
+	RbAlreadyConfirmedFmt:       "%s はいまの形で確かめ済みです。",
+	RbConfirmDisabledFmt:        "%s は使わない状態です：/runbook enable %s が書き出して尋ねます。",
+	RbNothingToConfirm:          "使っている手順書は、どれもいまの形で確かめ済みです。",
+	RbUnconfirmedMark:           "確かめていない：確かめるまで保留",
+	RbHeldCountFmt:              "%d 本の手順書が確かめるまで保留です：/runbook confirm",
 	RbDisabledMark:              "使わない：起動されず、タスクは保留される",
 	RbRemoveFmt:                 "%s を削除する — ファイルは以前の版として残る（/runbook history %s）",
 	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",
@@ -1373,7 +1437,7 @@ var ja = Messages{
 	RbSetName:                   "手順書のセット",
 	RbAsItIs:                    "いまディスクにある版",
 	RbNotAtTerminal:             "端末で動くセッション（標準入力と標準出力がどちらも端末）でだけ使えます：パイプで渡した文字が、コマンドとその問いへの答えの両方を打ててしまうためです。",
-	RbUsage:                     "使い方：/runbook [list] | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | budget <トークン> <回数>",
+	RbUsage:                     "使い方：/runbook [list] | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | confirm [<名前>] | budget <トークン> <回数>",
 	LedgerUsage:                 "使い方：/ledger | show <id> | approve <id> | reject <id> [理由] | cancel <id> | retry <id>",
 	WorkerUsage:                 "使い方：/worker | pause | resume | reload",
 	RbOtherConfigFmt:            "このセッションは %s を読んでおり、その手順書のセットは %s です。ここで変えるのは worker のセット %s です。",

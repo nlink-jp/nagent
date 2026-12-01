@@ -187,6 +187,12 @@ func (d *runbookDesk) save(ctx context.Context, n int, byModel bool) string {
 	return "saved (" + runbook.Fingerprint(p.NewFingerprint()) + ")"
 }
 
+// confirm asks whether to confirm the runbook as shown (design
+// §14.13.5): "Do not confirm" first and the default.
+func (d *runbookDesk) confirm(ctx context.Context, p *runbookPlan) (bool, error) {
+	return d.decide(ctx, p, d.msgs.RbAskConfirm, d.msgs.RbDontConfirm, d.msgs.RbConfirmIt)
+}
+
 // change is one of the operator's other changes, through the same path.
 func (d *runbookDesk) change(ctx context.Context, p *runbookPlan) (bool, error) {
 	return d.decide(ctx, p, d.msgs.RbAskChange, d.msgs.RbDontChange, d.msgs.RbChangeIt)

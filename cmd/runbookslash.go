@@ -148,6 +148,10 @@ func (r runbookSlash) runbook(ctx context.Context, args []string) {
 		if need(2) {
 			r.history(t, args[1])
 		}
+	case "confirm":
+		if (len(args) == 1 || need(2)) && r.writes() {
+			r.confirm(ctx, t, args[1:])
+		}
 	case "restore":
 		if need(3) && r.writes() {
 			n, convErr := strconv.Atoi(args[2])
@@ -183,6 +187,47 @@ func (r runbookSlash) runbook(ctx context.Context, args []string) {
 func draftNumber(s string) (int, bool) {
 	n, err := strconv.Atoi(strings.TrimPrefix(s, "#"))
 	return n, err == nil && n > 0
+}
+
+// confirm confirms the named runbook, or each unconfirmed one in turn,
+// rendered and asked on its own (design §14.13.5): no answer confirms
+// several.
+func (r runbookSlash) confirm(ctx context.Context, t runbookTarget, names []string) {
+	m := r.msgs
+	if len(names) == 0 {
+		set, err := runbook.Load(t.Dir, t.Env)
+		if err != nil {
+			r.say(m.ErrorPrefix+"%v", err)
+			return
+		}
+		for _, rb := range set.Unconfirmed() {
+			names = append(names, rb.Name)
+		}
+		if len(names) == 0 {
+			r.say("%s", m.RbNothingToConfirm)
+			return
+		}
+	}
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return
+		}
+		p, err := t.planConfirm(name)
+		switch {
+		case errors.Is(err, errAlreadyConfirmed):
+			r.say(m.RbAlreadyConfirmedFmt, name)
+			continue
+		case errors.Is(err, errDisabled):
+			r.say(m.RbConfirmDisabledFmt, name, name)
+			continue
+		case err != nil:
+			r.say(m.RbNotWrittenFmt, err)
+			return
+		}
+		if _, err := r.desk.confirm(ctx, p); err != nil {
+			return
+		}
+	}
 }
 
 func (r runbookSlash) change(ctx context.Context, p *runbookPlan, err error) {
