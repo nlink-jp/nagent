@@ -2732,6 +2732,11 @@ func (m Model) askView() string {
 	var optRows []string
 	for i, o := range req.Options {
 		text := fmt.Sprintf("%d) %s", i+1, o)
+		if req.Strict {
+			// No digit answers a strict question, so none is shown
+			// (measured on the real machine, step 2b).
+			text = o
+		}
 		for j, l := range strings.Split(ansi.Hardwrap(text, inner-2, true), "\n") {
 			switch {
 			case j == 0 && i == m.askChoice:

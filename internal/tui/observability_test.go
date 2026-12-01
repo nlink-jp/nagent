@@ -305,8 +305,8 @@ func TestStrictAskTakesNoDigit(t *testing.T) {
 	resp := make(chan int, 1)
 	next, _ := m.Update(AskRequest{Question: "save?", Options: []string{"Do not save", "Save"}, Resp: resp, Strict: true})
 	m = next.(Model)
-	if strings.Contains(m.View(), "1-9") {
-		t.Error("the strict question's hint offers digits")
+	if v := m.View(); strings.Contains(v, "1-9") || strings.Contains(v, "2) Save") || !strings.Contains(v, "Save") {
+		t.Errorf("the strict question offers digits:\n%s", v)
 	}
 	m.askAt = time.Time{}
 	m = press(m, runeMsg("2"))

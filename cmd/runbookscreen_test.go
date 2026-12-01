@@ -63,7 +63,7 @@ func TestWorkerScreenRows(t *testing.T) {
 
 	got := w.load()
 	rbs := rowsOf(got, m.WorkerSecRunbooks)
-	if len(rbs) != 1 || !strings.Contains(rbs[0].Text, m.WorkerEnabled) {
+	if len(rbs) != 1 || !strings.HasPrefix(rbs[0].Text, "label — "+m.WorkerEnabled+" — task — ") {
 		t.Fatalf("%+v", rbs)
 	}
 	if a, ok := actionOf(rbs[0], "v"); !ok || a.Command != "/runbook show label" {
