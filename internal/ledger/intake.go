@@ -44,6 +44,11 @@ type IntakeState struct {
 	// Passed is every evaluator approving an entry that waits for the
 	// operator's review (design §15.5).
 	Passed bool `json:"passed,omitempty"`
+	// RunID is the evaluation under way, set when it begins: a result is
+	// taken only for the review it began in. Moving to review clears it,
+	// so a result that arrives after the entry left review and came back
+	// moves nothing (commit security review of 7925d93).
+	RunID string `json:"run_id,omitempty"`
 }
 
 // Outcome is an evaluation's result, as the worker combines it.
@@ -60,6 +65,8 @@ const (
 
 // IntakeResult is what Evaluated needs.
 type IntakeResult struct {
+	// RunID is the evaluation's, as BeginEvaluation recorded it.
+	RunID   string
 	Outcome Outcome
 	// Lines are the evaluation record's lines, one per perspective.
 	Lines []Decision
@@ -75,8 +82,32 @@ type IntakeResult struct {
 // recorded and nothing moves (design §15.5).
 var ErrDecided = errors.New("the entry was decided while it was evaluated")
 
+// BeginEvaluation records that an evaluation runs for a review entry
+// (design §15.2): its result is taken only while this review stands.
+func (s *Store) BeginEvaluation(id, runID string) (Entry, error) {
+	if !ValidID(id) {
+		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return Entry{}, err
+	}
+	defer unlock()
+	e, err := s.read(id)
+	if err != nil {
+		return Entry{}, err
+	}
+	if e.State != Review || e.ApprovedBy != "" {
+		return e, fmt.Errorf("%w: %s is %s", ErrState, id, e.State)
+	}
+	e.Intake.RunID = runID
+	return e, s.write(e)
+}
+
 // Evaluated records an evaluation and moves the entry by its outcome,
-// under one lock (design §15.2, §15.6).
+// under one lock (design §15.2, §15.6). A result whose run is not the
+// one BeginEvaluation recorded for this review is recorded and moves
+// nothing (ErrDecided).
 func (s *Store) Evaluated(id string, r IntakeResult) (Entry, error) {
 	if !ValidID(id) {
 		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
@@ -100,7 +131,7 @@ func (s *Store) Evaluated(id string, r IntakeResult) (Entry, error) {
 	if len(r.Lines) > 0 {
 		e.Eval = "eval.jsonl"
 	}
-	if e.State != Review || e.ApprovedBy != "" {
+	if e.State != Review || e.ApprovedBy != "" || r.RunID == "" || e.Intake.RunID != r.RunID {
 		if len(r.Lines) > 0 {
 			if err := s.write(e); err != nil {
 				return e, err
@@ -108,6 +139,7 @@ func (s *Store) Evaluated(id string, r IntakeResult) (Entry, error) {
 		}
 		return e, ErrDecided
 	}
+	e.Intake.RunID = ""
 	switch r.Outcome {
 	case OutcomeApproved:
 		if r.OperatorReview {
