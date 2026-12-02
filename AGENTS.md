@@ -156,6 +156,9 @@ internal/proctree/ the process table (sysctl kern.proc.all): descendants of a ch
 internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per task; every
                    transition under ledger/lock rereads the entry and checks the table (F10);
                    cancel_requested, retry, count and age caps (Prune deletes by file name)
+internal/intake/   Phase 3 step 3 (design §15): the five default perspectives, an evaluator's
+                   prompt (frame first, task nonce-wrapped) and the strict reading of its answer
+                   (never jsonfix: exactly one object, exactly four keys — I1)
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
