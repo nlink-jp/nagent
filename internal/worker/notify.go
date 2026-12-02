@@ -504,6 +504,12 @@ func placed(path string, uid int, guarded string) error {
 		return nil
 	}
 	if systemFile(path) {
+		// A system directory may hold what uid can write (a home, a
+		// package manager's tree): its files are named one by one too
+		// (pre-release pass 2, L3).
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+			return fmt.Errorf("%s is a directory or not a regular file; name the files the command uses one by one", path)
+		}
 		return nil
 	}
 	if guarded == "" {

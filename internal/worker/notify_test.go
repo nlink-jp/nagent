@@ -537,6 +537,26 @@ func TestRunDeliveryTermsFirstAndNarrowsTheEnvironment(t *testing.T) {
 	}
 }
 
+// A system directory may hold what you can write (a home, a package
+// manager's tree): it is refused as an argument too (pre-release pass 2,
+// L3).
+func TestASystemDirectoryArgumentIsRefused(t *testing.T) {
+	g := t.TempDir()
+	ok := writeCommand(t, g)
+	for _, dir := range []string{"/usr", "/Users", "/usr/bin"} {
+		if !systemFile(dir) {
+			t.Fatalf("%s is not a system directory here", dir)
+		}
+		err := CheckNotifyCommand([]string{ok, dir}, os.Getuid(), g)
+		if err == nil || !strings.Contains(err.Error(), "name the files the command uses one by one") {
+			t.Errorf("%s: %v", dir, err)
+		}
+	}
+	if err := CheckNotifyCommand([]string{ok, "/usr/bin/true"}, os.Getuid(), g); err != nil {
+		t.Fatalf("a system file: %v", err)
+	}
+}
+
 // A directory inside the guarded directory is refused as one, whatever
 // its link count says (a commit security review of 80fb654).
 func TestADirectoryArgumentInsideIsRefusedAsOne(t *testing.T) {

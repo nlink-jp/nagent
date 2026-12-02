@@ -227,8 +227,8 @@ enabled = true
 # that gets each notice as JSON on its stdin. The command runs outside the
 # sandbox with your rights: it, and every argument naming a file, must lie
 # in this directory (~/.config/nagent) or be a system file you cannot
-# write; a file there has no hard link, and a directory there is not an
-# argument. A path written inside an argument's text (-c "...",
+# write; a file there has no hard link, and no directory (there or a
+# system one) is an argument. A path written inside an argument's text (-c "...",
 # --option=/path, or a name env looks up in PATH) is not checked.
 #[worker.notify]
 #desktop = true

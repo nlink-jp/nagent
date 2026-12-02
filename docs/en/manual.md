@@ -3459,14 +3459,17 @@ and `nagent worker status` says so until the set reloads.
   must lie in `~/.config/nagent/` (yours, and writable by no one else up to
   it) or be a system file you cannot write (`/bin/sh`, `/usr/bin/curl`).
   Write paths plainly: no link at any step, no `..`. A file in
-  `~/.config/nagent/` must have no other name (no hard link), and a
-  directory there cannot be an argument: name the files one by one. It
-  starts in `~/.config/nagent/`, is stopped after 10 seconds, and is not
-  retried.
+  `~/.config/nagent/` must have no other name (no hard link), and no
+  directory, there or a system one, can be an argument: name the files one
+  by one. It starts in `~/.config/nagent/`, is stopped after 10 seconds,
+  and is not retried.
   **A path written inside an argument's text is not checked**:
   `["/bin/sh", "-c", "~/proj/notify.sh"]` runs whatever is there, and so do
   `--option=/path`, and `["/usr/bin/env", "notify.sh"]` (env looks for it in
   `PATH`). Put your script in `~/.config/nagent/` and name it as the command.
+  The hard-link check sees only the names a file has when it is checked: a
+  file written through a second name that was then removed is not told
+  apart.
 - Only `~/.config/nagent/config.toml` sets this: a project's `.nagent.toml`
   cannot.
 - A notification only tells. One that cannot be sent stops nothing, and
