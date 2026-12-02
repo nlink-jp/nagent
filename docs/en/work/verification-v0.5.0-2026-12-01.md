@@ -22,3 +22,19 @@
 | I3 | Info | `runbook_options` could call a `ModelSets` it was not given | Fixed (8fd1b94) |
 | T1 | Low | Missing tests: the fingerprint against the real configuration, a set's risk use in the child, the notice for `tools = ["web_search"]`, install, a set with `api_key_file` | Added (f94a302 and others). That an unreachable risk backend fails closed is held by the agent's existing test (`TestAutoModelErrorFailsClosed`) |
 | I4 | Info | `workerSink` still uses `config.Load` | Not changed: where telemetry goes, outside §14 |
+
+## On the real machine (after §14 and §14.13, the d73dfc2 to b5c51ca development builds, with the user's consent)
+
+To leave the real configuration and state alone, a directory made under the home directory was the HOME of a plist that ran the development build as the launchd worker (the job's label is the same: Homebrew's job was taken out for the while. The real plist was not touched, and compared the same afterwards). The configuration had one set, `small` (a local server, google/gemma-4-26b-a4b), and one hand-written timed task runbook every 3 minutes. No paid model was called.
+
+- The hand-written runbook was unconfirmed from the start. Its fires did not enter the ledger and were recorded as `missed check ×1 (unconfirmed)` (`trigger.missed`, reason `unconfirmed`).
+- Confirmed with `nagent worker runbooks confirm check`, `.confirmed` was written, and at the next fire the child ran on the set `small` and ended `done` (`run.start`'s `model_set` `small`, `cleared_by` `confirmed`).
+- With the set's destination moved to another origin (localhost to 127.0.0.1) and no reload asked of the worker, the next run's child called neither model nor MCP server and stopped `model_set_changed`. The timed task was `stopped`, the day's run given back, and the worker reloaded and held the runbook. The next fire was recorded `unconfirmed`.
+- The confirmation's rendering headed with the date it was last confirmed and each of the four uses' destination changes (or "the body"). Confirmed, it ran `done` on the new destination.
+- In the TUI, the start said "1 runbook(s) are held until confirmed" (the one line the tests had not reached). `/runbook confirm check` asked, choosing to confirm wrote it, and the next run ended `done` with the new body.
+- Found and fixed there:
+  - `nagent worker runbooks confirm` refused every real terminal. The worker command wraps stdout in an inert writer before it runs, and the check asked the wrapper whether it was a terminal; the test had replaced the check. The stream beneath is asked now, and a pseudo-terminal test drives the real check (9211b84).
+  - A child stopped before the work said, for every run, that the work goes back to review. A timed run is stopped (§14.13.2). It says what the worker does with each kind now (dea6e80).
+  - A confirm's `runbook.change` had the same earlier fingerprint as its new one, since a confirm writes no version. It records the fingerprint confirmed before, empty when never (b5c51ca; design §14.13.6 and manual 16).
+- Stepped on by the procedure (not defects of the product): overwriting the running executable in place (the same inode) made macOS refuse the next start for its code signature (`OS_REASON_CODESIGNING`); removing it and copying it again works. Under `script`'s pseudo-terminal nobody answers the terminal's colour query, so the query's read took the answer sent ahead; `expect` waited for the question before answering.
+- Cleaned up: Homebrew's job was installed again from the original plist (v0.4.0; nothing was added to the real state directory or configuration). The check's directory was removed, with the user's consent, as 79 files and 58 directories one by one by full path.

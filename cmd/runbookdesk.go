@@ -640,7 +640,7 @@ func runbookWritten(msgs *uitext.Messages, p *runbookPlan, set *runbook.Set, ver
 	fp, prev := p.NewFingerprint(), p.OldFingerprint()
 	if p.Op == opConfirm && p.Before != nil {
 		// A confirm writes no new version: the earlier fingerprint is the
-		// one confirmed before it, "" when it never was (design §14.13.7).
+		// one confirmed before it, "" when it never was (design §14.13.6).
 		prev = p.Before.Confirmed[p.Name].Fingerprint
 	}
 	if p.Name == "" {
