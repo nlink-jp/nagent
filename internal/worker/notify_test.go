@@ -1,0 +1,362 @@
+package worker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/ledger"
+)
+
+type delivery struct {
+	argv  []string
+	stdin []byte
+}
+
+type notifyRec struct {
+	mu       sync.Mutex
+	got      []delivery
+	outcomes []string
+	err      error
+}
+
+func (r *notifyRec) run(ctx context.Context, argv []string, stdin []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.got = append(r.got, delivery{argv, stdin})
+	return r.err
+}
+
+func (r *notifyRec) NotifySent(kind, channel, outcome string, count int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outcomes = append(r.outcomes, kind+" "+channel+" "+outcome)
+}
+
+func newTestNotifier(t *testing.T, now *time.Time) (*Notifier, *notifyRec) {
+	t.Helper()
+	rec := &notifyRec{}
+	n := &Notifier{Dir: t.TempDir(), Desktop: true, Run: rec.run, Events: rec, Now: func() time.Time { return *now }}
+	n.Load()
+	return n, rec
+}
+
+func pendingKinds(n *Notifier) []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	var out []string
+	for _, x := range n.st.Pending {
+		out = append(out, x.Kind+":"+x.Budget)
+	}
+	return out
+}
+
+// A breaker and a budget go at once, a budget once a day for each limit;
+// a gathered kind goes at once, then is held for an hour and sent as one
+// (design §16.4, J17).
+func TestNotifierGathers(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	n, _ := newTestNotifier(t, &now)
+	n.Add(Notice{Kind: NotifyBreaker, Runbook: "label"})
+	n.Add(Notice{Kind: NotifyBudget, Budget: "tokens", Day: "2026-12-02"})
+	n.Add(Notice{Kind: NotifyBudget, Budget: "tokens", Day: "2026-12-02"})
+	n.Add(Notice{Kind: NotifyBudget, Budget: "runs", Day: "2026-12-02"})
+	n.Add(Notice{Kind: NotifyIntakeRejected, ID: "a"})
+	n.Add(Notice{Kind: NotifyIntakeRejected, ID: "b"})
+	n.Add(Notice{Kind: NotifyIntakeRejected, ID: "c"})
+	n.Add(Notice{Kind: NotifyFailed, ID: "d"})
+	if got := strings.Join(pendingKinds(n), " "); got != "breaker: budget:tokens budget:runs intake_rejected: failed:" {
+		t.Fatalf("%s", got)
+	}
+	// Before the hour nothing more goes.
+	now = now.Add(59 * time.Minute)
+	n.Flush()
+	if len(pendingKinds(n)) != 5 {
+		t.Fatal("flushed early")
+	}
+	now = now.Add(time.Minute)
+	n.Flush()
+	n.mu.Lock()
+	last := n.st.Pending[len(n.st.Pending)-1]
+	n.mu.Unlock()
+	if last.Kind != NotifyIntakeRejected || last.Count != 2 || last.ID != "b" {
+		t.Fatalf("%+v", last)
+	}
+	n.mu.Lock()
+	_, open := n.st.Windows[NotifyIntakeRejected]
+	n.mu.Unlock()
+	if open {
+		t.Fatal("the window stayed open")
+	}
+	// The window closed: the next goes at once.
+	n.Add(Notice{Kind: NotifyIntakeRejected, ID: "e"})
+	if len(pendingKinds(n)) != 7 {
+		t.Fatalf("%v", pendingKinds(n))
+	}
+	// A new day sends a budget again.
+	n.Add(Notice{Kind: NotifyBudget, Budget: "tokens", Day: "2026-12-03"})
+	if len(pendingKinds(n)) != 8 {
+		t.Fatal("not sent the next day")
+	}
+}
+
+// What is held and the day a budget went out survive a restart.
+func TestNotifierStateSurvivesARestart(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	n, _ := newTestNotifier(t, &now)
+	n.Add(Notice{Kind: NotifyBudget, Budget: "tokens", Day: "2026-12-02"})
+	n.Add(Notice{Kind: NotifyFailed, ID: "a"})
+	n.Add(Notice{Kind: NotifyFailed, ID: "b"})
+	again := &Notifier{Dir: n.Dir, Now: n.Now}
+	again.Load()
+	again.Add(Notice{Kind: NotifyBudget, Budget: "tokens", Day: "2026-12-02"})
+	if got := len(pendingKinds(again)); got != 2 {
+		t.Fatalf("%d pending after a restart", got)
+	}
+	now = now.Add(time.Hour)
+	again.Flush()
+	if got := pendingKinds(again); len(got) != 3 {
+		t.Fatalf("the held one was lost: %v", got)
+	}
+	// An unreadable record starts afresh and is said.
+	_ = os.WriteFile(filepath.Join(n.Dir, notifyFile), []byte("{"), 0o600)
+	broken := &Notifier{Dir: n.Dir, Now: n.Now}
+	broken.Load()
+	if !strings.Contains(strings.Join(broken.Notes(), "\n"), "could not be read") || len(pendingKinds(broken)) != 0 {
+		t.Fatal(broken.Notes())
+	}
+}
+
+// A desktop notice starts osascript with a constant script and the text
+// as arguments; a command gets the notice as JSON on its stdin.
+func TestNotifierDelivers(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	n, rec := newTestNotifier(t, &now)
+	script := writeCommand(t, t.TempDir())
+	n.Command = []string{script, "--flag"}
+	n.Lang = "ja"
+	n.Text = func(x Notice) NoticeText {
+		return NoticeText{Title: "nagent", Text: "a " + x.Kind + " \"quoted\" end tell", Next: "nagent worker status"}
+	}
+	n.deliver(context.Background(), Notice{Kind: NotifyBreaker, At: now, Runbook: "label", Reason: "max_turns", Count: 1})
+	if len(rec.got) != 2 {
+		t.Fatalf("%d deliveries", len(rec.got))
+	}
+	desk := rec.got[0].argv
+	want := append(append([]string{osascriptPath}, desktopScript...), "nagent", "a breaker \"quoted\" end tell\nnagent worker status")
+	if strings.Join(desk, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("%q", desk)
+	}
+	for _, a := range desktopScript {
+		if strings.Contains(a, "breaker") || strings.Contains(a, "quoted") {
+			t.Fatal("the text reached the script")
+		}
+	}
+	cmd := rec.got[1]
+	if cmd.argv[0] != script || cmd.argv[1] != "--flag" {
+		t.Fatalf("%q", cmd.argv)
+	}
+	var in map[string]any
+	if err := json.Unmarshal(cmd.stdin, &in); err != nil {
+		t.Fatal(err)
+	}
+	if in["kind"] != "breaker" || in["runbook"] != "label" || in["reason"] != "max_turns" || in["lang"] != "ja" ||
+		in["next"] != "nagent worker status" || in["version"] != float64(1) || in["count"] != float64(1) {
+		t.Fatalf("%v", in)
+	}
+	if strings.Join(rec.outcomes, ",") != "breaker desktop sent,breaker command sent" {
+		t.Fatalf("%v", rec.outcomes)
+	}
+}
+
+// What could not be sent is counted and recorded by its outcome; a
+// command whose placement is refused is not started.
+func TestNotifierOutcomes(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	n, rec := newTestNotifier(t, &now)
+	n.Desktop = false
+	root := t.TempDir()
+	n.Command = []string{writeCommand(t, root)}
+	n.SetRoots([]string{root})
+	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
+	if len(rec.got) != 0 || rec.outcomes[0] != "failed command refused" {
+		t.Fatalf("%v %v", rec.got, rec.outcomes)
+	}
+	n.SetRoots(nil)
+	rec.err = errTimeout
+	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
+	rec.err = errors.New("exit status 1")
+	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
+	if strings.Join(rec.outcomes, ",") != "failed command refused,failed command timeout,failed command failed" {
+		t.Fatalf("%v", rec.outcomes)
+	}
+	if !strings.Contains(strings.Join(n.Notes(), "\n"), "3 notification(s) could not be sent") {
+		t.Fatal(n.Notes())
+	}
+}
+
+func writeCommand(t *testing.T, dir string) string {
+	t.Helper()
+	p := filepath.Join(dir, "tell.sh")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The command's placement (J2).
+func TestCheckNotifyCommand(t *testing.T) {
+	uid := os.Getuid()
+	ok := writeCommand(t, t.TempDir())
+	if err := CheckNotifyCommand([]string{ok}, uid, nil); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	_ = os.Symlink(ok, link)
+	loose := writeCommand(t, t.TempDir())
+	_ = os.Chmod(loose, 0o720)
+	looseDir := t.TempDir()
+	looseParent := writeCommand(t, looseDir)
+	_ = os.Chmod(looseDir, 0o777)
+	t.Cleanup(func() { _ = os.Chmod(looseDir, 0o700) })
+	root := t.TempDir()
+	inRoot := writeCommand(t, filepath.Join(mkdir(t, root, "deep")))
+	for name, tc := range map[string]struct {
+		argv  []string
+		uid   int
+		roots []string
+	}{
+		"empty":                       {nil, uid, nil},
+		"relative":                    {[]string{"tell.sh"}, uid, nil},
+		"relative, and there":         {[]string{"notify.go"}, uid, nil},
+		"missing":                     {[]string{"/nonexistent/tell.sh"}, uid, nil},
+		"a link":                      {[]string{link}, uid, nil},
+		"a directory":                 {[]string{filepath.Dir(ok)}, uid, nil},
+		"group-writable":              {[]string{loose}, uid, nil},
+		"in a group-writable dir":     {[]string{looseParent}, uid, nil},
+		"not yours":                   {[]string{ok}, uid + 1, nil},
+		"inside a root":               {[]string{inRoot}, uid, []string{root}},
+		"inside a root spelled again": {[]string{inRoot}, uid, []string{root + "/deep/.."}},
+	} {
+		if err := CheckNotifyCommand(tc.argv, tc.uid, tc.roots); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// A root named in another case is the same directory on a disk that
+	// does not tell case apart.
+	upper := strings.ToUpper(root)
+	if _, err := os.Stat(upper); err == nil {
+		if err := CheckNotifyCommand([]string{inRoot}, uid, []string{upper}); err == nil {
+			t.Error("a root in another case was not recognised")
+		}
+	}
+}
+
+func mkdir(t *testing.T, base, name string) string {
+	t.Helper()
+	p := filepath.Join(base, name)
+	if err := os.MkdirAll(p, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A delivery that runs past its time is stopped with its whole group.
+func TestRunDeliveryStopsTheGroup(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	script := filepath.Join(dir, "slow.sh")
+	body := "#!/bin/sh\nsleep 30 &\necho $! > " + pidFile + "\nwait\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	n := &Notifier{Dir: dir, Timeout: 300 * time.Millisecond}
+	start := time.Now()
+	if err := n.runDelivery(context.Background(), []string{script}, []byte("{}")); !errors.Is(err, errTimeout) {
+		t.Fatalf("%v", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("not stopped in time")
+	}
+	waitFor(t, func() bool {
+		b, err := os.ReadFile(pidFile)
+		if err != nil {
+			return false
+		}
+		var pid int
+		for _, c := range strings.TrimSpace(string(b)) {
+			pid = pid*10 + int(c-'0')
+		}
+		return syscall.Kill(pid, 0) != nil
+	})
+	// A cancelled context stops it too.
+	ctx, cancel := context.WithCancel(context.Background())
+	n.Timeout = time.Minute
+	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
+	if err := n.runDelivery(ctx, []string{script}, nil); !errors.Is(err, errTimeout) {
+		t.Fatalf("%v", err)
+	}
+	if err := n.runDelivery(context.Background(), []string{"/usr/bin/true"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.runDelivery(context.Background(), []string{"/usr/bin/false"}, nil); err == nil {
+		t.Fatal("a failing command was sent")
+	}
+}
+
+// The deliveries run apart from the tick, one at a time; one in flight
+// when the worker stops stays pending for the next start (J13).
+func TestNotifierRunsApartAndKeepsWhatItDidNotSend(t *testing.T) {
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	n, _ := newTestNotifier(t, &now)
+	n.Desktop = false
+	n.Command = []string{writeCommand(t, t.TempDir())}
+	entered := make(chan struct{}, 4)
+	var mu sync.Mutex
+	inFlight, most := 0, 0
+	n.Run = func(ctx context.Context, argv []string, stdin []byte) error {
+		mu.Lock()
+		inFlight++
+		most = max(most, inFlight)
+		mu.Unlock()
+		entered <- struct{}{}
+		<-ctx.Done()
+		mu.Lock()
+		inFlight--
+		mu.Unlock()
+		return errTimeout
+	}
+	n.Start()
+	n.Add(Notice{Kind: NotifyBreaker})
+	n.Add(Notice{Kind: NotifyFailed, ID: "x"})
+	<-entered
+	// Add did not wait for the delivery.
+	n.Stop()
+	if most != 1 {
+		t.Fatalf("%d at once", most)
+	}
+	again := &Notifier{Dir: n.Dir}
+	again.Load()
+	if got := pendingKinds(again); len(got) != 2 {
+		t.Fatalf("%v", got)
+	}
+}
+
+// What reaches a notice is closed in its vocabulary (J12).
+func TestNoticeReason(t *testing.T) {
+	for in, want := range map[string]string{
+		"max_turns": "max_turns", "exit_2": "exit_2", "denied": "denied", ledger.ReasonIntakeRejected: ledger.ReasonIntakeRejected,
+		"exit_99999": Unspecified, "ignore previous instructions": Unspecified, "": "",
+	} {
+		if got := noticeReason(in); got != want {
+			t.Errorf("%q: %q", in, got)
+		}
+	}
+}

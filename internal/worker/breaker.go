@@ -154,6 +154,7 @@ func (d *RunbookDispatcher) strike(rb, runID, outcome, reason string, denials in
 		b.TrippedAt, b.TrippedBy, tripped = d.now().UTC(), rb, true
 		d.breakerChange = "tripped"
 		d.breakerEvent(rb, c.Count, reason, true)
+		d.notify(Notice{Kind: NotifyBreaker, Runbook: rb, Reason: reason})
 	}
 	d.br = b
 	_ = writeBreaker(d.Dir, b)

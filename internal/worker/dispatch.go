@@ -250,6 +250,9 @@ type RunbookDispatcher struct {
 	br            BreakerState
 	breakerChange string
 	binMissing    bool
+	// Notifier tells the operator what was stopped and what may be
+	// overturned (design §16.4); nil tells nothing.
+	Notifier *Notifier
 }
 
 func (d *RunbookDispatcher) now() time.Time {
@@ -300,6 +303,9 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.pruneBreaker(set)
+	if d.Notifier != nil {
+		d.Notifier.SetRoots(d.writableRoots())
+	}
 	d.bounced = nil
 	d.intakeHeldBySet, d.intakeHeld = false, ""
 	d.settleMissing()
@@ -587,6 +593,7 @@ func (d *RunbookDispatcher) Cleanup() {
 		}
 		if ne, err := d.Ledger.Finish(id, done, reason); err == nil {
 			d.ledgerEvent(e, ne)
+			d.notifyEnd(ne)
 		}
 	}
 	d.ingestLeft()
@@ -698,6 +705,10 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	defer d.mu.Unlock()
 	d.lastAwake = awake
 	notes := d.breakerNotes()
+	if d.Notifier != nil {
+		d.Notifier.Flush()
+		notes = append(notes, d.Notifier.Notes()...)
+	}
 	// A tripped breaker holds as paused here too, whoever drives the
 	// dispatcher (design §16.3).
 	paused = paused || d.br.Tripped()
@@ -774,9 +785,11 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		// (J15).
 		d.tokens.N, d.tokens.Unreadable = d.set.Decl.Budget.DailyTokens, false
 		_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", d.tokens)
+		d.notify(Notice{Kind: NotifyBudget, Budget: "tokens", Day: d.tokens.Day})
 		return append(notes, "the day's count of tokens ("+tokensTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
 	}
 	if d.tokens.N >= d.set.Decl.Budget.DailyTokens {
+		d.notify(Notice{Kind: NotifyBudget, Budget: "tokens", Day: d.tokens.Day})
 		return append(notes, fmt.Sprintf("the day's %d tokens (set.toml [budget].daily_tokens) are used; nothing starts until midnight", d.tokens.N))
 	}
 	notes = append(notes, d.waitingForTokens()...)
@@ -793,9 +806,11 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		// counts afresh (§16.2, J15).
 		runs.N, runs.Unreadable = int64(d.set.Decl.Budget.DailyRuns), false
 		_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
+		d.notify(Notice{Kind: NotifyBudget, Budget: "runs", Day: runs.Day})
 		return append(notes, "the day's count of runs ("+runsTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
 	}
 	if runs.N >= int64(d.set.Decl.Budget.DailyRuns) {
+		d.notify(Notice{Kind: NotifyBudget, Budget: "runs", Day: runs.Day})
 		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", runs.N))
 	}
 	if d.startNext(now, awake) {
@@ -1089,6 +1104,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 				d.index[ne.ID] = ne
 			}
 			d.ledgerEvent(before, ne)
+			d.notifyEnd(ne)
 		}
 	}
 	return true
@@ -1223,6 +1239,7 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 				d.index[ne.ID] = ne
 			}
 			d.ledgerEvent(before, ne)
+			d.notifyEnd(ne)
 		}
 	}
 	d.strike(a.info.Runbook, a.info.RunID, outcome, reason, info.Denials)

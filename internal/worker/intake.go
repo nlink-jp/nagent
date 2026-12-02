@@ -311,8 +311,10 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 	case d.intakeHeld != "":
 		v.notes = append(v.notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
 	case v.unreadable:
+		d.notify(Notice{Kind: NotifyBudget, Budget: "intake", Day: v.count.Day})
 		v.notes = append(v.notes, "the day's count of evaluations ("+intakeTodayFile+") could not be read; it is taken as used up, and entries wait at review until midnight")
 	case v.count.N >= int64(d.set.Decl.Budget.DailyIntake):
+		d.notify(Notice{Kind: NotifyBudget, Budget: "intake", Day: v.count.Day})
 		v.notes = append(v.notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", v.count.N))
 	default:
 		v.held = false
@@ -493,6 +495,7 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		d.index[ne.ID] = ne
 	}
 	d.ledgerEvent(e, ne)
+	d.notifyEnd(ne)
 	switch {
 	case outcome == ledger.OutcomeNoAnswer && a.reason == ReasonAwakeCap:
 		// Stopped at its time cap before every answer was in: said in
