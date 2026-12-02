@@ -195,6 +195,9 @@ func EncodeSetDecl(d SetDecl) []byte {
 	if d.Budget.DailyIntake > 0 && d.Budget.DailyIntake != DefaultDailyIntake {
 		fmt.Fprintf(&b, "daily_intake = %d\n", d.Budget.DailyIntake)
 	}
+	if d.Breaker.Consecutive > 0 {
+		fmt.Fprintf(&b, "\n[breaker]\nconsecutive = %d\n", d.Breaker.Consecutive)
+	}
 	in := d.Intake
 	if !in.OperatorReview && len(in.Default) == 0 && len(in.Perspective) == 0 {
 		return []byte(b.String())

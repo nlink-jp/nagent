@@ -207,8 +207,17 @@ type SetDecl struct {
 		// DefaultDailyIntake when left out.
 		DailyIntake int `toml:"daily_intake"`
 	} `toml:"budget"`
+	// Breaker is how many failures in a row of one runbook stop the
+	// worker (design §16.3); 0 when left out, which is the worker's
+	// default.
+	Breaker struct {
+		Consecutive int `toml:"consecutive"`
+	} `toml:"breaker"`
 	Intake IntakeDecl `toml:"intake"`
 }
+
+// MaxBreakerConsecutive bounds [breaker] consecutive.
+const MaxBreakerConsecutive = 20
 
 // Set is a loaded, valid runbook set.
 type Set struct {
@@ -592,6 +601,9 @@ func (c *checker) setDecl(raw []byte, set *Set) {
 	}
 	if !md.IsDefined("budget", "daily_runs") || decl.Budget.DailyRuns <= 0 {
 		c.bad("%s: [budget].daily_runs must be a positive number of runs", SetFile)
+	}
+	if md.IsDefined("breaker", "consecutive") && (decl.Breaker.Consecutive < 1 || decl.Breaker.Consecutive > MaxBreakerConsecutive) {
+		c.bad("%s: [breaker].consecutive must be 1 to %d failures in a row", SetFile, MaxBreakerConsecutive)
 	}
 }
 
