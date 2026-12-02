@@ -435,6 +435,7 @@ func (c *fakeChild) Signal(s syscall.Signal) {
 }
 
 type fakeLaunch struct {
+	failNext bool
 	mu       sync.Mutex
 	started  []Spec
 	children []*fakeChild
@@ -443,6 +444,10 @@ type fakeLaunch struct {
 func (f *fakeLaunch) launch(spec Spec, runDir, stdin string) (ChildProc, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failNext {
+		f.failNext = false
+		return nil, errors.New("cannot start")
+	}
 	f.started = append(f.started, spec)
 	c := &fakeChild{pid: 100000 + len(f.started), done: make(chan struct{})}
 	f.children = append(f.children, c)

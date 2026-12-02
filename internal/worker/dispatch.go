@@ -212,6 +212,9 @@ type RunbookDispatcher struct {
 	// one ended before calling a model (design §15.6, I10, I23).
 	intakeHeldBySet bool
 	intakeHeld      string
+	// intakeStartFailed names the entry whose evaluation child did not
+	// start on the last try, for the heartbeat (#6).
+	intakeStartFailed string
 	// intakeAt is, per entry tried again, the awake time its next
 	// evaluation may start; across a restart the entry's wall-clock
 	// Next is read instead (I11).
@@ -707,6 +710,12 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	if d.set.ConfirmedNote != "" {
 		notes = append(notes, d.set.ConfirmedNote)
 	}
+	// Where the evaluation at intake stands, every tick (#2).
+	iv := d.intakeView(now, awake)
+	notes = append(notes, iv.notes...)
+	if d.intakeStartFailed != "" {
+		notes = append(notes, "an evaluation child for "+d.intakeStartFailed+" did not start; it is tried again in a few minutes")
+	}
 	if paused {
 		d.dropWaiting()
 		d.idleOn = false
@@ -728,9 +737,8 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	}
 	// The slot goes to an evaluation first: it is short, and counted
 	// apart from the runs (design §15.2, Q15-5, Q15-6).
-	started, inotes := d.startIntake(now, awake)
-	notes = append(notes, inotes...)
-	if started {
+	if d.startIntake(iv, awake) {
+		d.intakeStartFailed = ""
 		d.idleOn = false
 		return notes
 	}
@@ -1067,6 +1075,13 @@ func (d *RunbookDispatcher) watch(awake time.Duration) {
 	case awake-a.awake > a.limit:
 		a.reason, a.termAt = ReasonAwakeCap, awake
 		a.proc.Signal(syscall.SIGTERM)
+	case a.info.Kind == KindIntake:
+		// An evaluation whose entry left review — the operator decided or
+		// cancelled it — is stopped: its result would move nothing (#16).
+		if e, err := d.Ledger.Get(a.info.EntryID); err == nil && (e.State != ledger.Review || e.ApprovedBy != "") {
+			a.reason, a.termAt = ReasonCancelled, awake
+			a.proc.Signal(syscall.SIGTERM)
+		}
 	case a.info.EntryID != "":
 		if e, err := d.Ledger.Get(a.info.EntryID); err == nil && e.CancelRequested {
 			a.reason, a.termAt = ReasonCancelled, awake

@@ -1,7 +1,9 @@
 package worker
 
 import (
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -388,4 +390,254 @@ func TestIntakeCombine(t *testing.T) {
 	if o, out := combine(spec, append(append([]IntakeLine{}, approve...), line("r", "e", "tone", "rejected"))); o != ledger.OutcomeApproved || len(out) != 5 {
 		t.Fatalf("%v %+v", o, out)
 	}
+}
+
+// The heartbeat says where the evaluation stands every tick, while a
+// child runs too (pre-release pass 1 of step 3, #2).
+func TestIntakeNotesEveryTick(t *testing.T) {
+	h, f := intakeHarness(t)
+	h.found("find")
+	h.found("find")
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatalf("%+v", f.started)
+	}
+	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	if !strings.Contains(notes, "1 entr(ies) wait for the evaluation at intake; today 1 of 100") || !strings.Contains(notes, "operator's review after the evaluators is off") {
+		t.Fatalf("%s", notes)
+	}
+	if notes := strings.Join(h.d.Step(h.now, h.awake, true, false), "\n"); !strings.Contains(notes, "wait for the evaluation at intake") {
+		t.Fatalf("paused: %s", notes)
+	}
+}
+
+// An entry whose discovery runbook no longer feeds its runbook waits for
+// the operator: the perspectives' own destinations are in that runbook's
+// fingerprint only while it is fed (#4).
+func TestIntakeNotFedAnyMore(t *testing.T) {
+	h, f := intakeHarness(t)
+	e := h.found("find")
+	h.set.Runbooks[0].Head.Feeds = nil
+	h.d.Reload()
+	h.step(false, false)
+	if len(f.started) != 0 || !strings.Contains(h.d.IntakeWhy(e.ID), "no longer feeds") {
+		t.Fatalf("%+v %q", f.started, h.d.IntakeWhy(e.ID))
+	}
+}
+
+// A child that does not start is not counted, is said, and does not keep
+// the entries after it waiting (#6).
+func TestIntakeChildThatDoesNotStart(t *testing.T) {
+	h, f := intakeHarness(t)
+	first := h.found("find")
+	h.d.Ledger.Now = func() time.Time { return h.now.Add(time.Second) }
+	second := h.found("find")
+	f.failNext = true
+	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	if len(f.started) != 0 {
+		t.Fatalf("%+v", f.started)
+	}
+	notes = strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	if len(f.started) != 1 || f.started[0].EntryID != second.ID || !strings.Contains(notes, "did not start") {
+		t.Fatalf("%+v\n%s", f.started, notes)
+	}
+	if got := h.entry(first.ID); got.Intake.Tries != 0 || got.State != ledger.Review {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// An intake.jsonl over its bound is no answer from every perspective,
+// counted, and holds nothing (#7).
+func TestIntakeOversizedRecord(t *testing.T) {
+	h, f := intakeHarness(t)
+	e := h.found("find")
+	h.step(false, false)
+	spec := f.started[0]
+	big := strings.Repeat("x", maxIntakeBytes+10)
+	if err := os.WriteFile(filepath.Join(RunsDir(h.dir), spec.RunID, IntakeFile), []byte(big), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, h)
+	if got := h.entry(e.ID); got.Intake.Tries != 1 || got.State != ledger.Review {
+		t.Fatalf("%+v", got)
+	}
+	h.d.mu.Lock()
+	held := h.d.intakeHeld
+	h.d.mu.Unlock()
+	if held != "" {
+		t.Fatalf("held: %s", held)
+	}
+}
+
+// A child stopped at its time cap says so in run.end, and its missing
+// verdicts are no answer (#8).
+func TestIntakeAwakeCap(t *testing.T) {
+	h, f := intakeHarness(t)
+	e := h.found("find")
+	h.step(false, false)
+	h.awake += 5*IntakePerPerspective + time.Second
+	h.step(false, false)
+	f.mu.Lock()
+	sigs := len(f.children[0].sigs)
+	f.mu.Unlock()
+	if sigs == 0 {
+		t.Fatal("not signalled at the cap")
+	}
+	f.answer(t, h, "approved", "approved")
+	if !h.ev.has("end label failed "+ReasonAwakeCap) || h.entry(e.ID).Intake.Tries != 1 {
+		t.Fatalf("%v %+v", h.ev.lines, h.entry(e.ID))
+	}
+}
+
+// The worker keeps a perspective's code to that perspective's list,
+// whatever the child wrote (#15).
+func TestIntakeKnownCodes(t *testing.T) {
+	h, f := intakeHarness(t)
+	e := h.found("find")
+	h.step(false, false)
+	spec := f.started[0]
+	runDir := filepath.Join(RunsDir(h.dir), spec.RunID)
+	for i, p := range spec.Intake.Perspectives {
+		l := IntakeLine{RunID: spec.RunID, EntryID: spec.EntryID, Perspective: p.Name, Verdict: "approved", Code: "none"}
+		if i == 0 {
+			l.Verdict, l.Code = "rejected", "made_up"
+		}
+		if err := AppendIntake(runDir, l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.answer(t, h)
+	ev, _ := h.d.Ledger.Evaluations(e.ID)
+	if len(ev) == 0 || ev[0].Code != intake.CodeUnspecified || !h.ev.has("intake "+e.ID+" intake/injection rejected unspecified 1") {
+		t.Fatalf("%+v %v", ev, h.ev.lines)
+	}
+}
+
+// An evaluation whose entry the operator cancelled is stopped; one whose
+// perspectives changed meanwhile is evaluated again, uncounted (#16).
+func TestIntakeChangesDuringAnEvaluation(t *testing.T) {
+	h, f := intakeHarness(t)
+	e := h.found("find")
+	h.step(false, false)
+	if _, err := h.d.Ledger.Cancel(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.step(false, false)
+	f.mu.Lock()
+	sigs := len(f.children[0].sigs)
+	f.mu.Unlock()
+	if sigs == 0 {
+		t.Fatal("the evaluation of a cancelled entry went on")
+	}
+	f.answer(t, h)
+	e2 := h.found("find")
+	h.step(false, false)
+	h.set.Intake = append(h.set.Intake, runbook.IntakePerspective{Perspective: intake.Added("no-billing", "x")})
+	h.d.Reload()
+	f.answer(t, h, all("approved")...)
+	if got := h.entry(e2.ID); got.State != ledger.Review || got.Intake.Tries != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if last := f.started[len(f.started)-1]; len(last.Intake.Perspectives) != 6 {
+		t.Fatalf("not evaluated again with the added perspective: %+v", last.Intake)
+	}
+}
+
+// What the verifier's mutations showed no test held (#5): a stop by the
+// worker is not counted; approval needs the runbook confirmed and
+// enabled at the end too; a bounce on the taking runbook's set holds its
+// entries; intake.jsonl is pruned by name; an evaluation keeps the worker
+// from being idle; nothing starts while a version change waits; after a
+// restart the wall-clock wait is read.
+func TestIntakeEdges(t *testing.T) {
+	t.Run("interrupted", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		h.step(false, false)
+		h.d.mu.Lock()
+		h.d.cur.reason = ReasonInterrupted
+		h.d.mu.Unlock()
+		f.answer(t, h, "approved")
+		if got := h.entry(e.ID); got.Intake.Tries != 0 || got.State != ledger.Review {
+			t.Fatalf("%+v", got)
+		}
+	})
+	for name, change := range map[string]func(h *harness){
+		"unconfirmed": func(h *harness) { delete(h.set.Confirmed, "label") },
+		"disabled":    func(h *harness) { h.set.Runbooks[1].Disabled = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, f := intakeHarness(t)
+			e := h.found("find")
+			h.step(false, false)
+			change(h)
+			h.d.Reload()
+			f.answer(t, h, all("approved")...)
+			if got := h.entry(e.ID); got.State != ledger.Review || got.ApprovedBy != "" {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+	t.Run("bounced on the runbook's set", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		h.step(false, false)
+		runDir := filepath.Join(RunsDir(h.dir), f.started[0].RunID)
+		if err := WriteChildInfo(runDir, ChildInfo{Stopped: ReasonModelSetChanged}); err != nil {
+			t.Fatal(err)
+		}
+		f.answer(t, h)
+		h.d.mu.Lock()
+		h.d.reloadNow = false
+		h.d.mu.Unlock()
+		if why := h.d.IntakeWhy(e.ID); !strings.Contains(why, "did not reload") {
+			t.Fatalf("%q", why)
+		}
+	})
+	t.Run("pruned by name", func(t *testing.T) {
+		if !slices.Contains(runFiles, IntakeFile) {
+			t.Fatal("intake.jsonl is not in runFiles")
+		}
+	})
+	t.Run("not idle", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		h.set.Runbooks = append(h.set.Runbooks, runbook.Runbook{Name: "tidy", Body: "x", Idle: time.Minute, Head: runbook.Head{Kind: runbook.KindIdle}, Hash: "h-tidy", Awake: time.Minute, Attempts: 1, Project: h.dir})
+		h.set.Confirmed["tidy"] = runbook.Confirmation{Fingerprint: "h-tidy"}
+		h.d.Reload()
+		h.found("find")
+		h.step(false, false)
+		h.awake += 2 * time.Minute
+		h.step(false, false)
+		h.step(false, false)
+		if len(f.started) != 1 {
+			t.Fatalf("an idle runbook started beside the evaluation: %+v", f.started)
+		}
+	})
+	t.Run("version change waits", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		h.found("find")
+		h.step(false, true)
+		if len(f.started) != 0 {
+			t.Fatal("an evaluation started while a version change waits")
+		}
+	})
+	t.Run("wall clock after a restart", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		h.step(false, false)
+		f.answer(t, h, all("none")...)
+		// A restarted dispatcher has no awake-time wait: the wall clock
+		// holds the entry until its Next.
+		h.d = h.dispatcher(h.d.Ledger)
+		h.d.Init()
+		h.step(false, false)
+		if len(f.started) != 1 {
+			t.Fatal("tried again before its wall-clock wait")
+		}
+		h.now = h.entry(e.ID).Intake.Next
+		h.step(false, false)
+		if len(f.started) != 2 {
+			t.Fatal("not tried again after its wait")
+		}
+	})
 }

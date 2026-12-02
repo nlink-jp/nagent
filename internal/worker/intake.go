@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"syscall"
 	"time"
@@ -192,8 +193,15 @@ func IntakeWhy(set *runbook.Set, e ledger.Entry) string {
 	case e.Discovery == "":
 		return "it came in before the evaluation at intake, so it waits for your review"
 	}
-	if _, ok := set.Find(e.Discovery); !ok {
+	disc, ok := set.Find(e.Discovery)
+	if !ok {
 		return "the discovery runbook that found it is gone, so it waits for your review"
+	}
+	if !slices.Contains(disc.Head.Feeds, e.Runbook) {
+		// Its runbook's fingerprint holds the perspectives' own
+		// destinations only while a discovery feeds it (design §15.4;
+		// pre-release pass 1 of step 3, #4).
+		return "the discovery runbook that found it no longer feeds its runbook, so it waits for your review"
 	}
 	return ""
 }
@@ -213,6 +221,10 @@ func (d *RunbookDispatcher) intakeWhy(e ledger.Entry) string {
 // off now), and past its retry wait.
 func (d *RunbookDispatcher) wantsIntake(e ledger.Entry, now time.Time, awake time.Duration) bool {
 	if e.State != ledger.Review || e.ApprovedBy != "" || e.Timed {
+		return false
+	}
+	if d.cur != nil && d.cur.info.Kind == KindIntake && d.cur.spec.EntryID == e.ID {
+		// Being evaluated now.
 		return false
 	}
 	if e.Intake.Passed {
@@ -237,12 +249,20 @@ func (d *RunbookDispatcher) intakeToday(now time.Time) (string, int) {
 	return day, 0
 }
 
-// startIntake starts an evaluation child for the oldest entry that waits
-// for one, if any may run now (design §15.2). It reports whether it
-// started one; notes say what holds evaluation.
-func (d *RunbookDispatcher) startIntake(now time.Time, awake time.Duration) (bool, []string) {
-	var notes []string
-	var ids []string
+// intakeView is where the evaluation at intake stands on one tick: the
+// entries that may be evaluated now, what holds them, and the notes the
+// heartbeat gives every tick, whatever the slot does (pre-release pass 1
+// of step 3, #2).
+type intakeView struct {
+	ids   []string
+	held  bool
+	day   string
+	today int
+	notes []string
+}
+
+func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intakeView {
+	var v intakeView
 	notEvaluated := 0
 	for id, e := range d.index {
 		if !d.wantsIntake(e, now, awake) {
@@ -252,48 +272,70 @@ func (d *RunbookDispatcher) startIntake(now time.Time, awake time.Duration) (boo
 			notEvaluated++
 			continue
 		}
-		ids = append(ids, id)
+		v.ids = append(v.ids, id)
+	}
+	sort.Strings(v.ids)
+	v.day, v.today = d.intakeToday(now)
+	if len(v.ids) > 0 {
+		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait for the evaluation at intake; today %d of %d evaluations (set.toml [budget].daily_intake)", len(v.ids), v.today, d.set.Decl.Budget.DailyIntake))
 	}
 	if notEvaluated > 0 {
-		notes = append(notes, fmt.Sprintf("%d entr(ies) at review are not evaluated now: `nagent worker ledger` says why", notEvaluated))
+		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) at review are not evaluated now: `nagent worker ledger` says why", notEvaluated))
 	}
-	if len(ids) == 0 {
-		return false, notes
+	if len(v.ids) == 0 {
+		return v
 	}
 	// What holds evaluation is said while something waits for it.
+	v.held = true
 	switch {
 	case len(d.set.Intake) < len(intake.Defaults):
-		return false, append(notes, "the evaluation at intake is held: the runbook set has not the five default perspectives")
+		v.notes = append(v.notes, "the evaluation at intake is held: the runbook set has not the five default perspectives")
 	case d.intakeHeldBySet:
-		return false, append(notes, "the evaluation at intake is held: a perspective's model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or set.toml, then `nagent worker reload`")
+		v.notes = append(v.notes, "the evaluation at intake is held: a perspective's model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or set.toml, then `nagent worker reload`")
 	case d.intakeHeld != "":
-		return false, append(notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
+		v.notes = append(v.notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
+	case v.today >= d.set.Decl.Budget.DailyIntake:
+		v.notes = append(v.notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", v.today))
+	default:
+		v.held = false
 	}
 	if !d.set.Decl.Intake.OperatorReview {
 		// Said while there is something it decides (design §15.5, Q15-7).
-		notes = append(notes, "the operator's review after the evaluators is off (set.toml [intake] operator_review): an entry they pass enters the queue")
+		v.notes = append(v.notes, "the operator's review after the evaluators is off (set.toml [intake] operator_review): an entry they pass enters the queue")
 	}
-	day, n := d.intakeToday(now)
-	if n >= d.set.Decl.Budget.DailyIntake {
-		return false, append(notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", n))
+	return v
+}
+
+// startIntake starts an evaluation child for the oldest entry that may
+// be evaluated now (design §15.2), reporting whether it started one.
+func (d *RunbookDispatcher) startIntake(v intakeView, awake time.Duration) bool {
+	if v.held || len(v.ids) == 0 {
+		return false
 	}
-	sort.Strings(ids)
-	e := d.index[ids[0]]
+	e := d.index[v.ids[0]]
 	if e.Intake.Passed {
 		// Passed while the review was on, which is off now: evaluated
 		// again, not queued on old verdicts (design §15.5, Q15-7).
 		ne, err := d.Ledger.Reevaluate(e.ID)
 		if err != nil {
 			d.refresh()
-			return false, notes
+			return false
 		}
 		d.index[e.ID], e = ne, ne
 	}
 	if d.launchIntake(e, awake) {
-		_ = writeAtomic(filepath.Join(d.Dir, intakeTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n+1), 0o600)
-		return true, notes
+		_ = writeAtomic(filepath.Join(d.Dir, intakeTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, v.day, v.today+1), 0o600)
+		return true
 	}
-	return false, notes
+	// It did not start: not counted, and tried again later rather than
+	// at once, so the entries after it are not stuck behind it (pre-
+	// release pass 1 of step 3, #6).
+	if d.intakeAt == nil {
+		d.intakeAt = map[string]time.Duration{}
+	}
+	d.intakeAt[e.ID] = awake + ledger.IntakeRetry(1)
+	d.intakeStartFailed = e.ID
+	return false
 }
 
 func runbookText(rb runbook.Runbook) intake.RunbookText {
@@ -359,8 +401,13 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		}
 		return StatusFailed, info.Stopped
 	}
-	lines, _ := readIntake(a.runDir)
-	if len(lines) == 0 && a.reason == "" {
+	lines, rerr := readIntake(a.runDir)
+	if rerr != nil {
+		// Unreadable or over its bound: every perspective is no answer
+		// (design §15.2, 6; pre-release pass 1 of step 3, #7).
+		lines = nil
+	}
+	if rerr == nil && len(lines) == 0 && a.reason == "" {
 		// Ended before calling a model (an unreadable configuration or
 		// spec): not counted, and evaluation waits for a reload (I23).
 		d.intakeHeld = fmt.Sprintf("an evaluation child ended before calling a model (exit %d; its stderr is in the run's record)", a.proc.ExitCode())
@@ -372,12 +419,16 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		return StatusFailed, a.reason
 	}
 	outcome, combined := combine(a.spec, lines)
+	for i := range combined {
+		combined[i].Code = d.knownCode(combined[i].Perspective, combined[i].Code)
+	}
 	e := d.index[a.spec.EntryID]
 	if outcome == ledger.OutcomeApproved {
 		// Approving: the taking runbook as the evaluation began, confirmed
-		// and enabled; otherwise evaluated again, uncounted (§15.2).
+		// and enabled, and the perspectives the set evaluates with now;
+		// otherwise evaluated again, uncounted (§15.2; #16).
 		rb, ok := d.set.Find(e.Runbook)
-		if !ok || rb.Hash != a.spec.Intake.TakingHash || !d.set.IsConfirmed(rb) || rb.Disabled {
+		if !ok || rb.Hash != a.spec.Intake.TakingHash || !d.set.IsConfirmed(rb) || rb.Disabled || !d.samePerspectives(a.spec) {
 			return StatusFailed, "runbook_changed"
 		}
 	}
@@ -413,10 +464,45 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		d.index[ne.ID] = ne
 	}
 	d.ledgerEvent(e, ne)
-	if outcome == ledger.OutcomeNoAnswer {
+	switch {
+	case a.reason == ReasonAwakeCap:
+		// Stopped at its time cap: said in run.end (§15.7; #8).
+		return StatusFailed, ReasonAwakeCap
+	case outcome == ledger.OutcomeNoAnswer:
 		return StatusFailed, "evaluator_no_answer"
 	}
 	return StatusDone, ""
+}
+
+// samePerspectives reports whether the set evaluates with the
+// perspectives the spec was given, each on the same set (#16): one added
+// or given another set meanwhile is evaluated again.
+func (d *RunbookDispatcher) samePerspectives(spec Spec) bool {
+	if len(d.set.Intake) != len(spec.Intake.Perspectives) {
+		return false
+	}
+	for i, p := range d.set.Intake {
+		q := spec.Intake.Perspectives[i]
+		if p.Name != q.Name || p.ModelSet != q.ModelSet || p.Persona != q.Persona {
+			return false
+		}
+	}
+	return true
+}
+
+// knownCode is a perspective's code as the worker records it: one off the
+// perspective's list is unspecified, whatever the child wrote (#15).
+func (d *RunbookDispatcher) knownCode(perspective, code string) string {
+	switch code {
+	case "", intake.CodeNone, intake.CodeLowConfidence, intake.CodeUnspecified:
+		return code
+	}
+	for _, p := range d.set.Intake {
+		if p.Name == perspective && slices.Contains(p.Codes, code) {
+			return code
+		}
+	}
+	return intake.CodeUnspecified
 }
 
 // IntakeWhy says why an entry at review is not evaluated now, "" when
