@@ -113,6 +113,15 @@ type Entry struct {
 	// ApprovedHash when it was approved (F8).
 	RunbookHash  string `json:"runbook_hash"`
 	ApprovedHash string `json:"approved_hash,omitempty"`
+	// ApprovedBy is who approved it: the operator or the evaluators at
+	// intake (design §15.7, I19). "" for an entry approved before step 3.
+	ApprovedBy string `json:"approved_by,omitempty"`
+	// Discovery and DiscoveryHash are the discovery runbook that found
+	// it, and that runbook's fingerprint then (design §15.2, I5).
+	Discovery     string `json:"discovery,omitempty"`
+	DiscoveryHash string `json:"discovery_hash,omitempty"`
+	// Intake is where its evaluation at intake stands (design §15.6).
+	Intake IntakeState `json:"intake,omitzero"`
 	// Eval names the evaluation record, relative to the entry.
 	Eval            string `json:"eval,omitempty"`
 	LastReason      string `json:"last_reason,omitempty"`
@@ -147,6 +156,15 @@ type Decision struct {
 	Name     string    `json:"name"`
 	Approved bool      `json:"approved"`
 	Reason   string    `json:"reason,omitempty"`
+	// An evaluator's line at intake (design §15.7): the verdict in the
+	// shared vocabulary (approved, rejected, none, skipped), its code,
+	// the model set and model, which try, and the evaluation's run.
+	Verdict  string `json:"verdict,omitempty"`
+	Code     string `json:"code,omitempty"`
+	ModelSet string `json:"model_set,omitempty"`
+	Model    string `json:"model,omitempty"`
+	Try      int    `json:"try,omitempty"`
+	RunID    string `json:"run_id,omitempty"`
 }
 
 // New is what Add needs.
@@ -163,6 +181,10 @@ type New struct {
 	State string
 	// Timed is set by a time trigger only.
 	Timed bool
+	// Discovery and DiscoveryHash name the discovery runbook (design
+	// §15.2, I5).
+	Discovery     string
+	DiscoveryHash string
 }
 
 // Store is a ledger directory.
@@ -271,6 +293,7 @@ func (s *Store) add(n New) (Entry, error) {
 	e := Entry{
 		ID: NewID(now), Runbook: n.Runbook, Source: n.Source, Key: n.Key, Title: n.Title,
 		Ingested: now, State: n.State, MaxAttempts: max(n.MaxAttempts, 1), RunbookHash: n.RunbookHash, Timed: n.Timed,
+		Discovery: n.Discovery, DiscoveryHash: n.DiscoveryHash,
 		History: []Transition{{At: now, To: n.State}},
 	}
 	dir := s.entryDir(e.ID)
@@ -412,6 +435,11 @@ func (s *Store) transition(e *Entry, to, reason string) {
 		e.History = e.History[len(e.History)-MaxHistory:]
 	}
 	e.State = to
+	if to == Review {
+		// Back to review is a new review: no approval stands, and the
+		// evaluation at intake starts over (design §15.2).
+		e.ApprovedHash, e.ApprovedBy, e.Intake = "", "", IntakeState{}
+	}
 	if reason != "" {
 		e.LastReason = reason
 	}
@@ -521,7 +549,7 @@ func (s *Store) Decide(id string, d Decision, hash string) (Entry, error) {
 	}
 	e.Eval = "eval.jsonl"
 	if d.Approved {
-		e.ApprovedHash = hash
+		e.ApprovedHash, e.ApprovedBy = hash, ApprovedByOperator
 		s.transition(&e, Queued, ReasonApproved)
 	} else {
 		s.transition(&e, Rejected, ReasonRejected)
