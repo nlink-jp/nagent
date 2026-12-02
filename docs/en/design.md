@@ -1460,7 +1460,7 @@ Builds RFP §2's "many-eyed risk evaluation at intake" and step 3 of the develop
    - writes the usage records (§15.7).
    It reads and starts none of the project's AGENTS.md or CLAUDE.md, memory, skills, hooks or MCP. It has no tools, and keeps no transcript of a conversation.
 4. **Once a perspective rejects, the rest are not called** (a bound on cost; I22). Those not called are recorded `skipped`. The measuring tool (§15.8) calls every one.
-5. One call is bounded in time (60 seconds), and the child as a whole by 90 seconds per perspective (values inferred; measured in §15.11).
+5. One call is bounded in time (120 seconds), and the child as a whole by 150 seconds per perspective (from the measurements: on Vertex 7 to 11 seconds on average and 62 at the longest, a local model's first call 86; §15.11).
 6. When the child ends, the worker reads `intake.jsonl`, bounded, and checks (I13): each line's form; that the run id and the entry's id are the spec's; and that **every perspective in the spec's list has a verdict** (`skipped` after a rejection counts). A missing perspective or an unreadable line is "no answer"; a name not in the spec is ignored. It then decides:
    - Any `rejected` → `rejected` (reason `intake_rejected`, the rejecting perspectives kept in the record).
    - Every one `approved` → with no operator review set, `queued` (`ApprovedHash` the runbook's fingerprint at that moment, approved by `intake`; I19); with it set, stays at `review` for the operator (§15.5).

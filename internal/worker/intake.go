@@ -30,9 +30,11 @@ const intakeTodayFile = "intake-today.json"
 const (
 	maxIntakeBytes = 64 << 10
 	// IntakeCallCap bounds one evaluator call, and IntakePerPerspective
-	// the child, per perspective (values inferred; design §15.2, §15.11).
-	IntakeCallCap        = 60 * time.Second
-	IntakePerPerspective = 90 * time.Second
+	// the child, per perspective (design §15.2, §15.11). Measured: a call
+	// on Vertex averaged 7 to 11 seconds and its longest took 62; a local
+	// model's first call, loading it, 86.
+	IntakeCallCap        = 120 * time.Second
+	IntakePerPerspective = 150 * time.Second
 )
 
 // IntakeSpec is what an evaluation child is handed beside Spec's set and
