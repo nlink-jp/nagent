@@ -246,6 +246,9 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	b.WriteString("\n" + m.RbLimits + "\n")
 	fmt.Fprintf(&b, "  "+m.RbRunLimitsFmt+"\n", rb.Awake, rb.MaxTurns, rb.Attempts, rb.Head.Budget.TokensPerRun)
 	fmt.Fprintf(&b, "  "+m.RbDailyFmt+"\n", p.After.Decl.Budget.DailyTokens, p.After.Decl.Budget.DailyRuns)
+	if rb.Head.Kind == runbook.KindTask {
+		b.WriteString("  " + m.RbTaskWaitsForTokens + "\n")
+	}
 	// 8. Completion criteria.
 	if c := strings.TrimSpace(rb.Head.Done.Criteria); c != "" {
 		b.WriteString("\n" + m.RbDone + "\n  " + whole(c) + "\n")

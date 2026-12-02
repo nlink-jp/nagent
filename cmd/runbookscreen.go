@@ -199,6 +199,14 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 		match = m.WorkerSetDiffers
 	}
 	row.Text = whole(fmt.Sprintf(m.WorkerRowFmt, state, worker.ReadDesired(dir).State, next, match))
+	// The breaker first, then the day's tokens (design §16.6).
+	if b := worker.ReadBreaker(dir); b.Tripped() {
+		row.Text = fmt.Sprintf(m.WorkerBreakerFmt, b.TrippedBy) + " — " + row.Text
+	}
+	if set != nil {
+		tok, _, _ := worker.ReadDayCounts(dir, w.now())
+		row.Text += " — " + fmt.Sprintf(m.WorkerTokensFmt, tok.N, set.Decl.Budget.DailyTokens)
+	}
 	if set != nil {
 		if n := len(set.Unconfirmed()); n > 0 {
 			row.Text += " — " + fmt.Sprintf(m.RbUnconfirmedCountFmt, n)

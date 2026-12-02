@@ -150,6 +150,9 @@ func TestUnknownUsageIsCounted(t *testing.T) {
 	if h.d.unknownUsage != 1 {
 		t.Fatalf("%d", h.d.unknownUsage)
 	}
+	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "1 run(s) since the worker started left no usage record") {
+		t.Fatal(notes)
+	}
 }
 
 // The startup cleanup counts a run a fallen worker left uncounted, and

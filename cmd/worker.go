@@ -127,6 +127,7 @@ func workerStatus(out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	writeBreakerFirst(out, dir)
 	fmt.Fprintln(out, workerController(dir).Status().String())
 	switch set, err := loadRunbookSet(); {
 	case errors.Is(err, errNoRunbooks):
@@ -135,6 +136,7 @@ func workerStatus(out io.Writer) error {
 		fmt.Fprintf(out, "runbooks: the set on disk does not load — `nagent worker runbooks` says why. A running worker keeps the set it loaded; its notices above say which\n")
 	default:
 		fmt.Fprintf(out, "runbooks: %d in %s; %d runs a day\n", len(set.Runbooks), set.Dir, set.Decl.Budget.DailyRuns)
+		writeBudgetLines(out, dir, set, time.Now())
 	}
 	if s, _, err := workerLedger(); err == nil {
 		if all, bad, err := s.List(); err == nil {

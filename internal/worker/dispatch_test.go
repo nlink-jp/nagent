@@ -513,7 +513,7 @@ func TestOneChildAtATimeAndTheDailyRuns(t *testing.T) {
 	h.step(false, false)
 	f.end(t, h, StatusDone)
 	notes := h.d.Step(h.now, h.awake, false, false)
-	if len(f.started) != 2 || len(notes) == 0 || !strings.Contains(notes[0], "daily_runs") {
+	if len(f.started) != 2 || !strings.Contains(strings.Join(notes, "\n"), "daily_runs") {
 		t.Fatalf("started %d, notes %q", len(f.started), notes)
 	}
 	// A new day.

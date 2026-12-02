@@ -8,11 +8,14 @@ import (
 
 // Usage is usage.json: what a child counted it spent (design §16.2).
 type Usage struct {
-	Tokens    int64 `json:"tokens"`
-	Calls     int64 `json:"calls"`
-	Unmetered int64 `json:"unmetered"`
-	WebSearch int64 `json:"web_search"`
-	Cap       int64 `json:"cap"`
+	// Runbook and Kind name the run, so a reader needs no spec.
+	Runbook   string `json:"runbook,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Tokens    int64  `json:"tokens"`
+	Calls     int64  `json:"calls"`
+	Unmetered int64  `json:"unmetered"`
+	WebSearch int64  `json:"web_search"`
+	Cap       int64  `json:"cap"`
 }
 
 // maxUsageBytes bounds usage.json: one short object.
@@ -73,13 +76,14 @@ type Meter struct {
 	stopped   bool
 }
 
-// NewMeter is a run's meter. cap and capReason come from the spec; stop
-// ends the child, once, after the reason is in child.json.
-func NewMeter(runDir string, cap int64, capReason string, record *ChildRecord, stop func()) *Meter {
+// NewMeter is a run's meter, from its spec; stop ends the child, once,
+// after the reason is in child.json.
+func NewMeter(runDir string, spec Spec, record *ChildRecord, stop func()) *Meter {
+	capReason := spec.CapReason
 	if capReason == "" {
 		capReason = ReasonTokenCap
 	}
-	m := &Meter{runDir: runDir, u: Usage{Cap: cap}, capReason: capReason, record: record, stop: stop}
+	m := &Meter{runDir: runDir, u: Usage{Runbook: spec.Runbook, Kind: spec.Kind, Cap: spec.TokenCap}, capReason: capReason, record: record, stop: stop}
 	m.write()
 	return m
 }

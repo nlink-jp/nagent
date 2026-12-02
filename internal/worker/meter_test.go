@@ -11,12 +11,12 @@ func newTestMeter(t *testing.T, cap int64, reason string) (*Meter, string, *int)
 	t.Helper()
 	dir := t.TempDir()
 	stops := 0
-	return NewMeter(dir, cap, reason, NewChildRecord(dir), func() { stops++ }), dir, &stops
+	return NewMeter(dir, Spec{Runbook: "label", Kind: "task", TokenCap: cap, CapReason: reason}, NewChildRecord(dir), func() { stops++ }), dir, &stops
 }
 
 func TestMeterCountsAndStopsAtItsCap(t *testing.T) {
 	m, dir, stops := newTestMeter(t, 100, ReasonDailyTokens)
-	if u, err := ReadUsage(dir); err != nil || u != (Usage{Cap: 100}) {
+	if u, err := ReadUsage(dir); err != nil || u != (Usage{Runbook: "label", Kind: "task", Cap: 100}) {
 		t.Fatalf("not written at the start: %+v %v", u, err)
 	}
 	m.Add(60, false, false)
@@ -24,7 +24,7 @@ func TestMeterCountsAndStopsAtItsCap(t *testing.T) {
 	if *stops != 0 || m.Stopped() {
 		t.Fatal("stopped under the cap")
 	}
-	if u, _ := ReadUsage(dir); u != (Usage{Tokens: 90, Calls: 2, WebSearch: 1, Cap: 100}) {
+	if u, _ := ReadUsage(dir); u != (Usage{Runbook: "label", Kind: "task", Tokens: 90, Calls: 2, WebSearch: 1, Cap: 100}) {
 		t.Fatalf("%+v", u)
 	}
 	m.Add(10, false, false)

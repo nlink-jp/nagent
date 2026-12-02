@@ -429,6 +429,15 @@ func ledgerShow(out io.Writer, id string) error {
 	writeIntakeState(out, e)
 	if len(e.Runs) > 0 {
 		dir, _ := workerDir()
+		// Each run's spend while its record is kept (design §16.6).
+		for _, id := range e.Runs {
+			if !ledger.ValidID(id) {
+				continue
+			}
+			if u, err := worker.ReadUsage(filepath.Join(worker.RunsDir(dir), id)); err == nil {
+				fmt.Fprintf(out, "run %s: %d tokens in %d calls\n", id, u.Tokens, u.Calls)
+			}
+		}
 		runDir := filepath.Join(worker.RunsDir(dir), e.Runs[len(e.Runs)-1])
 		if res, ok, _ := worker.ReadResult(runDir); ok {
 			fmt.Fprintf(out, "last result: %s — %s\n", res.Status, one(res.Summary))

@@ -210,6 +210,8 @@ type Messages struct {
 	WorkerActReload    string
 	WorkerRowFmt       string // %s state, %s desired, %s next, %s set
 	WorkerSetMatches   string
+	WorkerTokensFmt    string // %d used, %d limit
+	WorkerBreakerFmt   string // %s runbook
 	WorkerSetDiffers   string
 	WorkerSetUnknown   string
 	// RiskbookNoDataFmt: %d sessions scanned, no gate decisions found.
@@ -553,6 +555,7 @@ type Messages struct {
 	RbCannotShortFmt     string // %s list
 	RbRunLimitsFmt       string // %s awake, %d turns, %d attempts, %d tokens
 	RbDailyFmt           string // %d tokens, %d runs
+	RbTaskWaitsForTokens string
 	RbFingerprintFmt     string // %s fingerprint head
 	// The model set and where data goes (nagent design §14.7).
 	RbModels              string
@@ -778,6 +781,8 @@ var en = Messages{
 	WorkerActReload:        "reload",
 	WorkerRowFmt:           "%s · asked to be %s · next %s · %s",
 	WorkerSetMatches:       "runs the set on disk",
+	WorkerTokensFmt:        "%d/%d tokens today",
+	WorkerBreakerFmt:       "BREAKER tripped on %s — u resumes",
 	WorkerSetDiffers:       "runs another set than the one on disk (reload, or see why it did not)",
 	WorkerSetUnknown:       "which set it runs is not known",
 	RiskbookNoDataFmt:      "read %d sessions — no gate decisions recorded yet. The rulebook learns from your own answers at the approval gate; you can also write ~/.config/nagent/risk-rules.md by hand.",
@@ -1011,8 +1016,9 @@ keys:
 	RbPowerShortFmt:             "can %s — %s",
 	RbCanShortFmt:               "can: %s",
 	RbCannotShortFmt:            "limits: %s",
-	RbRunLimitsFmt:              "one run: %s awake, %d turns, %d attempts, %d tokens",
-	RbDailyFmt:                  "the set, a day: %d tokens, %d runs",
+	RbRunLimitsFmt:              "one run: %s awake, %d turns, %d attempts, %d tokens (a run stops at them)",
+	RbDailyFmt:                  "the set, a day: %d tokens, %d runs (nothing starts past them)",
+	RbTaskWaitsForTokens:        "a task waits for the next day while less than its tokens are left of the day",
 	RbFingerprintFmt:            "fingerprint %s",
 	RbModels:                    "Which models it runs on, and where its data goes",
 	RbModelSetFmt:               "model set %s",
@@ -1221,6 +1227,8 @@ var ja = Messages{
 	WorkerActReload:        "読み込み直し",
 	WorkerRowFmt:           "%s・指示は %s・次は %s・%s",
 	WorkerSetMatches:       "ディスクのセットで動いている",
+	WorkerTokensFmt:        "今日 %d/%d トークン",
+	WorkerBreakerFmt:       "遮断中（%s）— u で再開",
 	WorkerSetDiffers:       "ディスクとは別のセットで動いている（読み込み直すか、理由を確かめる）",
 	WorkerSetUnknown:       "どのセットで動いているか分からない",
 	RiskbookNoDataFmt:      "%d セッションを読みました — 記録されたゲート判断はまだありません。ルールブックは承認ゲートでのあなた自身の回答から学びます。~/.config/nagent/risk-rules.md を手で書くこともできます。",
@@ -1454,8 +1462,9 @@ var ja = Messages{
 	RbPowerShortFmt:             "できること %s — %s",
 	RbCanShortFmt:               "できること：%s",
 	RbCannotShortFmt:            "制約：%s",
-	RbRunLimitsFmt:              "1 回の実行：起きている時間 %s・%d ターン・%d 回まで・%d トークン",
-	RbDailyFmt:                  "セット全体で 1 日：%d トークン・%d 回",
+	RbRunLimitsFmt:              "1 回の実行：起きている時間 %s・%d ターン・%d 回まで・%d トークン（届けば止まる）",
+	RbDailyFmt:                  "セット全体で 1 日：%d トークン・%d 回（越えては何も起こさない）",
+	RbTaskWaitsForTokens:        "その日の残りが 1 回のトークンより少なければ、タスクは翌日まで待つ",
 	RbFingerprintFmt:            "指紋 %s",
 	RbModels:                    "どのモデルで動き、データがどこへ行くか",
 	RbModelSetFmt:               "モデルの組 %s",

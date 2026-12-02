@@ -797,6 +797,9 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		return append(notes, fmt.Sprintf("the day's %d tokens (set.toml [budget].daily_tokens) are used; nothing starts until midnight", d.tokens.N))
 	}
 	notes = append(notes, d.waitingForTokens()...)
+	if d.unknownUsage > 0 {
+		notes = append(notes, fmt.Sprintf("%d run(s) since the worker started left no usage record and were counted as 0 tokens", d.unknownUsage))
+	}
 	// The slot goes to an evaluation first: it is short, and counted
 	// apart from the runs (design §15.2, Q15-5, Q15-6).
 	if d.startIntake(iv, awake) {

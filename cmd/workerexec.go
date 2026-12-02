@@ -206,7 +206,7 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	// §16.2).
 	ctx, capped := context.WithCancel(ctx)
 	defer capped()
-	meter := worker.NewMeter(runDir, spec.TokenCap, spec.CapReason, record, capped)
+	meter := worker.NewMeter(runDir, spec, record, capped)
 	if meter.Refuse() {
 		return fmt.Errorf("the spec gives no token cap; nothing was run")
 	}

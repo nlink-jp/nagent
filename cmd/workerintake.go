@@ -55,7 +55,7 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 	// the cap no further perspective is called (design §16.2).
 	ctx, capped := context.WithCancel(ctx)
 	defer capped()
-	meter := worker.NewMeter(runDir, spec.TokenCap, spec.CapReason, record, capped)
+	meter := worker.NewMeter(runDir, spec, record, capped)
 	if meter.Refuse() {
 		return errors.New("the spec gives no token cap; nothing was evaluated")
 	}
