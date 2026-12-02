@@ -121,7 +121,9 @@ func (w workerScreen) ledgerRows() []tui.WorkerRow {
 	var open, done []ledger.Entry
 	for _, e := range all {
 		if e.Terminal() {
-			if e.State == ledger.Failed || e.State == ledger.Stopped {
+			// The evaluators' rejection is shown too: the operator may
+			// overturn it (design §15.5; pre-release pass 1 of step 3, #1).
+			if e.State == ledger.Failed || e.State == ledger.Stopped || intakeRejected(e) {
 				done = append(done, e)
 			}
 			continue
@@ -143,6 +145,9 @@ func (w workerScreen) ledgerRows() []tui.WorkerRow {
 			acts = append(acts,
 				tui.WorkerAction{Key: "a", Label: m.WorkerActApprove, Confirm: true, ID: actApprove},
 				tui.WorkerAction{Key: "r", Label: m.WorkerActReject, Confirm: true, ID: actReject})
+		case intakeRejected(e):
+			// Asked on the /ledger path, with what the evaluators found.
+			acts = append(acts, tui.WorkerAction{Key: "o", Label: m.WorkerActOverrule, Command: "/ledger approve " + e.ID})
 		case e.Terminal():
 			acts = append(acts, tui.WorkerAction{Key: "t", Label: m.WorkerActRetry, Confirm: true, ID: actRetry})
 		}

@@ -502,13 +502,16 @@ func TestIntakeKnownCodes(t *testing.T) {
 		if i == 0 {
 			l.Verdict, l.Code = "rejected", "made_up"
 		}
+		if i == 1 {
+			l.Verdict, l.Code, l.Problem = "none", "", "an empty answer (blocked SAFETY)"
+		}
 		if err := AppendIntake(runDir, l); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.answer(t, h)
 	ev, _ := h.d.Ledger.Evaluations(e.ID)
-	if len(ev) == 0 || ev[0].Code != intake.CodeUnspecified || !h.ev.has("intake "+e.ID+" intake/injection rejected unspecified 1") {
+	if len(ev) < 2 || ev[0].Code != intake.CodeUnspecified || ev[1].Problem != "an empty answer (blocked SAFETY)" || !h.ev.has("intake "+e.ID+" intake/injection rejected unspecified 1") {
 		t.Fatalf("%+v %v", ev, h.ev.lines)
 	}
 }

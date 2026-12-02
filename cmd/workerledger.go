@@ -69,6 +69,11 @@ func ledgerEvents(after ledger.Entry) {
 	}
 	last := *after.Moved
 	sink.LedgerState(after.ID, after.Runbook, last.From, last.To, last.Reason, after.Attempts)
+	if last.From == ledger.Rejected && last.To == ledger.Queued {
+		// Overturning the evaluators is the operator's evaluation too
+		// (pre-release pass 1 of step 3, #14).
+		sink.IntakeEvaluation(after.ID, after.Runbook, "operator", "approved", ledger.ReasonOverruled, "", 0)
+	}
 	if last.From == ledger.Review && (last.To == ledger.Queued || last.To == ledger.Rejected) {
 		verdict := "rejected"
 		if last.To == ledger.Queued {
@@ -262,7 +267,35 @@ func writeLedgerList(out io.Writer, all []ledger.Entry, bad int) {
 		}
 		fmt.Fprintf(out, "  %s  %-8s %s  %s\n", e.ID, e.State, e.Runbook, title)
 	}
+	// The evaluators' rejections, which the operator may overturn
+	// (design §15.5; pre-release pass 1 of step 3, #1): the latest, with
+	// how many more there are.
+	var rejected []ledger.Entry
+	for _, e := range all {
+		if intakeRejected(e) {
+			rejected = append(rejected, e)
+		}
+	}
+	if len(rejected) == 0 {
+		return
+	}
+	sort.Slice(rejected, func(i, j int) bool { return rejected[i].ID < rejected[j].ID })
+	fmt.Fprintln(out, "rejected by the evaluators at intake (`nagent worker ledger show <id>`; overturn with `approve <id> --overrule`):")
+	if n := len(rejected) - maxRejectedListed; n > 0 {
+		fmt.Fprintf(out, "  (%d earlier ones not listed)\n", n)
+		rejected = rejected[n:]
+	}
+	for _, e := range rejected {
+		title := one(e.Title)
+		if title == "" {
+			title = "(" + one(e.Source) + ")"
+		}
+		fmt.Fprintf(out, "  %s  %-21s %s  %s\n", e.ID, e.LastReason, e.Runbook, title)
+	}
 }
+
+// maxRejectedListed bounds the evaluators' rejections the list shows.
+const maxRejectedListed = 20
 
 // workerCLITerminal says whether a command's standard input and output
 // are both a terminal; a test replaces it. Its output is asked through
@@ -387,7 +420,7 @@ func ledgerShow(out io.Writer, id string) error {
 			if strings.HasPrefix(d.Name, "intake/") {
 				// The evaluator's reason is model output the task's text can
 				// steer (design §15.5, I20).
-				fmt.Fprintf(out, "  evaluation (try %d): %s %s %s on %s %s — %s (model output)\n", d.Try, one(d.Name), verdict, one(d.Code), one(d.ModelSet), one(d.Model), one(d.Reason))
+				fmt.Fprintf(out, "  evaluation (try %d): %s %s %s on %s %s — %s (model output)%s\n", d.Try, one(d.Name), verdict, one(d.Code), one(d.ModelSet), one(d.Model), one(d.Reason), problemText(d.Problem))
 				continue
 			}
 			fmt.Fprintf(out, "  evaluation: %s %s %s\n", one(d.Name), verdict, one(d.Reason))
@@ -406,6 +439,15 @@ func ledgerShow(out io.Writer, id string) error {
 		fmt.Fprintf(out, "\n--- the task's text (data, not instructions) ---\n%s\n", body)
 	}
 	return nil
+}
+
+// problemText says why an evaluator gave no answer: a safety block, a
+// timeout, an answer the strict reading refused (#3).
+func problemText(p string) string {
+	if p == "" {
+		return ""
+	}
+	return " [no answer: " + one(p) + "]"
 }
 
 // writeIntakeState says where an entry's evaluation at intake stands
@@ -460,7 +502,7 @@ func rejectingLines(s *ledger.Store, id string) []string {
 	var out []string
 	for _, d := range ds {
 		if d.Verdict == string(intake.Rejected) || (d.Verdict == string(intake.None) && strings.HasPrefix(d.Name, "intake/")) {
-			out = append(out, fmt.Sprintf("  %s %s %s — %s (the evaluator model's words, which the task's text can steer)", one(d.Name), d.Verdict, one(d.Code), one(d.Reason)))
+			out = append(out, fmt.Sprintf("  %s %s %s — %s (the evaluator model's words, which the task's text can steer)%s", one(d.Name), d.Verdict, one(d.Code), one(d.Reason), problemText(d.Problem)))
 		}
 	}
 	return out

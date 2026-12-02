@@ -204,6 +204,7 @@ type Messages struct {
 	WorkerActReject    string
 	WorkerActCancel    string
 	WorkerActRetry     string
+	WorkerActOverrule  string
 	WorkerActPause     string
 	WorkerActResume    string
 	WorkerActReload    string
@@ -754,6 +755,7 @@ var en = Messages{
 	WorkerActReject:        "reject",
 	WorkerActCancel:        "cancel",
 	WorkerActRetry:         "retry",
+	WorkerActOverrule:      "overturn",
 	WorkerActPause:         "pause",
 	WorkerActResume:        "resume",
 	WorkerActReload:        "reload",
@@ -1180,6 +1182,7 @@ var ja = Messages{
 	WorkerActReject:        "却下",
 	WorkerActCancel:        "取り消し",
 	WorkerActRetry:         "やり直し",
+	WorkerActOverrule:      "覆す",
 	WorkerActPause:         "一時停止",
 	WorkerActResume:        "再開",
 	WorkerActReload:        "読み込み直し",

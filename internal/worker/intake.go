@@ -435,7 +435,8 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 	res := ledger.IntakeResult{RunID: a.spec.RunID, Outcome: outcome, Hash: a.spec.Intake.TakingHash, OperatorReview: d.set.Decl.Intake.OperatorReview}
 	for _, l := range combined {
 		res.Lines = append(res.Lines, ledger.Decision{Name: "intake/" + l.Perspective, Approved: l.Verdict == string(intake.Approved),
-			Reason: l.Reason, Verdict: l.Verdict, Code: l.Code, ModelSet: l.ModelSet, Model: l.Model, Try: a.spec.Intake.Try, RunID: a.spec.RunID})
+			Reason: l.Reason, Verdict: l.Verdict, Code: l.Code, ModelSet: l.ModelSet, Model: l.Model, Try: a.spec.Intake.Try, RunID: a.spec.RunID,
+			Problem: clipProblem(l.Problem)})
 	}
 	ne, err := d.Ledger.Evaluated(a.spec.EntryID, res)
 	if err == nil || errors.Is(err, ledger.ErrDecided) {
@@ -472,6 +473,14 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		return StatusFailed, "evaluator_no_answer"
 	}
 	return StatusDone, ""
+}
+
+// clipProblem bounds a no-answer's reason for the ledger.
+func clipProblem(p string) string {
+	if r := []rune(p); len(r) > 200 {
+		return string(r[:200])
+	}
+	return p
 }
 
 // samePerspectives reports whether the set evaluates with the

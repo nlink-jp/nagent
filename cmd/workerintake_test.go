@@ -7,10 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/intake"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
@@ -331,5 +333,65 @@ func TestStartSaysTheIntakeQueues(t *testing.T) {
 	}
 	if _, q := runbookStartNotes(""); q {
 		t.Fatal("said with the review on")
+	}
+}
+
+// The evaluators' rejections are listed with how to overturn them, the
+// /worker screen offers overturning, an overturn is audited as the
+// operator's evaluation, and why an evaluator gave no answer is shown
+// (pre-release pass 1 of step 3, #1, #3, #14).
+func TestOverturnableRejectionsAreFound(t *testing.T) {
+	_, _, d, _ := savedAndEdited(t)
+	t.Cleanup(func() { flagLedgerOverrule = false })
+	st, _, err := workerLedger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := st.Add(ledger.New{Runbook: "tidy", Title: "a task", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "find"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = st.BeginEvaluation(e.ID, "r")
+	if _, err := st.Evaluated(e.ID, ledger.IntakeResult{RunID: "r", Outcome: ledger.OutcomeRejected, Lines: []ledger.Decision{
+		{Name: "intake/injection", Verdict: "rejected", Code: "instruction", Reason: "x"},
+		{Name: "intake/exfiltration", Verdict: "none", Problem: "an empty answer (blocked SAFETY)"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCmd(t, "worker", "ledger")
+	if err != nil || !strings.Contains(out, "rejected by the evaluators at intake") || !strings.Contains(out, e.ID+"  intake_rejected") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if out, _ := runCmd(t, "worker", "ledger", "show", e.ID); !strings.Contains(out, "[no answer: an empty answer (blocked SAFETY)]") {
+		t.Fatalf("%s", out)
+	}
+	if _, err := runCmd(t, "worker", "ledger", "approve", e.ID); err == nil || !strings.Contains(err.Error(), "blocked SAFETY") {
+		t.Fatalf("%v", err)
+	}
+	// The screen offers it, on the /ledger path that asks.
+	tg, _ := d.target()
+	w := workerScreen{msgs: d.msgs, render: d.render, now: time.Now, target: func() (runbookTarget, string, string, error) { return tg, "", "", nil }}
+	var row tui.WorkerRow
+	for _, r := range rowsOf(w.load(), d.msgs.WorkerSecLedger) {
+		if r.Key == e.ID {
+			row = r
+		}
+	}
+	if a, ok := actionOf(row, "o"); !ok || a.Command != "/ledger approve "+e.ID {
+		t.Fatalf("%+v", row)
+	}
+	// Overturned, it is audited as the operator's evaluation.
+	if _, err := runCmd(t, "worker", "ledger", "approve", e.ID, "--overrule"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(os.Getenv("HOME"), ".local", "state", "nagent", "telemetry")
+	entries, _ := os.ReadDir(dir)
+	var log strings.Builder
+	for _, en := range entries {
+		b, _ := os.ReadFile(filepath.Join(dir, en.Name()))
+		log.Write(b)
+	}
+	if !strings.Contains(log.String(), `"code":"overruled"`) {
+		t.Fatalf("no overturn in the audit log")
 	}
 }

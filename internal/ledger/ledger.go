@@ -165,6 +165,10 @@ type Decision struct {
 	Model    string `json:"model,omitempty"`
 	Try      int    `json:"try,omitempty"`
 	RunID    string `json:"run_id,omitempty"`
+	// Problem says why a verdict is none: the response's finish and block
+	// reasons, a timeout, an answer the strict reading refused (pre-
+	// release pass 1 of step 3, #3). Written by the runtime, not a model.
+	Problem string `json:"problem,omitempty"`
 }
 
 // New is what Add needs.
