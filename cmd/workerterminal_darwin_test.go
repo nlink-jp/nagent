@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -41,6 +42,13 @@ func openTestPTY(t *testing.T) (master, slave *os.File) {
 	return master, s
 }
 
+// unanswered is how long the operator waits for the question before
+// typing "n": a command that asks something else, or nothing, then ends
+// and the test fails, instead of waiting until go test's timeout kills
+// it with its cleanups not run (found when a mutant hung the test and
+// left its home directory behind).
+const unanswered = 10 * time.Second
+
 // operator reads what the command writes to the terminal and, once the
 // question is on the screen, types answer.
 type operator struct {
@@ -56,6 +64,7 @@ func (o *operator) screen() string {
 
 func playOperator(master *os.File, question, answer string) *operator {
 	o := &operator{}
+	giveUp := time.AfterFunc(unanswered, func() { _, _ = master.Write([]byte("n\n")) })
 	go func() {
 		buf := make([]byte, 4096)
 		answered := false
@@ -65,7 +74,7 @@ func playOperator(master *os.File, question, answer string) *operator {
 			o.seen.Write(buf[:n])
 			ask := !answered && strings.Contains(o.seen.String(), question)
 			o.mu.Unlock()
-			if ask {
+			if ask && giveUp.Stop() {
 				answered = true
 				_, _ = master.Write([]byte(answer))
 			}
@@ -121,7 +130,7 @@ func TestWorkerRunbooksConfirmAtARealTerminal(t *testing.T) {
 // answer, and output to a pipe is no operator reading it.
 func TestWorkerRunbooksConfirmRefusesHalfATerminal(t *testing.T) {
 	savedAndEdited(t)
-	_, slave := openTestPTY(t)
+	master, slave := openTestPTY(t)
 	leaf, _, err := rootCmd.Find([]string{"worker", "runbooks", "confirm"})
 	if err != nil {
 		t.Fatal(err)
@@ -140,16 +149,24 @@ func TestWorkerRunbooksConfirmRefusesHalfATerminal(t *testing.T) {
 		leaf.SetOut(nil)
 		leaf.SetErr(nil)
 	})
+	// Both ends type "yes": a check that let either case through confirms
+	// and fails the test at once, rather than waiting on an answer.
 	if _, err := w.Write([]byte("y\n")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := master.Write([]byte("y\n")); err != nil {
+		t.Fatal(err)
+	}
+	// The terminal's screen is read, or a rendering longer than its
+	// buffer blocks the command's write for ever.
+	go func() { _, _ = io.Copy(io.Discard, master) }()
 	var buf bytes.Buffer
-	for name, io := range map[string][2]any{
+	for name, ends := range map[string][2]any{
 		"piped input":  {r, slave},
 		"piped output": {slave, &buf},
 	} {
-		rootCmd.SetIn(io[0].(*os.File))
-		if f, ok := io[1].(*os.File); ok {
+		rootCmd.SetIn(ends[0].(*os.File))
+		if f, ok := ends[1].(*os.File); ok {
 			rootCmd.SetOut(f)
 			rootCmd.SetErr(f)
 		} else {
