@@ -279,6 +279,17 @@ func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
 	defer d.mu.Unlock()
 	d.refresh()
 	d.br = ReadBreaker(d.Dir)
+	if d.br.Tripped() {
+		// Held from before the restart, or by a record that cannot be
+		// read: said in worker.state at once (pre-release pass 1, K9).
+		d.breakerChange = "tripped"
+	}
+	if d.Notifier != nil {
+		// Under the worker's lock, as everything the worker writes
+		// (pre-release pass 1, K7).
+		d.Notifier.Load()
+		d.Notifier.Start()
+	}
 	return d.reload(set, err)
 }
 

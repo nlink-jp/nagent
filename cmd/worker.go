@@ -241,8 +241,8 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	// Loaded and started by the dispatcher's Init, under the lock.
 	notifier := workerNotifier(dir, runSink{sink})
-	notifier.Start()
 	disp := &worker.RunbookDispatcher{
 		Dir: dir, Ledger: led, Events: runSink{sink}, Load: loadRunbookSet,
 		Launch:   worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
@@ -706,9 +706,6 @@ func workerNotifier(dir string, events worker.NotifyEvents) *worker.Notifier {
 	m := uitext.For(lang)
 	n.Lang = string(lang)
 	n.Text = func(x worker.Notice) worker.NoticeText { return noticeText(m, x) }
-	if dir != "" {
-		n.Load()
-	}
 	return n
 }
 

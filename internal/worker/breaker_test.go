@@ -359,3 +359,36 @@ func TestNothingStartsOnTheTickTheBreakerTrips(t *testing.T) {
 		t.Fatal("started while tripped")
 	}
 }
+
+// A worker that starts with the breaker tripped says so at once (K9).
+func TestARestartHeldByTheBreakerSaysSo(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.set.Decl.Breaker.Consecutive = 1
+	h.d.Reload()
+	h.queue("label", "")
+	h.step(false, false)
+	f.end(t, h, StatusFailed)
+	again := h.dispatcher(h.d.Ledger)
+	again.Init()
+	if tripped, change := again.BreakerTick(); !tripped || change != "tripped" {
+		t.Fatalf("%v %q", tripped, change)
+	}
+}
+
+// The notifier is loaded and started by Init, under the worker's lock
+// (K7).
+func TestInitStartsTheNotifier(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	n := &Notifier{Dir: h.dir}
+	_ = os.WriteFile(filepath.Join(h.dir, notifyFile), []byte(`{"not_sent":4}`), 0o600)
+	d := h.dispatcher(h.d.Ledger)
+	d.Notifier = n
+	d.Init()
+	defer n.Stop()
+	n.mu.Lock()
+	started, notSent := n.done != nil, n.st.NotSent
+	n.mu.Unlock()
+	if !started || notSent != 4 {
+		t.Fatalf("started %v, not sent %d", started, notSent)
+	}
+}
