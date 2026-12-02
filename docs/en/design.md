@@ -1858,6 +1858,15 @@ Decided in the design (found right by the independent pass, or corrected):
 - **The dispatcher reads the breaker as holding too**: besides the `paused` the Runner hands it, the dispatcher's `Step` reads a trip as holding (it holds the same whoever drives it).
 - **The failures in a row are not trimmed**: the limit is 20 at most, and at the limit the worker holds and no run ends, so more than 20 never gather (an unreachable path).
 
+**Changed after the first pre-release pass** (recorded in `docs/en/work/verification-v0.7.0-2026-12-02.md`):
+
+- The breaker is read again after the tick settles a child's end (the same tick starts no next child; K1).
+- The reason a child writes for stopping (`child.json`'s `Stopped`) is closed in the vocabulary as it is read; an unknown one is `unspecified` and counts as a failure (K5).
+- A day's count dated two or more days ahead is taken as unreadable (K6).
+- Notifications are loaded and started in the dispatcher's `Init`, after the worker's lock (K7). A worker that starts with the breaker tripped writes `worker.state` at once (K9).
+- The notification command's placement: a file in the configuration directory has no other name (no hard link), and a directory there cannot be an argument (K3, and a commit security review).
+- The heartbeat (§16.6) does not carry the day's totals or the running child's spend at every tick; it speaks when a limit is reached or something waits. The line of totals and limits is `status`'s, read from the files. `nagent worker runbooks` also puts each runbook's recent spend beside its `tokens_per_run` (K9).
+
 **Added to §16.10's holes**:
 
 - A path written inside the text of a notification command's argument is not checked (Q16-9).
