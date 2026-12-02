@@ -38,7 +38,8 @@ type intakeEvaluator struct {
 // project's instructions, memory, skills, hooks or MCP, has no tools, and
 // keeps no conversation: its session record holds usage only.
 func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
-	if err := worker.WriteChildInfo(runDir, worker.ChildInfo{PID: os.Getpid(), Start: proctree.StartOf(os.Getpid())}); err != nil {
+	record := worker.NewChildRecord(runDir)
+	if err := record.Update(func(c *worker.ChildInfo) { c.PID, c.Start = os.Getpid(), proctree.StartOf(os.Getpid()) }); err != nil {
 		return err
 	}
 	if spec.Intake == nil || spec.EntryID == "" {
@@ -50,11 +51,21 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 	}
 	ctx, stop := signal.NotifyContext(parent, syscall.SIGTERM)
 	defer stop()
+	// The evaluators' calls count against what is left of the day; at
+	// the cap no further perspective is called (design §16.2).
+	ctx, capped := context.WithCancel(ctx)
+	defer capped()
+	meter := worker.NewMeter(runDir, spec.TokenCap, spec.CapReason, record, capped)
+	if meter.Refuse() {
+		return errors.New("the spec gives no token cap; nothing was evaluated")
+	}
+	childMeter = func(s llm.Spend) { meter.Add(s.Usage.Amount(), s.Local, s.WebSearch) }
+	defer func() { childMeter = nil }()
 	cfg, err := config.LoadAsWorker(spec.Config)
 	if err != nil {
 		return fmt.Errorf("the configuration: %w", err)
 	}
-	evals, err := intakeEvaluators(cfg, spec, runDir)
+	evals, err := intakeEvaluators(cfg, spec, record)
 	if err != nil {
 		return err
 	}
@@ -110,7 +121,7 @@ func sessionsDirOrEmpty() string {
 // worker loaded, before any model is called (design §15.2, I3): a set
 // gone or sending data elsewhere stops the child, naming the
 // perspective whose own set it was.
-func intakeEvaluators(cfg *config.Config, spec worker.Spec, runDir string) ([]intakeEvaluator, error) {
+func intakeEvaluators(cfg *config.Config, spec worker.Spec, record *worker.ChildRecord) ([]intakeEvaluator, error) {
 	var out []intakeEvaluator
 	for _, p := range spec.Intake.Perspectives {
 		name, dests, own := p.ModelSet, p.Dests, p.ModelSet != ""
@@ -121,12 +132,12 @@ func intakeEvaluators(cfg *config.Config, spec worker.Spec, runDir string) ([]in
 			name = config.DefaultModelSet
 		}
 		stopped := func(reason string, err error) error {
-			info, _ := worker.ReadChildInfo(runDir)
-			info.Stopped = reason
-			if own {
-				info.Perspective = p.Name
-			}
-			_ = worker.WriteChildInfo(runDir, info)
+			_ = record.Update(func(c *worker.ChildInfo) {
+				c.Stopped = reason
+				if own {
+					c.Perspective = p.Name
+				}
+			})
 			return err
 		}
 		a, ok := cfg.ModelSet(name)
@@ -153,7 +164,7 @@ func callEvaluator(ctx context.Context, ev intakeEvaluator, m intake.Material) (
 	if err != nil {
 		return none(err.Error()), llm.Usage{}
 	}
-	client, err := newModelClient(ctx, ev.use, false)
+	client, err := newMeteredClient(ctx, ev.use, false)
 	if err != nil {
 		return none("the model: " + err.Error()), llm.Usage{}
 	}

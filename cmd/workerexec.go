@@ -21,6 +21,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/proctree"
 	"github.com/nlink-jp/nagent/internal/runbook"
@@ -170,7 +171,8 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	}
 	// The child names itself first, so a worker that dies before
 	// recording it can still find and stop it (A6).
-	if err := worker.WriteChildInfo(runDir, worker.ChildInfo{PID: os.Getpid(), Start: proctree.StartOf(os.Getpid())}); err != nil {
+	record := worker.NewChildRecord(runDir)
+	if err := record.Update(func(c *worker.ChildInfo) { c.PID, c.Start = os.Getpid(), proctree.StartOf(os.Getpid()) }); err != nil {
 		return err
 	}
 	if err := os.Chdir(spec.Project); err != nil {
@@ -199,6 +201,17 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 			time.Sleep(time.Second)
 		}
 	}(os.Getppid())
+	// Every model call counts against the run's cap, apart from the
+	// usage records; at the cap the child stops as on SIGTERM (design
+	// §16.2).
+	ctx, capped := context.WithCancel(ctx)
+	defer capped()
+	meter := worker.NewMeter(runDir, spec.TokenCap, spec.CapReason, record, capped)
+	if meter.Refuse() {
+		return fmt.Errorf("the spec gives no token cap; nothing was run")
+	}
+	childMeter = func(s llm.Spend) { meter.Add(s.Usage.Amount(), s.Local, s.WebSearch) }
+	defer func() { childMeter = nil }()
 	rec := worker.NewDescendants(runDir)
 	watch, endWatch := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -207,14 +220,12 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	defer func() { endWatch(); wg.Wait() }()
 	cmd.SetContext(ctx)
 	w := newWorkerChild(spec, runDir)
-	w.rec = rec
+	w.rec, w.record = rec, record
 	err = runSession(cmd, nil, w.flags())
 	var cap *agent.RoundLimitError
 	if errors.As(err, &cap) {
 		// Stopped at max_turns: said in the run's record (A7).
-		info, _ := worker.ReadChildInfo(runDir)
-		info.Stopped = "max_turns"
-		_ = worker.WriteChildInfo(runDir, info)
+		_ = record.Update(func(c *worker.ChildInfo) { c.Stopped = "max_turns" })
 	}
 	return err
 }
@@ -224,13 +235,14 @@ type workerChild struct {
 	spec     worker.Spec
 	runDir   string
 	rec      *worker.Descendants
+	record   *worker.ChildRecord
 	declared map[string]bool
 	prefixes []string
 	servers  map[string]bool
 }
 
 func newWorkerChild(spec worker.Spec, runDir string) *workerChild {
-	w := &workerChild{spec: spec, runDir: runDir, declared: map[string]bool{}, servers: map[string]bool{}}
+	w := &workerChild{spec: spec, runDir: runDir, record: worker.NewChildRecord(runDir), declared: map[string]bool{}, servers: map[string]bool{}}
 	for _, t := range spec.Tools {
 		if strings.HasPrefix(t, "mcp__") {
 			rest := strings.TrimPrefix(t, "mcp__")
@@ -273,6 +285,8 @@ func (w *workerChild) adjust(sess *liveSession) error {
 		return err
 	}
 	sess.workerChild = true
+	// Every denied call is counted for the breaker (design §16.3).
+	sess.onDenied = func(string) { _ = w.record.Update(func(c *worker.ChildInfo) { c.Denials++ }) }
 	// run_read_commands: the shell is held to the read lane whatever
 	// the ceiling (design §12.2, G3).
 	if w.spec.ShellLane == runbook.LaneRead {
@@ -349,9 +363,7 @@ func destChanges(was, now []runbook.UseDest) []string {
 }
 
 func (w *workerChild) stopped(reason string, err error) error {
-	info, _ := worker.ReadChildInfo(w.runDir)
-	info.Stopped = reason
-	_ = worker.WriteChildInfo(w.runDir, info)
+	_ = w.record.Update(func(c *worker.ChildInfo) { c.Stopped = reason })
 	return err
 }
 
@@ -410,9 +422,7 @@ func (w *workerChild) restrict(sess *liveSession) error {
 	if err != nil {
 		return err
 	}
-	info, _ := worker.ReadChildInfo(w.runDir)
-	info.SessionID, info.Missing = sess.sessionID, missing
-	return worker.WriteChildInfo(w.runDir, info)
+	return w.record.Update(func(c *worker.ChildInfo) { c.SessionID, c.Missing = sess.sessionID, missing })
 }
 
 // workerPrompt is the -p text: the runtime's fixed frame, then the

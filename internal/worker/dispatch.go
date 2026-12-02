@@ -121,6 +121,13 @@ const (
 	// operator last confirmed, and no ledger approval stands behind the
 	// run (design §14.13.2).
 	ReasonUnconfirmed = "unconfirmed"
+	// The child stopped at its token cap (design §16.2): the runbook's
+	// tokens_per_run, or what was left of the day.
+	ReasonTokenCap    = "token_cap"
+	ReasonDailyTokens = "daily_tokens"
+	// ReasonUnmetered: a destination outside this machine answered
+	// without saying what it spent (Q16-6).
+	ReasonUnmetered = "unmetered"
 )
 
 // Bounds of the dispatcher (design §11.5, §11.9).
@@ -1258,7 +1265,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 
 // runFiles are the files a run directory may hold; pruning removes
 // exactly these, by name, then the directory.
-var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile, IntakeFile}
+var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile, IntakeFile, UsageFile, CountedFile}
 
 // pruneRuns removes run records past KeepRuns, then the oldest past
 // MaxRuns or MaxRunsBytes (F11). The running child's is kept.

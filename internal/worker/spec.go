@@ -28,8 +28,13 @@ const (
 	ChildFile       = "child.json"
 	DescendantsFile = "descendants.json"
 	IngestedFile    = "ingested"
-	StdoutFile      = "stdout"
-	StderrFile      = "stderr"
+	// UsageFile is what the child counted it spent (design §16.2), and
+	// CountedFile the worker's mark of having added it to the day's
+	// tokens (J6).
+	UsageFile   = "usage.json"
+	CountedFile = "counted"
+	StdoutFile  = "stdout"
+	StderrFile  = "stderr"
 )
 
 // Bounds of a run's files.
@@ -77,6 +82,12 @@ type Spec struct {
 	// MCPDefs is, per named MCP server, the hash of its definitions as
 	// the worker loaded them: the child compares (design §14.13.3).
 	MCPDefs map[string]string `json:"mcp_defs,omitempty"`
+	// TokenCap is the tokens the child may spend (design §16.2), and
+	// CapReason what set it: ReasonTokenCap for the runbook's
+	// tokens_per_run, ReasonDailyTokens for what was left of the day. A
+	// cap of 0 or less stops the child before any call (J18).
+	TokenCap  int64  `json:"token_cap"`
+	CapReason string `json:"cap_reason,omitempty"`
 	// Intake is an evaluation child's (design §15.2): the perspectives,
 	// the task as taken in and the two runbooks.
 	Intake *IntakeSpec `json:"intake,omitempty"`
@@ -106,6 +117,9 @@ type ChildInfo struct {
 	// Stopped is a reason the child stopped short: max_turns (design
 	// §11.5, A7).
 	Stopped string `json:"stopped,omitempty"`
+	// Denials is how many calls were denied during the run: by a hook,
+	// the ceiling or the approval gate (design §16.3).
+	Denials int `json:"denials,omitempty"`
 	// Perspective names the perspective whose own model set an
 	// evaluation child stopped on, "" for the taking runbook's (design
 	// §15.6, I10).

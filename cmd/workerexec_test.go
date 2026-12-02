@@ -82,6 +82,11 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {
 	t.Helper()
 	spec.Project, spec.Config = e.project, e.config
+	if spec.TokenCap == 0 {
+		// The worker always gives one (design §16.2); a test that means
+		// none writes a negative cap.
+		spec.TokenCap = 1 << 40
+	}
 	if spec.ModelSet == "" && spec.Dests == nil {
 		cfg, err := config.LoadAsWorker(e.config)
 		if err != nil {

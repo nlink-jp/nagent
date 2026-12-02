@@ -30,6 +30,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func runCharacterizeChild() int {
 			use.Profile.BaseURL = wire.URL + "/v1"
 			return production(ctx, use, show)
 		}
-		return &scriptedModel{script: script, rec: rec, model: use.Model}, nil
+		return &scriptedModel{script: script, rec: rec, model: use.Model, meter: &atomic.Pointer[func(llm.Spend)]{}}, nil
 	}
 	if path := os.Getenv(charExitEnv); path != "" {
 		cleanupTrace = func(name string) {
@@ -121,6 +122,8 @@ type scriptTurn struct {
 	Tool  string         `json:"tool,omitempty"`
 	Args  map[string]any `json:"args,omitempty"`
 	Usage int            `json:"usage,omitempty"`
+	// NoUsage answers without saying what it spent (design §16.2).
+	NoUsage bool `json:"no_usage,omitempty"`
 }
 
 type script struct {
@@ -191,9 +194,16 @@ type scriptedModel struct {
 	rec      *scriptRecorder
 	model    string
 	thinking string
+	// meter is shared by the copies, as the production clients' is.
+	meter *atomic.Pointer[func(llm.Spend)]
 }
 
-func (m *scriptedModel) ChatStream(_ context.Context, system string, messages []llm.Message, tools []llm.ToolDef, onText func(string)) (*llm.Response, error) {
+func (m *scriptedModel) ChatStream(ctx context.Context, system string, messages []llm.Message, tools []llm.ToolDef, onText func(string)) (*llm.Response, error) {
+	// A cancelled context fails the call, as a production client's
+	// request does.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	m.rec.add(recordedCall{Model: m.model, Thinking: m.thinking, System: system, Tools: tools, Messages: messages})
 	t := m.script.next()
 	resp := &llm.Response{Content: t.Text, FinishReason: "STOP"}
@@ -208,6 +218,12 @@ func (m *scriptedModel) ChatStream(_ context.Context, system string, messages []
 		u = 100
 	}
 	resp.PromptTokens, resp.OutputTokens, resp.TotalTokens = u, 10, u+10
+	if t.NoUsage {
+		resp.PromptTokens, resp.OutputTokens, resp.TotalTokens = 0, 0, 0
+	}
+	if fn := m.meter.Load(); fn != nil {
+		(*fn)(llm.Spend{Usage: resp.Usage()})
+	}
 	return resp, nil
 }
 
@@ -223,15 +239,16 @@ func (m *scriptedModel) Thinking() string         { return m.thinking }
 func (m *scriptedModel) SetThinking(level string) { m.thinking = level }
 
 func (m *scriptedModel) WithModel(name string) modelClient {
-	return &scriptedModel{script: m.script, rec: m.rec, model: name, thinking: m.thinking}
+	return &scriptedModel{script: m.script, rec: m.rec, model: name, thinking: m.thinking, meter: m.meter}
 }
 
 func (m *scriptedModel) WithThinking(level, _ string) modelClient {
-	return &scriptedModel{script: m.script, rec: m.rec, model: m.model, thinking: level}
+	return &scriptedModel{script: m.script, rec: m.rec, model: m.model, thinking: level, meter: m.meter}
 }
 
 func (m *scriptedModel) SetObserver(func(llm.StreamEvent))     {}
 func (m *scriptedModel) SetRetryRecorder(func(llm.RetryEvent)) {}
+func (m *scriptedModel) SetMeter(fn func(llm.Spend))           { m.meter.Store(&fn) }
 
 // ContextWindow answers as Vertex's publisher metadata does (no limit),
 // so the session takes its documented estimate.
@@ -289,7 +306,9 @@ func scriptedWire(s *script, rec *scriptRecorder) http.Handler {
 				"function": map[string]any{"arguments": string(args[half:])}}}}, nil))
 		}
 		chunk(delta(map[string]any{}, finish))
-		chunk(map[string]any{"choices": []any{}, "usage": map[string]int{"prompt_tokens": u, "completion_tokens": 10, "total_tokens": u + 10}})
+		if !t.NoUsage {
+			chunk(map[string]any{"choices": []any{}, "usage": map[string]int{"prompt_tokens": u, "completion_tokens": 10, "total_tokens": u + 10}})
+		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	})
 }

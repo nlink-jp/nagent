@@ -729,7 +729,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	if n := backend.RiskOnLocalNote(uses); n != "" {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
-	sess.backend, err = newModelClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)
+	sess.backend, err = newMeteredClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)
 	if err != nil {
 		return models{}, err
 	}
@@ -1151,6 +1151,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		// data; its reads are confined to skill directories (gem-agent ADR-0010).
 		InstructionTools: []string{skills.ToolName},
 		Telemetry:        sess.sink,
+		OnDenied:         sess.onDenied,
 		ClipboardImage:   clipboardImage,
 		MediaUpload:      md.mediaUpload,
 		BeforeOperatorWrite: func(tc llm.ToolCall) {

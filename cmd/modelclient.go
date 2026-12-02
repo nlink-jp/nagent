@@ -22,7 +22,33 @@ type modelClient interface {
 	WithThinking(level, key string) modelClient
 	SetObserver(fn func(llm.StreamEvent))
 	SetRetryRecorder(fn func(llm.RetryEvent))
+	SetMeter(fn func(llm.Spend))
 	ContextWindow(ctx context.Context) (int, error)
+}
+
+// childMeter, set in a worker's child before its session starts, is
+// handed the spend of every model call the session makes (design §16.2):
+// meterClient puts it on each client built at the seam, and a slot
+// derived from one shares it. nil in every other session.
+var childMeter func(llm.Spend)
+
+// meterClient puts the child's meter on a client newModelClient built.
+func meterClient(c interface{ SetMeter(func(llm.Spend)) }) {
+	if childMeter != nil {
+		c.SetMeter(childMeter)
+	}
+}
+
+// newMeteredClient is newModelClient with the child's meter on what it
+// built: every client a session builds comes through here, so no model
+// call goes around the meter (design §16.2, J3).
+func newMeteredClient(ctx context.Context, use backend.Use, showThoughts bool) (modelClient, error) {
+	c, err := newModelClient(ctx, use, showThoughts)
+	if err != nil {
+		return nil, err
+	}
+	meterClient(c)
+	return c, nil
 }
 
 // vertexClient adapts *llm.Vertex to modelClient. It EMBEDS the client so
@@ -102,7 +128,7 @@ func slotClient(ctx context.Context, main modelClient, mainUse, use backend.Use,
 	if use.Profile.Name == mainUse.Profile.Name {
 		return main.WithModel(use.Model).WithThinking(use.Thinking, key), nil
 	}
-	c, err := newModelClient(ctx, use, false)
+	c, err := newMeteredClient(ctx, use, false)
 	if err != nil {
 		return nil, fmt.Errorf("[model.%s] on profile %q: %w", use.Purpose, use.Profile.Name, err)
 	}

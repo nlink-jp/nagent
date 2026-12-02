@@ -27,7 +27,7 @@ func intakeSpec(t *testing.T, e charEnv, runID string) worker.Spec {
 	for _, p := range intake.Defaults {
 		in.Perspectives = append(in.Perspectives, worker.IntakeSpecPerspective{Name: p.Name, Persona: p.Persona, Codes: p.Codes, Default: true})
 	}
-	return worker.Spec{RunID: runID, Runbook: "label", Kind: worker.KindIntake, EntryID: "20261130T100000Z-0000eeee", Intake: in}
+	return worker.Spec{RunID: runID, Runbook: "label", Kind: worker.KindIntake, EntryID: "20261130T100000Z-0000eeee", Intake: in, TokenCap: 1 << 40}
 }
 
 const (

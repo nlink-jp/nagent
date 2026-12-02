@@ -108,6 +108,9 @@ type mcpSet struct {
 type liveSession struct {
 	// workerChild marks a worker's child (design §11.5).
 	workerChild bool
+	// onDenied counts a worker child's denied calls (design §16.3); nil
+	// in every other session.
+	onDenied func(source string)
 	// shellReadOnly holds the shell to the read lane: a worker child whose
 	// runbook may only run read-only commands (design §12.2, G3).
 	shellReadOnly bool
