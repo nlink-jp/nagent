@@ -937,7 +937,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		// What the worker holds until the operator confirms it, from the
 		// disk (design §14.13.6, V5).
 		if n := unconfirmedCount(rs.cfgPath); n > 0 {
-			fmt.Fprintf(sess.stderr, sess.msgs.RbHeldCountFmt+"\n", n)
+			fmt.Fprintf(sess.stderr, sess.msgs.RbUnconfirmedCountFmt+"\n", n)
 		}
 	}
 

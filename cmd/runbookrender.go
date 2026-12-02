@@ -555,8 +555,10 @@ func (r runbookRenderer) confirmLines(p *runbookPlan, rb runbook.Runbook) []stri
 	confirms := len(p.Write.Confirm) > 0 && p.Op != opConfirm
 	switch c, ok := p.After.Confirmed[rb.Name]; {
 	case p.Op == opCreate:
-	case !ok:
+	case !ok && rb.RunsUnapproved():
 		out = append(out, m.RbNeverConfirmed)
+	case !ok:
+		out = append(out, m.RbNeverConfirmedTask)
 	case c.Fingerprint == rb.Hash:
 	default:
 		out = append(out, fmt.Sprintf(m.RbChangedSinceFmt, c.ConfirmedAt.Local().Format(time.DateTime)))
@@ -567,10 +569,22 @@ func (r runbookRenderer) confirmLines(p *runbookPlan, rb runbook.Runbook) []stri
 	switch {
 	case confirms:
 		out = append(out, m.RbYesConfirms)
-	case p.Op == opShow:
+	case p.Op == opShow && rb.RunsUnapproved():
 		out = append(out, fmt.Sprintf(m.RbConfirmHintFmt, rb.Name))
+	case p.Op == opShow:
+		out = append(out, fmt.Sprintf(m.RbConfirmTaskHintFmt, rb.Name))
 	}
 	return out
+}
+
+// unconfirmedMark is what a listing says beside an unconfirmed runbook:
+// held, or, for a task without a schedule, that its tasks cannot be
+// approved (pre-release pass 2, #7).
+func unconfirmedMark(m *uitext.Messages, rb runbook.Runbook) string {
+	if rb.RunsUnapproved() {
+		return m.RbUnconfirmedMark
+	}
+	return m.RbUnconfirmedTaskMark
 }
 
 func (r runbookRenderer) changeText(c runbook.Change) string {

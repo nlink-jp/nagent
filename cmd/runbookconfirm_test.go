@@ -210,17 +210,67 @@ func TestWorkerRunbooksConfirm(t *testing.T) {
 }
 
 // /runbook, the /worker screen, nagent worker runbooks, install and a
-// session's start say what is unconfirmed (design §14.13.6).
+// session's start say what is unconfirmed (design §14.13.6): a runbook
+// the worker holds, and a task runbook whose tasks cannot be approved,
+// each in its words (pre-release pass 2, #7).
 func TestUnconfirmedIsShown(t *testing.T) {
 	s, rec, d, _ := savedAndEdited(t)
 	m := d.msgs
+	lineOf := func(name string) string {
+		for _, l := range rec.emitted {
+			if strings.HasPrefix(strings.TrimSpace(l), name+" ") {
+				return l
+			}
+		}
+		return ""
+	}
 	s.run(context.Background(), "/runbook")
-	if !strings.Contains(rec.said(), "label — ") || !strings.Contains(rec.said(), m.RbUnconfirmedMark) {
+	if l := lineOf("label"); !strings.Contains(l, "label — ") || !strings.Contains(l, m.RbUnconfirmedTaskMark) {
 		t.Fatalf("%s", rec.said())
 	}
-	for _, l := range rec.emitted {
-		if strings.HasPrefix(strings.TrimSpace(l), "tidy") && strings.Contains(l, m.RbUnconfirmedMark) {
-			t.Fatalf("a confirmed runbook marked: %s", l)
+	if l := lineOf("tidy"); strings.Contains(l, m.RbUnconfirmedMark) || strings.Contains(l, m.RbUnconfirmedTaskMark) {
+		t.Fatalf("a confirmed runbook marked: %s", l)
+	}
+	// tidy, edited by hand into a timed task, is held.
+	path := filepath.Join(config.DefaultRunbooks(), "tidy.md")
+	b, _ := os.ReadFile(path)
+	timed := strings.Replace(string(b), "[limits]", "[trigger]\nevery = \"1h\"\n[limits]", 1)
+	if timed == string(b) {
+		t.Fatal("the fixture did not change")
+	}
+	if err := os.WriteFile(path, []byte(timed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec.emitted = nil
+	s.run(context.Background(), "/runbook")
+	if l := lineOf("tidy"); !strings.Contains(l, m.RbUnconfirmedMark) {
+		t.Fatalf("%s", rec.said())
+	}
+	// Shown alone, each says what waits on confirming it; so does a
+	// copy never confirmed.
+	label0, _ := os.ReadFile(filepath.Join(config.DefaultRunbooks(), "label.md"))
+	for name, text := range map[string]string{"copy-held": timed, "copy-task": string(label0)} {
+		if err := os.WriteFile(filepath.Join(config.DefaultRunbooks(), name+".md"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for cmd, want := range map[string][]string{
+		"label":     {fmt.Sprintf(m.RbConfirmTaskHintFmt, "label")},
+		"tidy":      {fmt.Sprintf(m.RbConfirmHintFmt, "tidy")},
+		"copy-held": {m.RbNeverConfirmed, fmt.Sprintf(m.RbConfirmHintFmt, "copy-held")},
+		"copy-task": {m.RbNeverConfirmedTask, fmt.Sprintf(m.RbConfirmTaskHintFmt, "copy-task")},
+	} {
+		rec.emitted = nil
+		s.run(context.Background(), "/runbook show "+cmd)
+		for _, w := range want {
+			if !strings.Contains(rec.said(), w) {
+				t.Fatalf("%s: no %q\n%s", cmd, w, rec.said())
+			}
+		}
+	}
+	for _, name := range []string{"copy-held", "copy-task"} {
+		if err := os.Remove(filepath.Join(config.DefaultRunbooks(), name+".md")); err != nil {
+			t.Fatal(err)
 		}
 	}
 	tg, _ := d.target()
@@ -237,26 +287,27 @@ func TestUnconfirmedIsShown(t *testing.T) {
 			tidy = r
 		}
 	}
-	if a, ok := actionOf(label, "c"); !ok || a.Command != "/runbook confirm label" || !strings.Contains(label.Text, m.RbUnconfirmedMark) {
+	if a, ok := actionOf(label, "c"); !ok || a.Command != "/runbook confirm label" || !strings.Contains(label.Text, m.RbUnconfirmedTaskMark) {
 		t.Fatalf("%+v", label)
 	}
-	if _, ok := actionOf(tidy, "c"); ok {
+	if a, ok := actionOf(tidy, "c"); !ok || a.Command != "/runbook confirm tidy" || !strings.Contains(tidy.Text, m.RbUnconfirmedMark) {
 		t.Fatalf("%+v", tidy)
 	}
-	if wr := rowsOf(got, m.WorkerSecWorker); len(wr) != 1 || !strings.Contains(wr[0].Text, fmt.Sprintf(m.RbHeldCountFmt, 1)) {
+	if wr := rowsOf(got, m.WorkerSecWorker); len(wr) != 1 || !strings.Contains(wr[0].Text, fmt.Sprintf(m.RbUnconfirmedCountFmt, 2)) {
 		t.Fatalf("%+v", wr)
 	}
 	out, _ := runCmd(t, "worker", "runbooks")
-	if !strings.Contains(out, "unconfirmed: held until confirmed — `nagent worker runbooks confirm label`") || strings.Count(out, "unconfirmed:") != 1 {
+	if !strings.Contains(out, "unconfirmed: its tasks cannot be approved until confirmed — `nagent worker runbooks confirm label`") ||
+		!strings.Contains(out, "unconfirmed: held until confirmed — `nagent worker runbooks confirm tidy`") || strings.Count(out, "unconfirmed:") != 2 {
 		t.Fatalf("%s", out)
 	}
-	if n := unconfirmedCount(""); n != 1 {
+	if n := unconfirmedCount(""); n != 2 {
 		t.Fatalf("%d", n)
 	}
-	// install says how many will be held, before it reaches launchd
+	// install says how many are unconfirmed, before it reaches launchd
 	// (which tests replace and which refuses here).
 	out, _ = runCmd(t, "worker", "install")
-	if !strings.Contains(out, "note: 1 runbook(s) are held until confirmed") {
+	if !strings.Contains(out, "note: 2 runbook(s) are unconfirmed") {
 		t.Fatalf("%s", out)
 	}
 }

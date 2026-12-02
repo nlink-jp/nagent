@@ -573,6 +573,7 @@ type Messages struct {
 	// Confirming a runbook (nagent design §14.13).
 	RbConfirming          string
 	RbNeverConfirmed      string
+	RbNeverConfirmedTask  string
 	RbChangedSinceFmt     string // %s date
 	RbChangeFormat        string
 	RbChangeModelSetFmt   string // %s was, %s now
@@ -586,6 +587,7 @@ type Messages struct {
 	RbChangeFile          string
 	RbYesConfirms         string
 	RbConfirmHintFmt      string // %s name
+	RbConfirmTaskHintFmt  string // %s name
 	RbAskConfirm          string
 	RbDontConfirm         string
 	RbConfirmIt           string
@@ -593,7 +595,8 @@ type Messages struct {
 	RbConfirmDisabledFmt  string // %s name, %s name
 	RbNothingToConfirm    string
 	RbUnconfirmedMark     string
-	RbHeldCountFmt        string // %d count
+	RbUnconfirmedTaskMark string
+	RbUnconfirmedCountFmt string // %d count
 	RbDisabledMark        string
 	RbRemoveFmt           string // %s name, %s name
 	RbDisableFmt          string // %s name
@@ -996,6 +999,7 @@ keys:
 	RbModelsUnknown:             "the worker's configuration does not load, so which models it runs on and where its data goes cannot be shown",
 	RbConfirming:                "confirming it: the worker runs it as shown below",
 	RbNeverConfirmed:            "never confirmed: the worker holds it until it is",
+	RbNeverConfirmedTask:        "never confirmed: its tasks cannot be approved until it is",
 	RbChangedSinceFmt:           "changed since it was confirmed on %s, so the worker holds it until it is confirmed again:",
 	RbChangeFormat:              "the fingerprint's form (an upgrade of nagent)",
 	RbChangeModelSetFmt:         "the model set: %s → %s",
@@ -1009,6 +1013,7 @@ keys:
 	RbChangeFile:                "the file's other bytes (spacing, the lines around the declaration)",
 	RbYesConfirms:               "answering yes also confirms it as shown",
 	RbConfirmHintFmt:            "the worker holds it until it is confirmed: /runbook confirm %s",
+	RbConfirmTaskHintFmt:        "its tasks cannot be approved until it is confirmed: /runbook confirm %s",
 	RbAskConfirm:                "Confirm this runbook as it is now and have the worker reload?",
 	RbDontConfirm:               "Do not confirm",
 	RbConfirmIt:                 "Confirm",
@@ -1016,7 +1021,8 @@ keys:
 	RbConfirmDisabledFmt:        "%s is disabled: /runbook enable %s shows it and asks.",
 	RbNothingToConfirm:          "Every runbook in use is confirmed as it is.",
 	RbUnconfirmedMark:           "unconfirmed: held until confirmed",
-	RbHeldCountFmt:              "%d runbook(s) are held until confirmed: /runbook confirm",
+	RbUnconfirmedTaskMark:       "unconfirmed: its tasks cannot be approved until confirmed",
+	RbUnconfirmedCountFmt:       "%d runbook(s) are unconfirmed: /runbook confirm",
 	RbDisabledMark:              "disabled: not started, and its tasks are held",
 	RbRemoveFmt:                 "remove %s — the file is kept as an earlier version (/runbook history %s)",
 	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
@@ -1405,6 +1411,7 @@ var ja = Messages{
 	RbModelsUnknown:             "worker の設定が読み込めないため、どのモデルで動き、データがどこへ行くかを示せない",
 	RbConfirming:                "確かめる：worker は下のとおりに動かす",
 	RbNeverConfirmed:            "一度も確かめていない：確かめるまで worker は保留にする",
+	RbNeverConfirmedTask:        "一度も確かめていない：確かめるまでタスクを承認できない",
 	RbChangedSinceFmt:           "%s に確かめた後で変わったので、確かめ直すまで worker は保留にする：",
 	RbChangeFormat:              "指紋の形（nagent の更新）",
 	RbChangeModelSetFmt:         "モデルの組：%s → %s",
@@ -1418,6 +1425,7 @@ var ja = Messages{
 	RbChangeFile:                "ファイルのその他のバイト（空白、宣言を囲む行）",
 	RbYesConfirms:               "「はい」と答えると、この形で確かめたことにもなる",
 	RbConfirmHintFmt:            "確かめるまで worker は保留にする：/runbook confirm %s",
+	RbConfirmTaskHintFmt:        "確かめるまでタスクを承認できない：/runbook confirm %s",
 	RbAskConfirm:                "この手順書をいまの形で確かめ、worker に読み込み直させますか？",
 	RbDontConfirm:               "確かめない",
 	RbConfirmIt:                 "確かめる",
@@ -1425,7 +1433,8 @@ var ja = Messages{
 	RbConfirmDisabledFmt:        "%s は使わない状態です：/runbook enable %s が書き出して尋ねます。",
 	RbNothingToConfirm:          "使っている手順書は、どれもいまの形で確かめ済みです。",
 	RbUnconfirmedMark:           "確かめていない：確かめるまで保留",
-	RbHeldCountFmt:              "%d 本の手順書が確かめるまで保留です：/runbook confirm",
+	RbUnconfirmedTaskMark:       "確かめていない：確かめるまでタスクを承認できない",
+	RbUnconfirmedCountFmt:       "%d 本の手順書を確かめていません：/runbook confirm",
 	RbDisabledMark:              "使わない：起動されず、タスクは保留される",
 	RbRemoveFmt:                 "%s を削除する — ファイルは以前の版として残る（/runbook history %s）",
 	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",

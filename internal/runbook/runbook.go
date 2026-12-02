@@ -187,6 +187,13 @@ type Runbook struct {
 // Timed reports whether the runbook fires on the clock.
 func (r Runbook) Timed() bool { return r.Head.Trigger.Cron != "" || r.Every > 0 }
 
+// RunsUnapproved reports whether r's runs start with no ledger approval
+// behind them — a discovery, an idle runbook, a timed task — so that,
+// unconfirmed, the worker holds them. A task without a schedule runs
+// each task as approved; unconfirmed, its tasks cannot be approved
+// (design §14.13.2, §14.13.5).
+func (r Runbook) RunsUnapproved() bool { return r.Timed() || r.Head.Kind != KindTask }
+
 // SetDecl is set.toml.
 type SetDecl struct {
 	Budget struct {

@@ -141,8 +141,13 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 		if r.Disabled {
 			fmt.Fprintf(out, "  disabled: not started; its entries are held\n")
 		} else if !set.IsConfirmed(r) {
-			// Held until the operator confirms it as it is (§14.13.6).
-			fmt.Fprintf(out, "  unconfirmed: held until confirmed — `nagent worker runbooks confirm %s`, or /runbook confirm in a session\n", r.Name)
+			// Held, or its tasks not approved, until the operator
+			// confirms it as it is (§14.13.6).
+			what := "held until confirmed"
+			if !r.RunsUnapproved() {
+				what = "its tasks cannot be approved until confirmed"
+			}
+			fmt.Fprintf(out, "  unconfirmed: %s — `nagent worker runbooks confirm %s`, or /runbook confirm in a session\n", what, r.Name)
 		}
 		if len(r.Head.Feeds) > 0 {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)

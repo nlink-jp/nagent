@@ -264,7 +264,7 @@ func (r runbookSlash) list(t runbookTarget) {
 		case rb.Disabled:
 			state = " — " + m.RbDisabledMark
 		case !set.IsConfirmed(rb):
-			state = " — " + m.RbUnconfirmedMark
+			state = " — " + unconfirmedMark(m, rb)
 		}
 		r.say(m.RbListLineFmt, rb.Name, r.render.kindText(rb.Head.Kind), r.render.setName(rb.ModelSet), r.render.whenText(rb), runbook.Fingerprint(rb.Hash), state)
 	}

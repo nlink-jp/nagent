@@ -678,11 +678,18 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		notes = append(notes, "the runbook "+name+" is held: its model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or the runbook, then `nagent worker reload`")
 	}
 	// The runbooks it holds until the operator confirms them (§14.13.6).
+	// A task without a schedule is not held, but its tasks cannot be
+	// approved: it is named too, so the heartbeat and the count agree
+	// (pre-release pass 2, #7).
 	for _, rb := range d.set.Runbooks {
-		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) || (!rb.Timed() && rb.Head.Kind == runbook.KindTask) {
+		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) {
 			continue
 		}
-		notes = append(notes, "the runbook "+rb.Name+" is held until confirmed as it is: `nagent worker runbooks confirm "+rb.Name+"`, or /runbook confirm in a session")
+		what := "is held until confirmed as it is"
+		if !rb.RunsUnapproved() {
+			what = "is unconfirmed, so its tasks cannot be approved until it is confirmed as it is"
+		}
+		notes = append(notes, "the runbook "+rb.Name+" "+what+": `nagent worker runbooks confirm "+rb.Name+"`, or /runbook confirm in a session")
 	}
 	if d.set.ConfirmedNote != "" {
 		notes = append(notes, d.set.ConfirmedNote)

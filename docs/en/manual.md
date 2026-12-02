@@ -3333,7 +3333,9 @@ the declaration, the body) — and asks; "Do not confirm" is the default, and an
 at the shell is no. `/runbook confirm` without a name goes through the
 unconfirmed runbooks one at a time. `/runbook`, the `/worker` screen,
 `nagent worker runbooks`, `nagent worker status` and a session's start say
-which and how many are held. What you confirmed is kept in the set's
+which and how many are unconfirmed: a discovery, an idle runbook or a timed
+task is held; a task without a schedule is not, but its tasks cannot be
+approved. What you confirmed is kept in the set's
 `.confirmed`, nagent's own file like `.lock`; if it does not read, nothing
 counts as confirmed until the next confirmation rewrites it.
 

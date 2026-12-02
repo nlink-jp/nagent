@@ -460,7 +460,7 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	if set != nil {
 		if n := len(set.Unconfirmed()); n > 0 {
-			fmt.Fprintf(out, "note: %d runbook(s) are held until confirmed (design §14.13): `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
+			fmt.Fprintf(out, "note: %d runbook(s) are unconfirmed (design §14.13): the worker holds their runs, and their tasks cannot be approved, until each is confirmed — `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
 		}
 	}
 	exe, err := os.Executable()

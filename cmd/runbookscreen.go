@@ -70,7 +70,7 @@ func (w workerScreen) runbookRow(set *runbook.Set, rb runbook.Runbook) tui.Worke
 	m := w.msgs
 	state := m.WorkerEnabled
 	if !set.IsConfirmed(rb) {
-		state = m.RbUnconfirmedMark
+		state = unconfirmedMark(m, rb)
 	}
 	toggle := tui.WorkerAction{Key: "d", Label: m.WorkerActDisable, Confirm: true, ID: actDisable}
 	if rb.Disabled {
@@ -196,7 +196,7 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 	row.Text = whole(fmt.Sprintf(m.WorkerRowFmt, state, worker.ReadDesired(dir).State, next, match))
 	if set != nil {
 		if n := len(set.Unconfirmed()); n > 0 {
-			row.Text += " — " + fmt.Sprintf(m.RbHeldCountFmt, n)
+			row.Text += " — " + fmt.Sprintf(m.RbUnconfirmedCountFmt, n)
 		}
 	}
 	return row
