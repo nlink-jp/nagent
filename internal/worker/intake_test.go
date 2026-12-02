@@ -644,3 +644,78 @@ func TestIntakeEdges(t *testing.T) {
 		}
 	})
 }
+
+// Pre-release pass 2 of step 3: the start-failure note goes once the
+// entry no longer waits (#2); awake_cap is said only when answers are
+// missing (#3); the heartbeat says what is evaluated now and what waits
+// to be tried again (#9); a failed start is not a day's evaluation, a
+// low-confidence code is kept and a long reason is cut (#6).
+func TestIntakePass2(t *testing.T) {
+	t.Run("start failure note clears", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		f.failNext = true
+		h.step(false, false)
+		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "did not start") {
+			t.Fatalf("%s", notes)
+		}
+		if _, err := h.d.Ledger.Cancel(e.ID); err != nil {
+			t.Fatal(err)
+		}
+		h.d.Refresh()
+		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); strings.Contains(notes, "did not start") {
+			t.Fatalf("still said: %s", notes)
+		}
+		if _, n := h.d.intakeToday(h.now); n != 0 {
+			t.Fatalf("a failed start counted as a day's evaluation: %d", n)
+		}
+	})
+	t.Run("awake cap with every answer in", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		h.step(false, false)
+		h.awake += 5*IntakePerPerspective + time.Second
+		h.step(false, false)
+		f.answer(t, h, all("approved")...)
+		if h.ev.has("end label failed "+ReasonAwakeCap) || h.entry(e.ID).ApprovedBy != ledger.ApprovedByIntake {
+			t.Fatalf("%v %+v", h.ev.lines, h.entry(e.ID))
+		}
+	})
+	t.Run("what runs and what waits again", func(t *testing.T) {
+		h, f := intakeHarness(t)
+		e := h.found("find")
+		h.step(false, false)
+		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "evaluating "+e.ID+" at intake (label)") {
+			t.Fatalf("%s", notes)
+		}
+		f.answer(t, h, all("none")...)
+		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "1 entr(ies) wait to be evaluated again") {
+			t.Fatalf("%s", notes)
+		}
+	})
+	t.Run("a perspective's prompt or set changed meanwhile", func(t *testing.T) {
+		for name, change := range map[string]func(h *harness){
+			"prompt": func(h *harness) { h.set.Intake[1].Persona = "another criterion" },
+			"set":    func(h *harness) { h.set.Intake[1].ModelSet = "pro" },
+		} {
+			h, f := intakeHarness(t)
+			e := h.found("find")
+			h.step(false, false)
+			change(h)
+			h.d.Reload()
+			f.answer(t, h, all("approved")...)
+			if got := h.entry(e.ID); got.State != ledger.Review || got.Intake.Tries != 0 {
+				t.Fatalf("%s: %+v", name, got)
+			}
+		}
+	})
+	t.Run("codes and reasons", func(t *testing.T) {
+		h, _ := intakeHarness(t)
+		if got := h.d.knownCode("scope", intake.CodeLowConfidence); got != intake.CodeLowConfidence {
+			t.Fatalf("%q", got)
+		}
+		if got := clipProblem(strings.Repeat("é", 300)); len([]rune(got)) != 200 {
+			t.Fatalf("%d", len([]rune(got)))
+		}
+	})
+}

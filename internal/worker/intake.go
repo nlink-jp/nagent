@@ -276,6 +276,21 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 	}
 	sort.Strings(v.ids)
 	v.day, v.today = d.intakeToday(now)
+	// What runs and what waits to be tried again (§15.7; pre-release
+	// pass 2, #9).
+	if d.cur != nil && d.cur.info.Kind == KindIntake {
+		v.notes = append(v.notes, "evaluating "+d.cur.spec.EntryID+" at intake ("+d.cur.info.Runbook+")")
+	}
+	again := 0
+	for _, e := range d.index {
+		if e.State == ledger.Review && e.ApprovedBy == "" && !e.Timed && !e.Intake.Passed && e.Intake.Tries > 0 && !d.wantsIntake(e, now, awake) &&
+			(d.cur == nil || d.cur.spec.EntryID != e.ID) {
+			again++
+		}
+	}
+	if again > 0 {
+		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait to be evaluated again after an evaluator did not answer", again))
+	}
 	if len(v.ids) > 0 {
 		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait for the evaluation at intake; today %d of %d evaluations (set.toml [budget].daily_intake)", len(v.ids), v.today, d.set.Decl.Budget.DailyIntake))
 	}
@@ -466,8 +481,10 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 	}
 	d.ledgerEvent(e, ne)
 	switch {
-	case a.reason == ReasonAwakeCap:
-		// Stopped at its time cap: said in run.end (§15.7; #8).
+	case outcome == ledger.OutcomeNoAnswer && a.reason == ReasonAwakeCap:
+		// Stopped at its time cap before every answer was in: said in
+		// run.end (§15.7; #8). One whose answers were all in by then is
+		// what the ledger says it is (pre-release pass 2, #3).
 		return StatusFailed, ReasonAwakeCap
 	case outcome == ledger.OutcomeNoAnswer:
 		return StatusFailed, "evaluator_no_answer"

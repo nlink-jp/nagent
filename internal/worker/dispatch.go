@@ -713,8 +713,14 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	// Where the evaluation at intake stands, every tick (#2).
 	iv := d.intakeView(now, awake)
 	notes = append(notes, iv.notes...)
-	if d.intakeStartFailed != "" {
-		notes = append(notes, "an evaluation child for "+d.intakeStartFailed+" did not start; it is tried again in a few minutes")
+	if id := d.intakeStartFailed; id != "" {
+		// Said while it still holds: the entry still waits for an
+		// evaluation that nothing else holds (pre-release pass 2, #2).
+		if e, ok := d.index[id]; ok && e.State == ledger.Review && e.ApprovedBy == "" && !iv.held {
+			notes = append(notes, "an evaluation child for "+id+" did not start; it is tried again in a few minutes")
+		} else {
+			d.intakeStartFailed = ""
+		}
 	}
 	if paused {
 		d.dropWaiting()
@@ -1078,7 +1084,7 @@ func (d *RunbookDispatcher) watch(awake time.Duration) {
 	case a.info.Kind == KindIntake:
 		// An evaluation whose entry left review — the operator decided or
 		// cancelled it — is stopped: its result would move nothing (#16).
-		if e, err := d.Ledger.Get(a.info.EntryID); err == nil && (e.State != ledger.Review || e.ApprovedBy != "") {
+		if e, err := d.Ledger.Get(a.info.EntryID); err == nil && e.State != ledger.Review {
 			a.reason, a.termAt = ReasonCancelled, awake
 			a.proc.Signal(syscall.SIGTERM)
 		}
