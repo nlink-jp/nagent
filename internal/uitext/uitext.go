@@ -612,6 +612,7 @@ type Messages struct {
 	RbRemoveFmt               string // %s name, %s name
 	RbDisableFmt              string // %s name
 	RbBudgetFmt               string // %s before, %s after
+	RbBudgetKeeps             string
 	RbBudgetValFmt            string // %d tokens, %d runs
 	RbNone                    string
 	RbAskSave                 string
@@ -1053,6 +1054,7 @@ keys:
 	RbRemoveFmt:                 "remove %s — the file is kept as an earlier version (/runbook history %s)",
 	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
 	RbBudgetFmt:                 "the set's daily limits: %s → %s",
+	RbBudgetKeeps:               "only these two values change: the rest of set.toml, [intake] included, is kept as written",
 	RbBudgetValFmt:              "%d tokens, %d runs",
 	RbNone:                      "none",
 	RbAskSave:                   "Save this runbook and have the worker reload?",
@@ -1480,6 +1482,7 @@ var ja = Messages{
 	RbRemoveFmt:                 "%s を削除する — ファイルは以前の版として残る（/runbook history %s）",
 	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",
 	RbBudgetFmt:                 "セットの 1 日の上限：%s → %s",
+	RbBudgetKeeps:               "変わるのはこの 2 つの値だけで、set.toml の残り（[intake] を含む）は書いたまま残る",
 	RbBudgetValFmt:              "%d トークン・%d 回",
 	RbNone:                      "なし",
 	RbAskSave:                   "この手順書を保存し、worker に読み込み直させますか？",

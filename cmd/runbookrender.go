@@ -160,6 +160,7 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	switch p.Op {
 	case opBudget:
 		fmt.Fprintf(&b, m.RbBudgetFmt+"\n", r.budgetText(p.Before), r.budgetText(p.After))
+		b.WriteString(m.RbBudgetKeeps + "\n")
 		return b.String()
 	case opRemove:
 		old := r.runbookOf(p.Before, p.Name)

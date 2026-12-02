@@ -193,7 +193,7 @@ func TestRenderAChange(t *testing.T) {
 		t.Fatalf("%s", out)
 	}
 	b, _ := tg.planBudget(5, 6)
-	if out := renderer(uitext.EN, fakeMCPView{}).render(b); !strings.Contains(out, "1000 tokens, 5 runs → 5 tokens, 6 runs") {
+	if out := renderer(uitext.EN, fakeMCPView{}).render(b); !strings.Contains(out, "1000 tokens, 5 runs → 5 tokens, 6 runs") || !strings.Contains(out, "[intake] included, is kept") {
 		t.Fatalf("%s", out)
 	}
 }

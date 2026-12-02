@@ -130,10 +130,14 @@ func restDigest(e Elements) string {
 		put(k)
 		put(e.MCP[k])
 	}
-	put("intake")
-	for _, k := range unionKeys(e.Intake, nil) {
-		put(k)
-		put(e.Intake[k])
+	if len(e.Intake) > 0 {
+		// Only when a perspective has a set of its own: a digest v0.5.0
+		// wrote stays the same (pre-release pass 1 of step 3, #11).
+		put("intake")
+		for _, k := range unionKeys(e.Intake, nil) {
+			put(k)
+			put(e.Intake[k])
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

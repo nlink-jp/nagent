@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -579,15 +580,83 @@ func SetTOML(dailyTokens int64, dailyRuns int) []byte {
 }
 
 // WithBudget is set.toml with only [budget]'s two limits changed: the
-// rest, [intake] included, is kept (design §15.4, I2). raw nil is a new
+// lines holding them are rewritten in place, and everything else — the
+// operator's comments, layout and [intake] — is kept as written (design
+// §15.4, I2; pre-release pass 1 of step 3, #10). The result is read back
+// and must declare the same set but for the two limits. raw nil is a new
 // set.toml.
 func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) ([]byte, error) {
-	var d SetDecl
-	if raw != nil {
-		if _, err := toml.Decode(string(raw), &d); err != nil {
-			return nil, fmt.Errorf("%s: %w", SetFile, err)
+	if raw == nil {
+		return SetTOML(dailyTokens, dailyRuns), nil
+	}
+	var before SetDecl
+	if _, err := toml.Decode(string(raw), &before); err != nil {
+		return nil, fmt.Errorf("%s: %w", SetFile, err)
+	}
+	lines := strings.SplitAfter(string(raw), "\n")
+	table, multi := "", ""
+	done := map[string]bool{}
+	headerAt := -1
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if multi != "" {
+			if strings.Count(l, multi)%2 == 1 {
+				multi = ""
+			}
+			continue
+		}
+		for _, q := range []string{`"""`, "'''"} {
+			if strings.Count(l, q)%2 == 1 {
+				multi = q
+			}
+		}
+		switch {
+		case strings.HasPrefix(t, "["):
+			table = strings.TrimSpace(strings.Trim(strings.SplitN(t, "#", 2)[0], "[] \t"))
+			if table == "budget" {
+				headerAt = i
+			}
+		case table == "budget":
+			key := strings.TrimSpace(strings.SplitN(t, "=", 2)[0])
+			nl := ""
+			if strings.HasSuffix(l, "\n") {
+				nl = "\n"
+			}
+			// A comment after the value stays (the values are numbers, so
+			// the first # starts it).
+			if j := strings.Index(strings.TrimSuffix(l, "\n"), "#"); j >= 0 {
+				nl = " " + strings.TrimSuffix(l, "\n")[j:] + nl
+			}
+			switch key {
+			case "daily_tokens":
+				lines[i], done[key] = fmt.Sprintf("daily_tokens = %d%s", dailyTokens, nl), true
+			case "daily_runs":
+				lines[i], done[key] = fmt.Sprintf("daily_runs = %d%s", dailyRuns, nl), true
+			}
 		}
 	}
-	d.Budget.DailyTokens, d.Budget.DailyRuns = dailyTokens, dailyRuns
-	return EncodeSetDecl(d), nil
+	if headerAt < 0 {
+		return nil, fmt.Errorf("%s has no [budget] table to change", SetFile)
+	}
+	var add string
+	if !done["daily_tokens"] {
+		add += fmt.Sprintf("daily_tokens = %d\n", dailyTokens)
+	}
+	if !done["daily_runs"] {
+		add += fmt.Sprintf("daily_runs = %d\n", dailyRuns)
+	}
+	if add != "" {
+		lines[headerAt] = strings.TrimSuffix(lines[headerAt], "\n") + "\n" + add
+	}
+	out := []byte(strings.Join(lines, ""))
+	var after SetDecl
+	if _, err := toml.Decode(string(out), &after); err != nil {
+		return nil, fmt.Errorf("%s could not be changed in place: %w", SetFile, err)
+	}
+	want := before
+	want.Budget.DailyTokens, want.Budget.DailyRuns = dailyTokens, dailyRuns
+	if !reflect.DeepEqual(want, after) {
+		return nil, fmt.Errorf("%s could not be changed in place: it would read differently", SetFile)
+	}
+	return out, nil
 }

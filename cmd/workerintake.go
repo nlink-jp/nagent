@@ -74,6 +74,9 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 		if rejected {
 			line.Verdict = string(intake.Skipped)
 		} else {
+			if log != nil {
+				_ = log.Log(session.KindIntake, session.IntakeRecord{EntryID: spec.EntryID, RunID: spec.RunID, Perspective: ev.p.Name})
+			}
 			j, usage := callEvaluator(ctx, ev, m)
 			line.Verdict, line.Confidence, line.Code, line.Reason, line.Problem = string(j.Verdict), j.Confidence, j.Code, j.Reason, j.Problem
 			rejected = j.Verdict == intake.Rejected

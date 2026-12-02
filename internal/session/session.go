@@ -54,6 +54,18 @@ const (
 // made it (gem-agent ADR-0057). Diagnostic — Load skips it like the rest.
 const KindUsage = "usage"
 
+// KindIntake names an evaluator call at intake (design §15.7, I9): which
+// entry and perspective the usage record after it was spent on. Never the
+// task's text or the answer.
+const KindIntake = "intake"
+
+// IntakeRecord is a KindIntake record's data.
+type IntakeRecord struct {
+	EntryID     string `json:"entry_id"`
+	RunID       string `json:"run_id"`
+	Perspective string `json:"perspective"`
+}
+
 // Usage sources (gem-agent ADR-0057 §1). Every model call in the process names
 // itself with one of these, so a transcript can be summed by category
 // and priced per model without knowing which code path spent it.

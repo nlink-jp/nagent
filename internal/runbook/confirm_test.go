@@ -1,6 +1,8 @@
 package runbook
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -389,5 +391,29 @@ func TestOnlyApplyWritesConfirmed(t *testing.T) {
 	b, _ := os.ReadFile("store.go")
 	if n := strings.Count(string(b), "replace(root, ConfirmedFile"); n != 1 {
 		t.Fatalf("%d writes of .confirmed in store.go", n)
+	}
+}
+
+// A digest of elements without perspective destinations is the one
+// v0.5.0 wrote (pre-release pass 1 of step 3, #11): a compact
+// confirmation from then still compares.
+func TestRestDigestKeepsTheEarlierForm(t *testing.T) {
+	e := Elements{ModelSet: "a", Dests: map[string]string{"main": "x"}, Tools: []string{"t"}, ShellLane: "read", MCP: map[string]string{"s": "h"}}
+	h := sha256.New()
+	put := func(s string) { fmt.Fprintf(h, "%d:%s;", len(s), s) }
+	put(e.ModelSet)
+	put("main")
+	put("x")
+	put("tools")
+	put("t")
+	put(e.ShellLane)
+	put("s")
+	put("h")
+	if restDigest(e) != hex.EncodeToString(h.Sum(nil)) {
+		t.Fatal("the digest moved for elements without intake destinations")
+	}
+	e.Intake = map[string]string{"scope": "pro x"}
+	if restDigest(e) == hex.EncodeToString(h.Sum(nil)) {
+		t.Fatal("intake destinations do not move the digest")
 	}
 }

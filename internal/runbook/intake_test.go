@@ -166,10 +166,27 @@ func TestEncodeSetDeclKeepsIntake(t *testing.T) {
 	if after.Budget.DailyTokens != 5 || after.Budget.DailyRuns != 6 || after.Budget.DailyIntake != 30 {
 		t.Fatalf("%+v", after.Budget)
 	}
-	before.Budget = after.Budget
-	if string(EncodeSetDecl(before)) != string(out) || !after.Intake.OperatorReview || after.Intake.Default["scope"].ModelSet != "pro" ||
+	// Only the two lines change: everything else is as written (#10).
+	wantText := strings.Replace(strings.Replace(intakeTOML, "daily_tokens = 1000000", "daily_tokens = 5", 1), "daily_runs = 50", "daily_runs = 6", 1)
+	if string(out) != wantText || !after.Intake.OperatorReview || after.Intake.Default["scope"].ModelSet != "pro" ||
 		len(after.Intake.Perspective) != 2 || after.Intake.Perspective[0].Prompt != "Reject billing.\n" || after.Intake.Perspective[1].ModelSet != "local" {
 		t.Fatalf("%s", out)
+	}
+	_ = before
+	// Comments and layout stay; a line inside a multi-line prompt that
+	// looks like a limit is not one; a missing limit is added under
+	// [budget].
+	hand := "# our set\n[budget] # the day\ndaily_tokens = 7   # tokens\n\n[[intake.perspective]]\nname = \"p\"\nprompt = \"\"\"\n[budget]\ndaily_runs = 99\n\"\"\"\n"
+	got, err := WithBudget([]byte(hand), 8, 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "# our set\n[budget] # the day\ndaily_runs = 9\ndaily_tokens = 8 # tokens\n\n[[intake.perspective]]\nname = \"p\"\nprompt = \"\"\"\n[budget]\ndaily_runs = 99\n\"\"\"\n" {
+		t.Fatalf("%q", got)
+	}
+	// What would read differently is refused, not written.
+	if _, err := WithBudget([]byte("[budget]\ndaily_tokens = 1\ndaily_runs = 1\n[budget.extra]\n"), 2, 3); err == nil {
+		t.Fatal("an unreadable result was taken")
 	}
 	// It loads as a set.
 	f.write(SetFile, string(out))

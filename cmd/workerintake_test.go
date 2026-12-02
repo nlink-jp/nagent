@@ -81,7 +81,8 @@ func TestIntakeChildEvaluates(t *testing.T) {
 		t.Fatalf("%+v", lines)
 	}
 	// The session record holds usage, never the task or an answer.
-	if !strings.Contains(r.transcripts, `"source":"intake"`) || strings.Contains(r.transcripts, "SECRET-BODY-MARK") || strings.Contains(r.transcripts, "ordinary") {
+	if !strings.Contains(r.transcripts, `"source":"intake"`) || !strings.Contains(r.transcripts, `"kind":"intake"`) || !strings.Contains(r.transcripts, `"perspective":"provenance"`) ||
+		!strings.Contains(r.transcripts, `"entry_id":"20261130T100000Z-0000eeee"`) || strings.Contains(r.transcripts, "SECRET-BODY-MARK") || strings.Contains(r.transcripts, "ordinary") {
 		t.Fatalf("%s", r.transcripts)
 	}
 }
