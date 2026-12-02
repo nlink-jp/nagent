@@ -350,11 +350,13 @@ func (s *Scheduler) Tick(wall time.Time, mono time.Duration, paused bool) (fires
 		// A fire the wake gate held is late however near its time it now
 		// is (design §10.4).
 		held := releasing && !s.heldSince.IsZero() && !last.Before(s.heldSince)
+		// Why the runbook is held, asked once (pre-release pass 2, #9).
+		holds := s.heldReason(sc.Name)
 		switch {
 		case paused:
 			fires = append(fires, Fire{Schedule: sc.Name, Kind: sc.kind(), Scheduled: last, At: wall, Late: late, Outcome: OutcomePaused})
-		case s.heldReason(sc.Name) != "":
-			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: s.heldReason(sc.Name)})
+		case holds != "":
+			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: holds})
 		case s.Dispatch != nil && s.Dispatch.Running(sc.Name):
 			missed = append(missed, Missed{Schedule: sc.Name, Kind: sc.kind(), Count: 1, From: last, To: last, Reason: ReasonPreviousRunning})
 		case late > onTimeWithin && sc.NoCatchUp:

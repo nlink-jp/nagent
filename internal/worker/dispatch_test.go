@@ -1659,6 +1659,47 @@ func TestUnconfirmedRunbooksAreHeld(t *testing.T) {
 	}
 }
 
+// A timed entry queued again after the load that stopped the unconfirmed
+// ones — by the cleanup's worker_restarted, or the operator's retry — is
+// held by the start's own check, not run (§14.13.8, pre-release pass 2,
+// #2: nothing held this before).
+func TestATimedEntryBackFromACleanupIsHeld(t *testing.T) {
+	report := rbTask("report", "x")
+	report.Every = time.Hour
+	h, f := newFakeHarness(t, 50, report)
+	h.unconfirm("report")
+	e, err := h.d.Ledger.Add(ledger.New{Runbook: "report", Body: "x", RunbookHash: "h-report", MaxAttempts: 1, State: ledger.Queued, Timed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.d.Refresh() // as the run loop reads the ledger again
+	h.step(false, false)
+	if len(f.started) != 0 {
+		t.Fatalf("%+v", f.started)
+	}
+	if got := h.entry(e.ID); got.State != ledger.Stopped || got.LastReason != ReasonUnconfirmed {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// The real dispatcher, not only the scheduler tests' stand-in, answers
+// the scheduler's question: a held runbook's fire is missed as
+// unconfirmed (design §14.13.2, V6; pre-release pass 2, #3).
+func TestTheSchedulerAsksTheDispatcherWhyHeld(t *testing.T) {
+	report := rbTask("report", "x")
+	report.Every = time.Minute
+	h, _ := newFakeHarness(t, 50, report)
+	h.unconfirm("report")
+	s := &Scheduler{Schedules: []Schedule{{Name: "report", Every: time.Minute}}, Loc: time.UTC, State: &State{}, Dispatch: h.d}
+	c := start()
+	s.Tick(c.wall, c.mono, false)
+	c.awake(time.Minute)
+	_, m, _ := s.Tick(c.wall, c.mono, false)
+	if len(m) != 1 || m[0].Reason != ReasonUnconfirmed {
+		t.Fatalf("%+v", m)
+	}
+}
+
 // A discovery fire that waited from before a reload that left its
 // runbook unconfirmed does not start; a queued timed entry is stopped,
 // and confirming later does not run it (§14.13.2, V7).

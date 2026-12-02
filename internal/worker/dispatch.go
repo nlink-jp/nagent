@@ -747,6 +747,10 @@ func (d *RunbookDispatcher) held(e ledger.Entry) bool {
 	return ok && (rb.Disabled || d.setHeld(rb.Name))
 }
 
+// The scheduler finds HeldReporter by a type assertion, which a renamed
+// method would fail without a word (pre-release pass 2, #3).
+var _ HeldReporter = (*RunbookDispatcher)(nil)
+
 // HeldReason implements HeldReporter: why a fire of the schedule would
 // not start now, "" when nothing holds it (design §14.13.2, V6).
 func (d *RunbookDispatcher) HeldReason(schedule string) string {
