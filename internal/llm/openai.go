@@ -57,6 +57,10 @@ type OpenAI struct {
 	// and WithThinking make, as the Vertex backend's is: a slot's retry
 	// is the same wait on the same server (gem-agent ADR-0116).
 	retries *atomic.Pointer[func(RetryEvent)]
+	// meter receives every call's spend (design §16.2), shared by the
+	// copies as retries is; local says the server is this machine.
+	meter *meterSink
+	local bool
 	// traceDir, when set (the profile's trace, NAGENT_LLM_TRACE), receives every request
 	// body and the raw SSE reply as files: the only way to read an odd
 	// completion — an empty one, a swallowed tool call — as the server
@@ -140,6 +144,8 @@ func NewOpenAI(baseURL, model, apiKey, provider, traceDir, thinking string, incl
 		thinking:        newThinking(thinking, mainThinkingKey),
 		includeThoughts: includeThoughts,
 		retries:         &atomic.Pointer[func(RetryEvent)]{},
+		meter:           &meterSink{},
+		local:           loopbackHost(base),
 	}, nil
 }
 
@@ -544,6 +550,7 @@ func (o *OpenAI) ChatStream(ctx context.Context, system string, messages []Messa
 		}
 		resp, consumed, streamErr := o.stream(ctx, body, onText)
 		if streamErr == nil {
+			meterOf(o.meter, Spend{Usage: resp.Usage(), Local: o.local})
 			return resp, nil
 		}
 		if consumed || ctx.Err() != nil || !openaiTransient(streamErr) {

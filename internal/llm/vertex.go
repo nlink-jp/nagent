@@ -46,6 +46,9 @@ type Vertex struct {
 	// held the main model's alone would read as "no retries" for the
 	// rest. Atomic because the slots exist before the recorder is set.
 	retries *atomic.Pointer[func(RetryEvent)]
+	// meter receives every call's spend (design §16.2), shared by the
+	// copies as retries is.
+	meter *meterSink
 }
 
 // SetObserver installs the turn-observability sink (gem-agent ADR-0033). Call
@@ -123,7 +126,7 @@ func NewVertex(ctx context.Context, project, location, model, safety, thinking s
 // local server.
 func newVertex(client *genai.Client, model, safety, thinking string, includeThoughts bool) *Vertex {
 	return &Vertex{client: client, model: model, safety: SafetySettings(safety), thinking: newThinking(thinking, mainThinkingKey), includeThoughts: includeThoughts,
-		retries: &atomic.Pointer[func(RetryEvent)]{}}
+		retries: &atomic.Pointer[func(RetryEvent)]{}, meter: &meterSink{}}
 }
 
 // thinkingSetting is one backend's thinking level and what the operator
@@ -362,6 +365,7 @@ func (v *Vertex) ChatStream(ctx context.Context, system string, messages []Messa
 		}()
 		if streamErr == nil {
 			resp.Content = text.String()
+			meterOf(v.meter, Spend{Usage: resp.Usage()})
 			return resp, nil
 		}
 		if !shouldRetryStream(streamErr, chunks) || ctx.Err() != nil {

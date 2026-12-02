@@ -56,6 +56,7 @@ func (v *Vertex) SearchWeb(ctx context.Context, query string) (string, []WebSour
 	if err != nil {
 		return "", nil, Usage{}, fmt.Errorf("grounded search: %w", err)
 	}
+	meterOf(v.meter, Spend{Usage: sideUsage(resp), WebSearch: true})
 	text := resp.Text()
 	if text == "" {
 		return "", nil, sideUsage(resp), fmt.Errorf("grounded search returned nothing (%s)", emptyReason(resp))
@@ -78,6 +79,7 @@ func (v *Vertex) FetchURL(ctx context.Context, prompt string) (string, string, U
 	if err != nil {
 		return "", "", Usage{}, fmt.Errorf("url fetch: %w", err)
 	}
+	meterOf(v.meter, Spend{Usage: sideUsage(resp)})
 	status := retrievalStatus(resp)
 	text := resp.Text()
 	if text == "" {
