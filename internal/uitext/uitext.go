@@ -554,22 +554,31 @@ type Messages struct {
 	RbDailyFmt           string // %d tokens, %d runs
 	RbFingerprintFmt     string // %s fingerprint head
 	// The model set and where data goes (nagent design §14.7).
-	RbModels            string
-	RbModelSetFmt       string // %s set name
-	RbModelSetDefault   string
-	RbUseFmt            string // %s use, %s profile, %s kind, %s model, %s thinking, %s destination
-	RbUseMain           string
-	RbUseRisk           string
-	RbUseSummary        string
-	RbUseLibrarian      string
-	RbThinkingDefault   string
-	RbDestVertexFmt     string // %s project, %s location
-	RbDestBucketFmt     string // %s bucket
-	RbDestOpenAIFmt     string // %s origin
-	RbRiskLocal         string
-	RbWebUnavailableFmt string // %s tool, %s use
-	RbModelsShortFmt    string // %s set, %s destinations
-	RbModelsUnknown     string
+	RbModels              string
+	RbModelSetFmt         string // %s set name
+	RbModelSetDefault     string
+	RbUseFmt              string // %s use, %s profile, %s kind, %s model, %s thinking, %s destination
+	RbUseMain             string
+	RbUseRisk             string
+	RbUseSummary          string
+	RbUseLibrarian        string
+	RbThinkingDefault     string
+	RbDestVertexFmt       string // %s project, %s location
+	RbDestBucketFmt       string // %s bucket
+	RbDestOpenAIFmt       string // %s origin
+	RbRiskLocal           string
+	RbIntake              string
+	RbIntakeQueuesNote    string
+	RbIntakeDefaultFmt    string // %s set, %s model, %s thinking, %s destination
+	RbIntakeOwnFmt        string // %s perspective, %s set, %s model, %s destination
+	RbIntakeAddedFmt      string // %d added perspectives
+	RbIntakeSends         string
+	RbIntakeQueue         string
+	RbIntakeOperator      string
+	RbIntakeNoThinkingFmt string // %s perspectives
+	RbWebUnavailableFmt   string // %s tool, %s use
+	RbModelsShortFmt      string // %s set, %s destinations
+	RbModelsUnknown       string
 	// Confirming a runbook (nagent design §14.13).
 	RbConfirming              string
 	RbNeverConfirmed          string
@@ -999,6 +1008,15 @@ keys:
 	RbDestBucketFmt:             "; attachments are uploaded to the bucket %s",
 	RbDestOpenAIFmt:             "the OpenAI-compatible server %s",
 	RbRiskLocal:                 "tool calls are judged by a local model: local models have been measured approving MCP writes they should not have",
+	RbIntake:                    "The evaluation at intake (tasks a discovery finds, before they run)",
+	RbIntakeQueuesNote:          "tasks a discovery finds enter the queue once every evaluator at intake passes them: set.toml [intake] operator_review is off",
+	RbIntakeDefaultFmt:          "the perspectives evaluate on %s's risk use: %s, thinking %s → %s",
+	RbIntakeOwnFmt:              "the perspective %s evaluates on the set %s: %s → %s",
+	RbIntakeAddedFmt:            "%d perspective(s) the operator added, after the five defaults",
+	RbIntakeSends:               "the task's text, this runbook and the discovery runbook go to these destinations",
+	RbIntakeQueue:               "every evaluator approving puts the task in the queue; one rejecting rejects it",
+	RbIntakeOperator:            "every evaluator approving leaves the task for your review (set.toml [intake] operator_review); one rejecting rejects it",
+	RbIntakeNoThinkingFmt:       "a model without thinking evaluates %s: it was not a measured candidate",
 	RbWebUnavailableFmt:         "%s is not available on this set: it needs %s on Vertex AI",
 	RbModelsShortFmt:            "models: %s — %s",
 	RbModelsUnknown:             "the worker's configuration does not load, so which models it runs on and where its data goes cannot be shown",
@@ -1416,6 +1434,15 @@ var ja = Messages{
 	RbDestBucketFmt:             "・添付はバケット %s へアップロード",
 	RbDestOpenAIFmt:             "OpenAI 互換サーバ %s",
 	RbRiskLocal:                 "道具の呼び出しはローカルモデルが判定する：ローカルモデルは、承認すべきでない MCP の書き込みを承認したことが測られている",
+	RbIntake:                    "取り込み時の評価（発見したタスクを、動く前に）",
+	RbIntakeQueuesNote:          "発見したタスクは、取り込み時の評価器がすべて通せば待ちに入る：set.toml の [intake] operator_review は外れている",
+	RbIntakeDefaultFmt:          "観点は %s の risk の用途で評価する：%s、思考 %s → %s",
+	RbIntakeOwnFmt:              "観点 %s は組 %s で評価する：%s → %s",
+	RbIntakeAddedFmt:            "運用者が足した観点 %d 個（既定の 5 つの後）",
+	RbIntakeSends:               "タスクの文章、この手順書、発見の手順書がこれらの送り先へ行く",
+	RbIntakeQueue:               "評価器がすべて承認すればタスクは待ちに入る。1 つでも拒否すれば却下",
+	RbIntakeOperator:            "評価器がすべて承認してもタスクはあなたの審査を待つ（set.toml [intake] operator_review）。1 つでも拒否すれば却下",
+	RbIntakeNoThinkingFmt:       "思考なしのモデルが %s を評価する：測った候補ではない",
 	RbWebUnavailableFmt:         "%s はこの組では使えない：%s が Vertex AI である必要がある",
 	RbModelsShortFmt:            "モデル：%s — %s",
 	RbModelsUnknown:             "worker の設定が読み込めないため、どのモデルで動き、データがどこへ行くかを示せない",

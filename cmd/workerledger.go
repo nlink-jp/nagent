@@ -160,6 +160,14 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(out, "  limits:  %s awake, %d turns, %d attempts; %d tokens a run\n", r.Awake, r.MaxTurns, r.Attempts, r.Head.Budget.TokensPerRun)
 		// Which models it runs on and where its data goes (design §14.9).
 		writeModels(out, r, "  models:  ")
+		// How its tasks are evaluated at intake (design §15.3, I16).
+		for i, l := range (runbookRenderer{msgs: uitext.For(uitext.EN)}).intakeLines(set, r) {
+			lead := "  intake:  "
+			if i > 0 {
+				lead = "           "
+			}
+			fmt.Fprintln(out, lead+l)
+		}
 		fmt.Fprintf(out, "  version: %s\n", runbook.Fingerprint(r.Hash))
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/intake"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/worker"
@@ -287,5 +288,48 @@ func TestLedgerShowsTheEvaluation(t *testing.T) {
 	_, _ = st.Evaluated(tried.ID, ledger.IntakeResult{RunID: "r2", Outcome: ledger.OutcomeNoAnswer})
 	if out, _ := runCmd(t, "worker", "ledger", "show", tried.ID); !strings.Contains(out, "1 of 3 tries") {
 		t.Errorf("%s", out)
+	}
+}
+
+// nagent worker runbooks says how a fed task runbook's tasks are
+// evaluated at intake (design §15.3, I16).
+func TestWorkerRunbooksShowTheIntake(t *testing.T) {
+	_, _, _, proj := savedAndEdited(t)
+	find := "+++\nkind = \"discovery\"\ndescription = \"find\"\nproject = \"" + proj + "\"\ncan = [\"read_project\"]\nfeeds = [\"tidy\"]\n[trigger]\nevery = \"1h\"\n[limits]\nmax_awake = \"5m\"\n[budget]\ntokens_per_run = 100\n+++\nFind.\n"
+	if err := os.WriteFile(filepath.Join(config.DefaultRunbooks(), "find.md"), []byte(find), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCmd(t, "worker", "runbooks")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	tidy := out[strings.Index(out, "\ntidy"):]
+	if !strings.Contains(tidy, "  intake:  the perspectives evaluate on") || strings.Contains(out[:strings.Index(out, "\ntidy")], "intake:") {
+		t.Fatalf("%s", out)
+	}
+}
+
+// A session's start says what a discovery finds enters the queue once
+// the evaluators pass it, while the operator's review is off and a
+// discovery feeds a task (design §15.5, Q15-7).
+func TestStartSaysTheIntakeQueues(t *testing.T) {
+	_, _, _, proj := savedAndEdited(t)
+	if _, q := runbookStartNotes(""); q {
+		t.Fatal("said with no discovery")
+	}
+	find := "+++\nkind = \"discovery\"\ndescription = \"find\"\nproject = \"" + proj + "\"\ncan = [\"read_project\"]\nfeeds = [\"tidy\"]\n[trigger]\nevery = \"1h\"\n[limits]\nmax_awake = \"5m\"\n[budget]\ntokens_per_run = 100\n+++\nFind.\n"
+	if err := os.WriteFile(filepath.Join(config.DefaultRunbooks(), "find.md"), []byte(find), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if n, q := runbookStartNotes(""); !q || n == 0 {
+		t.Fatalf("%d %v", n, q)
+	}
+	setPath := filepath.Join(config.DefaultRunbooks(), "set.toml")
+	b, _ := os.ReadFile(setPath)
+	if err := os.WriteFile(setPath, append(b, []byte("\n[intake]\noperator_review = true\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, q := runbookStartNotes(""); q {
+		t.Fatal("said with the review on")
 	}
 }

@@ -214,6 +214,13 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	for _, l := range r.modelLines(*rb) {
 		b.WriteString("  " + l + "\n")
 	}
+	// 4c. How its tasks are evaluated at intake (§15.3, I16, I17).
+	if lines := r.intakeLines(p.After, *rb); len(lines) > 0 {
+		b.WriteString("\n" + m.RbIntake + "\n")
+		for _, l := range lines {
+			b.WriteString("  " + l + "\n")
+		}
+	}
 	// 5. What it cannot do.
 	b.WriteString("\n" + m.RbCannot + "\n")
 	for _, l := range r.cannotLines(*rb) {
@@ -696,6 +703,69 @@ func (r runbookRenderer) modelLines(rb runbook.Runbook) []string {
 		if d, ok := useDest(rb, w.use); ok && d.Kind != "vertex" {
 			out = append(out, fmt.Sprintf(m.RbWebUnavailableFmt, w.tool, w.use))
 		}
+	}
+	return out
+}
+
+// intakeLines is item 4c (design §15.3, I16, I17): for a task runbook a
+// discovery feeds, which models evaluate its tasks at intake, where its
+// text and the two runbooks go, and a model without thinking said so.
+func (r runbookRenderer) intakeLines(set *runbook.Set, rb runbook.Runbook) []string {
+	m := r.msgs
+	if set == nil || rb.Head.Kind != runbook.KindTask || len(set.Intake) == 0 {
+		return nil
+	}
+	fed := false
+	for _, x := range set.Runbooks {
+		if slices.Contains(x.Head.Feeds, rb.Name) {
+			fed = true
+		}
+	}
+	if !fed {
+		return nil
+	}
+	var out []string
+	var noThinking []string
+	if d, ok := useDest(rb, "risk"); ok {
+		thinking := m.RbThinkingDefault
+		if d.Thinking != "" {
+			thinking = whole(d.Thinking)
+		}
+		out = append(out, fmt.Sprintf(m.RbIntakeDefaultFmt, r.setName(rb.ModelSet), whole(d.Model), thinking, r.destText(d)))
+	}
+	added := 0
+	for _, p := range set.Intake {
+		if !p.Default {
+			added++
+		}
+		risk, ok := runbook.UseDest{}, false
+		if p.ModelSet != "" {
+			for _, d := range p.Dests {
+				if d.Use == "risk" {
+					risk, ok = d, true
+				}
+			}
+			if ok {
+				out = append(out, fmt.Sprintf(m.RbIntakeOwnFmt, whole(p.Name), whole(p.ModelSet), whole(risk.Model), r.destText(risk)))
+			}
+		} else {
+			risk, ok = useDest(rb, "risk")
+		}
+		if ok && risk.Thinking == "none" {
+			noThinking = append(noThinking, p.Name)
+		}
+	}
+	if added > 0 {
+		out = append(out, fmt.Sprintf(m.RbIntakeAddedFmt, added))
+	}
+	out = append(out, m.RbIntakeSends)
+	if set.Decl.Intake.OperatorReview {
+		out = append(out, m.RbIntakeOperator)
+	} else {
+		out = append(out, m.RbIntakeQueue)
+	}
+	if len(noThinking) > 0 {
+		out = append(out, fmt.Sprintf(m.RbIntakeNoThinkingFmt, strings.Join(noThinking, m.RbListSep)))
 	}
 	return out
 }

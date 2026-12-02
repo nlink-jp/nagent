@@ -562,15 +562,31 @@ func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, oth
 // not confirmed as they are, from the disk; 0 when there is no set or it
 // does not load.
 func unconfirmedCount(sessionCfgPath string) int {
+	n, _ := runbookStartNotes(sessionCfgPath)
+	return n
+}
+
+// runbookStartNotes is what a session's start says of the set on disk:
+// how many runbooks are unconfirmed (design §14.13.6), and whether what a
+// discovery finds enters the queue once the evaluators pass it, the
+// operator's review being off (design §15.5, Q15-7).
+func runbookStartNotes(sessionCfgPath string) (unconfirmed int, intakeQueues bool) {
 	t, _, _, err := defaultRunbookTarget(sessionCfgPath)
 	if err != nil || runbookSetMissing(t) {
-		return 0
+		return 0, false
 	}
 	set, err := runbook.Load(t.Dir, t.Env)
 	if err != nil {
-		return 0
+		return 0, false
 	}
-	return len(set.Unconfirmed())
+	if !set.Decl.Intake.OperatorReview {
+		for _, rb := range set.Runbooks {
+			if rb.Head.Kind == runbook.KindDiscovery && !rb.Disabled && len(rb.Head.Feeds) > 0 {
+				intakeQueues = true
+			}
+		}
+	}
+	return len(set.Unconfirmed()), intakeQueues
 }
 
 // wireRunbookDesk builds the session's desk (design §12.3, §12.4).

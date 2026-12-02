@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/intake"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/uitext"
 )
@@ -364,5 +365,44 @@ func TestChangeTextNamesEachElement(t *testing.T) {
 			t.Fatalf("%q", s)
 		}
 		seen[s] = true
+	}
+}
+
+// Item 4c: a task runbook a discovery feeds says which models evaluate
+// its tasks at intake and where the text goes, and a model without
+// thinking is named; other runbooks have no such item (design §15.3,
+// I16, I17).
+func TestRenderShowsTheIntakeEvaluation(t *testing.T) {
+	r := renderer(uitext.EN, fakeMCPView{})
+	m := r.msgs
+	risk := runbook.UseDest{Use: "risk", Profile: "gemini", Kind: "vertex", Model: "judge-m", Thinking: "low", Dest: "vertex project=p location=l bucket=", Project: "p", Location: "l"}
+	local := runbook.UseDest{Use: "risk", Profile: "lm", Kind: "openai", Model: "tiny", Thinking: "none", Dest: "openai origin=http://localhost:1234", Origin: "http://localhost:1234"}
+	label := runbook.Runbook{Name: "label", Head: runbook.Head{Kind: runbook.KindTask}, ModelSet: runbook.DefaultModelSet, Dests: []runbook.UseDest{{Use: "main", Model: "m"}, risk}}
+	other := runbook.Runbook{Name: "other", Head: runbook.Head{Kind: runbook.KindTask}, ModelSet: runbook.DefaultModelSet, Dests: label.Dests}
+	find := runbook.Runbook{Name: "find", Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}}}
+	set := &runbook.Set{Runbooks: []runbook.Runbook{find, label, other}}
+	for _, p := range intake.Defaults {
+		set.Intake = append(set.Intake, runbook.IntakePerspective{Perspective: p})
+	}
+	set.Intake[1].ModelSet, set.Intake[1].Dests = "local", []runbook.UseDest{local}
+	set.Intake = append(set.Intake, runbook.IntakePerspective{Perspective: intake.Added("no-billing", "x")})
+	got := strings.Join(r.intakeLines(set, label), "\n")
+	for _, want := range []string{"judge-m, thinking low", "the perspective scope evaluates on the set local: tiny", "1 perspective(s) the operator added", m.RbIntakeSends, m.RbIntakeQueue, "a model without thinking evaluates scope"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if r.intakeLines(set, other) != nil || r.intakeLines(set, find) != nil {
+		t.Fatal("a runbook no discovery feeds has the item")
+	}
+	set.Decl.Intake.OperatorReview = true
+	if got := strings.Join(r.intakeLines(set, label), "\n"); !strings.Contains(got, m.RbIntakeOperator) || strings.Contains(got, m.RbIntakeQueue) {
+		t.Fatalf("%s", got)
+	}
+	// The whole rendering carries it.
+	set.Confirmed = map[string]runbook.Confirmation{}
+	out := r.renderLines(&runbookPlan{Op: opShow, Name: "label", After: set})
+	if !strings.Contains(out, m.RbIntake) || strings.Index(out, m.RbIntake) > strings.Index(out, m.RbCannot) {
+		t.Fatalf("%s", out)
 	}
 }
