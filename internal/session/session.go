@@ -69,6 +69,8 @@ const (
 	UsageRiskbookLearn = "riskbook_learn"
 	// UsageLibrarian is the find_tools side call (gem-agent ADR-0083 §2).
 	UsageLibrarian = "librarian"
+	// UsageIntake is an evaluator call at intake (design §15.7).
+	UsageIntake = "intake"
 )
 
 // UsageRecord is one model call's spend. The buckets are the ones

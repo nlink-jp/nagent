@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -110,12 +109,11 @@ func readIntake(runDir string) ([]IntakeLine, error) {
 	if err != nil {
 		return nil, err
 	}
+	// b is bounded already: split, not scanned.
 	var out []IntakeLine
-	sc := bufio.NewScanner(bytes.NewReader(b))
-	sc.Buffer(make([]byte, 0, 4096), maxIntakeBytes)
-	for sc.Scan() {
+	for _, raw := range bytes.Split(b, []byte("\n")) {
 		var l IntakeLine
-		if json.Unmarshal(sc.Bytes(), &l) == nil {
+		if len(bytes.TrimSpace(raw)) > 0 && json.Unmarshal(raw, &l) == nil {
 			out = append(out, l)
 		}
 	}
