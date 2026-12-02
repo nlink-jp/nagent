@@ -152,3 +152,22 @@ func TestVertexCallsReachTheMeter(t *testing.T) {
 		}
 	}
 }
+
+// A client knows whether its server is this machine (Q16-6, pre-release
+// pass 1, K4).
+func TestOpenAIKnowsWhetherItIsLocal(t *testing.T) {
+	for base, want := range map[string]bool{
+		"http://127.0.0.1:1234/v1":   true,
+		"http://localhost:1234":      true,
+		"https://api.example.com/v1": false,
+		"http://192.168.1.10:1234":   false,
+	} {
+		o, err := NewOpenAI(base, "m", "", ProviderLMStudio, "", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if o.local != want || o.WithModel("x").local != want {
+			t.Errorf("%s: local %v", base, o.local)
+		}
+	}
+}

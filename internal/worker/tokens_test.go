@@ -290,3 +290,20 @@ func countPrefix(lines []string, p string) int {
 	}
 	return n
 }
+
+// A run is not added to a day's count that cannot be read: that count
+// is taken as used up, and adding would make it look read (K4).
+func TestNoAddToAnUnreadableCount(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.queue("label", "")
+	h.step(false, false)
+	h.usage(f.started[0], 70)
+	if err := os.WriteFile(filepath.Join(h.dir, tokensTodayFile), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.end(t, h, StatusDone)
+	raw, _ := os.ReadFile(filepath.Join(h.dir, tokensTodayFile))
+	if strings.Contains(string(raw), "70") {
+		t.Fatalf("added to an unreadable count: %s", raw)
+	}
+}

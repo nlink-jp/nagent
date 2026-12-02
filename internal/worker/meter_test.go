@@ -3,6 +3,7 @@ package worker
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -116,7 +117,7 @@ func TestReadUsageRefusesWhatItCannotTrust(t *testing.T) {
 	if _, err := ReadUsage(dir); err == nil {
 		t.Fatal("a missing file read")
 	}
-	for _, body := range []string{`{"tokens":-1}`, `{"calls":-1}`, `{"unmetered":-1}`, `{"web_search":-1}`, `{broken`, string(make([]byte, maxUsageBytes+1))} {
+	for _, body := range []string{`{"tokens":-1}`, `{"calls":-1}`, `{"unmetered":-1}`, `{"web_search":-1}`, `{broken`, `{"tokens":1}` + strings.Repeat(" ", maxUsageBytes)} {
 		if err := os.WriteFile(filepath.Join(dir, UsageFile), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
