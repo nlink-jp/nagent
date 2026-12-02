@@ -431,8 +431,17 @@ func TestWorkerChildRecordsItselfAndWhatItStarts(t *testing.T) {
 	}
 	// What the worker does at the run's end.
 	proctree.Kill(worker.ReadDescendants(runDir), syscall.SIGKILL)
-	time.Sleep(300 * time.Millisecond)
-	if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 302").Output(); len(out) > 0 {
-		t.Fatal("the background command was not in the record")
+	// Waited for, not slept on: under load the kill can take longer than
+	// a fixed pause (pre-release pass 2 of step 3, #10).
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 302").Output()
+		if len(out) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the background command was not in the record")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
