@@ -192,7 +192,9 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 	// that died before recording it cannot stop it (C1).
 	ctx, orphaned := context.WithCancel(ctx)
 	defer orphaned()
-	go func(parentPID int) {
+	// The context is handed in: ctx is reassigned below (pre-release
+	// pass 1, K2).
+	go func(ctx context.Context, parentPID int) {
 		for ctx.Err() == nil {
 			if os.Getppid() != parentPID {
 				orphaned()
@@ -200,7 +202,7 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 			}
 			time.Sleep(time.Second)
 		}
-	}(os.Getppid())
+	}(ctx, os.Getppid())
 	// Every model call counts against the run's cap, apart from the
 	// usage records; at the cap the child stops as on SIGTERM (design
 	// §16.2).
