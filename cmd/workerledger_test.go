@@ -359,3 +359,27 @@ func TestTheManualsSampleRunbookLoadsAtTheDefaultLocation(t *testing.T) {
 		t.Fatalf("%+v", rb)
 	}
 }
+
+// The worker and its children never reach a write of the runbook set:
+// not runbook.Apply (held across the tree by the runbook package's
+// TestOnlyApplyWritesConfirmed), nor the cmd functions that wrap it and
+// plan for it. Only the operator's confirm command, in workerledger.go,
+// does (design §14.13.4, V12; pre-release pass 2, #5).
+func TestWorkerAndChildNeverReachAWrite(t *testing.T) {
+	writes := regexp.MustCompile(`\.apply\(|runbookApply\(|\.plan(Confirm|Save|Enabled|Remove|Restore|Budget)?\(|\.save\(`)
+	for _, f := range []string{"worker.go", "workerexec.go"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := writes.FindString(string(b)); m != "" {
+			t.Errorf("%s calls %s", f, m)
+		}
+	}
+	// The pattern sees what it is for: the confirm command plans and
+	// applies.
+	b, _ := os.ReadFile("workerledger.go")
+	if n := len(writes.FindAllString(string(b), -1)); n < 2 {
+		t.Fatalf("the pattern found %d writes in workerledger.go", n)
+	}
+}
