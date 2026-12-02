@@ -316,7 +316,48 @@ func TestTheCleanupNamesWhatItCounts(t *testing.T) {
 	_ = os.MkdirAll(dir, 0o700)
 	_ = os.WriteFile(filepath.Join(dir, UsageFile), []byte(`{"runbook":"label","kind":"task","tokens":40,"calls":1}`), 0o600)
 	h.d.Cleanup()
-	if !h.ev.has("usage label 40") {
+	if !h.ev.has("usage label 40") || !h.ev.has(`usage-kind 20261130T000000Z-00000001 "task"`) {
 		t.Fatalf("%v", h.ev.lines)
+	}
+}
+
+// What a child wrote in usage.json names a run only by a runbook of the
+// set and a kind a child runs as (pre-release pass 2, L1).
+func TestTheCleanupNamesOnlyWhatTheWorkerKnows(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	dir := filepath.Join(RunsDir(h.dir), "20261130T000000Z-00000001")
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, UsageFile), []byte(`{"runbook":"INJECTED","kind":"weird","tokens":40,"calls":1}`), 0o600)
+	h.d.Cleanup()
+	if !h.ev.has("usage  40") || !h.ev.has(`usage-kind 20261130T000000Z-00000001 ""`) {
+		t.Fatalf("%v", h.ev.lines)
+	}
+	for _, l := range h.ev.lines {
+		if strings.Contains(l, "INJECTED") || strings.Contains(l, "weird") {
+			t.Fatalf("%v", h.ev.lines)
+		}
+	}
+}
+
+func TestKnownKind(t *testing.T) {
+	for kind, want := range map[string]string{
+		"task": "task", "discovery": "discovery", "idle": "idle", "intake": "intake",
+		"weird": "", "": "", "Task": "",
+	} {
+		if got := knownKind(kind); got != want {
+			t.Errorf("%q: %q", kind, got)
+		}
+	}
+}
+
+// Without a set, no name is known (pre-release pass 2, L1).
+func TestKnownRunbook(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	if h.d.knownRunbook("label") != "label" || h.d.knownRunbook("other") != "" {
+		t.Fatal("with the set")
+	}
+	var none RunbookDispatcher
+	if none.knownRunbook("label") != "" {
+		t.Fatal("without a set")
 	}
 }

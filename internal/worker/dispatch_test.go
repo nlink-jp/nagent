@@ -142,6 +142,7 @@ func (e *runEvents) IntakeEvaluation(id, rb, evaluator, verdict, code, set strin
 }
 func (e *runEvents) BudgetUsage(r RunInfo, u Usage, day, daily int64, stopped string) {
 	e.add("usage %s %d day %d/%d %s", r.Runbook, u.Tokens, day, daily, stopped)
+	e.add("usage-kind %s %q", r.RunID, r.Kind)
 }
 
 func (e *runEvents) BudgetExhausted(budget string, used, limit int64, unreadable bool) {

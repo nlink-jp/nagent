@@ -122,11 +122,33 @@ func (d *RunbookDispatcher) countLeft() {
 		}
 		run := RunInfo{RunID: id}
 		if u, err := ReadUsage(runDir); err == nil {
-			// Named for budget.usage as finish names it (K9).
-			run.Runbook, run.Kind = u.Runbook, u.Kind
+			// Named for budget.usage as finish names it (K9), but only by
+			// names the worker knows: a child can rewrite usage.json
+			// (pre-release pass 2, L1).
+			run.Runbook, run.Kind = d.knownRunbook(u.Runbook), knownKind(u.Kind)
 		}
 		d.countTokens(runDir, "", run)
 	}
+}
+
+// knownRunbook is name when it is a runbook of the set, else "".
+func (d *RunbookDispatcher) knownRunbook(name string) string {
+	if d.set == nil {
+		return ""
+	}
+	if _, ok := d.set.Find(name); !ok {
+		return ""
+	}
+	return name
+}
+
+// knownKind is kind when it is a kind a child runs as, else "".
+func knownKind(kind string) string {
+	switch kind {
+	case runbook.KindTask, runbook.KindDiscovery, runbook.KindIdle, KindIntake:
+		return kind
+	}
+	return ""
 }
 
 // BudgetEvents is implemented by RunEvents that record the budget
