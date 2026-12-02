@@ -167,7 +167,8 @@ type Decision struct {
 	RunID    string `json:"run_id,omitempty"`
 	// Problem says why a verdict is none: the response's finish and block
 	// reasons, a timeout, an answer the strict reading refused (pre-
-	// release pass 1 of step 3, #3). Written by the runtime, not a model.
+	// release pass 1 of step 3, #3). Written by the runtime from a fixed
+	// vocabulary and the provider's reasons, never from the model's words.
 	Problem string `json:"problem,omitempty"`
 }
 

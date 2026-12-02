@@ -327,10 +327,13 @@ func oneObject(s string) (map[string]json.RawMessage, error) {
 			return nil, errors.New("not one JSON object")
 		}
 		if !answerKeys[k] {
-			return nil, fmt.Errorf("an unknown key %q", k)
+			// Not the key's name: the model chose it, and the reason is
+			// shown as the runtime's own words (pre-release pass 2 of
+			// step 3, #1).
+			return nil, errors.New("an unknown key")
 		}
 		if _, dup := fields[k]; dup {
-			return nil, fmt.Errorf("the key %q twice", k)
+			return nil, errors.New("a key twice")
 		}
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
