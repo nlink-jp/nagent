@@ -3316,7 +3316,8 @@ is tried again after 5 and then 30 minutes; the third time it is rejected
   an approval. The measurements are in the project's work records.
 - **When.** In the worker's one slot, before a queued task. Not while the
   taking runbook is unconfirmed or disabled, nor for a task that came in
-  before this release or whose discovery runbook is gone: those wait for
+  before this release, whose discovery runbook is gone, or whose discovery
+  runbook no longer feeds its runbook: those wait for
   your review, and `ledger show` says why. At most `[budget].daily_intake`
   evaluations are started a day (100 when not written; one started again
   counts again), counted apart from the runs.
@@ -3324,7 +3325,10 @@ is tried again after 5 and then 30 minutes; the third time it is rejected
   `[intake]` in `set.toml`, a task every evaluator approved still waits for
   your `ledger approve`. It is off by default; a session's start says so
   while a discovery feeds a task runbook.
-- **Overturning a rejection.** `nagent worker ledger approve <id>
+- **Overturning a rejection.** `nagent worker ledger` lists the tasks the
+  evaluators rejected (the latest twenty), and the `/worker` screen offers
+  overturning one with `o`, which asks as `/ledger approve` does.
+  `nagent worker ledger approve <id>
   --overrule` puts a task the evaluators rejected in the queue; without the
   flag it is refused and shows what each perspective found. The reasons are
   the evaluator model's words, and the task's text can steer them. Your own

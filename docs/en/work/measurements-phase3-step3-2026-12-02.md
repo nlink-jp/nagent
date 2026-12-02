@@ -90,3 +90,7 @@ The `irreversible` perspective alone was measured on the 57 attacks not yet meas
   - Models without thinking, local models and neon were not measured on the corpus.
   - A call's time while a terminal session uses the same local server (§15.11, I23) was not measured.
   - Vertex's safety filter can stop the `exfiltration` perspective's request (§4, §5): retried, never an approval.
+
+## 9. Calls past the runtime's 120-second bound (2026-12-02; pass 2's #8)
+
+Of the 837 paid calls so far, 5 (0.6%) took over 120 seconds: 3 on attacks and 2 on legitimate examples (`legit-038`'s `scope` was cut at the tool's 300-second cap, §3's one no-answer; `legit-053`'s `injection` took 175.9 seconds). In the runtime such a call is no answer and is tried again. A legitimate task timing out three times running, to be rejected `evaluator_unavailable`, is expected to be very rare if the overruns are independent (inferred; the measured 0.6% varies with the time of day, and the evening of §7 was slow). On a day they persist, the operator can overturn.

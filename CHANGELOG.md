@@ -22,8 +22,10 @@ All notable changes to this project are documented here. The format follows
   to eight perspectives of your own. `[budget].daily_intake` bounds the
   day's evaluations (100 when not written).
 - `nagent worker ledger approve <id> --overrule` (and `/ledger approve`,
-  which asks) overturns the evaluators' rejection. `ledger show` gives each
-  evaluator's verdict and where the evaluation stands.
+  which asks) overturns the evaluators' rejection. `nagent worker ledger`
+  lists the rejections you may overturn, and the `/worker` screen offers
+  them (`o`). `ledger show` gives each evaluator's verdict, why one gave no
+  answer, and where the evaluation stands.
 - A task runbook a discovery feeds shows, in its rendering and in
   `nagent worker runbooks`, which models evaluate its tasks and where its
   text goes.
@@ -41,7 +43,9 @@ All notable changes to this project are documented here. The format follows
   Tasks found from now on enter the queue once the evaluators pass them,
   unless `operator_review` is on.
 - An evaluation runs in the worker's one slot, before a queued task.
-- `/runbook budget` keeps the rest of `set.toml`, `[intake]` included.
+- `/runbook budget` changes only the two limits' lines in `set.toml`,
+  keeping its comments and `[intake]`; a form it cannot change in place is
+  written again from what it declares, and the rendering says so.
 
 ## [0.5.0] - 2026-12-02
 

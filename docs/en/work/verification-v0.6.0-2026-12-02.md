@@ -28,3 +28,20 @@
 | 15 | Info | The worker did not recheck the `code` the child wrote | Fixed. One off the perspective's list is `unspecified` (a6a3404) |
 | 16 | Info | A cancel during an evaluation did not stop the child; a perspective added meanwhile could still approve | Fixed. The evaluation child of an entry that left review is stopped, and changed perspectives are evaluated again (a6a3404) |
 | 17 | Info | What the measuring tool's cap does not count, and silence when no usage record opens | Said in the tool's description, and a warning when none opens (e86c9b7) |
+
+## Pass 2 (the fixes, 163527b to 78e4911; one verifier; no high or medium)
+
+`go vet`, `go test ./...`, `-race`, the linter and docs-check passed. Each of pass 1's 17 fixes met its finding. The safety invariants (no way into the queue without the evaluation, no answer or a stopped answer never an approval, the evaluation child never going through runSession) held. No test left anything under the home directory.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| 1 | Low | A no-answer's reason quoted the name of an unknown key the model chose, shown as the runtime's diagnosis before overturning | Fixed. The reason names no key (8fe0692). A duplicate key's reason can name only one of the four known keys, since an unknown key is refused first: no model words (that mutant is equivalent) |
+| 2 | Low | The note that an evaluation child did not start stayed after the entry stopped waiting | Fixed (898d760) |
+| 3 | Low | With all five approvals in after the time cap, the ledger approved while `run.end` said `awake_cap` | Fixed. `awake_cap` only when answers are missing (898d760) |
+| 4 | Low | Behaviour the fixes added (a runbook no longer fed, the perspectives' check, stopping the child on the operator's decision) was missing from the design and the manual | Written into design §15.2 and §15.5 and the manual |
+| 5 | Low | The list of overturnable rejections and the screen's `o` were missing from the manual and the CHANGELOG | Written |
+| 6 | Low | Branches mutations did not fail (the perspectives' criteria and set compared, the budget's read-back compared, a failed start not counted against the day, `low_confidence`, the reason's cut, a watch condition never true) | Tests added, the never-true condition removed (898d760, fdaaba7) |
+| 7 | Low | A budget change refused valid set.toml forms (dotted keys, an inline table, `"""` in a comment), and could lose a hand edit between its two reads | Fixed. A form not changeable in place is written from its declaration, the rendering saying comments go; the plan is bound to the bytes it edited (fdaaba7) |
+| 8 | Info | The record did not count calls past 120 seconds | Counted: 5 of 837 (measurement record §9) |
+| 9 | Info | status said neither that an evaluation runs nor how many wait to be tried again | Fixed (898d760) |
+| 10 | Info | Outside step 3: `TestWorkerChildRecordsItselfAndWhatItStarts` relied on a 300 ms pause and varied | Fixed: waits for the condition (f8f28de) |

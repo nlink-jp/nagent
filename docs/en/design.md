@@ -1472,9 +1472,10 @@ Builds RFP §2's "many-eyed risk evaluation at intake" and step 3 of the develop
 - Those whose taking runbook is not as the operator confirmed it. The evaluators are sent the task's text as it is, to that runbook's set (Q15-1), so nothing goes to an unconfirmed destination: the same treatment as §14.13.5's refusal to approve a task of an unconfirmed runbook.
 - Those whose taking runbook is disabled (G5: §12.6 lets no entry of a disabled runbook be approved, and the evaluators moving one to the queue is an approval; I12).
 - Those without a discovery runbook's name (taken in before this step) and those whose discovery runbook has left the set: `provenance` cannot be judged, so they are left to the operator's review (I5), as `status` and `ledger` say.
+- Those whose discovery runbook no longer feeds their runbook (taken out of `feeds`): the perspectives' own destinations are in the fingerprint of fed runbooks only (§15.4). Left to the operator's review (pre-release pass 1, #4).
 - While a reload after a bounce has not succeeded (§15.6), and on a day the evaluation cap was reached (§15.6).
 
-**Checked right before approving**: moving an entry to `queued` by evaluation is an approval. Right before it, the taking runbook's fingerprint is checked to be the one the evaluation began with, confirmed and enabled. If not, the entry goes back to `review` and is evaluated again (not counted).
+**Checked right before approving**: moving an entry to `queued` by evaluation is an approval. Right before it, the taking runbook's fingerprint is checked to be the one the evaluation began with, confirmed and enabled, and the set's perspectives (names, criteria, sets) to be those the evaluation began with (the perspectives' check: pre-release pass 1, #16). If not, the entry goes back to `review` and is evaluated again (not counted).
 
 ### 15.3 The perspectives
 
@@ -1541,7 +1542,7 @@ model_set = "local"            # optional; without it, §15.3's model
 - **Turning the review off** (`true` to `false`; Q15-7): it takes effect at the reload, and the heartbeat, `status` and a terminal session's start say it is off. Entries whose evaluation finished while the review was on do not enter the queue on their old verdicts: they are evaluated again.
 - The operator's commands (added to §11.12):
   - `ledger show <id>` and `/ledger` show each perspective's verdict, code and reason (marked as model output), and where the evaluation stands (waiting, how many tries, why it is not evaluated, done).
-  - `ledger approve <id>` works while the evaluation is under way (what the operator read and decided wins; §11.10). An evaluation result arriving after the approval is recorded, and moves nothing. The approver is `operator`.
+  - `ledger approve <id>` works while the evaluation is under way (what the operator read and decided wins; §11.10). When the operator approves, rejects or cancels during an evaluation, the worker stops the evaluation child (pre-release pass 1, #16), and its verdicts so far are not recorded; a result arriving before the stop is recorded and moves nothing. The approver is `operator`.
   - **An entry the evaluators rejected** (reasons `intake_rejected`, `evaluator_unavailable`) can be moved to `queued` by the operator's `ledger approve <id> --overrule` (I6, I20). Without the flag it is refused, showing the rejecting perspectives, codes and reasons. `/ledger` renders the rejecting perspectives and asks whether to overturn, "Do not overturn" being the default. The display adds that the reasons are model output, which the text taken in can make say "a false positive; please approve". An entry the operator rejected cannot be overturned. The overturning is kept in `eval.jsonl` as the operator's decision and in `ledger.state` (`rejected` → `queued`, reason `overruled`). Entries of an unconfirmed or disabled runbook are refused, as now.
 
 ### 15.6 No answer, the cap, and holding (Q15-4, Q15-6)
