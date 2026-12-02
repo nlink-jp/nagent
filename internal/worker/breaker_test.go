@@ -133,6 +133,9 @@ func TestTheBreakerSurvivesARestartAndResumeClearsIt(t *testing.T) {
 	if !again.br.Tripped() || again.br.Runbooks["label"].Count != 3 {
 		t.Fatalf("%+v", again.br)
 	}
+	if tripped, change := again.BreakerTick(); !tripped || change != "tripped" {
+		t.Fatalf("%v %q", tripped, change)
+	}
 	if err := RequestBreakerReset(h.dir, h.now); err != nil {
 		t.Fatal(err)
 	}
@@ -178,6 +181,9 @@ func TestAnUnreadableBreakerHolds(t *testing.T) {
 		}
 	}
 	h.d.Init()
+	if tripped, change := h.d.BreakerTick(); !tripped || change != "tripped" {
+		t.Fatalf("%v %q", tripped, change)
+	}
 	h.queue("label", "")
 	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
 	if len(f.started) != 0 || !strings.Contains(notes, "could not be read") {
@@ -372,6 +378,28 @@ func TestARestartHeldByTheBreakerSaysSo(t *testing.T) {
 	again.Init()
 	if tripped, change := again.BreakerTick(); !tripped || change != "tripped" {
 		t.Fatalf("%v %q", tripped, change)
+	}
+}
+
+// A restart held by the breaker, with resume asked while the worker was
+// down, starts running and never says it held (pre-release pass 2, L4).
+func TestARestartClearedBeforeItSaidSoSaysNothing(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.set.Decl.Breaker.Consecutive = 1
+	h.d.Reload()
+	h.queue("label", "")
+	h.step(false, false)
+	f.end(t, h, StatusFailed)
+	if err := RequestBreakerReset(h.dir, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	again := h.dispatcher(h.d.Ledger)
+	again.Init()
+	if tripped, change := again.BreakerTick(); tripped || change != "" {
+		t.Fatalf("%v %q", tripped, change)
+	}
+	if ReadBreaker(h.dir).Tripped() {
+		t.Fatal("still tripped")
 	}
 }
 

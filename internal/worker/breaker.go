@@ -205,7 +205,15 @@ func (d *RunbookDispatcher) BreakerTick() (bool, string) {
 		_ = writeBreaker(d.Dir, d.br)
 		_ = os.Remove(reset)
 		if was {
-			d.breakerChange = "cleared"
+			if d.breakerChange == "tripped" {
+				// A trip worker.state has not said yet — a restart held
+				// from before, with resume asked while it was down: it
+				// never held, so worker.state says nothing (pre-release
+				// pass 2, L4). breaker.state still records both.
+				d.breakerChange = ""
+			} else {
+				d.breakerChange = "cleared"
+			}
 			d.breakerEvent("", 0, "resume", false)
 		}
 	}
