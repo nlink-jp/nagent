@@ -77,6 +77,9 @@ type Spec struct {
 	// MCPDefs is, per named MCP server, the hash of its definitions as
 	// the worker loaded them: the child compares (design §14.13.3).
 	MCPDefs map[string]string `json:"mcp_defs,omitempty"`
+	// Intake is an evaluation child's (design §15.2): the perspectives,
+	// the task as taken in and the two runbooks.
+	Intake *IntakeSpec `json:"intake,omitempty"`
 }
 
 // Result is result.json, written by report_result (design §11.7).
@@ -103,6 +106,10 @@ type ChildInfo struct {
 	// Stopped is a reason the child stopped short: max_turns (design
 	// §11.5, A7).
 	Stopped string `json:"stopped,omitempty"`
+	// Perspective names the perspective whose own model set an
+	// evaluation child stopped on, "" for the taking runbook's (design
+	// §15.6, I10).
+	Perspective string `json:"perspective,omitempty"`
 }
 
 // specBytes is spec.json as written: the same bytes every time for the

@@ -514,10 +514,13 @@ func (s *Sink) LedgerState(id, runbook, from, to, reason string, attempts int) {
 
 // IntakeEvaluation records one evaluator's verdict on an ingested task
 // (RFP §2: the verdict code and the evaluator's name; the reason stays in
-// the evaluation record). Until step 3 the evaluator is the operator.
-func (s *Sink) IntakeEvaluation(id, runbook, evaluator, verdict string) {
+// the evaluation record): the operator, or a perspective at intake with
+// its code from a fixed vocabulary, its model set and which try (design
+// §15.7).
+func (s *Sink) IntakeEvaluation(id, runbook, evaluator, verdict, code, modelSet string, try int) {
 	s.emit("intake.evaluation", attribute.String("id", id), attribute.String("runbook", runbook),
-		attribute.String("evaluator", evaluator), attribute.String("verdict", verdict))
+		attribute.String("evaluator", evaluator), attribute.String("verdict", verdict),
+		attribute.String("code", code), attribute.String("model_set", modelSet), attribute.Int("try", try))
 }
 
 // RunStart records a worker's child starting (design §11.13), and the

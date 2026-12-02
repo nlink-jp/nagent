@@ -73,7 +73,7 @@ func ledgerEvents(after ledger.Entry) {
 		if last.To == ledger.Queued {
 			verdict = "approved"
 		}
-		sink.IntakeEvaluation(after.ID, after.Runbook, "operator", verdict)
+		sink.IntakeEvaluation(after.ID, after.Runbook, "operator", verdict, "", "", 0)
 	}
 }
 

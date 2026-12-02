@@ -1,0 +1,423 @@
+package worker
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"syscall"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/intake"
+	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/runbook"
+)
+
+// KindIntake is the evaluation child's kind (design §15.2).
+const KindIntake = "intake"
+
+// IntakeFile is where the evaluation child adds each perspective's
+// verdict as its answer arrives (design §15.2, I22).
+const IntakeFile = "intake.jsonl"
+
+// intakeTodayFile counts the day's evaluations (design §15.6, Q15-6).
+const intakeTodayFile = "intake-today.json"
+
+// Bounds of an evaluation.
+const (
+	maxIntakeBytes = 64 << 10
+	// IntakeCallCap bounds one evaluator call, and IntakePerPerspective
+	// the child, per perspective (values inferred; design §15.2, §15.11).
+	IntakeCallCap        = 60 * time.Second
+	IntakePerPerspective = 90 * time.Second
+)
+
+// IntakeSpec is what an evaluation child is handed beside Spec's set and
+// destinations (the taking runbook's): the perspectives with their own
+// sets, the task as taken in (its body on standard input) and the two
+// runbooks the operator wrote.
+type IntakeSpec struct {
+	Perspectives []IntakeSpecPerspective `json:"perspectives"`
+	Title        string                  `json:"title,omitempty"`
+	Key          string                  `json:"key,omitempty"`
+	Source       string                  `json:"source,omitempty"`
+	Taking       intake.RunbookText      `json:"taking"`
+	Discovery    intake.RunbookText      `json:"discovery"`
+	// TakingHash is the taking runbook's fingerprint when the evaluation
+	// began: approval needs it unchanged (design §15.2).
+	TakingHash string `json:"taking_hash"`
+	Try        int    `json:"try"`
+}
+
+// IntakeSpecPerspective is one perspective in a spec. ModelSet "" is the
+// taking runbook's set (Spec.ModelSet and Spec.Dests).
+type IntakeSpecPerspective struct {
+	Name     string            `json:"name"`
+	Persona  string            `json:"persona"`
+	Codes    []string          `json:"codes"`
+	Default  bool              `json:"default,omitempty"`
+	ModelSet string            `json:"model_set,omitempty"`
+	Dests    []runbook.UseDest `json:"dests,omitempty"`
+}
+
+// Perspective is the evaluator's point of view as internal/intake has it.
+func (p IntakeSpecPerspective) Perspective() intake.Perspective {
+	return intake.Perspective{Name: p.Name, Persona: p.Persona, Codes: p.Codes, Default: p.Default}
+}
+
+// IntakeLine is one line of intake.jsonl.
+type IntakeLine struct {
+	RunID       string  `json:"run_id"`
+	EntryID     string  `json:"entry_id"`
+	Perspective string  `json:"perspective"`
+	Verdict     string  `json:"verdict"`
+	Confidence  float64 `json:"confidence,omitempty"`
+	Code        string  `json:"code,omitempty"`
+	Reason      string  `json:"reason,omitempty"`
+	ModelSet    string  `json:"model_set,omitempty"`
+	Model       string  `json:"model,omitempty"`
+	Problem     string  `json:"problem,omitempty"`
+}
+
+// AppendIntake adds one verdict to the run's intake.jsonl.
+func AppendIntake(runDir string, l IntakeLine) error {
+	b, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(runDir, IntakeFile), os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return err
+	}
+	_, werr := f.Write(append(b, '\n'))
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
+}
+
+// readIntake reads intake.jsonl, bounded; a missing file is no lines.
+func readIntake(runDir string) ([]IntakeLine, error) {
+	b, err := readNoFollow(filepath.Join(runDir, IntakeFile), maxIntakeBytes)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []IntakeLine
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 0, 4096), maxIntakeBytes)
+	for sc.Scan() {
+		var l IntakeLine
+		if json.Unmarshal(sc.Bytes(), &l) == nil {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+// combine reads an evaluation's lines against the spec (design §15.2,
+// I13): every perspective of the spec needs a verdict for this run and
+// entry; a missing one is no answer and a name not in the spec is
+// ignored. One rejection rejects; a skipped perspective counts only
+// after a rejection.
+func combine(spec Spec, lines []IntakeLine) (ledger.Outcome, []IntakeLine) {
+	got := map[string]IntakeLine{}
+	for _, l := range lines {
+		if l.RunID != spec.RunID || l.EntryID != spec.EntryID {
+			continue
+		}
+		if _, seen := got[l.Perspective]; seen {
+			// A perspective answered twice is not one answer.
+			got[l.Perspective] = IntakeLine{RunID: l.RunID, EntryID: l.EntryID, Perspective: l.Perspective, Verdict: string(intake.None), Problem: "answered twice"}
+			continue
+		}
+		got[l.Perspective] = l
+	}
+	if len(spec.Intake.Perspectives) < len(intake.Defaults) {
+		// No evaluator, no approval: a spec without the five defaults is
+		// not an evaluation.
+		return ledger.OutcomeNoAnswer, nil
+	}
+	rejected, missing := false, false
+	var out []IntakeLine
+	for _, p := range spec.Intake.Perspectives {
+		l, ok := got[p.Name]
+		if !ok {
+			l = IntakeLine{RunID: spec.RunID, EntryID: spec.EntryID, Perspective: p.Name, Verdict: string(intake.None), Problem: "no verdict"}
+		}
+		switch intake.Verdict(l.Verdict) {
+		case intake.Rejected:
+			rejected = true
+		case intake.Approved, intake.Skipped:
+		default:
+			l.Verdict = string(intake.None)
+			missing = true
+		}
+		out = append(out, l)
+	}
+	switch {
+	case rejected:
+		return ledger.OutcomeRejected, out
+	case missing:
+		return ledger.OutcomeNoAnswer, out
+	}
+	for _, l := range out {
+		if l.Verdict == string(intake.Skipped) {
+			// Skipped without a rejection: not every perspective spoke.
+			return ledger.OutcomeNoAnswer, out
+		}
+	}
+	return ledger.OutcomeApproved, out
+}
+
+// intakeWhy says why an entry at review is not evaluated now, "" when it
+// may be (design §15.2's entries not evaluated).
+func (d *RunbookDispatcher) intakeWhy(e ledger.Entry) string {
+	rb, ok := d.set.Find(e.Runbook)
+	switch {
+	case !ok:
+		return "its runbook is gone"
+	case rb.Disabled:
+		return "its runbook is disabled"
+	case !d.set.IsConfirmed(rb):
+		return "its runbook is not confirmed as it is"
+	case d.bounced[rb.Name]:
+		return "its runbook's model set did not reload"
+	case e.Discovery == "":
+		return "it came in before the evaluation at intake, so it waits for your review"
+	}
+	if _, ok := d.set.Find(e.Discovery); !ok {
+		return "the discovery runbook that found it is gone, so it waits for your review"
+	}
+	return ""
+}
+
+// wantsIntake says whether an entry at review waits for an evaluation:
+// not approved, not passed (or passed while the review was on, which is
+// off now), and past its retry wait.
+func (d *RunbookDispatcher) wantsIntake(e ledger.Entry, now time.Time, awake time.Duration) bool {
+	if e.State != ledger.Review || e.ApprovedBy != "" || e.Timed {
+		return false
+	}
+	if e.Intake.Passed {
+		return !d.set.Decl.Intake.OperatorReview
+	}
+	if at, ok := d.intakeAt[e.ID]; ok {
+		return awake >= at
+	}
+	return !now.Before(e.Intake.Next)
+}
+
+// intakeToday reads the day's count of evaluations.
+func (d *RunbookDispatcher) intakeToday(now time.Time) (string, int) {
+	day := now.Local().Format("2006-01-02")
+	var c struct {
+		Day  string `json:"day"`
+		Runs int    `json:"runs"`
+	}
+	if b, err := readNoFollow(filepath.Join(d.Dir, intakeTodayFile), 4096); err == nil && json.Unmarshal(b, &c) == nil && c.Day == day {
+		return day, c.Runs
+	}
+	return day, 0
+}
+
+// startIntake starts an evaluation child for the oldest entry that waits
+// for one, if any may run now (design §15.2). It reports whether it
+// started one; notes say what holds evaluation.
+func (d *RunbookDispatcher) startIntake(now time.Time, awake time.Duration) (bool, []string) {
+	var notes []string
+	var ids []string
+	notEvaluated := 0
+	for id, e := range d.index {
+		if !d.wantsIntake(e, now, awake) {
+			continue
+		}
+		if d.intakeWhy(e) != "" {
+			notEvaluated++
+			continue
+		}
+		ids = append(ids, id)
+	}
+	if notEvaluated > 0 {
+		notes = append(notes, fmt.Sprintf("%d entr(ies) at review are not evaluated now: `nagent worker ledger` says why", notEvaluated))
+	}
+	if len(ids) == 0 {
+		return false, notes
+	}
+	// What holds evaluation is said while something waits for it.
+	switch {
+	case len(d.set.Intake) < len(intake.Defaults):
+		return false, append(notes, "the evaluation at intake is held: the runbook set has not the five default perspectives")
+	case d.intakeHeldBySet:
+		return false, append(notes, "the evaluation at intake is held: a perspective's model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or set.toml, then `nagent worker reload`")
+	case d.intakeHeld != "":
+		return false, append(notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
+	}
+	if !d.set.Decl.Intake.OperatorReview {
+		// Said while there is something it decides (design §15.5, Q15-7).
+		notes = append(notes, "the operator's review after the evaluators is off (set.toml [intake] operator_review): an entry they pass enters the queue")
+	}
+	day, n := d.intakeToday(now)
+	if n >= d.set.Decl.Budget.DailyIntake {
+		return false, append(notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", n))
+	}
+	sort.Strings(ids)
+	e := d.index[ids[0]]
+	if e.Intake.Passed {
+		// Passed while the review was on, which is off now: evaluated
+		// again, not queued on old verdicts (design §15.5, Q15-7).
+		ne, err := d.Ledger.Reevaluate(e.ID)
+		if err != nil {
+			d.refresh()
+			return false, notes
+		}
+		d.index[e.ID], e = ne, ne
+	}
+	if d.launchIntake(e, awake) {
+		_ = writeAtomic(filepath.Join(d.Dir, intakeTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n+1), 0o600)
+		return true, notes
+	}
+	return false, notes
+}
+
+func runbookText(rb runbook.Runbook) intake.RunbookText {
+	return intake.RunbookText{Name: rb.Name, Description: rb.Head.Description, Can: rb.Head.Can, Tools: rb.Tools, Criteria: rb.Head.Done.Criteria, Body: rb.Body}
+}
+
+// launchIntake starts the evaluation child of one entry.
+func (d *RunbookDispatcher) launchIntake(e ledger.Entry, awake time.Duration) bool {
+	taking, _ := d.set.Find(e.Runbook)
+	disc, _ := d.set.Find(e.Discovery)
+	runID := ledger.NewID(d.now())
+	ne, err := d.Ledger.BeginEvaluation(e.ID, runID)
+	if err != nil {
+		d.refresh()
+		return false
+	}
+	d.index[e.ID] = ne
+	in := &IntakeSpec{Title: e.Title, Key: e.Key, Source: e.Source, Taking: runbookText(taking), Discovery: runbookText(disc),
+		TakingHash: taking.Hash, Try: e.Intake.Tries + 1}
+	for _, p := range d.set.Intake {
+		in.Perspectives = append(in.Perspectives, IntakeSpecPerspective{Name: p.Name, Persona: p.Persona, Codes: p.Codes, Default: p.Default,
+			ModelSet: p.ModelSet, Dests: p.Dests})
+	}
+	spec := Spec{RunID: runID, Runbook: taking.Name, Kind: KindIntake, Hash: taking.Hash, Project: taking.Project, Config: d.Config,
+		ModelSet: taking.ModelSet, Dests: taking.Dests, EntryID: e.ID, Intake: in}
+	info := RunInfo{RunID: runID, Runbook: taking.Name, Kind: KindIntake, EntryID: e.ID, Attempt: in.Try, ModelSet: taking.ModelSet, ClearedBy: "confirmed"}
+	body, err := d.Ledger.Body(e.ID)
+	if err != nil {
+		return false
+	}
+	runDir, err := WriteSpec(d.runsDir(), spec)
+	if err != nil {
+		return false
+	}
+	d.recordPending(info)
+	proc, err := d.Launch(spec, runDir, body)
+	if err != nil {
+		return false
+	}
+	d.cur = &active{day: d.now().Local().Format("2006-01-02"), info: info, spec: spec, runDir: runDir, proc: proc, awake: awake,
+		limit: time.Duration(len(in.Perspectives)) * IntakePerPerspective}
+	d.recordChildren()
+	if d.Events != nil {
+		d.Events.RunStart(info)
+	}
+	return true
+}
+
+// finishIntake settles an evaluation child that ended (design §15.2,
+// §15.6).
+func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info ChildInfo) (string, string) {
+	if bounce(info.Stopped) {
+		// Not counted: the set is read again, and evaluation is held while
+		// that fails (design §15.6, I10).
+		d.reloadNow = true
+		if info.Perspective != "" {
+			d.intakeHeldBySet = true
+		} else {
+			if d.bounced == nil {
+				d.bounced = map[string]bool{}
+			}
+			d.bounced[a.info.Runbook] = true
+		}
+		return StatusFailed, info.Stopped
+	}
+	lines, _ := readIntake(a.runDir)
+	if len(lines) == 0 && a.reason == "" {
+		// Ended before calling a model (an unreadable configuration or
+		// spec): not counted, and evaluation waits for a reload (I23).
+		d.intakeHeld = fmt.Sprintf("an evaluation child ended before calling a model (exit %d; its stderr is in the run's record)", a.proc.ExitCode())
+		return StatusFailed, fmt.Sprintf("exit_%d", a.proc.ExitCode())
+	}
+	if a.reason == ReasonInterrupted || a.reason == ReasonCancelled {
+		// Stopped by pause, stop, a version change or the restart: not
+		// counted; evaluated again (design §15.6).
+		return StatusFailed, a.reason
+	}
+	outcome, combined := combine(a.spec, lines)
+	e := d.index[a.spec.EntryID]
+	if outcome == ledger.OutcomeApproved {
+		// Approving: the taking runbook as the evaluation began, confirmed
+		// and enabled; otherwise evaluated again, uncounted (§15.2).
+		rb, ok := d.set.Find(e.Runbook)
+		if !ok || rb.Hash != a.spec.Intake.TakingHash || !d.set.IsConfirmed(rb) || rb.Disabled {
+			return StatusFailed, "runbook_changed"
+		}
+	}
+	res := ledger.IntakeResult{RunID: a.spec.RunID, Outcome: outcome, Hash: a.spec.Intake.TakingHash, OperatorReview: d.set.Decl.Intake.OperatorReview}
+	for _, l := range combined {
+		res.Lines = append(res.Lines, ledger.Decision{Name: "intake/" + l.Perspective, Approved: l.Verdict == string(intake.Approved),
+			Reason: l.Reason, Verdict: l.Verdict, Code: l.Code, ModelSet: l.ModelSet, Model: l.Model, Try: a.spec.Intake.Try, RunID: a.spec.RunID})
+	}
+	ne, err := d.Ledger.Evaluated(a.spec.EntryID, res)
+	if err == nil || errors.Is(err, ledger.ErrDecided) {
+		if d.Events != nil {
+			for _, l := range combined {
+				d.Events.IntakeEvaluation(a.spec.EntryID, e.Runbook, "intake/"+l.Perspective, l.Verdict, l.Code, l.ModelSet, a.spec.Intake.Try)
+			}
+		}
+	}
+	if err != nil {
+		d.refresh()
+		return StatusFailed, "decided"
+	}
+	switch {
+	case ne.State == ledger.Review && ne.Intake.Next.After(d.now()):
+		if d.intakeAt == nil {
+			d.intakeAt = map[string]time.Duration{}
+		}
+		d.intakeAt[ne.ID] = awake + ne.Intake.Next.Sub(d.now())
+	default:
+		delete(d.intakeAt, ne.ID)
+	}
+	if ne.Terminal() {
+		delete(d.index, ne.ID)
+	} else {
+		d.index[ne.ID] = ne
+	}
+	d.ledgerEvent(e, ne)
+	if outcome == ledger.OutcomeNoAnswer {
+		return StatusFailed, "evaluator_no_answer"
+	}
+	return StatusDone, ""
+}
+
+// IntakeWhy says why an entry at review is not evaluated now, "" when
+// nothing holds it (for `nagent worker ledger`).
+func (d *RunbookDispatcher) IntakeWhy(id string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	e, ok := d.index[id]
+	if !ok || d.set == nil {
+		return ""
+	}
+	return d.intakeWhy(e)
+}

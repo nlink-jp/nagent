@@ -133,6 +133,9 @@ func (e *runEvents) DiscoveryResult(rb, runID string, rep, acc, dup, drop, disab
 		e.add("disabled %s %d", rb, disabled)
 	}
 }
+func (e *runEvents) IntakeEvaluation(id, rb, evaluator, verdict, code, set string, try int) {
+	e.add("intake %s %s %s %s %d", id, evaluator, verdict, code, try)
+}
 func (e *runEvents) has(sub string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()

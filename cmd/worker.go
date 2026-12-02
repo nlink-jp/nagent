@@ -286,6 +286,9 @@ func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int)
 func (e runSink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int) {
 	e.s.DiscoveryResult(runbook, runID, reported, accepted, duplicate, dropped, disabled)
 }
+func (e runSink) IntakeEvaluation(entryID, runbook, evaluator, verdict, code, modelSet string, try int) {
+	e.s.IntakeEvaluation(entryID, runbook, evaluator, verdict, code, modelSet, try)
+}
 func (e sinkEvents) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }

@@ -60,6 +60,9 @@ type RunEvents interface {
 	RunEnd(r RunInfo, outcome, reason string, awake time.Duration, missing int)
 	LedgerState(id, runbook, from, to, reason string, attempts int)
 	DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int)
+	// IntakeEvaluation is one perspective's verdict at intake (design
+	// §15.7): never the reason.
+	IntakeEvaluation(entryID, runbook, evaluator, verdict, code, modelSet string, try int)
 }
 
 // RunInfo names one child run.
@@ -203,7 +206,16 @@ type RunbookDispatcher struct {
 	// is held, as a disabled one is, rather than started to stop again at
 	// every fire (first pre-release pass of addendum B, L1). A reload that
 	// succeeds clears it.
-	bounced   map[string]bool
+	bounced map[string]bool
+	// intakeHeldBySet holds evaluation at intake after a child stopped on
+	// a perspective's own set, until a reload succeeds; intakeHeld after
+	// one ended before calling a model (design §15.6, I10, I23).
+	intakeHeldBySet bool
+	intakeHeld      string
+	// intakeAt is, per entry tried again, the awake time its next
+	// evaluation may start; across a restart the entry's wall-clock
+	// Next is read instead (I11).
+	intakeAt  map[string]time.Duration
 	cur       *active
 	waiting   []Fire
 	ledgerNow bool // whose turn the slot is: ledger after a fire
@@ -264,6 +276,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.bounced = nil
+	d.intakeHeldBySet, d.intakeHeld = false, ""
 	d.settleMissing()
 	d.stopUnconfirmed()
 	d.ingestLeft()
@@ -713,6 +726,14 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		}
 		return notes
 	}
+	// The slot goes to an evaluation first: it is short, and counted
+	// apart from the runs (design §15.2, Q15-5, Q15-6).
+	started, inotes := d.startIntake(now, awake)
+	notes = append(notes, inotes...)
+	if started {
+		d.idleOn = false
+		return notes
+	}
 	day, n := d.runsToday(now)
 	if n >= d.set.Decl.Budget.DailyRuns {
 		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", n))
@@ -1065,6 +1086,13 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	proctree.Kill(ReadDescendants(a.runDir), syscall.SIGKILL)
 	res, ok, _ := ReadResult(a.runDir)
 	info, _ := ReadChildInfo(a.runDir)
+	if a.info.Kind == KindIntake {
+		outcome, reason := d.finishIntake(a, awake, info)
+		if d.Events != nil {
+			d.Events.RunEnd(a.info, outcome, reason, awake-a.awake, 0)
+		}
+		return
+	}
 	outcome, reason := StatusFailed, a.reason
 	switch {
 	case a.reason != "":
@@ -1168,7 +1196,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 			}
 		}
 		batch = append(batch, ledger.New{Runbook: s.Runbook, Source: s.Source, Key: s.Key, Title: s.Title, Body: s.Body,
-			RunbookHash: hash, MaxAttempts: attempts, State: ledger.Review})
+			RunbookHash: hash, MaxAttempts: attempts, State: ledger.Review, Discovery: spec.Runbook, DiscoveryHash: spec.Hash})
 	}
 	// One lock and one read of the ledger for the whole report (A3).
 	added, errs, err := d.Ledger.AddMany(batch)
@@ -1200,7 +1228,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 
 // runFiles are the files a run directory may hold; pruning removes
 // exactly these, by name, then the directory.
-var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile}
+var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile, IntakeFile}
 
 // pruneRuns removes run records past KeepRuns, then the oldest past
 // MaxRuns or MaxRunsBytes (F11). The running child's is kept.

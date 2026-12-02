@@ -163,6 +163,11 @@ func runWorkerExec(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	runDir := filepath.Join(worker.RunsDir(dir), spec.RunID)
+	if spec.Kind == worker.KindIntake || spec.Intake != nil {
+		// The evaluation child has a path of its own and never the
+		// session's (design §15.2, I8).
+		return runIntakeChild(cmd, spec, runDir)
+	}
 	// The child names itself first, so a worker that dies before
 	// recording it can still find and stop it (A6).
 	if err := worker.WriteChildInfo(runDir, worker.ChildInfo{PID: os.Getpid(), Start: proctree.StartOf(os.Getpid())}); err != nil {
