@@ -3140,8 +3140,11 @@ worker starts nothing.
 
 ```toml
 [budget]
-daily_tokens = 2000000   # tokens a day (counted and enforced from a later release)
-daily_runs = 50          # children started a day (enforced from this release)
+daily_tokens = 2000000   # tokens a day; nothing starts past them
+daily_runs = 50          # children started a day
+
+[breaker]
+consecutive = 3          # optional: failures in a row of one runbook that stop the worker (1 to 20)
 ```
 
 A runbook is a head declaration between `+++` lines, then the body (the
@@ -3161,7 +3164,7 @@ max_turns = 30        # default [agent].max_turns
 max_attempts = 2      # total tries when it fails
 
 [budget]
-tokens_per_run = 200000   # required; not yet counted or enforced
+tokens_per_run = 200000   # required; a run stops at it
 
 [done]
 criteria = "Done once a label is set and a one-line comment gives the reason"
@@ -3176,9 +3179,9 @@ Read the issue, choose the one label that fits it, and set it.
 | `task` | Waiting tasks in the ledger. With `cron` or `every`, it also puts a body-only task into the ledger at those times | `[done].criteria` |
 
 Every runbook needs `description`, `project`, `can` or `tools` (what it may
-do, below), `[limits].max_awake` and `[budget].tokens_per_run`. `tokens_per_run` is checked and shown, but
-nothing counts or enforces it yet: what stops a run is `max_awake`,
-`max_turns`, and the set's `daily_runs`. A single fault in any declaration
+do, below), `[limits].max_awake` and `[budget].tokens_per_run`. What stops a run is
+`max_awake`, `max_turns` and `tokens_per_run`; what stops the day is the
+set's `daily_tokens` and `daily_runs` (**The day's budget**, below). A single fault in any declaration
 keeps the whole set out of use; `nagent worker runbooks` says where.
 
 The other keys, and the bounds the check holds a runbook to:
@@ -3382,6 +3385,90 @@ reload fails (a set removed leaves the runbook set invalid), the runbook is
 held as one turned off is, its scheduled times missed as `model_set_held`,
 and `nagent worker status` says so until the set reloads.
 
+**The day's budget.**
+
+- A worker's child counts every model call it makes — the main model, the
+  approval ladder, summaries, the web tools, the file-search helper and the
+  evaluators at intake — as the larger of the total the server reports and
+  the sum of its parts, and stops at its cap: `tokens_per_run`, or for a
+  discovery or idle run what is left of `daily_tokens` when that is less
+  (`token_cap`, `daily_tokens`). A call is counted when it returns, so a cap
+  can be passed by the last call: at most what it sends (up to the context
+  window) and its output limit.
+- A task starts only while at least its `tokens_per_run` is left of the day.
+  Until then it waits in the queue for the next day: a task is never cut off
+  half done by the day, so it never repeats half its writes. The evaluators
+  at intake get what is left of the day.
+- Once `daily_tokens`, `daily_runs` or `daily_intake` is reached, nothing more
+  of that kind starts until midnight, your local time. A day's count that
+  cannot be read counts as reached, and setting the clock back does not give a
+  day back.
+- What cannot be counted: a call that fails, is cut off or is cancelled (a
+  provider may still bill it — Gemini 4 bills an output over 32K tokens that
+  timed out); Vertex grounding (`web_search`), billed per request, whose
+  number is recorded; and what an MCP server spends itself.
+- A server that answers without saying what it spent: on this machine
+  (`localhost`, a loopback address) the call is counted as unmetered and
+  `status` says so; anywhere else the run stops (`unmetered`), since nothing
+  is spent that cannot be counted.
+- From the upgrade that brings this, `daily_tokens` and `tokens_per_run`
+  take effect. `status` puts each runbook's largest recent run beside its
+  `tokens_per_run`; raise one marked "over" before it stops at `token_cap`.
+
+**The breaker.**
+
+- For each runbook the worker counts its failures in a row: a run that
+  failed (`reported_failed`, `no_result`, an exit code, `awake_cap`,
+  `max_turns`, `token_cap`, `unmetered`, `start_failed`) or that ended done
+  with a call denied by a hook, the ceiling or the approval gate. A run of
+  that runbook that ends done with no denial sets its count back to 0.
+- Not counted: what you or the worker stopped (`cancelled`, `interrupted`,
+  `worker_restarted`), a run sent back because its model set or MCP server
+  changed, the day's budget, a start that failed while the binary was being
+  upgraded, a call to a tool the runbook did not declare, the sandbox
+  refusing an operation, the file-search helper's own read-only refusals,
+  and anything at intake.
+- When one runbook reaches `[breaker] consecutive` (3 when left out), the
+  worker holds as paused: nothing starts, `status` says so first with the
+  failures, and you are notified. `nagent worker resume` (or `u` on the
+  `/worker` screen) clears it; `pause` and `stop` do not. A record of the
+  breaker that cannot be read holds the worker the same way.
+
+**Notifications.**
+
+- What you are told: the breaker tripped; a day's limit was reached (once a
+  day for each); a task was rejected at intake, or for want of answers; a
+  task failed with no tries left. Each says what happened and the command to
+  type next — for a task, `nagent worker ledger show <id>`; the command that
+  overturns a rejection is never in a notification. A trip and a limit go at
+  once; the others go at once, then those of the next hour go together.
+- Where: Notification Center, under Script Editor's name (allow its
+  notifications in System Settings, Notifications; `nagent worker preflight`
+  shows a test one), and, if you name one, a command of yours:
+
+  ```toml
+  [worker.notify]
+  desktop = true                                       # the default
+  command = ["/Users/you/.config/nagent/notify.sh"]    # optional
+  ```
+
+- The command gets one notice as JSON on its standard input: `version`,
+  `kind`, `at`, `lang`, `text`, `next`, `id`, `runbook`, `reason`, `count`. It
+  runs outside the sandbox with your rights, so it must be where no model can
+  write: the program, and every argument that names a file or directory,
+  must lie in `~/.config/nagent/` (yours, and writable by no one else up to
+  it) or be a system file you cannot write (`/bin/sh`, `/usr/bin/curl`).
+  Write paths plainly: no link at any step, no `..`. It starts in
+  `~/.config/nagent/`, is stopped after 10 seconds, and is not retried.
+  **A path written inside an argument's text is not checked**:
+  `["/bin/sh", "-c", "~/proj/notify.sh"]` runs whatever is there. Put your
+  script in `~/.config/nagent/` and name it as the command.
+- Only `~/.config/nagent/config.toml` sets this: a project's `.nagent.toml`
+  cannot.
+- A notification only tells. One that cannot be sent stops nothing, and
+  `status` counts it. Whether a banner showed cannot be known (a Focus mode
+  may hide it).
+
 **Confirming a runbook.** A task from the ledger runs on your approval. A
 discovery's or idle runbook's run, and a timed run, have no approval behind
 them: they start only when the runbook is as you last **confirmed** it — its
@@ -3467,7 +3554,11 @@ runbook does not need.
 **Records.** `nagent worker status` shows the runbook set, the ledger and
 recent runs, and where the evaluation at intake stands: how many tasks wait
 for it and today's count against `daily_intake`, how many are not evaluated
-now, what holds it, and whether your review after it is off. A run's record (the child's output, its result) stays 30 days
+now, what holds it, and whether your review after it is off. A tripped breaker
+comes first, with its failures. Then the day's tokens (with the running
+child's), runs and evaluations against their limits, and for each runbook its
+largest recent run against `tokens_per_run` and any calls that returned no
+usage. `ledger show` gives each run's tokens. A run's record (the child's output, its result) stays 30 days
 in `worker/runs/<id>/` under the state directory, and at most 2,000 runs or
 1 GiB are kept, the oldest going first. Finished tasks stay 90 days in the
 ledger, at most 5,000 of them; while 1,000 tasks are unfinished, no new one
@@ -3589,7 +3680,11 @@ What is recorded is a **summary** of each event.
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why (the evaluation at intake adds `intake_approved`, `intake_rejected`, `evaluator_unavailable` and `overruled`), and the attempt. This includes your own approvals, rejections, cancels and retries |
 | `intake.evaluation` | One evaluator's verdict on a discovered task: which entry, runbook and evaluator (`operator`, or `intake/<perspective>`), the verdict (`approved`, `rejected`, `none`, `skipped`), the perspective's code from a fixed list, the model set and which try. Never the reason |
 | `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, `confirm`), the new and earlier fingerprints (for `confirm`, the earlier is the one confirmed before, empty when never), and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
-| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, your approval; `intake`, the evaluators'; or `confirmed`); at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
+| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, your approval; `intake`, the evaluators'; or `confirmed`); at the end the outcome, its reason, the seconds awake, any tool it lacked, its tokens and its denied calls. Never the runbook's body, a task's text or a summary |
+| `budget.usage` | What a child spent when it ended: the run, its kind and runbook, tokens, calls, calls with no usage, grounded searches, the day's total and `daily_tokens`, and the cap it stopped at (`token_cap`, `daily_tokens`, `unmetered`) |
+| `budget.exhausted` | One of the day's limits (`tokens`, `runs`, `intake`) reached for the first time that day, or its count unreadable: used and limit |
+| `breaker.state` | A runbook's failures in a row changed, the breaker tripped, or it was cleared: the runbook, the count and limit, the reason as a code, and whether it tripped |
+| `notify.sent` | A notification to one destination (`desktop`, `command`): its kind, the outcome (`sent`, `failed`, `timeout`, `refused`) and how many it gathered. Never its text |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the

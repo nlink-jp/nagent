@@ -60,7 +60,8 @@ import するのは TUI の入口のファイルと素の入口のストリー�
 
 **エージェント中核は UI を知らない。** `Approver` インターフェースと一連の
 コールバック（`OnToolCall` / `OnToolDone` / `OnUsage` / `OnNotice` / `OnAutoDecision` /
-`OnAttach` / `OnRoundLimit` / `BeforeOperatorWrite`・`OnOperatorWrite` — 操作者が
+`OnDenied` — フック・天井・門が断った呼び出しのすべて。worker の子が遮断のために数える、
+nagent 設計 §16.3 / `OnAttach` / `OnRoundLimit` / `BeforeOperatorWrite`・`OnOperatorWrite` — 操作者が
 操作者専用として承認した書込の前後の対、gem-agent ADR-0074。`Advertise`・`AfterTool` —
 どの登録ツールを宣言するかと、ツールが仕込んだロードをループ側で適用するフック、
 gem-agent ADR-0083）、注入される 3 つの能力

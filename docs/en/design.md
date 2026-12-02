@@ -1641,7 +1641,7 @@ model_set = "local"            # optional; without it, §15.3's model
 
 ## 16. Phase 3 step 4 supplement: budget, breaker and notification
 
-> Status: approved (2026-12-02). The second draft, after one independent pass (J1 to J23, recorded in `docs/en/work/verification-phase3-step4-design-2026-12-02.md`). Q16-1 to Q16-7 were decided by the user (§16.11).
+> Status: approved (2026-12-02); what changed in the implementation is in §16.12. The second draft, after one independent pass (J1 to J23, recorded in `docs/en/work/verification-phase3-step4-design-2026-12-02.md`). Q16-1 to Q16-7 were decided by the user (§16.11).
 
 This builds RFP §2 "Cost and how it stops" and development plan Phase 3 step 4 on step 2 (§11) and step 3 (§15). Step 2 checked only the shape of the budget's declaration and enforced `daily_runs` as a bridge (§11.6). Step 3 added the day's bound on evaluations, `daily_intake`, and left the tokens the evaluation uses to be counted in step 4 (§15.1). This step counts tokens and stops on them, stops the worker when failures or rejections keep coming, and tells the operator what it stopped and what rejections they may overturn.
 
@@ -1841,3 +1841,24 @@ Decided in the design (found right by the independent pass, or corrected):
 - Tokens count on the day the child was started (§16.2). Found right.
 - The first draft's "a run stopped at `daily_tokens` is not counted as a try" and "a call that returns no usage is counted and said, not stopped" were replaced by Q16-5 and Q16-6.
 - The breaker's 3 is revisited from the share of runs with denials counted on the machine (J9). The notification's one hour and 10 seconds are values set by inference, to be revisited in use.
+
+### 16.12 What changed in the implementation (2026-12-02)
+
+- **Where the notification command lives** (§16.4): a commit security review found three things. Listing the places a model may write could not list the projects of interactive sessions, and did not check an interpreter's script argument. The user decided the following.
+  - **Q16-8 Allow only guarded places** (recommended): the program, and every argument naming a file or directory by an absolute path, is used only inside nagent's configuration directory (`~/.config/nagent`, whose writes every session refuses, §12.7), every step up to it yours and writable by no one else; or as a system file you cannot write (every step from it to `/` root's and writable by no one else). Not chosen: strengthening the listing.
+  - **Q16-9 System programs are allowed too**: a system interpreter such as `/bin/sh` may be the command. A path written inside an argument's text (in `-c "…"`, say) cannot be checked, and is written as a hole in the manual and §16.10. Not chosen (the recommendation): the program only inside the configuration directory.
+  - The check walks the path's spelling step by step, so no step may be a link (whoever can write the link's directory could point it elsewhere after the check), and the path must be clean (no `..`, `.` or doubled `/`: a `..` passes the configuration directory in spelling while the kernel opens elsewhere).
+  - An absolute argument that does not exist yet is judged by its nearest directory that does (where it may be made later).
+  - The command starts in the configuration directory, where a relative argument is judged (`..` refused).
+  - The list of each runbook's writable roots (`writableRoots`) is not used.
+- **`resume` only leaves the request** (§16.3): the second draft had `resume`, with the worker not running, take the worker's lock and write `breaker.json` itself. Taking the lock even for a moment makes a worker starting at that instant find it held (the known hole recorded at `Held` in `internal/worker/lock.go`). The worker is always the only writer; one not running reads the request when it next starts.
+- **The file-search helper's refusals are not counted** (§16.3): the helper's sub-agent refuses every call that needs approval through its read-only gate (`searchDenyGate`) by design; those refusals are not the run's doing. It gets no `OnDenied`.
+- **`preflight`'s test notification comes from the terminal** (§16.4, J21): the notification permission belongs to Script Editor, and is the same one from Terminal and from a launchd job (§16.4's measurements). No temporary launchd job is added. The worker plist's path (`ProcessType = Interactive`) is seen in the check on the machine (§16.9).
+- **`usage.json` names its runbook and kind** (§16.6): `status` gathers per runbook without reading specs. For a run from before the meter, the spec's name and `child.json`'s session id find its transcript, whose `usage` lines are read, bounded (64 MiB), and added (J22).
+- **The dispatcher reads the breaker as holding too**: besides the `paused` the Runner hands it, the dispatcher's `Step` reads a trip as holding (it holds the same whoever drives it).
+- **The failures in a row are not trimmed**: the limit is 20 at most, and at the limit the worker holds and no run ends, so more than 20 never gather (an unreachable path).
+
+**Added to §16.10's holes**:
+
+- A path written inside the text of a notification command's argument is not checked (Q16-9).
+- A swap between the placement check and the command's start (macOS has no way to execute from a file descriptor). The check is made just before the start.

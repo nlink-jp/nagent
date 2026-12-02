@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **The day's budget is counted.** A worker's child counts every model
+  call it makes — the main model, the ladder, summaries, the web tools,
+  the file-search helper and the evaluators at intake — and stops at its
+  `tokens_per_run`, or for a discovery or idle run at what is left of
+  `daily_tokens`. Nothing starts past `daily_tokens`, and a task starts
+  only while its whole `tokens_per_run` is left of the day, so it is never
+  cut off half done. A server outside this machine that answers without
+  saying what it spent stops its run (`unmetered`) (manual 15.14).
+- **The breaker.** When one runbook fails three times in a row — a failed
+  run, or one with a denied call — the worker holds as paused until
+  `nagent worker resume`. `set.toml`'s `[breaker] consecutive` sets the
+  number.
+- **Notifications.** What the worker stopped (a trip, a day's limit),
+  rejections at intake you may overturn and tasks failed with no tries
+  left are told in Notification Center and, with `[worker.notify]
+  command`, to a command of yours as JSON. A notification carries no text
+  the worker took in. `nagent worker preflight` shows a test one.
+- `status` puts a trip first, the day's tokens, runs and evaluations on
+  one line, and each runbook's largest recent run beside its
+  `tokens_per_run`; `ledger show` gives each run's tokens; the `/worker`
+  screen shows a trip and the day's tokens.
+- Telemetry gains `budget.usage`, `budget.exhausted`, `breaker.state` and
+  `notify.sent`; `run.end` gains `tokens` and `denials`.
+
+### Changed
+
+- **`daily_tokens` and `tokens_per_run` take effect.** Declared until now,
+  they stop runs from the day you upgrade: look at `nagent worker status`,
+  which puts each runbook's largest recent run beside its limit, and raise
+  one marked "over".
+- A day's count of runs or evaluations that cannot be read now counts as
+  the limit reached (it read as a fresh day), and setting the clock back no
+  longer gives a day back.
+
 ## [0.6.0] - 2026-12-02
 
 ### Added

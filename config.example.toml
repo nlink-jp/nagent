@@ -221,6 +221,16 @@ enabled = true
 # readable by anyone, so it never holds a secret.
 #[worker.env]
 #PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+#
+# Where the worker tells you what it stopped (manual 15.14): Notification
+# Center (on unless desktop = false) and, optionally, a command of yours
+# that gets each notice as JSON on its stdin. The command runs outside the
+# sandbox with your rights: it, and every argument naming a file, must lie
+# in this directory (~/.config/nagent) or be a system file you cannot
+# write. A path written inside an argument's text is not checked.
+#[worker.notify]
+#desktop = true
+#command = ["/Users/you/.config/nagent/notify.sh"]
 
 [agent]
 # Round budget for one turn. Reaching it is an intervention, not a

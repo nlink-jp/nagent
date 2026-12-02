@@ -71,7 +71,8 @@ verbatim).
 
 The agent core knows nothing about the UI. It receives an `Approver`
 interface, a set of callbacks (`OnToolCall`, `OnToolDone`, `OnUsage`, `OnNotice`,
-`OnAutoDecision`, `OnAttach`, `OnRoundLimit`, `BeforeOperatorWrite`/`OnOperatorWrite`
+`OnAutoDecision`, `OnDenied` — every call a hook, the ceiling or the gate denied, which a
+worker's child counts for the breaker, nagent design §16.3 —, `OnAttach`, `OnRoundLimit`, `BeforeOperatorWrite`/`OnOperatorWrite`
 — the pair around a write the operator approved as operator-only, gem-agent ADR-0074;
 `Advertise`/`AfterTool` — which registered tools are declared, and the
 loop-side hook that applies a load a tool staged, gem-agent ADR-0083),
