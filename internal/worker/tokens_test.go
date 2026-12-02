@@ -121,7 +121,7 @@ func TestARunsUsageIsAddedOnce(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(runDir, CountedFile)); err != nil {
 		t.Fatal("no mark")
 	}
-	h.d.countTokens(runDir, "")
+	h.d.countTokens(runDir, "", RunInfo{})
 	if c := h.d.tokensToday(h.now); c.N != 70 {
 		t.Fatalf("added twice: %+v", c)
 	}
@@ -240,4 +240,50 @@ func TestATaskWithExactlyItsRunLeftStarts(t *testing.T) {
 	if len(f.started) != 1 || f.started[0].TokenCap != 100 {
 		t.Fatalf("%+v", f.started)
 	}
+}
+
+// What a child spent and a day's limit reached are recorded (design
+// §16.7): the usage with the day's total, the cap it stopped at, and a
+// limit once a day.
+func TestTheBudgetIsRecorded(t *testing.T) {
+	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
+	h.queue("label", "")
+	h.step(false, false)
+	h.usage(f.started[0], 900)
+	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{PID: 1, Stopped: ReasonTokenCap, Denials: 2})
+	f.end(t, h, "")
+	if !h.ev.has("usage label 900 day 900/1000 token_cap") || !h.ev.has("end label") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+	if !h.ev.has("tokens 900 denials 2") {
+		t.Fatalf("run.end lacks the spend: %v", h.ev.lines)
+	}
+	h.setTokens(1000)
+	h.step(false, false)
+	h.step(false, false)
+	n := 0
+	for _, l := range h.ev.lines {
+		if strings.HasPrefix(l, "exhausted tokens") {
+			n++
+		}
+	}
+	if n != 1 || !h.ev.has("exhausted tokens 1000/1000 false") {
+		t.Fatalf("%d: %v", n, h.ev.lines)
+	}
+	h.now = h.now.Add(24 * time.Hour)
+	h.setTokens(1000)
+	h.step(false, false)
+	if !h.ev.has("exhausted tokens 1000/1000 false") || countPrefix(h.ev.lines, "exhausted tokens") != 2 {
+		t.Fatalf("not said the next day: %v", h.ev.lines)
+	}
+}
+
+func countPrefix(lines []string, p string) int {
+	n := 0
+	for _, l := range lines {
+		if strings.HasPrefix(l, p) {
+			n++
+		}
+	}
+	return n
 }

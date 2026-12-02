@@ -106,11 +106,13 @@ type Notifier struct {
 	Now     func() time.Time
 	// UID is whose a command must be (os.Getuid() when 0 and unset).
 	UID int
+	// Guarded is nagent's configuration directory: the one place a
+	// command the operator wrote may live (design §16.4, J2).
+	Guarded string
 
 	mu         sync.Mutex
 	st         notifyState
 	unreadable bool
-	roots      []string
 	wake       chan struct{}
 	cancel     context.CancelFunc
 	done       chan struct{}
@@ -139,14 +141,6 @@ func (n *Notifier) Load() {
 func (n *Notifier) save() {
 	raw, _ := json.Marshal(n.st)
 	_ = writeAtomic(filepath.Join(n.Dir, notifyFile), raw, 0o600)
-}
-
-// SetRoots hands the notifier the places the model may write, against
-// which the command's placement is checked (J2).
-func (n *Notifier) SetRoots(roots []string) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.roots = append([]string(nil), roots...)
 }
 
 // Add takes one notice: a breaker and a budget go at once (a budget
@@ -394,89 +388,139 @@ func (n *Notifier) runDelivery(ctx context.Context, argv []string, stdin []byte)
 	}
 }
 
-// checkCommand checks where the command lives: an absolute path to a
-// regular file of the user's, it and its directory writable by neither
-// group nor others, inside no place the model may write (J2).
+// checkCommand checks where the command and the files it names live
+// (design §16.4, J2).
 func (n *Notifier) checkCommand() error {
-	n.mu.Lock()
-	roots := append([]string(nil), n.roots...)
-	n.mu.Unlock()
 	uid := n.UID
 	if uid == 0 {
 		uid = os.Getuid()
 	}
-	return CheckNotifyCommand(n.Command, uid, roots)
+	return CheckNotifyCommand(n.Command, uid, n.Guarded)
 }
 
 // CheckNotifyCommand is the placement check of a notification command
-// (design §16.4, J2).
-func CheckNotifyCommand(argv []string, uid int, roots []string) error {
+// (design §16.4, J2). The worker runs it outside the sandbox with the
+// operator's rights, at a time an attacker can choose, so what it runs
+// must be where no model can write: the program, and every argument that
+// names a file or directory by an absolute path, lies inside guarded —
+// nagent's configuration directory, whose writes every session refuses
+// (§12.7) — and is uid's and writable by no one else all the way up to
+// it; or it is a system file uid cannot write at all, root's and
+// writable by no one else up to "/". Anything else is refused: the
+// places a model may write cannot be listed (a session may run in any
+// directory), so they are not.
+func CheckNotifyCommand(argv []string, uid int, guarded string) error {
 	if len(argv) == 0 || argv[0] == "" {
 		return errors.New("the command is empty")
 	}
-	p := argv[0]
-	if !filepath.IsAbs(p) {
-		return fmt.Errorf("%s is not an absolute path", p)
+	if !filepath.IsAbs(argv[0]) {
+		return fmt.Errorf("%s is not an absolute path", argv[0])
 	}
-	st, err := os.Lstat(p)
-	if err != nil {
-		return err
-	}
-	if !st.Mode().IsRegular() {
-		return fmt.Errorf("%s is not a regular file (a link is not followed)", p)
-	}
-	for _, x := range []struct {
-		path string
-		info os.FileInfo
-	}{{p, st}, {filepath.Dir(p), nil}} {
-		info := x.info
-		if info == nil {
-			if info, err = os.Stat(x.path); err != nil {
-				return err
-			}
+	for i, a := range argv {
+		if i > 0 && !filepath.IsAbs(a) {
+			continue
 		}
-		if sys, ok := info.Sys().(*syscall.Stat_t); ok && int(sys.Uid) != uid {
-			return fmt.Errorf("%s is not yours", x.path)
+		st, err := os.Lstat(a)
+		if i > 0 && errors.Is(err, os.ErrNotExist) {
+			// An argument that names nothing on disk is data.
+			continue
 		}
-		if info.Mode().Perm()&0o022 != 0 {
-			return fmt.Errorf("%s is writable by group or others (mode %o)", x.path, info.Mode().Perm())
+		if err != nil {
+			return err
 		}
-	}
-	if root := insideAny(p, roots); root != "" {
-		return fmt.Errorf("%s lies inside %s, which the model may write", p, root)
+		switch {
+		case st.Mode()&os.ModeSymlink != 0:
+			return fmt.Errorf("%s is a link; name what it points to", a)
+		case i == 0 && !st.Mode().IsRegular():
+			return fmt.Errorf("%s is not a regular file", a)
+		}
+		if err := placed(a, uid, guarded); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// insideAny says which root holds p, judged by what each path is — the
-// device and inode of p's every ancestor against each root's — not by
-// how it is spelled: the disk does not tell case apart, and a link may
-// name a root another way.
-func insideAny(p string, roots []string) string {
-	type id struct{ dev, ino uint64 }
-	ids := map[id]string{}
-	for _, r := range roots {
-		if r == "" {
-			continue
+// placed says whether path is inside guarded and uid's, or a system
+// file uid cannot write.
+func placed(path string, uid int, guarded string) error {
+	if insideGuarded(path, uid, guarded) || systemFile(path) {
+		return nil
+	}
+	if guarded == "" {
+		return fmt.Errorf("%s is not a system file, and nagent's configuration directory is not known", path)
+	}
+	return fmt.Errorf("%s is neither inside %s (yours, and writable by no one else) nor a system file you cannot write", path, guarded)
+}
+
+// insideGuarded walks from path up to guarded: every step uid's and
+// writable by no one else, and guarded reached — judged by what each
+// step is (device and inode), not by its spelling: the disk does not
+// tell case apart, and a link may name a directory another way.
+func insideGuarded(path string, uid int, guarded string) bool {
+	g, ok := statID(guarded)
+	if !ok {
+		return false
+	}
+	for p := path; ; p = filepath.Dir(p) {
+		id, sys, perm, ok := stepOf(p)
+		if !ok || int(sys) != uid || perm&0o022 != 0 {
+			return false
 		}
-		if st, err := os.Stat(r); err == nil {
-			if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-				ids[id{uint64(sys.Dev), sys.Ino}] = r
-			}
+		if id == g {
+			return true
+		}
+		if p == filepath.Dir(p) {
+			return false
 		}
 	}
-	for dir := filepath.Dir(p); ; dir = filepath.Dir(dir) {
-		if st, err := os.Stat(dir); err == nil {
-			if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-				if r, ok := ids[id{uint64(sys.Dev), sys.Ino}]; ok {
-					return r
-				}
-			}
+}
+
+// systemFile says whether path and every directory above it are root's
+// and writable by no one else: a file uid cannot change.
+func systemFile(path string) bool {
+	for p := path; ; p = filepath.Dir(p) {
+		_, owner, perm, ok := stepOf(p)
+		if !ok || owner != 0 || perm&0o022 != 0 {
+			return false
 		}
-		if dir == filepath.Dir(dir) {
-			return ""
+		if p == filepath.Dir(p) {
+			return true
 		}
 	}
+}
+
+// stepOf is what p is, its owner and its permission bits.
+func stepOf(p string) (fileID, uint32, os.FileMode, bool) {
+	st, err := os.Stat(p)
+	if err != nil {
+		return fileID{}, 0, 0, false
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, 0, 0, false
+	}
+	return fileID{sys.Dev, sys.Ino}, sys.Uid, st.Mode().Perm(), true
+}
+
+type fileID struct {
+	dev int32
+	ino uint64
+}
+
+func statID(p string) (fileID, bool) {
+	if p == "" {
+		return fileID{}, false
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return fileID{}, false
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return fileID{}, false
+	}
+	return fileID{sys.Dev, sys.Ino}, true
 }
 
 // Notes is what the heartbeat says of the notifier.
@@ -562,17 +606,23 @@ func (d *RunbookDispatcher) notifyEnd(ne ledger.Entry) {
 	}
 }
 
-// writableRoots are the places the model may write, which a
-// notification command may not lie in (J2): each runbook's project and
-// added directories, the runbook set, the sandbox's shared roots.
-func (d *RunbookDispatcher) writableRoots() []string {
-	roots := append(sandbox.ScratchDirs(), "/private/var/tmp")
-	if d.set != nil {
-		roots = append(roots, d.set.Dir)
-		for _, rb := range d.set.Runbooks {
-			roots = append(roots, rb.Project)
-			roots = append(roots, rb.AddDirs...)
-		}
+// Test shows one test notification in Notification Center, now, so the
+// operator can allow Script Editor's notifications there and then
+// (design §16.4, J21). It says nothing of whether a banner showed:
+// osascript cannot tell.
+func (n *Notifier) Test(ctx context.Context, text NoticeText) error {
+	run := n.Run
+	if run == nil {
+		run = n.runDelivery
 	}
-	return roots
+	return run(ctx, append(append([]string{osascriptPath}, desktopScript...), text.Title, text.Text), nil)
+}
+
+// CommandProblem says why the notification command would not be used,
+// nil when it would (or there is none).
+func (n *Notifier) CommandProblem() error {
+	if len(n.Command) == 0 {
+		return nil
+	}
+	return n.checkCommand()
 }

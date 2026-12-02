@@ -68,24 +68,35 @@ func (d *RunbookDispatcher) waitingForTokens() []string {
 // running out sooner. day "" is today's record (the startup cleanup,
 // which does not know when a run left behind was started). It returns
 // the run's usage and whether it was known.
-func (d *RunbookDispatcher) countTokens(runDir, day string) (Usage, bool) {
+func (d *RunbookDispatcher) countTokens(runDir, day string, run RunInfo) (Usage, bool) {
 	mark := filepath.Join(runDir, CountedFile)
 	if _, err := os.Lstat(mark); err == nil {
 		return Usage{}, false
 	}
 	u, err := ReadUsage(runDir)
 	known := err == nil
-	if known && u.Tokens > 0 {
-		tok := d.tokensToday(d.now())
-		if !tok.Unreadable && (day == "" || tok.Day == day) {
-			tok.N += u.Tokens
-			_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", tok)
-		}
+	tok := d.tokensToday(d.now())
+	if known && u.Tokens > 0 && !tok.Unreadable && (day == "" || tok.Day == day) {
+		tok.N += u.Tokens
+		_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", tok)
 	}
 	if !known {
 		d.unknownUsage++
 	}
 	_ = writeAtomic(mark, nil, 0o600)
+	if be, ok := d.Events.(BudgetEvents); ok {
+		info, _ := ReadChildInfo(runDir)
+		var daily int64
+		if d.set != nil {
+			daily = d.set.Decl.Budget.DailyTokens
+		}
+		stopped := ""
+		switch info.Stopped {
+		case ReasonTokenCap, ReasonDailyTokens, ReasonUnmetered:
+			stopped = info.Stopped
+		}
+		be.BudgetUsage(run, u, tok.N, daily, stopped)
+	}
 	return u, known
 }
 
@@ -109,6 +120,33 @@ func (d *RunbookDispatcher) countLeft() {
 			// counted, and not marked.
 			continue
 		}
-		d.countTokens(runDir, "")
+		d.countTokens(runDir, "", RunInfo{RunID: id})
 	}
+}
+
+// BudgetEvents is implemented by RunEvents that record the budget
+// (design §16.7).
+type BudgetEvents interface {
+	// BudgetUsage is what a child spent when it ended, the day's total
+	// and its limit, and the cap it stopped at ("" when none).
+	BudgetUsage(run RunInfo, u Usage, dayTotal, daily int64, stopped string)
+	// BudgetExhausted is one of the day's limits reached for the first
+	// time that day, or failed closed on a count it could not read.
+	BudgetExhausted(budget string, used, limit int64, unreadable bool)
+}
+
+// exhausted records a day's limit reached, once a day for each (the
+// event), and hands the notifier its notice (which keeps its own once a
+// day across restarts).
+func (d *RunbookDispatcher) exhausted(budget, day string, used, limit int64, unreadable bool) {
+	if d.exhaustedOn == nil {
+		d.exhaustedOn = map[string]string{}
+	}
+	if d.exhaustedOn[budget] != day {
+		d.exhaustedOn[budget] = day
+		if be, ok := d.Events.(BudgetEvents); ok {
+			be.BudgetExhausted(budget, used, limit, unreadable)
+		}
+	}
+	d.notify(Notice{Kind: NotifyBudget, Budget: budget, Day: day})
 }

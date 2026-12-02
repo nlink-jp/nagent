@@ -139,8 +139,9 @@ func TestNotifierStateSurvivesARestart(t *testing.T) {
 func TestNotifierDelivers(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	n, rec := newTestNotifier(t, &now)
-	script := writeCommand(t, t.TempDir())
-	n.Command = []string{script, "--flag"}
+	guarded := t.TempDir()
+	script := writeCommand(t, guarded)
+	n.Command, n.Guarded = []string{script, "--flag"}, guarded
 	n.Lang = "ja"
 	n.Text = func(x Notice) NoticeText {
 		return NoticeText{Title: "nagent", Text: "a " + x.Kind + " \"quoted\" end tell", Next: "nagent worker status"}
@@ -182,14 +183,13 @@ func TestNotifierOutcomes(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	n, rec := newTestNotifier(t, &now)
 	n.Desktop = false
-	root := t.TempDir()
-	n.Command = []string{writeCommand(t, root)}
-	n.SetRoots([]string{root})
+	guarded := t.TempDir()
+	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, guarded
 	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
 	if len(rec.got) != 0 || rec.outcomes[0] != "failed command refused" {
 		t.Fatalf("%v %v", rec.got, rec.outcomes)
 	}
-	n.SetRoots(nil)
+	n.Command = []string{writeCommand(t, guarded)}
 	rec.err = errTimeout
 	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
 	rec.err = errors.New("exit status 1")
@@ -211,50 +211,67 @@ func writeCommand(t *testing.T, dir string) string {
 	return p
 }
 
-// The command's placement (J2).
+// The command's placement (J2): inside the guarded directory, or a
+// system file; every argument that names a file or directory too.
 func TestCheckNotifyCommand(t *testing.T) {
 	uid := os.Getuid()
-	ok := writeCommand(t, t.TempDir())
-	if err := CheckNotifyCommand([]string{ok}, uid, nil); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(t.TempDir(), "link")
-	_ = os.Symlink(ok, link)
-	loose := writeCommand(t, t.TempDir())
-	_ = os.Chmod(loose, 0o720)
-	looseDir := t.TempDir()
-	looseParent := writeCommand(t, looseDir)
-	_ = os.Chmod(looseDir, 0o777)
-	t.Cleanup(func() { _ = os.Chmod(looseDir, 0o700) })
-	root := t.TempDir()
-	inRoot := writeCommand(t, filepath.Join(mkdir(t, root, "deep")))
-	for name, tc := range map[string]struct {
-		argv  []string
-		uid   int
-		roots []string
-	}{
-		"empty":                       {nil, uid, nil},
-		"relative":                    {[]string{"tell.sh"}, uid, nil},
-		"relative, and there":         {[]string{"notify.go"}, uid, nil},
-		"missing":                     {[]string{"/nonexistent/tell.sh"}, uid, nil},
-		"a link":                      {[]string{link}, uid, nil},
-		"a directory":                 {[]string{filepath.Dir(ok)}, uid, nil},
-		"group-writable":              {[]string{loose}, uid, nil},
-		"in a group-writable dir":     {[]string{looseParent}, uid, nil},
-		"not yours":                   {[]string{ok}, uid + 1, nil},
-		"inside a root":               {[]string{inRoot}, uid, []string{root}},
-		"inside a root spelled again": {[]string{inRoot}, uid, []string{root + "/deep/.."}},
+	g := t.TempDir()
+	ok := writeCommand(t, g)
+	nested := writeCommand(t, mkdir(t, g, "bin"))
+	outside := writeCommand(t, t.TempDir())
+	for name, argv := range map[string][]string{
+		"in the guarded directory":       {ok},
+		"deeper in it":                   {nested, "--x"},
+		"a system file":                  {"/usr/bin/true"},
+		"a system shell and a script":    {"/bin/sh", ok},
+		"an argument that names nothing": {ok, "/nonexistent/log"},
+		"a relative argument":            {ok, "notify.go"},
+		"a directory argument inside":    {ok, g},
 	} {
-		if err := CheckNotifyCommand(tc.argv, tc.uid, tc.roots); err == nil {
-			t.Errorf("%s: accepted", name)
+		if err := CheckNotifyCommand(argv, uid, g); err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// A root named in another case is the same directory on a disk that
-	// does not tell case apart.
-	upper := strings.ToUpper(root)
-	if _, err := os.Stat(upper); err == nil {
-		if err := CheckNotifyCommand([]string{inRoot}, uid, []string{upper}); err == nil {
-			t.Error("a root in another case was not recognised")
+	// The guarded directory named in another case is the same one on a
+	// disk that does not tell case apart.
+	if upper := strings.ToUpper(g); upper != g {
+		if _, err := os.Stat(upper); err == nil {
+			if err := CheckNotifyCommand([]string{ok}, uid, upper); err != nil {
+				t.Errorf("another case: %v", err)
+			}
+		}
+	}
+	link := filepath.Join(g, "link")
+	_ = os.Symlink(ok, link)
+	loose := writeCommand(t, mkdir(t, g, "loose"))
+	_ = os.Chmod(loose, 0o720)
+	looseDir := mkdir(t, g, "loosedir")
+	inLooseDir := writeCommand(t, looseDir)
+	_ = os.Chmod(looseDir, 0o777)
+	t.Cleanup(func() { _ = os.Chmod(looseDir, 0o700) })
+	for name, tc := range map[string]struct {
+		argv    []string
+		uid     int
+		guarded string
+	}{
+		"empty":                               {nil, uid, g},
+		"relative":                            {[]string{"tell.sh"}, uid, g},
+		"relative, and there":                 {[]string{"notify.go"}, uid, g},
+		"missing":                             {[]string{"/nonexistent/tell.sh"}, uid, g},
+		"outside the guarded directory":       {[]string{outside}, uid, g},
+		"a system shell and a script outside": {[]string{"/bin/sh", outside}, uid, g},
+		"a directory argument outside":        {[]string{ok, filepath.Dir(outside)}, uid, g},
+		"a link":                              {[]string{link}, uid, g},
+		"a link argument":                     {[]string{"/bin/sh", link}, uid, g},
+		"a directory":                         {[]string{g}, uid, g},
+		"group-writable":                      {[]string{loose}, uid, g},
+		"in a group-writable directory":       {[]string{inLooseDir}, uid, g},
+		"not yours":                           {[]string{ok}, uid + 1, g},
+		"no guarded directory":                {[]string{ok}, uid, ""},
+		"a world-writable system directory":   {[]string{"/usr/bin/true", "/private/tmp"}, uid, g},
+	} {
+		if err := CheckNotifyCommand(tc.argv, tc.uid, tc.guarded); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }
@@ -317,7 +334,8 @@ func TestNotifierRunsApartAndKeepsWhatItDidNotSend(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	n, _ := newTestNotifier(t, &now)
 	n.Desktop = false
-	n.Command = []string{writeCommand(t, t.TempDir())}
+	guarded := t.TempDir()
+	n.Command, n.Guarded = []string{writeCommand(t, guarded)}, guarded
 	entered := make(chan struct{}, 4)
 	var mu sync.Mutex
 	inFlight, most := 0, 0
@@ -336,7 +354,12 @@ func TestNotifierRunsApartAndKeepsWhatItDidNotSend(t *testing.T) {
 	n.Start()
 	n.Add(Notice{Kind: NotifyBreaker})
 	n.Add(Notice{Kind: NotifyFailed, ID: "x"})
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		n.Stop()
+		t.Fatal("no delivery started")
+	}
 	// Add did not wait for the delivery.
 	n.Stop()
 	if most != 1 {
@@ -358,5 +381,26 @@ func TestNoticeReason(t *testing.T) {
 		if got := noticeReason(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
+	}
+}
+
+// The test notification goes to osascript with the constant script, and
+// CommandProblem says why a command would not be used.
+func TestNotifierTestAndCommandProblem(t *testing.T) {
+	now := time.Now()
+	n, rec := newTestNotifier(t, &now)
+	if err := n.Test(context.Background(), NoticeText{Title: "t", Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]string{osascriptPath}, desktopScript...), "t", "x")
+	if len(rec.got) != 1 || strings.Join(rec.got[0].argv, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("%q", rec.got)
+	}
+	if err := n.CommandProblem(); err != nil {
+		t.Fatalf("no command: %v", err)
+	}
+	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, t.TempDir()
+	if err := n.CommandProblem(); err == nil {
+		t.Fatal("a command outside the guarded directory")
 	}
 }

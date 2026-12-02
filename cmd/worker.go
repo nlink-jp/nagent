@@ -23,6 +23,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/statedir"
 	"github.com/nlink-jp/nagent/internal/telemetry"
+	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/worker"
 
 	"github.com/spf13/cobra"
@@ -238,9 +239,12 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	notifier := workerNotifier(dir, runSink{sink})
+	notifier.Start()
 	disp := &worker.RunbookDispatcher{
 		Dir: dir, Ledger: led, Events: runSink{sink}, Load: loadRunbookSet,
-		Launch: worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
+		Launch:   worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
+		Notifier: notifier,
 	}
 	r := &worker.Runner{
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
@@ -248,6 +252,9 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
 	}
 	code := r.Run(context.Background())
+	// A notification in flight stops with the worker; what was not sent
+	// goes on the next start (design §16.4, J13).
+	notifier.Stop()
 	if code != worker.ExitStopped {
 		sink.Shutdown()
 		os.Exit(code)
@@ -278,8 +285,29 @@ func (e runSink) RunStart(r worker.RunInfo) {
 	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, r.ModelSet, r.ClearedBy)
 }
 func (e runSink) RunEnd(r worker.RunInfo, outcome, reason string, awake time.Duration, missing int) {
-	e.s.RunEnd(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, outcome, reason, int64(awake/time.Second), missing)
+	e.s.RunEnd(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, outcome, reason, int64(awake/time.Second), missing, r.Tokens, r.Denials)
 }
+func (e runSink) BudgetUsage(r worker.RunInfo, u worker.Usage, dayTotal, daily int64, stopped string) {
+	e.s.BudgetUsage(r.RunID, r.Kind, r.Runbook, u.Tokens, u.Calls, u.Unmetered, u.WebSearch, dayTotal, daily, stopped)
+}
+func (e runSink) BudgetExhausted(budget string, used, limit int64, unreadable bool) {
+	e.s.BudgetExhausted(budget, used, limit, unreadable)
+}
+func (e runSink) BreakerState(runbook string, count, limit int, reason string, tripped bool) {
+	e.s.BreakerState(runbook, count, limit, reason, tripped)
+}
+func (e runSink) NotifySent(kind, channel, outcome string, count int) {
+	e.s.NotifySent(kind, channel, outcome, count)
+}
+
+// The dispatcher's events reach telemetry, every one of them: a method
+// renamed on one side would leave the type assertion false in silence.
+var (
+	_ worker.BudgetEvents  = runSink{}
+	_ worker.BreakerEvents = runSink{}
+	_ worker.NotifyEvents  = runSink{}
+)
+
 func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int) {
 	e.s.LedgerState(id, runbook, from, to, reason, attempts)
 }
@@ -371,6 +399,7 @@ func runWorkerPreflight(cmd *cobra.Command, _ []string) error {
 	}
 	report := flagPreflightReport
 	if report == "" {
+		preflightNotify(cmd.Context(), cmd.OutOrStdout(), workerNotifier("", nil))
 		// Typed by hand: run the same one-shot launchd job install runs.
 		// Listed from the terminal, the answer would be the terminal
 		// app's, not nagent's (pre-release review).
@@ -656,4 +685,85 @@ func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
 	}
 	fmt.Fprintln(out, "access-dialog answers given to nagent stay with macOS; tccutil cannot remove them per program")
 	return nil
+}
+
+// workerNotifier is the worker's notifier (design §16.4): [worker.notify]
+// from the machine's configuration only, the guarded directory its
+// command must live in, and the operator's language. A configuration
+// that does not load leaves Notification Center on and no command.
+func workerNotifier(dir string, events worker.NotifyEvents) *worker.Notifier {
+	n := &worker.Notifier{Dir: dir, Desktop: true, Events: events}
+	lang := uitext.Resolve("auto", os.Getenv)
+	if path, err := config.DefaultPath(); err == nil {
+		n.Guarded = filepath.Dir(path)
+		if cfg, err := config.LoadAsWorker(path); err == nil {
+			n.Desktop, n.Command = cfg.Worker.Notify.DesktopOn(), cfg.Worker.Notify.Command
+			lang = uitext.Resolve(cfg.TUI.Language, os.Getenv)
+		}
+	}
+	m := uitext.For(lang)
+	n.Lang = string(lang)
+	n.Text = func(x worker.Notice) worker.NoticeText { return noticeText(m, x) }
+	if dir != "" {
+		n.Load()
+	}
+	return n
+}
+
+// noticeText is a notice in the operator's words: fixed text around the
+// notice's closed vocabulary, and the command to type next (design
+// §16.4). The overturning command is never one of them (J11).
+func noticeText(m *uitext.Messages, x worker.Notice) worker.NoticeText {
+	t := worker.NoticeText{Title: m.NotifyTitle}
+	show := fmt.Sprintf(m.NotifyNextShowFmt, x.ID)
+	switch x.Kind {
+	case worker.NotifyBreaker:
+		t.Text, t.Next = fmt.Sprintf(m.NotifyBreakerFmt, x.Runbook, x.Reason), m.NotifyNextBreaker
+	case worker.NotifyBudget:
+		t.Next = m.NotifyNextBudget
+		switch x.Budget {
+		case "runs":
+			t.Text = m.NotifyBudgetRuns
+		case "intake":
+			t.Text = m.NotifyBudgetIntake
+		default:
+			t.Text = m.NotifyBudgetTokens
+		}
+	case worker.NotifyIntakeRejected:
+		t.Text, t.Next = fmt.Sprintf(m.NotifyIntakeRejectedFmt, x.ID, x.Runbook), show
+	case worker.NotifyEvaluatorUnavailable:
+		t.Text, t.Next = fmt.Sprintf(m.NotifyEvaluatorUnavailableFmt, x.ID, x.Runbook), show
+	default:
+		t.Text, t.Next = fmt.Sprintf(m.NotifyFailedFmt, x.ID, x.Runbook, x.Reason), show
+	}
+	if x.Count > 1 {
+		t.Text += " " + fmt.Sprintf(m.NotifyMoreFmt, x.Count-1)
+	}
+	return t
+}
+
+// preflightNotify shows a test notification when Notification Center is
+// in use, and says whether the notification command would be used
+// (design §16.4, J21).
+func preflightNotify(ctx context.Context, out io.Writer, n *worker.Notifier) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if n.Desktop {
+		m := uitext.For(uitext.Lang(n.Lang))
+		if err := n.Test(ctx, worker.NoticeText{Title: m.NotifyTitle, Text: m.NotifyTest}); err != nil {
+			fmt.Fprintf(out, "notification: the test notification could not be shown: %v\n", err)
+		} else {
+			fmt.Fprintln(out, "notification: a test notification was shown under Script Editor's name; if no banner appeared, allow notifications for Script Editor in System Settings > Notifications")
+		}
+	} else {
+		fmt.Fprintln(out, "notification: Notification Center is off ([worker.notify] desktop = false)")
+	}
+	switch err := n.CommandProblem(); {
+	case len(n.Command) == 0:
+	case err != nil:
+		fmt.Fprintf(out, "notification: the command is not used: %v\n", err)
+	default:
+		fmt.Fprintf(out, "notification: the command %s is used\n", n.Command[0])
+	}
 }

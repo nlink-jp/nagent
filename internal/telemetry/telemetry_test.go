@@ -344,8 +344,12 @@ func TestRunbookEvents(t *testing.T) {
 	s.DiscoveryResult("find", "r1", 5, 1, 1, 2, 1)
 	s.LedgerState("e1", "label", "queued", "running", "", 1)
 	s.RunStart("label", "task", "r2", "e1", 1, "local", "ledger")
-	s.RunEnd("label", "task", "r2", "e1", 1, "failed", "awake_cap", 1200, 2)
+	s.RunEnd("label", "task", "r2", "e1", 1, "failed", "awake_cap", 1200, 2, 4321, 3)
 	s.RunbookChange("label", "change", "fp-new", "fp-old", true)
+	s.BudgetUsage("r2", "task", "label", 4321, 5, 1, 2, 9000, 100000, "token_cap")
+	s.BudgetExhausted("tokens", 100000, 100000, false)
+	s.BreakerState("label", 3, 3, "reported_failed", true)
+	s.NotifySent("breaker", "desktop", "sent", 1)
 	for i, want := range []struct {
 		name  string
 		attrs map[string]string
@@ -354,8 +358,12 @@ func TestRunbookEvents(t *testing.T) {
 		{"discovery.result", map[string]string{"runbook": "find", "run_id": "r1", "reported": "5", "accepted": "1", "duplicate": "1", "dropped": "2", "runbook_disabled": "1"}},
 		{"ledger.state", map[string]string{"id": "e1", "runbook": "label", "from": "queued", "to": "running", "reason": "", "attempts": "1"}},
 		{"run.start", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "model_set": "local", "cleared_by": "ledger"}},
-		{"run.end", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "outcome": "failed", "reason": "awake_cap", "awake_sec": "1200", "missing_tools": "2"}},
+		{"run.end", map[string]string{"runbook": "label", "kind": "task", "run_id": "r2", "entry_id": "e1", "attempt": "1", "outcome": "failed", "reason": "awake_cap", "awake_sec": "1200", "missing_tools": "2", "tokens": "4321", "denials": "3"}},
 		{"runbook.change", map[string]string{"runbook": "label", "op": "change", "fingerprint": "fp-new", "previous": "fp-old", "loaded": "true"}},
+		{"budget.usage", map[string]string{"run_id": "r2", "kind": "task", "runbook": "label", "tokens": "4321", "calls": "5", "unmetered": "1", "web_search": "2", "day_total": "9000", "daily_tokens": "100000", "stopped": "token_cap"}},
+		{"budget.exhausted", map[string]string{"budget": "tokens", "used": "100000", "limit": "100000", "unreadable": "false"}},
+		{"breaker.state", map[string]string{"runbook": "label", "count": "3", "limit": "3", "reason": "reported_failed", "tripped": "true"}},
+		{"notify.sent", map[string]string{"kind": "breaker", "channel": "desktop", "outcome": "sent", "count": "1"}},
 	} {
 		got := attrsOf(rec.recs[i])
 		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {

@@ -192,19 +192,6 @@ func TestNoInjectedTextReachesANotice(t *testing.T) {
 	}
 }
 
-// The notifier knows the places the model may write once a set loads.
-func TestTheNotifierKnowsTheWritableRoots(t *testing.T) {
-	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
-	n := withNotifier(h)
-	h.d.Reload()
-	n.mu.Lock()
-	roots := strings.Join(n.roots, "\n")
-	n.mu.Unlock()
-	if !strings.Contains(roots, h.set.Runbooks[0].Project) || !strings.Contains(roots, "/private/var/tmp") {
-		t.Fatalf("%s", roots)
-	}
-}
-
 // The tick sends what a window held once its hour is up.
 func TestTheTickSendsWhatWasHeld(t *testing.T) {
 	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))

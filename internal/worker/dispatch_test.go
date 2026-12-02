@@ -126,6 +126,7 @@ func (e *runEvents) RunStart(r RunInfo) {
 }
 func (e *runEvents) RunEnd(r RunInfo, outcome, reason string, _ time.Duration, missing int) {
 	e.add("end %s %s %s", r.Runbook, outcome, reason)
+	e.add("tokens %d denials %d", r.Tokens, r.Denials)
 }
 func (e *runEvents) LedgerState(id, rb, from, to, reason string, attempts int) {
 	e.add("ledger %s %s>%s %s", rb, from, to, reason)
@@ -139,6 +140,14 @@ func (e *runEvents) DiscoveryResult(rb, runID string, rep, acc, dup, drop, disab
 func (e *runEvents) IntakeEvaluation(id, rb, evaluator, verdict, code, set string, try int) {
 	e.add("intake %s %s %s %s %d", id, evaluator, verdict, code, try)
 }
+func (e *runEvents) BudgetUsage(r RunInfo, u Usage, day, daily int64, stopped string) {
+	e.add("usage %s %d day %d/%d %s", r.Runbook, u.Tokens, day, daily, stopped)
+}
+
+func (e *runEvents) BudgetExhausted(budget string, used, limit int64, unreadable bool) {
+	e.add("exhausted %s %d/%d %v", budget, used, limit, unreadable)
+}
+
 func (e *runEvents) BreakerState(rb string, count, limit int, reason string, tripped bool) {
 	if tripped {
 		e.add("breaker %s %d tripped", rb, count)

@@ -534,11 +534,44 @@ func (s *Sink) RunStart(runbook, kind, runID, entryID string, attempt int, model
 // RunEnd records how a worker's child ended (design §11.13): the
 // outcome, the reason code, the seconds awake, and how many declared
 // tools were missing. Never the summary it reported.
-func (s *Sink) RunEnd(runbook, kind, runID, entryID string, attempt int, outcome, reason string, awakeSec int64, missing int) {
+func (s *Sink) RunEnd(runbook, kind, runID, entryID string, attempt int, outcome, reason string, awakeSec int64, missing int, tokens int64, denials int) {
 	s.emit("run.end", attribute.String("runbook", runbook), attribute.String("kind", kind),
 		attribute.String("run_id", runID), attribute.String("entry_id", entryID), attribute.Int("attempt", attempt),
 		attribute.String("outcome", outcome), attribute.String("reason", reason),
-		attribute.Int64("awake_sec", awakeSec), attribute.Int("missing_tools", missing))
+		attribute.Int64("awake_sec", awakeSec), attribute.Int("missing_tools", missing),
+		attribute.Int64("tokens", tokens), attribute.Int("denials", denials))
+}
+
+// BudgetUsage records what a worker's child spent when it ended (design
+// §16.7): its tokens and calls, the calls that returned no usage, the
+// grounded searches, the day's total against its limit, and why the
+// child stopped at its cap ("" when it did not).
+func (s *Sink) BudgetUsage(runID, kind, runbook string, tokens, calls, unmetered, webSearch, dayTotal, daily int64, stopped string) {
+	s.emit("budget.usage", attribute.String("run_id", runID), attribute.String("kind", kind),
+		attribute.String("runbook", runbook), attribute.Int64("tokens", tokens), attribute.Int64("calls", calls),
+		attribute.Int64("unmetered", unmetered), attribute.Int64("web_search", webSearch),
+		attribute.Int64("day_total", dayTotal), attribute.Int64("daily_tokens", daily), attribute.String("stopped", stopped))
+}
+
+// BudgetExhausted records one of the day's limits reached for the first
+// time, or failed closed on a count it could not read (design §16.7).
+func (s *Sink) BudgetExhausted(budget string, used, limit int64, unreadable bool) {
+	s.emit("budget.exhausted", attribute.String("budget", budget), attribute.Int64("used", used),
+		attribute.Int64("limit", limit), attribute.Bool("unreadable", unreadable))
+}
+
+// BreakerState records a runbook's count of failures in a row changing,
+// a trip and a clearing (design §16.7): the reason is a code.
+func (s *Sink) BreakerState(runbook string, count, limit int, reason string, tripped bool) {
+	s.emit("breaker.state", attribute.String("runbook", runbook), attribute.Int("count", count),
+		attribute.Int("limit", limit), attribute.String("reason", reason), attribute.Bool("tripped", tripped))
+}
+
+// NotifySent records one delivery of a notice to one destination
+// (design §16.7): never its text.
+func (s *Sink) NotifySent(kind, channel, outcome string, count int) {
+	s.emit("notify.sent", attribute.String("kind", kind), attribute.String("channel", channel),
+		attribute.String("outcome", outcome), attribute.Int("count", count))
 }
 
 // TriggerMissed records scheduled times that did not fire: how many, the

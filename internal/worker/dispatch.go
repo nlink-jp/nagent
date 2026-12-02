@@ -74,6 +74,10 @@ type RunInfo struct {
 	Attempt int
 	// ModelSet is the set the child runs on (design §14.9).
 	ModelSet string
+	// Tokens and Denials are what the run spent and how many of its
+	// calls were denied, for run.end (design §16.7).
+	Tokens  int64
+	Denials int
 	// ClearedBy is what let the run start: "ledger", an approval, or
 	// "confirmed", the operator's confirmation (design §14.13.6).
 	ClearedBy string
@@ -253,6 +257,9 @@ type RunbookDispatcher struct {
 	// Notifier tells the operator what was stopped and what may be
 	// overturned (design §16.4); nil tells nothing.
 	Notifier *Notifier
+	// exhaustedOn is, per day's limit, the day it was last said reached
+	// (design §16.7).
+	exhaustedOn map[string]string
 }
 
 func (d *RunbookDispatcher) now() time.Time {
@@ -303,9 +310,6 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.pruneBreaker(set)
-	if d.Notifier != nil {
-		d.Notifier.SetRoots(d.writableRoots())
-	}
 	d.bounced = nil
 	d.intakeHeldBySet, d.intakeHeld = false, ""
 	d.settleMissing()
@@ -785,11 +789,11 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		// (J15).
 		d.tokens.N, d.tokens.Unreadable = d.set.Decl.Budget.DailyTokens, false
 		_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", d.tokens)
-		d.notify(Notice{Kind: NotifyBudget, Budget: "tokens", Day: d.tokens.Day})
+		d.exhausted("tokens", d.tokens.Day, d.tokens.N, d.set.Decl.Budget.DailyTokens, true)
 		return append(notes, "the day's count of tokens ("+tokensTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
 	}
 	if d.tokens.N >= d.set.Decl.Budget.DailyTokens {
-		d.notify(Notice{Kind: NotifyBudget, Budget: "tokens", Day: d.tokens.Day})
+		d.exhausted("tokens", d.tokens.Day, d.tokens.N, d.set.Decl.Budget.DailyTokens, false)
 		return append(notes, fmt.Sprintf("the day's %d tokens (set.toml [budget].daily_tokens) are used; nothing starts until midnight", d.tokens.N))
 	}
 	notes = append(notes, d.waitingForTokens()...)
@@ -806,11 +810,11 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		// counts afresh (§16.2, J15).
 		runs.N, runs.Unreadable = int64(d.set.Decl.Budget.DailyRuns), false
 		_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
-		d.notify(Notice{Kind: NotifyBudget, Budget: "runs", Day: runs.Day})
+		d.exhausted("runs", runs.Day, runs.N, int64(d.set.Decl.Budget.DailyRuns), true)
 		return append(notes, "the day's count of runs ("+runsTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
 	}
 	if runs.N >= int64(d.set.Decl.Budget.DailyRuns) {
-		d.notify(Notice{Kind: NotifyBudget, Budget: "runs", Day: runs.Day})
+		d.exhausted("runs", runs.Day, runs.N, int64(d.set.Decl.Budget.DailyRuns), false)
 		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", runs.N))
 	}
 	if d.startNext(now, awake) {
@@ -1173,9 +1177,10 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	// What the run left behind — a command it put in the background —
 	// ends with it (A2).
 	proctree.Kill(ReadDescendants(a.runDir), syscall.SIGKILL)
-	d.countTokens(a.runDir, a.tokenDay)
+	u, _ := d.countTokens(a.runDir, a.tokenDay, a.info)
 	res, ok, _ := ReadResult(a.runDir)
 	info, _ := ReadChildInfo(a.runDir)
+	a.info.Tokens, a.info.Denials = u.Tokens, info.Denials
 	if a.info.Kind == KindIntake {
 		outcome, reason := d.finishIntake(a, awake, info)
 		if d.Events != nil {
