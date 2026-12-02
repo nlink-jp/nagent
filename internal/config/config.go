@@ -226,6 +226,39 @@ type WorkerConfig struct {
 	// the home directory. Empty: DefaultRunbooks (design §12.7); when
 	// that does not exist either, the worker runs and starts nothing.
 	Runbooks string `toml:"runbooks"`
+	// Notify is where the worker tells what it stopped (design §16.4).
+	// Only this file sets it: a project's .nagent.toml has no [worker].
+	Notify NotifyConfig `toml:"notify"`
+}
+
+// NotifyConfig is [worker.notify].
+type NotifyConfig struct {
+	// Desktop says whether Notification Center is used; true when left
+	// out.
+	Desktop *bool `toml:"desktop"`
+	// Command is a command the operator wrote, as an argument array
+	// (no shell), handed each notice as JSON on its stdin.
+	Command []string `toml:"command"`
+}
+
+// DesktopOn is Desktop with its default.
+func (n NotifyConfig) DesktopOn() bool { return n.Desktop == nil || *n.Desktop }
+
+// validateNotify refuses a command the worker could not start as
+// written: an empty one, or a program not named by an absolute path,
+// which would be searched for in PATH (design §16.4, J2). Where the
+// file lies is checked when the worker uses it.
+func validateNotify(n NotifyConfig) error {
+	if n.Command == nil {
+		return nil
+	}
+	if len(n.Command) == 0 || n.Command[0] == "" {
+		return errors.New("worker.notify.command is empty: name a program by its absolute path, or leave the key out")
+	}
+	if !filepath.IsAbs(n.Command[0]) {
+		return fmt.Errorf("worker.notify.command: %q is not an absolute path; the worker does not search PATH for it", n.Command[0])
+	}
+	return nil
 }
 
 // RunbooksDir is Runbooks with a leading ~ resolved, or DefaultRunbooks
@@ -1173,6 +1206,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := validateRunbooks(c.Worker.Runbooks); err != nil {
+		return err
+	}
+	if err := validateNotify(c.Worker.Notify); err != nil {
 		return err
 	}
 	for i, h := range c.Hooks.PreToolUse {
