@@ -678,4 +678,8 @@ func TestResumeAsksTheBreakerToClear(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(tc.dir, breakerResetFile)); err == nil {
 		t.Fatal("pause asked")
 	}
+	_, _ = tc.c.Stop()
+	if _, err := os.Lstat(filepath.Join(tc.dir, breakerResetFile)); err == nil {
+		t.Fatal("stop asked")
+	}
 }

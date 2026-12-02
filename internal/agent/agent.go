@@ -2547,7 +2547,6 @@ func (a *Agent) credentialRetry(ctx context.Context, tool *tools.Tool, tc llm.To
 	return out, state, err, false
 }
 
-// approvalDecision renders a gate answer for the audit records.
 // approval records who or what let a call through or refused it, in
 // the audit stream and, for a denial, to OnDenied: the one place every
 // decision passes, so a worker's child counts its denials whether or not
@@ -2559,6 +2558,7 @@ func (a *Agent) approval(tool, decision, source string, mustPrompt bool, reason,
 	}
 }
 
+// approvalDecision renders a gate answer for the audit records.
 func approvalDecision(ok bool) string {
 	if ok {
 		return "approved"

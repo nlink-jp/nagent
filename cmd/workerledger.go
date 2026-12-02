@@ -140,6 +140,10 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 	if set.ConfirmedNote != "" {
 		fmt.Fprintf(out, "  note: %s\n", set.ConfirmedNote)
 	}
+	// What each runbook spent lately against what it may (§16.2, J22).
+	if dir, err := workerDir(); err == nil {
+		writeRunbookSpend(out, dir, set)
+	}
 	for _, r := range set.Runbooks {
 		fmt.Fprintf(out, "\n%s  [%s]  %s\n", r.Name, r.Head.Kind, r.Head.Description)
 		fmt.Fprintf(out, "  trigger: %s\n", triggerText(r))

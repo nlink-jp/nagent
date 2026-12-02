@@ -59,6 +59,13 @@ func writeBudgetLines(out io.Writer, dir string, set *runbook.Set, now time.Time
 	}
 	line += ", " + part("runs", runs, int64(set.Decl.Budget.DailyRuns)) + ", " + part("evaluations", in, int64(set.Decl.Budget.DailyIntake))
 	fmt.Fprintln(out, line)
+	writeRunbookSpend(out, dir, set)
+}
+
+// writeRunbookSpend gives each runbook's largest recent run against its
+// tokens_per_run, and calls that returned no usage (design §16.2, J22):
+// for status and `nagent worker runbooks`.
+func writeRunbookSpend(out io.Writer, dir string, set *runbook.Set) {
 	type spend struct {
 		max, unmetered int64
 		unknown        int

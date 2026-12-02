@@ -120,7 +120,12 @@ func (d *RunbookDispatcher) countLeft() {
 			// counted, and not marked.
 			continue
 		}
-		d.countTokens(runDir, "", RunInfo{RunID: id})
+		run := RunInfo{RunID: id}
+		if u, err := ReadUsage(runDir); err == nil {
+			// Named for budget.usage as finish names it (K9).
+			run.Runbook, run.Kind = u.Runbook, u.Kind
+		}
+		d.countTokens(runDir, "", run)
 	}
 }
 

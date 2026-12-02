@@ -307,3 +307,16 @@ func TestNoAddToAnUnreadableCount(t *testing.T) {
 		t.Fatalf("added to an unreadable count: %s", raw)
 	}
 }
+
+// What the cleanup counts is named in budget.usage as finish names it
+// (K9).
+func TestTheCleanupNamesWhatItCounts(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+	dir := filepath.Join(RunsDir(h.dir), "20261130T000000Z-00000001")
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, UsageFile), []byte(`{"runbook":"label","kind":"task","tokens":40,"calls":1}`), 0o600)
+	h.d.Cleanup()
+	if !h.ev.has("usage label 40") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+}

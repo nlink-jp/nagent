@@ -15,6 +15,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/worker"
+	"github.com/spf13/cobra"
 )
 
 func writeWorkerFile(t *testing.T, dir, name, body string) {
@@ -148,6 +149,12 @@ func TestWorkerScreenSaysTheBudgetAndTheBreaker(t *testing.T) {
 	if r := w.workerRow(set); !strings.HasPrefix(r.Text, strings.Split(m.WorkerBreakerFmt, "%s")[0]+"label") {
 		t.Fatalf("%q", r.Text)
 	}
+	// A count that cannot be read shows as used up, as the worker reads
+	// it (K9).
+	writeWorkerFile(t, dir, "tokens-today.json", "{")
+	if r := w.workerRow(set); !strings.Contains(r.Text, "1000/1000") {
+		t.Fatalf("%q", r.Text)
+	}
 }
 
 // A task runbook's rendering says it waits for the next day while less
@@ -168,5 +175,29 @@ func TestRenderSaysATaskWaitsForItsTokens(t *testing.T) {
 	disc, _ := plannedSet(t, `tools = ["read_file"]`)
 	if out := renderer(uitext.EN, fakeMCPView{}).render(disc); strings.Contains(out, uitext.For(uitext.EN).RbTaskWaitsForTokens) {
 		t.Fatalf("a discovery said it waits:\n%s", out)
+	}
+}
+
+// nagent worker runbooks puts each runbook's recent spend beside its
+// limit too (design §16.2, J22; pre-release pass 1, K9).
+func TestRunbooksSaysTheSpend(t *testing.T) {
+	tg, proj := opsTarget(t)
+	p, err := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.apply(p, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := workerDir()
+	writeWorkerFile(t, worker.RunsDir(dir), "20261202T100000Z-00000002/usage.json", `{"runbook":"label","kind":"task","tokens":150,"calls":3}`)
+	var out bytes.Buffer
+	c := &cobra.Command{}
+	c.SetOut(&out)
+	if err := runWorkerRunbooks(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "label: largest recent run 150 tokens of 100 (tokens_per_run) — over") {
+		t.Fatal(out.String())
 	}
 }

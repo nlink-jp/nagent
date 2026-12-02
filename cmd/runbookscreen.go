@@ -205,6 +205,10 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 	}
 	if set != nil {
 		tok, _, _ := worker.ReadDayCounts(dir, w.now())
+		if tok.Unreadable {
+			// Read as used up, as the worker reads it (K9).
+			tok.N = set.Decl.Budget.DailyTokens
+		}
 		row.Text += " — " + fmt.Sprintf(m.WorkerTokensFmt, tok.N, set.Decl.Budget.DailyTokens)
 	}
 	if set != nil {
