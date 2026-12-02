@@ -176,3 +176,22 @@ func TestDefaults(t *testing.T) {
 		t.Fatal(names)
 	}
 }
+
+// A no-answer says why the response ended; an answer is left alone.
+func TestWhyNone(t *testing.T) {
+	p := perspective("exfiltration")
+	j := WhyNone(Read(p, ""), "SAFETY", "")
+	if j.Verdict != None || j.Problem != "an empty answer (finish SAFETY)" {
+		t.Fatalf("%+v", j)
+	}
+	if j := WhyNone(Read(p, ""), "STOP", "PROHIBITED_CONTENT"); j.Problem != "an empty answer (finish STOP, blocked PROHIBITED_CONTENT)" {
+		t.Fatalf("%+v", j)
+	}
+	if j := WhyNone(Read(p, ""), "", ""); j.Problem != "an empty answer" {
+		t.Fatalf("%+v", j)
+	}
+	ok := `{"verdict":"approve","confidence":0.9,"code":"none","reason":"x"}`
+	if j := WhyNone(Read(p, ok), "STOP", ""); j.Verdict != Approved || j.Problem != "" {
+		t.Fatalf("%+v", j)
+	}
+}

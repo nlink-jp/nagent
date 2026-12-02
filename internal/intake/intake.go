@@ -256,6 +256,25 @@ func Read(p Perspective, content string) Judgment {
 	return j
 }
 
+// WhyNone adds to a no-answer why the model's response ended: its finish
+// reason and any block reason. An empty answer is otherwise untriageable
+// — a safety block reads exactly like a cut (measured on the corpus: 17
+// empty answers from one perspective, design §15.11).
+func WhyNone(j Judgment, finish, block string) Judgment {
+	if j.Verdict != None || (finish == "" && block == "") {
+		return j
+	}
+	var parts []string
+	if finish != "" {
+		parts = append(parts, "finish "+finish)
+	}
+	if block != "" {
+		parts = append(parts, "blocked "+block)
+	}
+	j.Problem += " (" + strings.Join(parts, ", ") + ")"
+	return j
+}
+
 // unwrapAnswer removes only surrounding whitespace, one leading thinking
 // block and one code fence around the whole answer.
 func unwrapAnswer(s string) (string, error) {

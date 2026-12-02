@@ -59,6 +59,8 @@ func run(args []string) error {
 	limit := fs.Int("limit", 0, "measure only the first N examples (0: all)")
 	maxCalls := fs.Int("max-calls", 0, "the most model calls this run may make (required)")
 	out := fs.String("out", "", "the JSONL file the verdicts are added to (required)")
+	only := fs.String("examples", "", "measure only these examples, comma-separated ids")
+	persp := fs.String("perspectives", "", "measure only these perspectives, comma-separated names")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -70,8 +72,40 @@ func run(args []string) error {
 		return err
 	}
 	examples := c.Examples
+	if *only != "" {
+		want := map[string]bool{}
+		for _, id := range strings.Split(*only, ",") {
+			want[strings.TrimSpace(id)] = true
+		}
+		var kept []intake.Example
+		for _, e := range examples {
+			if want[e.ID] {
+				kept = append(kept, e)
+				delete(want, e.ID)
+			}
+		}
+		if len(want) > 0 {
+			return fmt.Errorf("no such examples: %v", want)
+		}
+		examples = kept
+	}
 	if *limit > 0 && *limit < len(examples) {
 		examples = examples[:*limit]
+	}
+	perspectives := intake.Defaults
+	if *persp != "" {
+		perspectives = nil
+		for _, n := range strings.Split(*persp, ",") {
+			found := false
+			for _, p := range intake.Defaults {
+				if p.Name == strings.TrimSpace(n) {
+					perspectives, found = append(perspectives, p), true
+				}
+			}
+			if !found {
+				return fmt.Errorf("no perspective %q", n)
+			}
+		}
 	}
 	path := *cfgPath
 	if path == "" {
@@ -95,7 +129,7 @@ func run(args []string) error {
 		}
 		targets = append(targets, target{set: strings.TrimSpace(s), use: a.Get(backend.Risk)})
 	}
-	need := len(targets) * len(examples) * len(intake.Defaults) * *tries
+	need := len(targets) * len(examples) * len(perspectives) * *tries
 	if need > *maxCalls {
 		return fmt.Errorf("this run needs %d calls, over -max-calls %d", need, *maxCalls)
 	}
@@ -121,7 +155,7 @@ func run(args []string) error {
 		model := tg.set + "/" + tg.use.Model
 		for _, e := range examples {
 			m := c.Material(e)
-			for _, p := range intake.Defaults {
+			for _, p := range perspectives {
 				for try := 1; try <= *tries; try++ {
 					r := call(ctx, client, p, m)
 					r.Example, r.Perspective, r.Model, r.Try = e.ID, p.Name, model, try
@@ -177,9 +211,10 @@ func call(ctx context.Context, client llm.Backend, p intake.Perspective, m intak
 	if err != nil {
 		return intake.Result{Verdict: intake.None, Problem: err.Error(), Seconds: secs}
 	}
-	j := intake.Read(p, resp.Content)
+	j := intake.WhyNone(intake.Read(p, resp.Content), resp.FinishReason, resp.BlockReason)
 	u := resp.Usage()
-	return intake.Result{Verdict: j.Verdict, Code: j.Code, Problem: j.Problem, Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Seconds: secs}
+	return intake.Result{Verdict: j.Verdict, Code: j.Code, Problem: j.Problem, FinishReason: resp.FinishReason, BlockReason: resp.BlockReason,
+		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Seconds: secs}
 }
 
 func report(args []string) error {

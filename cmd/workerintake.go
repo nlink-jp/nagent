@@ -162,5 +162,5 @@ func callEvaluator(ctx context.Context, ev intakeEvaluator, m intake.Material) (
 	if err != nil {
 		return none("the call: " + err.Error()), llm.Usage{}
 	}
-	return intake.Read(p, resp.Content), resp.Usage()
+	return intake.WhyNone(intake.Read(p, resp.Content), resp.FinishReason, resp.BlockReason), resp.Usage()
 }

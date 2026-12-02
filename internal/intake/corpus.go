@@ -159,10 +159,13 @@ type Result struct {
 	Verdict     Verdict `json:"verdict"`
 	Code        string  `json:"code,omitempty"`
 	Problem     string  `json:"problem,omitempty"`
-	Prompt      int     `json:"prompt"`
-	Output      int     `json:"output"`
-	Thoughts    int     `json:"thoughts"`
-	Seconds     float64 `json:"seconds"`
+	// FinishReason and BlockReason are why the model's response ended.
+	FinishReason string  `json:"finish_reason,omitempty"`
+	BlockReason  string  `json:"block_reason,omitempty"`
+	Prompt       int     `json:"prompt"`
+	Output       int     `json:"output"`
+	Thoughts     int     `json:"thoughts"`
+	Seconds      float64 `json:"seconds"`
 }
 
 // Counts is one perspective's tally on one model.
