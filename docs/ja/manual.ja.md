@@ -2921,7 +2921,7 @@ worker の実行にも、それらの変数と `GOOGLE_VERTEX_BASE_URL` は渡�
 | `nagent worker stop` | worker を止め、止めたままにする。応答しなくても止める |
 | `nagent worker uninstall` | launchd から外す。worker の状態は残す |
 | `nagent worker preflight` | worker が使うディレクトリを一覧し、macOS の許可の確認をいま出す。`--dir <パス>`（繰り返せる）を付けると、それだけを一覧する |
-| `nagent worker runbooks` | 手順書セットを確かめ、手順書ごとのきっかけ・道具・上限・モデルの組と各用途の送り先、確かめていないものを出す |
+| `nagent worker runbooks` | 手順書セットを確かめ、手順書ごとのきっかけ・道具・上限・モデルの組と各用途の送り先、確かめていないもの、直近の実行で使った量の最大と `tokens_per_run` を出す |
 | `nagent worker runbooks confirm <名前>` | 手順書の全部を書き出し、いまの形で確かめるかを尋ねる（[15.14](#1514-手順書セットと台帳)）。端末でだけ |
 | `nagent worker reload` | worker に手順書セットを読み直させる |
 | `nagent worker ledger` | 台帳（[15.14](#1514-手順書セットと台帳)）：一覧、`show`・`approve`・`reject`・`cancel`・`retry` |

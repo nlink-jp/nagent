@@ -1867,7 +1867,14 @@ Decided in the design (found right by the independent pass, or corrected):
 - The notification command's placement: a file in the configuration directory has no other name (no hard link), and a directory there cannot be an argument (K3, and a commit security review).
 - The heartbeat (§16.6) does not carry the day's totals or the running child's spend at every tick; it speaks when a limit is reached or something waits. The line of totals and limits is `status`'s, read from the files. `nagent worker runbooks` also puts each runbook's recent spend beside its `tokens_per_run` (K9).
 
+**Changed in pre-release pass 2** (the record is `docs/en/work/verification-v0.7.0-2026-12-02.md`):
+
+- The runs the cleanup counts are named in `budget.usage` only by a runbook of the set and a kind a child runs as; anything else in `usage.json` is left out (L1).
+- No directory can be an argument of the notification command, a system one included: a system directory may hold what the user can write (L3).
+- A trip `worker.state` has not said yet that resume clears on the same tick — a restart held from before, with resume asked while the worker was down — moves `worker.state` neither way; `breaker.state` records the clearing (L4).
+
 **Added to §16.10's holes**:
 
 - A path written inside the text of a notification command's argument is not checked (Q16-9).
 - A swap between the placement check and the command's start (macOS has no way to execute from a file descriptor). The check is made just before the start.
+- The hard-link check sees only the names a file has when it is checked: a file in the configuration directory written through a second name that was then removed passes. The sandbox cannot make such a link (§12.7, measured); one made outside it is the case (pass 2, L2).

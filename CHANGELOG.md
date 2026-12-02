@@ -27,8 +27,9 @@ All notable changes to this project are documented here. The format follows
   the worker took in. `nagent worker preflight` shows a test one.
 - `status` puts a trip first, the day's tokens, runs and evaluations on
   one line, and each runbook's largest recent run beside its
-  `tokens_per_run`; `ledger show` gives each run's tokens; the `/worker`
-  screen shows a trip and the day's tokens.
+  `tokens_per_run` (so does `nagent worker runbooks`); `ledger show` gives
+  each run's tokens; the `/worker` screen shows a trip and the day's
+  tokens.
 - Telemetry gains `budget.usage`, `budget.exhausted`, `breaker.state` and
   `notify.sent`; `run.end` gains `tokens` and `denials`.
 

@@ -3039,7 +3039,7 @@ look at another state directory than the worker's.
 | `nagent worker stop` | End the worker and keep it ended, even if it does not respond |
 | `nagent worker uninstall` | Remove it from launchd. Its state is kept |
 | `nagent worker preflight` | List the worker's directories, so macOS's access dialogs come up now. `--dir <path>` (repeatable) lists only those |
-| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools, limits, model set and where each use sends data, and which are unconfirmed |
+| `nagent worker runbooks` | Check the runbook set and show each runbook's trigger, tools, limits, model set and where each use sends data, which are unconfirmed, and each runbook's largest recent run beside its `tokens_per_run` |
 | `nagent worker runbooks confirm <name>` | Print a runbook in full and ask whether to confirm it as it is ([15.14](#1514-the-runbook-set-and-the-ledger)); only at a terminal |
 | `nagent worker reload` | Have the worker read the runbook set again |
 | `nagent worker ledger` | The ledger ([15.14](#1514-the-runbook-set-and-the-ledger)): the list, `show`, `approve`, `reject`, `cancel`, `retry` |
