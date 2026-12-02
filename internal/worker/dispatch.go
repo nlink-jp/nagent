@@ -981,6 +981,10 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, ModelSet: rb.ModelSet, ClearedBy: "confirmed"}
 	if e != nil && e.ApprovedHash != "" {
 		info.ClearedBy = "ledger"
+		if e.ApprovedBy == ledger.ApprovedByIntake {
+			// Approved by the evaluators at intake (design §15.7, I19).
+			info.ClearedBy = "intake"
+		}
 	}
 	stdin := ""
 	if e != nil {

@@ -90,7 +90,7 @@ func TestIntakeApproves(t *testing.T) {
 	if len(f.started) != 2 || f.started[1].Kind != runbook.KindTask {
 		t.Fatalf("%+v", f.started)
 	}
-	if !h.ev.has("intake "+e.ID+" intake/injection approved none 1") || !h.ev.has("start label "+e.ID) {
+	if !h.ev.has("intake "+e.ID+" intake/injection approved none 1") || !h.ev.has("start label "+e.ID) || !h.ev.has("cleared "+e.ID+" intake") {
 		t.Fatalf("%v", h.ev.lines)
 	}
 	ev, _ := h.d.Ledger.Evaluations(e.ID)
@@ -339,6 +339,10 @@ func TestIntakeGoesFirst(t *testing.T) {
 	f.answer(t, h, all("rejected")...)
 	if len(f.started) != 2 || f.started[1].EntryID != q.ID {
 		t.Fatalf("%+v", f.started)
+	}
+	// The operator approved this one.
+	if !h.ev.has("cleared " + q.ID + " ledger") {
+		t.Fatalf("%v", h.ev.lines)
 	}
 }
 

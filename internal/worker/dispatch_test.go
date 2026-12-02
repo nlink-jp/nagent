@@ -120,7 +120,10 @@ func (e *runEvents) TriggerFired(f Fire, rb, cause string) {
 	e.add("fired %s %s %s %s", f.Kind, rb, cause, f.Outcome)
 }
 func (e *runEvents) TriggerMissed(m Missed) { e.add("missed %s %s", m.Schedule, m.Reason) }
-func (e *runEvents) RunStart(r RunInfo)     { e.add("start %s %s", r.Runbook, r.EntryID) }
+func (e *runEvents) RunStart(r RunInfo) {
+	e.add("start %s %s", r.Runbook, r.EntryID)
+	e.add("cleared %s %s", r.EntryID, r.ClearedBy)
+}
 func (e *runEvents) RunEnd(r RunInfo, outcome, reason string, _ time.Duration, missing int) {
 	e.add("end %s %s %s", r.Runbook, outcome, reason)
 }
