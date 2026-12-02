@@ -41,6 +41,9 @@ type runbookPlan struct {
 	// exist yet); After is the set as it would be.
 	Before, After *runbook.Set
 	Write         runbook.Write
+	// SetRewritten is a budget change written from set.toml's
+	// declaration, its comments not kept (pre-release pass 2, #7).
+	SetRewritten bool
 }
 
 // NewFingerprint is the fingerprint the change gives the runbook ("" for
@@ -266,11 +269,20 @@ func (t runbookTarget) planBudget(dailyTokens int64, dailyRuns int) (*runbookPla
 	if err != nil {
 		return nil, err
 	}
-	setTOML, err := runbook.WithBudget(cur, dailyTokens, dailyRuns)
+	setTOML, inPlace, err := runbook.WithBudget(cur, dailyTokens, dailyRuns)
 	if err != nil {
 		return nil, err
 	}
-	return t.plan(opBudget, "", nil, setTOML)
+	p, err := t.plan(opBudget, "", nil, setTOML)
+	if err != nil {
+		return nil, err
+	}
+	// The plan compares against the bytes it was made from (pre-release
+	// pass 2, #7): a hand edit between the two reads is refused at apply,
+	// not lost.
+	p.Write.PrevSet, p.OldSet = runbook.RawHash(cur), cur
+	p.SetRewritten = !inPlace
+	return p, nil
 }
 
 // apply writes the plan under the set's lock (design §12.6).

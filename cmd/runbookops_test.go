@@ -368,3 +368,40 @@ func TestAlreadyEnabledWithAFaultElsewhere(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// A budget change applies to the bytes it was planned from: a hand edit
+// in between is refused, not lost; one written from the declaration says
+// its comments go (pre-release pass 2 of step 3, #7).
+func TestBudgetChangeKeepsToItsBytes(t *testing.T) {
+	tg, _ := opsTarget(t)
+	path := filepath.Join(tg.Dir, runbook.SetFile)
+	if err := os.MkdirAll(tg.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("# ours\n[budget]\ndaily_tokens = 100\ndaily_runs = 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := tg.planBudget(200, 6)
+	if err != nil || p.SetRewritten {
+		t.Fatalf("%v %+v", err, p)
+	}
+	if err := os.WriteFile(path, []byte("# edited by hand\n[budget]\ndaily_tokens = 100\ndaily_runs = 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tg.apply(p, time.Now()); err == nil {
+		t.Fatal("a hand edit after planning was overwritten")
+	}
+	if b, _ := os.ReadFile(path); !strings.Contains(string(b), "edited by hand") {
+		t.Fatalf("%s", b)
+	}
+	if err := os.WriteFile(path, []byte("budget.daily_tokens = 100\nbudget.daily_runs = 5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err = tg.planBudget(200, 6)
+	if err != nil || !p.SetRewritten {
+		t.Fatalf("%v %+v", err, p)
+	}
+	if out := renderer(uitext.EN, fakeMCPView{}).render(p); !strings.Contains(out, "comments are not kept") {
+		t.Fatalf("%s", out)
+	}
+}

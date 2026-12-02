@@ -152,8 +152,8 @@ func TestEncodeSetDeclKeepsIntake(t *testing.T) {
 	f := newFixture(t)
 	f.write(SetFile, intakeTOML)
 	raw := []byte(intakeTOML + "")
-	out, err := WithBudget(raw, 5, 6)
-	if err != nil {
+	out, inPlace, err := WithBudget(raw, 5, 6)
+	if err != nil || !inPlace {
 		t.Fatal(err)
 	}
 	var before, after SetDecl
@@ -177,16 +177,48 @@ func TestEncodeSetDeclKeepsIntake(t *testing.T) {
 	// looks like a limit is not one; a missing limit is added under
 	// [budget].
 	hand := "# our set\n[budget] # the day\ndaily_tokens = 7   # tokens\n\n[[intake.perspective]]\nname = \"p\"\nprompt = \"\"\"\n[budget]\ndaily_runs = 99\n\"\"\"\n"
-	got, err := WithBudget([]byte(hand), 8, 9)
-	if err != nil {
+	got, inPlace, err := WithBudget([]byte(hand), 8, 9)
+	if err != nil || !inPlace {
 		t.Fatal(err)
 	}
 	if string(got) != "# our set\n[budget] # the day\ndaily_runs = 9\ndaily_tokens = 8 # tokens\n\n[[intake.perspective]]\nname = \"p\"\nprompt = \"\"\"\n[budget]\ndaily_runs = 99\n\"\"\"\n" {
 		t.Fatalf("%q", got)
 	}
-	// What would read differently is refused, not written.
-	if _, err := WithBudget([]byte("[budget]\ndaily_tokens = 1\ndaily_runs = 1\n[budget.extra]\n"), 2, 3); err == nil {
-		t.Fatal("an unreadable result was taken")
+	// A set.toml that does not read is refused.
+	if _, _, err := WithBudget([]byte("[budget]\ndaily_tokens = 1\ndaily_runs = 1\n[budget.extra]\n"), 2, 3); err == nil {
+		t.Fatal("an unreadable set.toml was taken")
+	}
+	// Forms the line scan does not follow are written from the
+	// declaration, reading the same with the new limits (pre-release
+	// pass 2, #7); one the scan would misread — an escaped quote in a
+	// multi-line prompt that holds a [budget] line — is not written in
+	// place (#6 C).
+	for name, in := range map[string]string{
+		"dotted":         "budget.daily_tokens = 1\nbudget.daily_runs = 1\n",
+		"inline":         "budget = { daily_tokens = 1, daily_runs = 1 }\n",
+		"quotes comment": "# a \"\"\" in a comment\n[budget]\ndaily_tokens = 1\ndaily_runs = 1\n",
+		"escaped quote":  "[budget]\ndaily_tokens = 1\ndaily_runs = 1\n[[intake.perspective]]\nname = \"p\"\nprompt = \"\"\"\nsay \\\"\"\" here\n[budget]\ndaily_runs = 99\n\"\"\"\n",
+	} {
+		out, inPlace, err := WithBudget([]byte(in), 7, 8)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var before, after SetDecl
+		_, _ = toml.Decode(in, &before)
+		if _, err := toml.Decode(string(out), &after); err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, out)
+		}
+		before.Budget.DailyTokens, before.Budget.DailyRuns = 7, 8
+		if before.Budget.DailyIntake == 0 {
+			before.Budget.DailyIntake = after.Budget.DailyIntake
+		}
+		if after.Budget.DailyTokens != 7 || after.Budget.DailyRuns != 8 || len(after.Intake.Perspective) != len(before.Intake.Perspective) ||
+			(len(before.Intake.Perspective) > 0 && after.Intake.Perspective[0].Prompt != before.Intake.Perspective[0].Prompt) {
+			t.Fatalf("%s (in place %v): %+v\n%s", name, inPlace, after, out)
+		}
+		if name == "escaped quote" && inPlace && strings.Contains(string(out), "daily_runs = 8\n\"\"\"") {
+			t.Fatalf("the prompt was rewritten in place:\n%s", out)
+		}
 	}
 	// It loads as a set.
 	f.write(SetFile, string(out))

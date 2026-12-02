@@ -585,14 +585,28 @@ func SetTOML(dailyTokens int64, dailyRuns int) []byte {
 // §15.4, I2; pre-release pass 1 of step 3, #10). The result is read back
 // and must declare the same set but for the two limits. raw nil is a new
 // set.toml.
-func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) ([]byte, error) {
+func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) (out []byte, inPlace bool, err error) {
 	if raw == nil {
-		return SetTOML(dailyTokens, dailyRuns), nil
+		return SetTOML(dailyTokens, dailyRuns), false, nil
 	}
 	var before SetDecl
 	if _, err := toml.Decode(string(raw), &before); err != nil {
-		return nil, fmt.Errorf("%s: %w", SetFile, err)
+		return nil, false, fmt.Errorf("%s: %w", SetFile, err)
 	}
+	want := before
+	want.Budget.DailyTokens, want.Budget.DailyRuns = dailyTokens, dailyRuns
+	if b, ok := budgetInPlace(raw, dailyTokens, dailyRuns, want); ok {
+		return b, true, nil
+	}
+	// A form the line scan does not follow (dotted keys, an inline
+	// table, quotes it misreads): written from the declaration, which
+	// reads the same but keeps no comments (pre-release pass 2, #7).
+	return EncodeSetDecl(want), false, nil
+}
+
+// budgetInPlace rewrites the two limits' lines and reports whether the
+// result reads as want; false leaves the caller to rewrite the file.
+func budgetInPlace(raw []byte, dailyTokens int64, dailyRuns int, want SetDecl) ([]byte, bool) {
 	lines := strings.SplitAfter(string(raw), "\n")
 	table, multi := "", ""
 	done := map[string]bool{}
@@ -636,7 +650,7 @@ func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) ([]byte, error) {
 		}
 	}
 	if headerAt < 0 {
-		return nil, fmt.Errorf("%s has no [budget] table to change", SetFile)
+		return nil, false
 	}
 	var add string
 	if !done["daily_tokens"] {
@@ -649,14 +663,11 @@ func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) ([]byte, error) {
 		lines[headerAt] = strings.TrimSuffix(lines[headerAt], "\n") + "\n" + add
 	}
 	out := []byte(strings.Join(lines, ""))
+	// Read back: anything else that reads differently (a line inside a
+	// string taken for the table, say) is not written in place.
 	var after SetDecl
-	if _, err := toml.Decode(string(out), &after); err != nil {
-		return nil, fmt.Errorf("%s could not be changed in place: %w", SetFile, err)
+	if _, err := toml.Decode(string(out), &after); err != nil || !reflect.DeepEqual(want, after) {
+		return nil, false
 	}
-	want := before
-	want.Budget.DailyTokens, want.Budget.DailyRuns = dailyTokens, dailyRuns
-	if !reflect.DeepEqual(want, after) {
-		return nil, fmt.Errorf("%s could not be changed in place: it would read differently", SetFile)
-	}
-	return out, nil
+	return out, true
 }

@@ -613,6 +613,7 @@ type Messages struct {
 	RbDisableFmt              string // %s name
 	RbBudgetFmt               string // %s before, %s after
 	RbBudgetKeeps             string
+	RbBudgetRewrites          string
 	RbBudgetValFmt            string // %d tokens, %d runs
 	RbNone                    string
 	RbAskSave                 string
@@ -1055,6 +1056,7 @@ keys:
 	RbDisableFmt:                "disable %s: it is not started, a task a discovery sends it is dropped, and its tasks in the ledger are held until it is enabled",
 	RbBudgetFmt:                 "the set's daily limits: %s → %s",
 	RbBudgetKeeps:               "only these two values change: the rest of set.toml, [intake] included, is kept as written",
+	RbBudgetRewrites:            "set.toml is written again from what it declares, which reads the same with the new limits; its comments are not kept",
 	RbBudgetValFmt:              "%d tokens, %d runs",
 	RbNone:                      "none",
 	RbAskSave:                   "Save this runbook and have the worker reload?",
@@ -1483,6 +1485,7 @@ var ja = Messages{
 	RbDisableFmt:                "%s を使わない：起動されず、発見が送ったタスクは捨てられ、台帳のタスクは再び使うまで保留される",
 	RbBudgetFmt:                 "セットの 1 日の上限：%s → %s",
 	RbBudgetKeeps:               "変わるのはこの 2 つの値だけで、set.toml の残り（[intake] を含む）は書いたまま残る",
+	RbBudgetRewrites:            "set.toml は宣言から書き直す。新しい上限のほかは同じに読めるが、コメントは残らない",
 	RbBudgetValFmt:              "%d トークン・%d 回",
 	RbNone:                      "なし",
 	RbAskSave:                   "この手順書を保存し、worker に読み込み直させますか？",
