@@ -650,6 +650,21 @@ type Messages struct {
 	RbHistoryLineFmt          string // %d number, %s time, %s version
 	RbRestoreHintFmt          string // %s name
 	RbRestoringFmt            string // %d number, %s version, %s name
+
+	// --- the worker's notifications (design §16.4) ---
+	NotifyTitle                   string
+	NotifyBreakerFmt              string // %s runbook, %s reason
+	NotifyBudgetTokens            string
+	NotifyBudgetRuns              string
+	NotifyBudgetIntake            string
+	NotifyIntakeRejectedFmt       string // %s id, %s runbook
+	NotifyEvaluatorUnavailableFmt string // %s id, %s runbook
+	NotifyFailedFmt               string // %s id, %s runbook, %s reason
+	NotifyMoreFmt                 string // %d how many more
+	NotifyNextBreaker             string
+	NotifyNextBudget              string
+	NotifyNextShowFmt             string // %s id
+	NotifyTest                    string
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -1093,6 +1108,20 @@ keys:
 	RbHistoryLineFmt:            "  %d  replaced %s  (%s)",
 	RbRestoreHintFmt:            "Restore one with /runbook restore %s <number>.",
 	RbRestoringFmt:              "Earlier version %d (%s) of %s:",
+
+	NotifyTitle:                   "nagent worker",
+	NotifyBreakerFmt:              "Stopped: the runbook %s failed in a row (last: %s).",
+	NotifyBudgetTokens:            "Nothing more starts today: the day's tokens are used.",
+	NotifyBudgetRuns:              "Nothing more starts today: the day's runs are used.",
+	NotifyBudgetIntake:            "No more tasks are evaluated today: the day's evaluations are used.",
+	NotifyIntakeRejectedFmt:       "The evaluators rejected the task %s for %s.",
+	NotifyEvaluatorUnavailableFmt: "The task %s for %s was rejected: the evaluators did not answer.",
+	NotifyFailedFmt:               "The task %s (%s) failed and has no tries left (%s).",
+	NotifyMoreFmt:                 "and %d more like it in the last hour",
+	NotifyNextBreaker:             "See nagent worker status, then nagent worker resume.",
+	NotifyNextBudget:              "Wait for tomorrow, or raise it with /runbook budget.",
+	NotifyNextShowFmt:             "See nagent worker ledger show %s.",
+	NotifyTest:                    "This is a test notification from nagent worker preflight.",
 }
 
 var ja = Messages{
@@ -1522,4 +1551,18 @@ var ja = Messages{
 	RbHistoryLineFmt:            "  %d  %s に置き換えた版（%s）",
 	RbRestoreHintFmt:            "戻すには /runbook restore %s <番号>。",
 	RbRestoringFmt:              "以前の版 %d（%s）— %s：",
+
+	NotifyTitle:                   "nagent worker",
+	NotifyBreakerFmt:              "止めました：手順書 %s が続けて失敗しました（最後は %s）。",
+	NotifyBudgetTokens:            "今日はもう何も起こしません：1 日のトークンを使い切りました。",
+	NotifyBudgetRuns:              "今日はもう何も起こしません：1 日の実行の回数を使い切りました。",
+	NotifyBudgetIntake:            "今日はもうタスクを評価しません：1 日の評価の回数を使い切りました。",
+	NotifyIntakeRejectedFmt:       "評価器がタスク %s（%s 向け）を却下しました。",
+	NotifyEvaluatorUnavailableFmt: "タスク %s（%s 向け）を却下しました：評価器が答えませんでした。",
+	NotifyFailedFmt:               "タスク %s（%s）が失敗し、試行が残っていません（%s）。",
+	NotifyMoreFmt:                 "この 1 時間に同じものがほかに %d 件",
+	NotifyNextBreaker:             "nagent worker status で確かめてから nagent worker resume。",
+	NotifyNextBudget:              "明日まで待つか、/runbook budget で上げてください。",
+	NotifyNextShowFmt:             "nagent worker ledger show %s で確かめてください。",
+	NotifyTest:                    "nagent worker preflight からの試しの通知です。",
 }
