@@ -433,11 +433,11 @@ func TestIntakeChildThatDoesNotStart(t *testing.T) {
 	h.d.Ledger.Now = func() time.Time { return h.now.Add(time.Second) }
 	second := h.found("find")
 	f.failNext = true
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	h.step(false, false)
 	if len(f.started) != 0 {
 		t.Fatalf("%+v", f.started)
 	}
-	notes = strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
 	if len(f.started) != 1 || f.started[0].EntryID != second.ID || !strings.Contains(notes, "did not start") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
