@@ -169,18 +169,20 @@ type childRecord struct {
 }
 
 type active struct {
-	// day is the local day it started, whose run count it took.
-	day     string
-	info    RunInfo
-	spec    Spec
-	runDir  string
-	proc    ChildProc
-	awake   time.Duration // when it started, in awake time
-	limit   time.Duration
-	termAt  time.Duration
-	reason  string
-	feeds   []string
-	maxTask int
+	// day is the local day it started, whose run count it took, and
+	// tokenDay the day whose tokens it is counted on (design §16.2).
+	day      string
+	tokenDay string
+	info     RunInfo
+	spec     Spec
+	runDir   string
+	proc     ChildProc
+	awake    time.Duration // when it started, in awake time
+	limit    time.Duration
+	termAt   time.Duration
+	reason   string
+	feeds    []string
+	maxTask  int
 }
 
 // RunbookDispatcher starts the runbook set's children, one at a time
@@ -237,6 +239,11 @@ type RunbookDispatcher struct {
 	pausedRec bool
 	lastAwake time.Duration
 	pruned    time.Time
+	// tokens is the day's tokens as this tick read them (design §16.2),
+	// and unknownUsage the runs since the worker started whose usage
+	// could not be read.
+	tokens       dayCount
+	unknownUsage int
 }
 
 func (d *RunbookDispatcher) now() time.Time {
@@ -575,6 +582,7 @@ func (d *RunbookDispatcher) Cleanup() {
 		}
 	}
 	d.ingestLeft()
+	d.countLeft()
 	d.refresh()
 }
 
@@ -748,6 +756,19 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		}
 		return notes
 	}
+	// Nothing starts on a day whose tokens are used up (design §16.2).
+	d.tokens = d.tokensToday(now)
+	if d.tokens.Unreadable {
+		// Taken as used up, and written so: the next day counts afresh
+		// (J15).
+		d.tokens.N, d.tokens.Unreadable = d.set.Decl.Budget.DailyTokens, false
+		_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", d.tokens)
+		return append(notes, "the day's count of tokens ("+tokensTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
+	}
+	if d.tokens.N >= d.set.Decl.Budget.DailyTokens {
+		return append(notes, fmt.Sprintf("the day's %d tokens (set.toml [budget].daily_tokens) are used; nothing starts until midnight", d.tokens.N))
+	}
+	notes = append(notes, d.waitingForTokens()...)
 	// The slot goes to an evaluation first: it is short, and counted
 	// apart from the runs (design §15.2, Q15-5, Q15-6).
 	if d.startIntake(iv, awake) {
@@ -895,7 +916,7 @@ func (d *RunbookDispatcher) runsToday(now time.Time) dayCount {
 // startNext starts the next child: a waiting fire and a queued entry
 // take turns (F15), idle only when neither is there.
 func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
-	queued := d.oldestQueued()
+	queued := d.oldestQueuedFitting()
 	switch {
 	case len(d.waiting) > 0 && (queued == nil || !d.ledgerNow):
 		f := d.waiting[0]
@@ -962,10 +983,12 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 	return d.idle(now, awake)
 }
 
-func (d *RunbookDispatcher) oldestQueued() *ledger.Entry {
+// oldestQueuedFitting is the oldest queued entry whose task may start
+// on what is left of the day (design §16.2, Q16-5).
+func (d *RunbookDispatcher) oldestQueuedFitting() *ledger.Entry {
 	var ids []string
 	for id, e := range d.index {
-		if e.State == ledger.Queued && !d.held(e) {
+		if e.State == ledger.Queued && !d.held(e) && d.fits(e) {
 			ids = append(ids, id)
 		}
 	}
@@ -1003,6 +1026,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
 		Tools: rb.Tools, ShellLane: rb.ShellLane, Feeds: rb.Head.Feeds, MaxTasks: rb.MaxTasks, MaxTurns: rb.MaxTurns, Config: d.Config,
 		ModelSet: rb.ModelSet, Dests: rb.Dests, MCPDefs: rb.MCPDefs}
+	spec.TokenCap, spec.CapReason = d.tokenCap(rb)
 	info := RunInfo{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, ModelSet: rb.ModelSet, ClearedBy: "confirmed"}
 	if e != nil && e.ApprovedHash != "" {
 		info.ClearedBy = "ledger"
@@ -1033,7 +1057,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 		d.recordPending(info)
 		var proc ChildProc
 		if proc, err = d.Launch(spec, runDir, stdin); err == nil {
-			d.cur = &active{day: d.now().Local().Format("2006-01-02"), info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
+			d.cur = &active{day: d.now().Local().Format("2006-01-02"), tokenDay: d.tokens.Day, info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
 				feeds: rb.Head.Feeds, maxTask: rb.MaxTasks}
 			d.recordChildren()
 			if d.Events != nil {
@@ -1120,6 +1144,7 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	// What the run left behind — a command it put in the background —
 	// ends with it (A2).
 	proctree.Kill(ReadDescendants(a.runDir), syscall.SIGKILL)
+	d.countTokens(a.runDir, a.tokenDay)
 	res, ok, _ := ReadResult(a.runDir)
 	info, _ := ReadChildInfo(a.runDir)
 	if a.info.Kind == KindIntake {

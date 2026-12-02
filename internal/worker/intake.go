@@ -380,7 +380,10 @@ func (d *RunbookDispatcher) launchIntake(e ledger.Entry, awake time.Duration) bo
 			ModelSet: p.ModelSet, Dests: p.Dests})
 	}
 	spec := Spec{RunID: runID, Runbook: taking.Name, Kind: KindIntake, Hash: taking.Hash, Project: taking.Project, Config: d.Config,
-		ModelSet: taking.ModelSet, Dests: taking.Dests, EntryID: e.ID, Intake: in}
+		ModelSet: taking.ModelSet, Dests: taking.Dests, EntryID: e.ID, Intake: in,
+		// What is left of the day: the evaluators have no runbook cap
+		// (design §16.2).
+		TokenCap: d.tokensLeft(), CapReason: ReasonDailyTokens}
 	info := RunInfo{RunID: runID, Runbook: taking.Name, Kind: KindIntake, EntryID: e.ID, Attempt: in.Try, ModelSet: taking.ModelSet, ClearedBy: "confirmed"}
 	body, err := d.Ledger.Body(e.ID)
 	if err != nil {
@@ -395,7 +398,7 @@ func (d *RunbookDispatcher) launchIntake(e ledger.Entry, awake time.Duration) bo
 	if err != nil {
 		return false
 	}
-	d.cur = &active{day: d.now().Local().Format("2006-01-02"), info: info, spec: spec, runDir: runDir, proc: proc, awake: awake,
+	d.cur = &active{day: d.now().Local().Format("2006-01-02"), tokenDay: d.tokens.Day, info: info, spec: spec, runDir: runDir, proc: proc, awake: awake,
 		limit: time.Duration(len(in.Perspectives)) * IntakePerPerspective}
 	d.recordChildren()
 	if d.Events != nil {
@@ -419,6 +422,11 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 			}
 			d.bounced[a.info.Runbook] = true
 		}
+		return StatusFailed, info.Stopped
+	}
+	if info.Stopped == ReasonDailyTokens || info.Stopped == ReasonTokenCap {
+		// Stopped by the day's tokens, or given none: not counted; the
+		// entry waits at review and is evaluated again (design §16.5).
 		return StatusFailed, info.Stopped
 	}
 	lines, rerr := readIntake(a.runDir)

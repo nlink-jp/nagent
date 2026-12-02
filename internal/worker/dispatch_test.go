@@ -161,6 +161,10 @@ func testSet(project string, daily int, rbs ...runbook.Runbook) *runbook.Set {
 		if r.Awake == 0 {
 			r.Awake = time.Minute
 		}
+		if r.Head.Budget.TokensPerRun == 0 {
+			// Required of every runbook (design §11.6).
+			r.Head.Budget.TokensPerRun = 100
+		}
 		if r.Attempts == 0 {
 			r.Attempts = 1
 		}
@@ -730,7 +734,7 @@ func TestATimedTaskIsQueued(t *testing.T) {
 func (d *RunbookDispatcher) oldestQueuedLocked() *ledger.Entry {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.oldestQueued()
+	return d.oldestQueuedFitting()
 }
 
 type fakeSup struct {
