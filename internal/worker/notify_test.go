@@ -227,6 +227,8 @@ func TestCheckNotifyCommand(t *testing.T) {
 		"an argument that names nothing": {ok, "/nonexistent/log"},
 		"a relative argument":            {ok, "notify.go"},
 		"a directory argument inside":    {ok, g},
+		"a relative argument inside":     {ok, "tell.sh"},
+		"to be made inside":              {ok, filepath.Join(g, "log", "today.txt")},
 	} {
 		if err := CheckNotifyCommand(argv, uid, g); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -243,6 +245,9 @@ func TestCheckNotifyCommand(t *testing.T) {
 	}
 	link := filepath.Join(g, "link")
 	_ = os.Symlink(ok, link)
+	// A directory elsewhere that links to the guarded one.
+	linkedDir := filepath.Join(t.TempDir(), "conf")
+	_ = os.Symlink(g, linkedDir)
 	loose := writeCommand(t, mkdir(t, g, "loose"))
 	_ = os.Chmod(loose, 0o720)
 	looseDir := mkdir(t, g, "loosedir")
@@ -269,6 +274,10 @@ func TestCheckNotifyCommand(t *testing.T) {
 		"not yours":                           {[]string{ok}, uid + 1, g},
 		"no guarded directory":                {[]string{ok}, uid, ""},
 		"a world-writable system directory":   {[]string{"/usr/bin/true", "/private/tmp"}, uid, g},
+		"through a linked directory":          {[]string{filepath.Join(linkedDir, "tell.sh")}, uid, g},
+		"a system path through a link":        {[]string{"/usr/bin/true", "/var/log"}, uid, g},
+		"to be made outside":                  {[]string{ok, filepath.Join(filepath.Dir(outside), "made-later.sh")}, uid, g},
+		"a relative argument that is a link":  {[]string{ok, "link"}, uid, g},
 	} {
 		if err := CheckNotifyCommand(tc.argv, tc.uid, tc.guarded); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -402,5 +411,25 @@ func TestNotifierTestAndCommandProblem(t *testing.T) {
 	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, t.TempDir()
 	if err := n.CommandProblem(); err == nil {
 		t.Fatal("a command outside the guarded directory")
+	}
+}
+
+// A command starts in the guarded directory, where its relative
+// arguments were judged.
+func TestRunDeliveryStartsInTheGuardedDirectory(t *testing.T) {
+	g := t.TempDir()
+	out := filepath.Join(t.TempDir(), "pwd")
+	script := filepath.Join(g, "pwd.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\npwd -P > \"$1\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	n := &Notifier{Dir: t.TempDir(), Guarded: g}
+	if err := n.runDelivery(context.Background(), []string{script, out}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(out)
+	real, _ := filepath.EvalSymlinks(g)
+	if strings.TrimSpace(string(got)) != real {
+		t.Fatalf("started in %q, want %q", got, real)
 	}
 }

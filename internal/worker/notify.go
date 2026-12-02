@@ -354,7 +354,11 @@ func (n *Notifier) runDelivery(ctx context.Context, argv []string, stdin []byte)
 		timeout = NotifyTimeout
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
+	// The guarded directory, where a relative argument was judged (J2).
 	cmd.Dir = n.Dir
+	if n.Guarded != "" {
+		cmd.Dir = n.Guarded
+	}
 	// The worker's environment, less the runtime's own names: the
 	// operator's script is a child like any other (gem-agent ADR-0087 §2).
 	cmd.Env = sandbox.ChildEnv(os.Environ())
@@ -417,12 +421,25 @@ func CheckNotifyCommand(argv []string, uid int, guarded string) error {
 		return fmt.Errorf("%s is not an absolute path", argv[0])
 	}
 	for i, a := range argv {
-		if i > 0 && !filepath.IsAbs(a) {
-			continue
+		p := a
+		if !filepath.IsAbs(p) {
+			// A relative argument names what is in the directory the
+			// command starts in: the guarded one.
+			if guarded == "" || a == "" {
+				continue
+			}
+			p = filepath.Join(guarded, a)
 		}
-		st, err := os.Lstat(a)
+		st, err := os.Lstat(p)
 		if i > 0 && errors.Is(err, os.ErrNotExist) {
-			// An argument that names nothing on disk is data.
+			if !filepath.IsAbs(a) {
+				continue
+			}
+			// It may be made later: where it would be made is judged,
+			// by its nearest directory that is there (J2).
+			if err := placed(nearestExisting(p), uid, guarded); err != nil {
+				return fmt.Errorf("%s does not exist, and %w", a, err)
+			}
 			continue
 		}
 		if err != nil {
@@ -434,11 +451,21 @@ func CheckNotifyCommand(argv []string, uid int, guarded string) error {
 		case i == 0 && !st.Mode().IsRegular():
 			return fmt.Errorf("%s is not a regular file", a)
 		}
-		if err := placed(a, uid, guarded); err != nil {
+		if err := placed(p, uid, guarded); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// nearestExisting is p's nearest ancestor that exists.
+func nearestExisting(p string) string {
+	for {
+		if _, err := os.Lstat(p); err == nil || p == filepath.Dir(p) {
+			return p
+		}
+		p = filepath.Dir(p)
+	}
 }
 
 // placed says whether path is inside guarded and uid's, or a system
@@ -490,10 +517,12 @@ func systemFile(path string) bool {
 	}
 }
 
-// stepOf is what p is, its owner and its permission bits.
+// stepOf is what p is, its owner and its permission bits; a link at
+// any step is not a step (J2): what a check follows a link to, a writer
+// of the link's directory can point elsewhere after the check.
 func stepOf(p string) (fileID, uint32, os.FileMode, bool) {
-	st, err := os.Stat(p)
-	if err != nil {
+	st, err := os.Lstat(p)
+	if err != nil || st.Mode()&os.ModeSymlink != 0 {
 		return fileID{}, 0, 0, false
 	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
