@@ -124,6 +124,7 @@ ADR-025 により、次のものは nagent の作業ではしない。
 | gem-agent | issue：失敗で切れた自動圧縮が戻らない（§8 の 3） | 同上 |
 | gem-agent・lagent | アーカイブ、移行の告知、それぞれの記録（gem-agent の方針、lagent ADR-0001）を改めること | Phase 2 の終わりの判断のあと |
 | gem-usage-lens・agent-report | nagent の transcript と使用記録を読めるようにすること（詳細設計 §6.3 の項目）。状態ディレクトリの環境変数が `NAGENT_STATE_DIR` に変わること（gem-usage-lens はいま `GEMAGENT_STATE_DIR` を読む） | Phase 2 の v0.1.0 のあと |
+| gem-usage-lens | 取り込み時の評価の使用記録（出どころ `intake`。詳細設計 §15.7）を分けて読むこと | 段 3 のリリースのあと |
 | `.github` | 組織としての記録（ADR）を作るか | 利用者の判断 |
 
 開発のあいだに旧 2 本で直された安全の修正は、nagent にも入れたかを `docs/ja/work/upstream-fixes.ja.md` の一覧で追う。基準のコミットは、gem-agent 97eb24f と lagent 8c9ad65 である。

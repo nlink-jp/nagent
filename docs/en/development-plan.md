@@ -124,6 +124,7 @@ Under ADR-025, the following are not done as nagent's work.
 | gem-agent | issue: auto-compaction switched off by failures does not come back (§8 item 3) | as above |
 | gem-agent, lagent | archiving, the migration notice, amending their records (gem-agent's charter, lagent ADR-0001) | after the decision at the end of Phase 2 |
 | gem-usage-lens, agent-report | reading nagent's transcripts and usage records (the fields in design §6.3); the state-directory variable becoming `NAGENT_STATE_DIR` (gem-usage-lens reads `GEMAGENT_STATE_DIR` today) | after Phase 2's v0.1.0 |
+| gem-usage-lens | reading the intake evaluation's usage records (source `intake`; design §15.7) apart | after step 3's release |
 | `.github` | whether the organization keeps its own record (an ADR) | the operator's decision |
 
 Safety fixes made in the older runtimes during development are tracked in `docs/en/work/upstream-fixes.md`, recording whether nagent has taken each one in. The base commits are gem-agent 97eb24f and lagent 8c9ad65.
