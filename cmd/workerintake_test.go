@@ -263,7 +263,7 @@ func TestOverrulingTheEvaluators(t *testing.T) {
 
 // ledger show says where an entry's evaluation stands (design §15.5).
 func TestLedgerShowsTheEvaluation(t *testing.T) {
-	_, _, _, _ = savedAndEdited(t)
+	_, _, _, proj := savedAndEdited(t)
 	st, _, err := workerLedger()
 	if err != nil {
 		t.Fatal(err)
@@ -280,13 +280,18 @@ func TestLedgerShowsTheEvaluation(t *testing.T) {
 			t.Errorf("%s: %s", want, out)
 		}
 	}
-	passed, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "tidy"})
+	// A real discovery feeding tidy, for the entries evaluated below.
+	find := "+++\nkind = \"discovery\"\ndescription = \"find\"\nproject = \"" + proj + "\"\ncan = [\"read_project\"]\nfeeds = [\"tidy\"]\n[trigger]\nevery = \"1h\"\n[limits]\nmax_awake = \"5m\"\n[budget]\ntokens_per_run = 100\n+++\nFind.\n"
+	if err := os.WriteFile(filepath.Join(config.DefaultRunbooks(), "find.md"), []byte(find), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	passed, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "find"})
 	_, _ = st.BeginEvaluation(passed.ID, "r")
 	_, _ = st.Evaluated(passed.ID, ledger.IntakeResult{RunID: "r", Outcome: ledger.OutcomeApproved, OperatorReview: true})
 	if out, _ := runCmd(t, "worker", "ledger", "show", passed.ID); !strings.Contains(out, "waits for your review") {
 		t.Errorf("%s", out)
 	}
-	tried, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "tidy"})
+	tried, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "find"})
 	_, _ = st.BeginEvaluation(tried.ID, "r2")
 	_, _ = st.Evaluated(tried.ID, ledger.IntakeResult{RunID: "r2", Outcome: ledger.OutcomeNoAnswer})
 	if out, _ := runCmd(t, "worker", "ledger", "show", tried.ID); !strings.Contains(out, "1 of 3 tries") {
