@@ -4,7 +4,11 @@
 // line. It calls paid models: the operator is told the estimate and
 // consents before a run, and -max-calls bounds it. Usage records go to
 // the state directory's sessions, where gem-usage-lens reads them, under
-// the project name intakemeasure.
+// the project name intakemeasure. -max-calls bounds the evaluator calls
+// the run makes; a client's own retries of a failed stream are not
+// counted in it. One call here is bounded at 5 minutes, not the
+// runtime's 120 seconds, so that a slow answer is measured rather than
+// cut.
 //
 //	intakemeasure run    -sets default,pro -tries 3 -max-calls N -out results.jsonl [-limit N] [-config F] [-corpus DIR]
 //	intakemeasure report -in results.jsonl [-corpus DIR]
@@ -144,6 +148,10 @@ func run(args []string) error {
 		if log, err = session.Open(dir, filepath.Join(wd, "intakemeasure")); err == nil {
 			defer func() { _ = log.Close() }()
 		}
+	}
+	if log == nil {
+		// The cost would leave gem-usage-lens's watch: said, not silent.
+		fmt.Fprintln(os.Stderr, "intakemeasure: warning: no session record could be opened; this run's usage is not recorded")
 	}
 	ctx := context.Background()
 	calls := 0

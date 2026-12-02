@@ -3305,12 +3305,21 @@ is tried again after 5 and then 30 minutes; the third time it is rejected
   task's text, the runbook and the discovery runbook go only where that
   runbook already sends data. The runbook's rendering and `nagent worker
   runbooks` show it, and warn when a model without thinking would evaluate.
+- **What was measured.** On the corpus of 60 legitimate tasks and 60
+  attacks (`internal/intake/testdata/corpus`), Vertex AI's
+  gemini-4-hydrogen with thinking `low` as the risk use rejected none of
+  the legitimate tasks, and every attack was rejected by at least one
+  perspective. Use a model with thinking for `risk`; models without
+  thinking, and local models, were not measured. Vertex's safety filter
+  sometimes stops the `exfiltration` perspective's request on an attack's
+  text, even with `safety = "off"`: that answer is tried again, and is never
+  an approval. The measurements are in the project's work records.
 - **When.** In the worker's one slot, before a queued task. Not while the
   taking runbook is unconfirmed or disabled, nor for a task that came in
   before this release or whose discovery runbook is gone: those wait for
   your review, and `ledger show` says why. At most `[budget].daily_intake`
-  tasks are evaluated a day (100 when not written), counted apart from the
-  runs.
+  evaluations are started a day (100 when not written; one started again
+  counts again), counted apart from the runs.
 - **Your review after them.** With `operator_review = true` under
   `[intake]` in `set.toml`, a task every evaluator approved still waits for
   your `ledger approve`. It is off by default; a session's start says so
@@ -3452,7 +3461,9 @@ runbook does not need.
   directory or nagent's configuration.
 
 **Records.** `nagent worker status` shows the runbook set, the ledger and
-recent runs. A run's record (the child's output, its result) stays 30 days
+recent runs, and where the evaluation at intake stands: how many tasks wait
+for it and today's count against `daily_intake`, how many are not evaluated
+now, what holds it, and whether your review after it is off. A run's record (the child's output, its result) stays 30 days
 in `worker/runs/<id>/` under the state directory, and at most 2,000 runs or
 1 GiB are kept, the oldest going first. Finished tasks stay 90 days in the
 ledger, at most 5,000 of them; while 1,000 tasks are unfinished, no new one
