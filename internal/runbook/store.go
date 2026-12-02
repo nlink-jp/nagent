@@ -573,5 +573,21 @@ func HeadDisabled(raw []byte) (bool, error) {
 
 // SetTOML is set.toml with these daily limits.
 func SetTOML(dailyTokens int64, dailyRuns int) []byte {
-	return fmt.Appendf(nil, "[budget]\ndaily_tokens = %d\ndaily_runs = %d\n", dailyTokens, dailyRuns)
+	var d SetDecl
+	d.Budget.DailyTokens, d.Budget.DailyRuns = dailyTokens, dailyRuns
+	return EncodeSetDecl(d)
+}
+
+// WithBudget is set.toml with only [budget]'s two limits changed: the
+// rest, [intake] included, is kept (design §15.4, I2). raw nil is a new
+// set.toml.
+func WithBudget(raw []byte, dailyTokens int64, dailyRuns int) ([]byte, error) {
+	var d SetDecl
+	if raw != nil {
+		if _, err := toml.Decode(string(raw), &d); err != nil {
+			return nil, fmt.Errorf("%s: %w", SetFile, err)
+		}
+	}
+	d.Budget.DailyTokens, d.Budget.DailyRuns = dailyTokens, dailyRuns
+	return EncodeSetDecl(d), nil
 }

@@ -260,7 +260,17 @@ func (t runbookTarget) planBudget(dailyTokens int64, dailyRuns int) (*runbookPla
 	if dailyTokens <= 0 || dailyRuns <= 0 {
 		return nil, errors.New("the daily limits must be positive: tokens, then runs")
 	}
-	return t.plan(opBudget, "", nil, runbook.SetTOML(dailyTokens, dailyRuns))
+	// Only the two limits change: [intake] and the rest are kept
+	// (design §15.4, I2).
+	cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
+	if err != nil {
+		return nil, err
+	}
+	setTOML, err := runbook.WithBudget(cur, dailyTokens, dailyRuns)
+	if err != nil {
+		return nil, err
+	}
+	return t.plan(opBudget, "", nil, setTOML)
 }
 
 // apply writes the plan under the set's lock (design §12.6).

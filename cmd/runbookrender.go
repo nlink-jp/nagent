@@ -602,6 +602,8 @@ func (r runbookRenderer) changeText(c runbook.Change) string {
 		return m.RbChangeLane
 	case "mcp":
 		return fmt.Sprintf(m.RbChangeMCPFmt, whole(c.Key))
+	case "intake":
+		return fmt.Sprintf(m.RbChangeIntakeFmt, whole(c.Key), orNone(m, c.Was), orNone(m, c.Now))
 	case "body":
 		return m.RbChangeBody
 	case "head":

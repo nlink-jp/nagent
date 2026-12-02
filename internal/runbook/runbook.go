@@ -170,6 +170,10 @@ type Runbook struct {
 	// MCPDefs is, per named MCP server, the hash of the definitions the
 	// fingerprint took: the child compares them (design §14.13.3).
 	MCPDefs map[string]string
+	// IntakeDests are the perspectives given a set of their own, with
+	// where each sends this task runbook's tasks; in the fingerprint
+	// (design §15.4). Only on task runbooks some feeds names.
+	IntakeDests []IntakeDest
 	// Elements is what a confirmation of this version records (§14.13.4).
 	Elements Elements
 	Project  string
@@ -199,7 +203,11 @@ type SetDecl struct {
 	Budget struct {
 		DailyTokens int64 `toml:"daily_tokens"`
 		DailyRuns   int   `toml:"daily_runs"`
+		// DailyIntake is the entries evaluated a day (design §15.6);
+		// DefaultDailyIntake when left out.
+		DailyIntake int `toml:"daily_intake"`
 	} `toml:"budget"`
+	Intake IntakeDecl `toml:"intake"`
 }
 
 // Set is a loaded, valid runbook set.
@@ -207,6 +215,9 @@ type Set struct {
 	Dir      string
 	Decl     SetDecl
 	Runbooks []Runbook
+	// Intake is the perspectives the set evaluates discovered tasks
+	// with, the five defaults first (design §15.3, §15.4).
+	Intake []IntakePerspective
 	// Fingerprint is the set's: set.toml's bytes and every runbook's
 	// name and fingerprint. The worker reports the one it loaded, so a
 	// writer can tell whether its change is in effect (design §12.6,
@@ -443,11 +454,11 @@ func load(dir string, env Env, ov Overlay) (*Set, error) {
 		c.bad("%s is missing: the daily budget is required", SetFile)
 	} else if ov.SetTOML != nil {
 		if raw, ok := c.checkBytes(SetFile, ov.SetTOML, MaxSetBytes); ok {
-			c.setDecl(raw, &set.Decl)
+			c.setDecl(raw, set)
 			setRaw = raw
 		}
 	} else if raw, ok := c.readFile(filepath.Join(real, SetFile), MaxSetBytes); ok {
-		c.setDecl(raw, &set.Decl)
+		c.setDecl(raw, set)
 		setRaw = raw
 	}
 	if len(names) > MaxRunbooks {
@@ -470,6 +481,7 @@ func load(dir string, env Env, ov Overlay) (*Set, error) {
 	// A set with no runbooks is valid: the worker starts nothing, and
 	// the last runbook can be removed (design §12.6, G12).
 	c.crossCheck(set)
+	bindIntake(set)
 	if ov.Confirmed != nil {
 		set.Confirmed = ov.Confirmed
 	} else if exists {
@@ -567,12 +579,14 @@ func (c *checker) readFile(p string, limit int) ([]byte, bool) {
 	return raw, true
 }
 
-func (c *checker) setDecl(raw []byte, decl *SetDecl) {
+func (c *checker) setDecl(raw []byte, set *Set) {
+	decl := &set.Decl
 	md, err := toml.Decode(string(raw), decl)
 	if err != nil {
 		c.bad("%s: %v", SetFile, err)
 		return
 	}
+	c.intakeDecl(md, decl, set)
 	if !md.IsDefined("budget", "daily_tokens") || decl.Budget.DailyTokens <= 0 {
 		c.bad("%s: [budget].daily_tokens must be a positive number of tokens", SetFile)
 	}

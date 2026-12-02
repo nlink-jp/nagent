@@ -42,6 +42,9 @@ type Elements struct {
 	Tools              []string          `json:"tools,omitempty"`
 	ShellLane          string            `json:"shell_lane,omitempty"`
 	MCP                map[string]string `json:"mcp,omitempty"` // server → definition hash
+	// Intake is, per perspective given a set of its own, where it sends
+	// this runbook's tasks (design §15.4).
+	Intake map[string]string `json:"intake,omitempty"`
 	// Rest digests the model set, the destinations, the tools, the lane
 	// and the servers, which a compact entry does not keep.
 	Rest    string `json:"rest"`
@@ -75,6 +78,12 @@ func elementsOf(rb Runbook) Elements {
 	}
 	if len(rb.MCPDefs) > 0 {
 		e.MCP = rb.MCPDefs
+	}
+	if len(rb.IntakeDests) > 0 {
+		e.Intake = map[string]string{}
+		for _, d := range rb.IntakeDests {
+			e.Intake[d.Perspective] = d.ModelSet + " " + d.Dest
+		}
 	}
 	e.Rest = restDigest(e)
 	if entryBytes(rb.Name, rb.Hash, e) > MaxConfirmationBytes {
@@ -121,13 +130,18 @@ func restDigest(e Elements) string {
 		put(k)
 		put(e.MCP[k])
 	}
+	put("intake")
+	for _, k := range unionKeys(e.Intake, nil) {
+		put(k)
+		put(e.Intake[k])
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Change is one element that differs between a confirmation and now.
 type Change struct {
-	What     string // fingerprint_version, model_set, dest, tools, shell_lane, mcp, rest, head, body, file
-	Key      string // the use or the server, for dest and mcp
+	What     string // fingerprint_version, model_set, dest, tools, shell_lane, mcp, intake, rest, head, body, file
+	Key      string // the use, the server or the perspective, for dest, mcp and intake
 	Was, Now string
 }
 
@@ -152,6 +166,9 @@ func Changes(was, now Elements) []Change {
 		add("shell_lane", "", was.ShellLane, now.ShellLane)
 		for _, k := range unionKeys(was.MCP, now.MCP) {
 			add("mcp", k, was.MCP[k], now.MCP[k])
+		}
+		for _, k := range unionKeys(was.Intake, now.Intake) {
+			add("intake", k, was.Intake[k], now.Intake[k])
 		}
 	}
 	// The declaration is said whenever it differs: a project, a

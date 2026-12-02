@@ -122,6 +122,20 @@ func TestRunbookPlans(t *testing.T) {
 	if err != nil || set.Decl.Budget.DailyTokens != 2000 || len(set.Runbooks) != 1 {
 		t.Fatalf("%v %+v", err, set)
 	}
+	// A budget change keeps [intake] (design §15.4, I2).
+	cur, _ := runbook.ReadCurrent(tg.Dir, tg.Env.Home, "")
+	withIntake := string(cur) + "\n[intake]\noperator_review = true\n\n[[intake.perspective]]\nname = \"no-billing\"\nprompt = \"Reject billing.\"\n"
+	if err := os.WriteFile(filepath.Join(tg.Dir, runbook.SetFile), []byte(withIntake), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, err = tg.planBudget(3000, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err = tg.apply(b, at.Add(7*time.Second))
+	if err != nil || set.Decl.Budget.DailyTokens != 3000 || !set.Decl.Intake.OperatorReview || len(set.Intake) != 6 || set.Intake[5].Name != "no-billing" {
+		t.Fatalf("%v %+v", err, set)
+	}
 }
 
 // A change that breaks the whole set is refused before anything is

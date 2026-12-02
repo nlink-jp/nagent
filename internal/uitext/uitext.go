@@ -581,6 +581,7 @@ type Messages struct {
 	RbChangeTools         string
 	RbChangeLane          string
 	RbChangeMCPFmt        string // %s server
+	RbChangeIntakeFmt     string // %s perspective, %s was, %s now
 	RbChangeBody          string
 	RbChangeHead          string
 	RbChangeRest          string
@@ -1007,6 +1008,7 @@ keys:
 	RbChangeTools:               "the tools it is given",
 	RbChangeLane:                "the shell's lane",
 	RbChangeMCPFmt:              "the definition of the MCP server %s",
+	RbChangeIntakeFmt:           "where the intake perspective %s sends tasks: %s → %s",
 	RbChangeBody:                "the body",
 	RbChangeHead:                "the declaration",
 	RbChangeRest:                "the model set, a destination, the tools or an MCP server",
@@ -1419,6 +1421,7 @@ var ja = Messages{
 	RbChangeTools:               "与える道具",
 	RbChangeLane:                "シェルのレーン",
 	RbChangeMCPFmt:              "MCP サーバ %s の定義",
+	RbChangeIntakeFmt:           "取り込みの観点 %s がタスクを送る先：%s → %s",
 	RbChangeBody:                "本文",
 	RbChangeHead:                "宣言",
 	RbChangeRest:                "モデルの組・送り先・道具・MCP サーバのいずれか",

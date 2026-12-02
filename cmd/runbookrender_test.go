@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
 	"os"
@@ -353,6 +354,9 @@ func TestChangeTextNamesEachElement(t *testing.T) {
 		if got := r.changeText(runbook.Change{What: what}); got != want {
 			t.Errorf("%s: %q", what, got)
 		}
+	}
+	if got := r.changeText(runbook.Change{What: "intake", Key: "scope", Was: "pro A", Now: "pro B"}); got != fmt.Sprintf(m.RbChangeIntakeFmt, "scope", "pro A", "pro B") {
+		t.Errorf("intake: %q", got)
 	}
 	seen := map[string]bool{}
 	for _, s := range []string{m.RbChangeHead, m.RbChangeRest, m.RbChangeFile, m.RbChangeBody} {
