@@ -190,6 +190,18 @@ func TestNoInjectedTextReachesANotice(t *testing.T) {
 	if strings.Contains(string(raw), marker) {
 		t.Fatal("the marker reached notify.json")
 	}
+	// Nor the breaker's record, nor any event (K5).
+	if raw, _ := os.ReadFile(filepath.Join(h.dir, breakerFile)); strings.Contains(string(raw), marker) {
+		t.Fatalf("the marker reached breaker.json: %s", raw)
+	}
+	for _, l := range h.ev.lines {
+		if strings.Contains(l, marker) {
+			t.Fatalf("the marker reached an event: %s", l)
+		}
+	}
+	if e := h.entry(e.ID); strings.Contains(e.LastReason, marker) {
+		t.Fatalf("the marker reached the ledger: %+v", e)
+	}
 }
 
 // The tick sends what a window held once its hour is up.

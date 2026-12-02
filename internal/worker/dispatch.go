@@ -1184,6 +1184,10 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 	u, _ := d.countTokens(a.runDir, a.tokenDay, a.info)
 	res, ok, _ := ReadResult(a.runDir)
 	info, _ := ReadChildInfo(a.runDir)
+	// child.json can be rewritten: what it says stopped the run is closed
+	// in the known reasons before it reaches the ledger, the breaker or
+	// telemetry (pre-release pass 1, K5). Unknown, it counts as a failure.
+	info.Stopped = noticeReason(info.Stopped)
 	a.info.Tokens, a.info.Denials = u.Tokens, info.Denials
 	if a.info.Kind == KindIntake {
 		outcome, reason := d.finishIntake(a, awake, info)
