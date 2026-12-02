@@ -1430,7 +1430,7 @@ Otherwise the runbook is **unconfirmed** for that run, and the run does not star
 
 ## 15. Phase 3 step 3 supplement: the many-eyed evaluation at intake
 
-> Status: second draft (2026-12-02), revised after one independent pass (I1 to I28). Q15-1 to Q15-7 were decided by the user (§15.13). Awaiting approval.
+> Status: approved (2026-12-02); the second draft, revised after one independent pass (I1 to I28). Q15-1 to Q15-7 were decided by the user (§15.13).
 
 Builds RFP §2's "many-eyed risk evaluation at intake" and step 3 of the development plan's Phase 3 on step 2 (§11), step 2b (§12) and §14. Step 2's ledger has the evaluators' interface already, with one evaluator, the operator (§11.10, Q2). This step adds an evaluator for each perspective.
 
