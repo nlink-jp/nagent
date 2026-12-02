@@ -136,6 +136,7 @@ type Agent struct {
 	onUsage       func(u llm.Usage)
 	telemetry     *telemetry.Sink
 	onAuto        func(tc llm.ToolCall, d AutoDecision)
+	onDenied      func(source string)
 	onOpWrite     func(tc llm.ToolCall)
 	beforeOpWrite func(tc llm.ToolCall)
 	onAttach      func(atts []mention.Attachment, problems []mention.Problem)
@@ -343,6 +344,10 @@ type Options struct {
 	// OnAutoDecision, when set, observes each auto-mode verdict so the
 	// UI can show what ran without asking, and why.
 	OnAutoDecision func(tc llm.ToolCall, d AutoDecision)
+	// OnDenied, when set, is told of every call the session denied —
+	// by a hook, the ceiling or the gate — with the source that denied
+	// it: a worker's child counts them (design §16.3).
+	OnDenied func(source string)
 	// BeforeOperatorWrite, when set, is told that a call the operator
 	// approved as OperatorOnly — a write into the files later sessions
 	// trust — is about to run; OnOperatorWrite, when set, is told that
@@ -463,6 +468,7 @@ func New(opts Options) *Agent {
 		onToolCall:    opts.OnToolCall,
 		onUsage:       opts.OnUsage,
 		onAuto:        opts.OnAutoDecision,
+		onDenied:      opts.OnDenied,
 		onOpWrite:     opts.OnOperatorWrite,
 		beforeOpWrite: opts.BeforeOperatorWrite,
 		onAttach:      opts.OnAttach,
@@ -1746,7 +1752,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		// (gem-agent ADR-0047 §2/§3): the hook is a judge, and the proposer's
 		// self-justification is not evidence (review round 4).
 		if deny, why := a.preToolHook(ctx, tc.Name, a.stripPurpose(tc.Name, tc.Args)); deny {
-			a.telemetry.Approval(tc.Name, "denied", "hook", false, why, a.laneOf(tc))
+			a.approval(tc.Name, "denied", "hook", false, why, a.laneOf(tc))
 			a.logRecord("hook_denied", map[string]any{"name": tc.Name, "reason": why})
 			// Hook text is the org's own guard speaking, but the denial
 			// exemption (gem-agent ADR-0060 §3) stays scoped to the gate path:
@@ -1798,7 +1804,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		refused := a.ceilingRefused(d.CeilingReason)
 		if a.liftDeclined {
 			record("refused")
-			a.telemetry.Approval(tc.Name, "denied", "ceiling", true, d.CeilingReason, a.laneOf(tc))
+			a.approval(tc.Name, "denied", "ceiling", true, d.CeilingReason, a.laneOf(tc))
 			// The dialog is suppressed, not the denial: without this the
 			// second and later refusals of a turn happened entirely off
 			// screen — in one-shot, where the dialog is the only thing
@@ -1812,7 +1818,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		if !ok {
 			a.liftDeclined = true
 			record("refused")
-			a.telemetry.Approval(tc.Name, "denied", "ceiling", true, d.CeilingReason, a.laneOf(tc))
+			a.approval(tc.Name, "denied", "ceiling", true, d.CeilingReason, a.laneOf(tc))
 			if denyReason != "" {
 				return refused + ". " + denyReason, false, false, floorRefused, nil
 			}
@@ -1853,7 +1859,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 			// anywhere. That is the most permissive shape the ceiling
 			// can be lifted into, and it was the one that lost its row
 			// (second independent review).
-			a.telemetry.Approval(tc.Name, "approved", "operator", true, liftReason, a.laneOf(tc))
+			a.approval(tc.Name, "approved", "operator", true, liftReason, a.laneOf(tc))
 		}
 	}
 	if a.gated(d, tc) {
@@ -1934,7 +1940,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 				if d.ModelConsulted {
 					source = "auto_model"
 				}
-				a.telemetry.Approval(tc.Name, "approved", source, mustPrompt, d.Reason, a.laneOf(tc))
+				a.approval(tc.Name, "approved", source, mustPrompt, d.Reason, a.laneOf(tc))
 			} else {
 				reason = EscalationReason(d)
 			}
@@ -1964,7 +1970,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 			// A write: an operator-only READ (gem-agent ADR-0085) is not what the
 			// pin hooks are for.
 			operatorWrite = ok && d.Mutating && d.Verdict.OperatorOnly && !fromAllowlist
-			a.telemetry.Approval(tc.Name, decision, "gate", mustPrompt, reason, a.laneOf(tc))
+			a.approval(tc.Name, decision, "gate", mustPrompt, reason, a.laneOf(tc))
 			// The transcript record (gem-agent ADR-0045 §7) survives /learn's
 			// withdrawal (gem-agent ADR-0049 §2): telemetry is opt-in and
 			// off-machine, and any future learning design needs a local
@@ -2525,7 +2531,7 @@ func (a *Agent) credentialRetry(ctx context.Context, tool *tools.Tool, tc llm.To
 	ok, fromAllowlist, denyReason := a.askGate(tc, a.approvalDetail(tc), purpose, reason, true, Decision{
 		Tool: tool, Verdict: risk.Verdict{Tier: risk.Review, OperatorOnly: true, CredentialRead: true, Reason: reason},
 	})
-	a.telemetry.Approval(tc.Name, approvalDecision(ok), "gate", true, reason, a.laneOf(tc))
+	a.approval(tc.Name, approvalDecision(ok), "gate", true, reason, a.laneOf(tc))
 	a.logRecord("gate_decision", map[string]any{
 		"name": tc.Name, "decision": approvalDecision(ok), "must_prompt": true,
 		"key": a.learnKey(tc), "detail": clip(detail, 300), "source": a.decisionSource(fromAllowlist),
@@ -2542,6 +2548,17 @@ func (a *Agent) credentialRetry(ctx context.Context, tool *tools.Tool, tc llm.To
 }
 
 // approvalDecision renders a gate answer for the audit records.
+// approval records who or what let a call through or refused it, in
+// the audit stream and, for a denial, to OnDenied: the one place every
+// decision passes, so a worker's child counts its denials whether or not
+// telemetry is on (design §16.3).
+func (a *Agent) approval(tool, decision, source string, mustPrompt bool, reason, lane string) {
+	a.telemetry.Approval(tool, decision, source, mustPrompt, reason, lane)
+	if decision == "denied" && a.onDenied != nil {
+		a.onDenied(source)
+	}
+}
+
 func approvalDecision(ok bool) string {
 	if ok {
 		return "approved"
