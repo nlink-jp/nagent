@@ -168,3 +168,26 @@ func TestABounceGivesBackToTheDayCounted(t *testing.T) {
 		t.Fatalf("the bounce was not given back: %+v", c)
 	}
 }
+
+// The day in the record is a day of this machine's zone: across every
+// moment of a day, tomorrow's record is kept and the day after's is not
+// (pre-release pass 2, L6). A date read as another zone's would cross
+// the boundary at some moment of the day wherever the machine is, but
+// UTC itself.
+func TestTheDayAheadIsJudgedInTheMachinesZone(t *testing.T) {
+	dir := t.TempDir()
+	next := filepath.Join(dir, "next.json")
+	after := filepath.Join(dir, "after.json")
+	_ = os.WriteFile(next, []byte(`{"day":"2026-12-03","runs":4}`), 0o600)
+	_ = os.WriteFile(after, []byte(`{"day":"2026-12-04","runs":4}`), 0o600)
+	start := time.Date(2026, 12, 2, 0, 0, 0, 0, time.Local)
+	for m := 0; m < 24*60; m += 15 {
+		now := start.Add(time.Duration(m) * time.Minute)
+		if got := readDayCount(next, "runs", now); got != (dayCount{Day: "2026-12-03", N: 4}) {
+			t.Fatalf("%s: tomorrow's %+v", now, got)
+		}
+		if got := readDayCount(after, "runs", now); !got.Unreadable {
+			t.Fatalf("%s: the day after's %+v", now, got)
+		}
+	}
+}

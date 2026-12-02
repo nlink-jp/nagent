@@ -446,18 +446,16 @@ func TestRunDeliveryStartsInTheGuardedDirectory(t *testing.T) {
 // A file of the user's outside the guarded directory is not a system
 // file, even where no one else can write any step up to it (K4).
 func TestAFileOfTheUsersIsNotASystemFile(t *testing.T) {
-	home, err := os.UserHomeDir()
+	// The test's own directory, its links resolved: steps of the user's
+	// under root's, as a home is — and nothing is left in the real home
+	// when the test is killed (pre-release pass 2, L7).
+	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
-		t.Skip("no home directory")
+		t.Fatal(err)
 	}
-	base, err := os.MkdirTemp(home, ".nagent-notify-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	script := writeCommand(t, base)
 	if !stepsClean(base) {
-		t.Skip("a step above the home directory is a link or writable by others")
+		t.Skip("a step above the test's directory is a link or writable by others")
 	}
 	if err := CheckNotifyCommand([]string{script}, os.Getuid(), t.TempDir()); err == nil {
 		t.Fatal("a file of the user's was taken as a system file")
