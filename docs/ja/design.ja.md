@@ -425,7 +425,7 @@ project = ""
 - `RunAtLoad = true`、`KeepAlive = {SuccessfulExit = false}`、`ExitTimeOut = 45`（秒。§10.3 の子プロセスを待つ 30 秒より長くする。launchd の既定は文書で 20 秒）。
   - 0 以外で終わったとき（75 を含む）と強制終了されたときは起こし直され、0 で終われば起こし直されない（L2・L6・L7）。
   - 起こし直しの 10 秒の間隔は、前の起動から数える。長く動いていた worker は、落ちるとすぐ起こし直される。起動してすぐ落ち続けるときだけ、10 秒ごとになる（L1・L6・L7）。
-- `ProgramArguments` の先頭は、バイナリの**安定したパス**にする。`install` は自分の実行ファイルのパスを調べ、Homebrew の Cellar の中（`…/Cellar/nagent/<版>/bin/nagent`）なら、それを指すリンク（`/opt/homebrew/bin/nagent`）に置き換えて書く。リンクの付け替えと実体の削除では、動いている worker は止まらず、次に起こし直されたときに新しい版になる（B1。`brew upgrade` そのものではなく、その形を模して測った）。その場で上書きされると強制終了されるが（B2）、Homebrew はリンクの付け替えで入れ替えるとみている（推測。実装の段で `brew upgrade` そのもので確かめる）。
+- `ProgramArguments` の先頭は、バイナリの**安定したパス**にする。`install` は自分の実行ファイルのパスを調べ、Homebrew の Cellar の中（`…/Cellar/nagent/<版>/bin/nagent`）なら、それを指すリンク（`/opt/homebrew/bin/nagent`）に置き換えて書く。リンクの付け替えと実体の削除では、動いている worker は止まらず、次に起こし直されたときに新しい版になる（B1。その形を模して測った）。その場で上書きされると強制終了される（B2）。Homebrew はリンクを付け替えて入れ替え、そのあと古い版のディレクトリを消す（v0.4.0 から v0.5.0 への `brew upgrade` で測った。2026-12-02。リンクを入れ替えるあいだ worker は `binary_missing` を記録し、`upgrade` で終わって、3 秒後には新しい版で動いていた）。
 - 標準出力と標準エラーは、状態ディレクトリの `worker/` の下のファイルに書く（`StandardOutPath`・`StandardErrorPath`）。
 - **同時に 2 つの監督役を動かさない**。状態ディレクトリの `worker/lock` を排他のロック（`flock`）で取り、取れたら、そのファイルに自分の pid と起動の時刻を書く。
   - launchd が起こしたもの（環境の `XPC_SERVICE_NAME` がラベルと同じ。L5）がロックを取れなければ、終了コード 75 で終わる。launchd は起こし直し続け、ロックが空いたら引き継ぐ。0 で終わると起こし直されず、`desired = running` なのに何も動かなくなるからである。

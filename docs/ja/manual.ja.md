@@ -2937,8 +2937,9 @@ worker は、`resume` するまで、次のログインのあとも止まった�
   nagent のパスは、版で変わらないリンク（Homebrew なら `/opt/homebrew/bin/nagent`）
   で、その先の版ごとのファイルではありません。`brew upgrade` のようにそのリンクが
   付け替えられると、worker は仕事を終えてから、新しい版で自分から起動し直します
-  （Homebrew と同じ形でリンクを付け替えて測りました。`brew upgrade` そのものでは、
-  まだ測っていません）。ほかの方法で、同じパスのまま nagent を置き換えたときは、
+  （v0.4.0 から v0.5.0 への `brew upgrade` で測りました。Homebrew がリンクを
+  入れ替えるあいだ、worker はリンクが無いと記録し、3 秒後には新しい版で動いて
+  いました）。ほかの方法で、同じパスのまま nagent を置き換えたときは、
   `nagent worker stop` のあと `nagent worker resume` を走らせてください。古い版の
   worker が新しい版の実行を始めると、新しい版が断った実行を失敗として数えます。
 - launchd は、起こすプログラムに環境変数をほとんど渡しません（`PATH` に

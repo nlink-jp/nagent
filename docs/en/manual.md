@@ -3055,8 +3055,9 @@ ended until `resume`, including after your next login.
   the stable path of nagent (`/opt/homebrew/bin/nagent` for Homebrew), not
   the versioned file behind it. When that link is repointed, as `brew
   upgrade` does, the worker finishes what it is doing and restarts on the new
-  version by itself (measured by repointing a link the way Homebrew does;
-  not yet measured with `brew upgrade` itself). If you replace nagent another
+  version by itself (measured with `brew upgrade` from v0.4.0 to v0.5.0: the
+  worker said the link was missing while Homebrew replaced it, and three
+  seconds later was running the new version). If you replace nagent another
   way, in place at the same path, run `nagent worker stop`, then
   `nagent worker resume`: a worker of an older version starting runs of a
   newer one counts the runs the newer one refuses as failures.
