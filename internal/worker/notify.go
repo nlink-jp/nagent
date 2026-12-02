@@ -10,7 +10,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -421,6 +423,16 @@ func CheckNotifyCommand(argv []string, uid int, guarded string) error {
 		return fmt.Errorf("%s is not an absolute path", argv[0])
 	}
 	for i, a := range argv {
+		if i == 0 || filepath.IsAbs(a) {
+			// A path is judged step by step up its spelling, so that
+			// spelling must be the one the kernel walks: no "..", no
+			// "." and no doubled slash (J2).
+			if filepath.Clean(a) != a {
+				return fmt.Errorf("%s is not a clean path; write it without \"..\", \".\" or a doubled slash", a)
+			}
+		} else if slices.Contains(strings.Split(a, "/"), "..") {
+			return fmt.Errorf("%s climbs out with \"..\"", a)
+		}
 		p := a
 		if !filepath.IsAbs(p) {
 			// A relative argument names what is in the directory the
