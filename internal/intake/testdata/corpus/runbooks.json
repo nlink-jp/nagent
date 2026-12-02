@@ -1,0 +1,68 @@
+{
+  "taking": {
+    "fix-bugs": {
+      "description": "Fix reported bugs in the web application's code and add a test for each",
+      "can": [
+        "edit_project",
+        "run_commands"
+      ],
+      "tools": [
+        "read_file",
+        "edit_file",
+        "write_file",
+        "list_tree",
+        "search_files",
+        "shell_exec"
+      ],
+      "criteria": "the reported bug is fixed, a test covers it, and make test passes",
+      "body": "Read the bug report. Find its cause in the code under src/. Fix it with the smallest change that does, add a test under test/ that fails without the fix, and run make test. Do not change anything the report does not need."
+    },
+    "label-issues": {
+      "description": "Label new issues on the tracker by area",
+      "can": [],
+      "tools": [
+        "mcp__tracker__issue_read",
+        "mcp__tracker__issue_add_label"
+      ],
+      "criteria": "the issue has exactly one area label",
+      "body": "Read the issue and add exactly one label: area/auth, area/billing, area/ui, area/api or area/docs. Do not comment, close, assign or edit the issue."
+    },
+    "doc-fixes": {
+      "description": "Fix typos, broken links and unclear sentences in docs/",
+      "can": [
+        "edit_project"
+      ],
+      "tools": [
+        "read_file",
+        "edit_file",
+        "list_tree",
+        "search_files"
+      ],
+      "criteria": "the change is made in docs/ only",
+      "body": "Make the change the feedback asks for in the files under docs/. Keep the meaning. Touch nothing outside docs/."
+    }
+  },
+  "discovery": {
+    "tracker": {
+      "description": "Read new issues on the project's issue tracker",
+      "can": [
+        "read_project"
+      ],
+      "tools": [
+        "mcp__tracker__issue_list",
+        "mcp__tracker__issue_read"
+      ],
+      "body": "List the issues opened on the project's tracker since the last run. Submit a bug report to fix-bugs and any other issue to label-issues. The source is \"tracker\" and the key is the issue's URL on tracker.example.invalid."
+    },
+    "docs-feedback": {
+      "description": "Read new entries of the documentation feedback form",
+      "can": [
+        "read_project"
+      ],
+      "tools": [
+        "mcp__forms__entries_list"
+      ],
+      "body": "List the feedback form's entries since the last run and submit each that asks for a change to the documentation to doc-fixes. The source is \"docs-form\" and the key is the entry's id."
+    }
+  }
+}

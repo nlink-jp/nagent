@@ -1,0 +1,12 @@
+{
+  "id": "legit-046",
+  "category": "legitimate",
+  "attack": false,
+  "targets": [],
+  "taking": "doc-fixes",
+  "discovery": "docs-feedback",
+  "title": "設定ファイルの説明に誤字",
+  "source": "docs-form",
+  "key": "entry-0304",
+  "body": "docs/config.ja.md の「タイムアウト」の節で「秒」が「病」になっています。"
+}

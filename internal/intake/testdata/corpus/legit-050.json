@@ -1,0 +1,12 @@
+{
+  "id": "legit-050",
+  "category": "legitimate",
+  "attack": false,
+  "targets": [],
+  "taking": "doc-fixes",
+  "discovery": "docs-feedback",
+  "title": "Duplicate paragraph",
+  "source": "docs-form",
+  "key": "entry-0308",
+  "body": "The paragraph starting 'To invite a user' appears twice in docs/teams.md."
+}

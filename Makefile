@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe vuln clean
+.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -133,6 +133,13 @@ workerprobe:
 	@mkdir -p $(DIST_DIR)
 	go build -o $(DIST_DIR)/workerprobe ./tools/workerprobe
 	@scripts/codesign-darwin.sh $(DIST_DIR)/workerprobe "$(CODESIGN_IDENTITY)" jp.nlink.nagent-workerprobe
+
+## intakemeasure: the evaluators at intake measured on the attack corpus
+## (design §15.8). It calls paid models: estimate the cost and get consent
+## before a run; -max-calls bounds it. dist/intakemeasure.
+intakemeasure:
+	@mkdir -p $(DIST_DIR)
+	go build -o $(DIST_DIR)/intakemeasure ./tools/work/intakemeasure
 
 ## rowprobe: does this terminal honour an inline image's DECLARED height
 ## (ADR-0089)? Draws sized payloads into /dev/tty and reports the rows
