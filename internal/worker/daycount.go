@@ -54,7 +54,15 @@ func readDayCount(path, key string, now time.Time) dayCount {
 	if json.Unmarshal(rec["day"], &day) != nil || json.Unmarshal(rec[key], &n) != nil || n < 0 {
 		return dayCount{Day: today, Unreadable: true}
 	}
-	if _, err := time.Parse(dayLayout, day); err != nil {
+	at, err := time.ParseInLocation(dayLayout, day, time.Local)
+	if err != nil {
+		return dayCount{Day: today, Unreadable: true}
+	}
+	if at.After(now.Local().AddDate(0, 0, 1)) {
+		// More than a day ahead is not a clock set back across a time
+		// zone but one that ran far ahead: counting on in that record would
+		// hold the limit closed until that date. It is taken as unreadable
+		// — today closed, the next day afresh (pre-release pass 1, K6).
 		return dayCount{Day: today, Unreadable: true}
 	}
 	switch {

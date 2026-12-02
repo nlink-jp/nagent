@@ -18,6 +18,9 @@ func TestReadDayCount(t *testing.T) {
 		{"an earlier day", `{"day":"2026-12-01","runs":4}`, dayCount{Day: "2026-12-02"}},
 		// The clock went back: the later day is still being counted (J16).
 		{"a later day", `{"day":"2026-12-03","runs":4}`, dayCount{Day: "2026-12-03", N: 4}},
+		// Far ahead: a clock that ran ahead, not a time zone (K6).
+		{"two days ahead", `{"day":"2026-12-04","runs":4}`, dayCount{Day: "2026-12-02", Unreadable: true}},
+		{"years ahead", `{"day":"2031-01-01","runs":4}`, dayCount{Day: "2026-12-02", Unreadable: true}},
 		{"broken", `{"day":"2026-12-02","runs":`, dayCount{Day: "2026-12-02", Unreadable: true}},
 		{"no count", `{"day":"2026-12-02"}`, dayCount{Day: "2026-12-02", Unreadable: true}},
 		{"no day", `{"runs":4}`, dayCount{Day: "2026-12-02", Unreadable: true}},
