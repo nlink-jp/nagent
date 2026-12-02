@@ -483,7 +483,19 @@ func nearestExisting(p string) string {
 // placed says whether path is inside guarded and uid's, or a system
 // file uid cannot write.
 func placed(path string, uid int, guarded string) error {
-	if insideGuarded(path, uid, guarded) || systemFile(path) {
+	if insideGuarded(path, uid, guarded) {
+		// A second name elsewhere — a hard link from a project — would
+		// let whoever can write there change what runs (pre-release pass
+		// 1, K3). A system file is root's and cannot be changed, whatever
+		// its names.
+		if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+			if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 {
+				return fmt.Errorf("%s has another name elsewhere (a hard link); keep one copy in %s", path, guarded)
+			}
+		}
+		return nil
+	}
+	if systemFile(path) {
 		return nil
 	}
 	if guarded == "" {

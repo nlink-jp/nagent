@@ -245,6 +245,9 @@ func TestCheckNotifyCommand(t *testing.T) {
 	}
 	link := filepath.Join(g, "link")
 	_ = os.Symlink(ok, link)
+	// A file in the guarded directory with a second name in a project.
+	hard := filepath.Join(g, "hard.sh")
+	_ = os.Link(writeCommand(t, mkdir(t, t.TempDir(), "proj")), hard)
 	// A directory elsewhere that links to the guarded one.
 	linkedDir := filepath.Join(t.TempDir(), "conf")
 	_ = os.Symlink(g, linkedDir)
@@ -268,6 +271,8 @@ func TestCheckNotifyCommand(t *testing.T) {
 		"a directory argument outside":          {[]string{ok, filepath.Dir(outside)}, uid, g},
 		"a link":                                {[]string{link}, uid, g},
 		"a link argument":                       {[]string{"/bin/sh", link}, uid, g},
+		"a hard link":                           {[]string{hard}, uid, g},
+		"a hard link argument":                  {[]string{"/bin/sh", hard}, uid, g},
 		"a directory":                           {[]string{g}, uid, g},
 		"group-writable":                        {[]string{loose}, uid, g},
 		"in a group-writable directory":         {[]string{inLooseDir}, uid, g},
