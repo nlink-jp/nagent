@@ -1641,7 +1641,7 @@ model_set = "local"            # optional; without it, §15.3's model
 
 ## 16. Phase 3 step 4 supplement: budget, breaker and notification
 
-> Status: second draft (awaiting approval), after one independent pass (J1 to J23, recorded in `docs/en/work/verification-phase3-step4-design-2026-12-02.md`). Q16-1 to Q16-7 were decided by the user (§16.11).
+> Status: approved (2026-12-02). The second draft, after one independent pass (J1 to J23, recorded in `docs/en/work/verification-phase3-step4-design-2026-12-02.md`). Q16-1 to Q16-7 were decided by the user (§16.11).
 
 This builds RFP §2 "Cost and how it stops" and development plan Phase 3 step 4 on step 2 (§11) and step 3 (§15). Step 2 checked only the shape of the budget's declaration and enforced `daily_runs` as a bridge (§11.6). Step 3 added the day's bound on evaluations, `daily_intake`, and left the tokens the evaluation uses to be counted in step 4 (§15.1). This step counts tokens and stops on them, stops the worker when failures or rejections keep coming, and tells the operator what it stopped and what rejections they may overturn.
 
