@@ -330,3 +330,32 @@ func TestTheRunnerSaysTheBinaryIsMissing(t *testing.T) {
 		_ = WriteDesired(dir, Stopped, time.Now())
 	})
 }
+
+// The run whose end trips the breaker is the last to start: the same
+// tick starts nothing more, neither a queued task nor an evaluation
+// (pre-release pass 1, K1).
+func TestNothingStartsOnTheTickTheBreakerTrips(t *testing.T) {
+	h, f := intakeHarness(t)
+	for i := 0; i < 5; i++ {
+		h.queue("label", "")
+	}
+	h.step(false, false)
+	f.end(t, h, StatusFailed)
+	f.end(t, h, StatusFailed)
+	// An entry that waits for its evaluation when the third ends.
+	h.found("find")
+	f.end(t, h, StatusFailed)
+	if !h.d.br.Tripped() {
+		t.Fatalf("not tripped: %+v", h.d.br)
+	}
+	if len(f.started) != 3 {
+		for _, s := range f.started[3:] {
+			t.Errorf("started on the tick it tripped: %s %s", s.Kind, s.Runbook)
+		}
+		t.FailNow()
+	}
+	h.step(false, false)
+	if len(f.started) != 3 {
+		t.Fatal("started while tripped")
+	}
+}

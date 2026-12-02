@@ -713,12 +713,13 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		d.Notifier.Flush()
 		notes = append(notes, d.Notifier.Notes()...)
 	}
-	// A tripped breaker holds as paused here too, whoever drives the
-	// dispatcher (design §16.3).
-	paused = paused || d.br.Tripped()
 	if d.cur != nil {
 		d.watch(awake)
 	}
+	// A tripped breaker holds as paused here too, whoever drives the
+	// dispatcher (design §16.3) — read after watch, whose run's end may
+	// have tripped it on this very tick (pre-release pass 1, K1).
+	paused = paused || d.br.Tripped()
 	if d.reloadNow {
 		// Nothing starts on the set that sent the run back.
 		return notes
