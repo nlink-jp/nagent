@@ -1067,9 +1067,16 @@ func TestCleanupStopsAChildRecordedOnlyByRunID(t *testing.T) {
 	next := h.dispatcher(h.d.Ledger)
 	next.Init()
 	next.Cleanup()
-	if tab, _ := proctree.Snapshot(); tab.Alive(child) {
-		t.Fatal("the child recorded only by run id survived the cleanup")
+	// Gone a moment after the kill: waited for, which a loaded machine
+	// needs (K11).
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if tab, _ := proctree.Snapshot(); !tab.Alive(child) {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
+	t.Fatal("the child recorded only by run id survived the cleanup")
 }
 
 // C4: a task the full ledger refused is not a duplicate later.

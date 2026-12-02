@@ -398,7 +398,15 @@ func TestWorkerChildStopsWhenItsWorkerDies(t *testing.T) {
 	if syscall.Kill(child, 0) == nil {
 		t.Fatal("the orphaned child kept running")
 	}
-	time.Sleep(300 * time.Millisecond)
+	// The command goes when its child does, a moment after: waited for,
+	// not a fixed pause, which a loaded machine outran (K11).
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 301").Output(); len(out) == 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	if out, _ := exec.Command("/usr/bin/pgrep", "-f", "/bin/sleep 301").Output(); len(out) > 0 {
 		_ = exec.Command("/usr/bin/pkill", "-KILL", "-f", "/bin/sleep 301").Run()
 		t.Fatal("its shell command kept running")
