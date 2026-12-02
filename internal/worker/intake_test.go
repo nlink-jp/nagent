@@ -240,8 +240,8 @@ func TestIntakeDailyCap(t *testing.T) {
 	if len(f.started) != 1 || !strings.Contains(notes, "daily_intake") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
-	if day, n := h.d.runsToday(h.now); n != 0 {
-		t.Fatalf("an evaluation counted as a run: %s %d", day, n)
+	if c := h.d.runsToday(h.now); c.N != 0 {
+		t.Fatalf("an evaluation counted as a run: %s %d", c.Day, c.N)
 	}
 	h.now = h.now.Add(24 * time.Hour)
 	h.step(false, false)
@@ -666,8 +666,8 @@ func TestIntakePass2(t *testing.T) {
 		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); strings.Contains(notes, "did not start") {
 			t.Fatalf("still said: %s", notes)
 		}
-		if _, n := h.d.intakeToday(h.now); n != 0 {
-			t.Fatalf("a failed start counted as a day's evaluation: %d", n)
+		if c := h.d.intakeToday(h.now); c.N != 0 {
+			t.Fatalf("a failed start counted as a day's evaluation: %d", c.N)
 		}
 	})
 	t.Run("awake cap with every answer in", func(t *testing.T) {

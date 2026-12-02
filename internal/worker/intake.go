@@ -236,17 +236,10 @@ func (d *RunbookDispatcher) wantsIntake(e ledger.Entry, now time.Time, awake tim
 	return !now.Before(e.Intake.Next)
 }
 
-// intakeToday reads the day's count of evaluations.
-func (d *RunbookDispatcher) intakeToday(now time.Time) (string, int) {
-	day := now.Local().Format("2006-01-02")
-	var c struct {
-		Day  string `json:"day"`
-		Runs int    `json:"runs"`
-	}
-	if b, err := readNoFollow(filepath.Join(d.Dir, intakeTodayFile), 4096); err == nil && json.Unmarshal(b, &c) == nil && c.Day == day {
-		return day, c.Runs
-	}
-	return day, 0
+// intakeToday reads the day's count of evaluations, failing closed on a
+// file it cannot read (§16.2, J15).
+func (d *RunbookDispatcher) intakeToday(now time.Time) dayCount {
+	return readDayCount(filepath.Join(d.Dir, intakeTodayFile), "runs", now)
 }
 
 // intakeView is where the evaluation at intake stands on one tick: the
@@ -254,11 +247,13 @@ func (d *RunbookDispatcher) intakeToday(now time.Time) (string, int) {
 // heartbeat gives every tick, whatever the slot does (pre-release pass 1
 // of step 3, #2).
 type intakeView struct {
-	ids   []string
-	held  bool
-	day   string
-	today int
-	notes []string
+	ids  []string
+	held bool
+	// count is the day's evaluations (§15.6), read failing closed.
+	count dayCount
+	// unreadable says count's file could not be read (§16.2, J15).
+	unreadable bool
+	notes      []string
 }
 
 func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intakeView {
@@ -275,7 +270,13 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 		v.ids = append(v.ids, id)
 	}
 	sort.Strings(v.ids)
-	v.day, v.today = d.intakeToday(now)
+	v.count = d.intakeToday(now)
+	if v.count.Unreadable {
+		// Taken as the day's limit reached, and written so: the next day
+		// counts afresh (§16.2, J15).
+		v.count.N, v.count.Unreadable, v.unreadable = int64(d.set.Decl.Budget.DailyIntake), false, true
+		_ = writeDayCount(filepath.Join(d.Dir, intakeTodayFile), "runs", v.count)
+	}
 	// What runs and what waits to be tried again (§15.7; pre-release
 	// pass 2, #9).
 	if d.cur != nil && d.cur.info.Kind == KindIntake {
@@ -292,7 +293,7 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait to be evaluated again after an evaluator did not answer", again))
 	}
 	if len(v.ids) > 0 {
-		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait for the evaluation at intake; today %d of %d evaluations (set.toml [budget].daily_intake)", len(v.ids), v.today, d.set.Decl.Budget.DailyIntake))
+		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait for the evaluation at intake; today %d of %d evaluations (set.toml [budget].daily_intake)", len(v.ids), v.count.N, d.set.Decl.Budget.DailyIntake))
 	}
 	if notEvaluated > 0 {
 		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) at review are not evaluated now: `nagent worker ledger` says why", notEvaluated))
@@ -309,8 +310,10 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 		v.notes = append(v.notes, "the evaluation at intake is held: a perspective's model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or set.toml, then `nagent worker reload`")
 	case d.intakeHeld != "":
 		v.notes = append(v.notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
-	case v.today >= d.set.Decl.Budget.DailyIntake:
-		v.notes = append(v.notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", v.today))
+	case v.unreadable:
+		v.notes = append(v.notes, "the day's count of evaluations ("+intakeTodayFile+") could not be read; it is taken as used up, and entries wait at review until midnight")
+	case v.count.N >= int64(d.set.Decl.Budget.DailyIntake):
+		v.notes = append(v.notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", v.count.N))
 	default:
 		v.held = false
 	}
@@ -339,7 +342,9 @@ func (d *RunbookDispatcher) startIntake(v intakeView, awake time.Duration) bool 
 		d.index[e.ID], e = ne, ne
 	}
 	if d.launchIntake(e, awake) {
-		_ = writeAtomic(filepath.Join(d.Dir, intakeTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, v.day, v.today+1), 0o600)
+		c := v.count
+		c.N++
+		_ = writeDayCount(filepath.Join(d.Dir, intakeTodayFile), "runs", c)
 		return true
 	}
 	// It did not start: not counted, and tried again later rather than

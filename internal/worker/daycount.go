@@ -1,0 +1,73 @@
+package worker
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"time"
+)
+
+// The day's counts (design §16.2): the runs started, the evaluations
+// started and the tokens used, each kept in a small file of its own as
+// {"day":"YYYY-MM-DD","<key>":N}.
+//
+// Reading one fails closed (J15): a broken or unreadable file is not a
+// fresh day but one whose limit is reached, so that a file broken by
+// whatever can write the state directory never gives the budget back.
+// And the day only moves forward (J16): a record dated later than today
+// (the clock was set back, the time zone moved west) is the day still
+// being counted, so the same day's limit is never used twice.
+
+// dayCountMax bounds a count file: it holds one short line.
+const dayCountMax = 4096
+
+const dayLayout = "2006-01-02"
+
+// dayCount is one count as read.
+type dayCount struct {
+	// Day is the day the count belongs to: today, or a later day when
+	// the clock went back.
+	Day string
+	N   int64
+	// Unreadable says the file was there but could not be read as a
+	// count; the caller takes the day's limit as reached.
+	Unreadable bool
+}
+
+// readDayCount reads the count in path under key ("runs", "tokens").
+func readDayCount(path, key string, now time.Time) dayCount {
+	today := now.Local().Format(dayLayout)
+	b, err := readNoFollow(path, dayCountMax)
+	if errors.Is(err, fs.ErrNotExist) {
+		return dayCount{Day: today}
+	}
+	if err != nil {
+		return dayCount{Day: today, Unreadable: true}
+	}
+	var rec map[string]json.RawMessage
+	if json.Unmarshal(b, &rec) != nil {
+		return dayCount{Day: today, Unreadable: true}
+	}
+	var day string
+	var n int64
+	if json.Unmarshal(rec["day"], &day) != nil || json.Unmarshal(rec[key], &n) != nil || n < 0 {
+		return dayCount{Day: today, Unreadable: true}
+	}
+	if _, err := time.Parse(dayLayout, day); err != nil {
+		return dayCount{Day: today, Unreadable: true}
+	}
+	switch {
+	case day < today:
+		return dayCount{Day: today}
+	default:
+		// Today's, or a later day's when the clock went back: counting
+		// goes on in that record.
+		return dayCount{Day: day, N: n}
+	}
+}
+
+// writeDayCount writes c under key to path.
+func writeDayCount(path, key string, c dayCount) error {
+	return writeAtomic(path, fmt.Appendf(nil, `{"day":%q,%q:%d}`, c.Day, key, c.N), 0o600)
+}

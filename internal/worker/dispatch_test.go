@@ -1553,13 +1553,13 @@ func TestABouncedRunbookIsHeldUntilTheSetReloads(t *testing.T) {
 	h.d.Reload()
 	first := h.queue("label", "")
 	h.step(false, false)
-	if _, n := h.d.runsToday(h.now); n != 1 {
-		t.Fatalf("runs %d", n)
+	if c := h.d.runsToday(h.now); c.N != 1 {
+		t.Fatalf("runs %d", c.N)
 	}
 	_ = WriteChildInfo(filepath.Join(RunsDir(h.dir), f.started[0].RunID), ChildInfo{PID: 1, Stopped: ReasonModelSetMissing})
 	f.end(t, h, "")
-	if _, n := h.d.runsToday(h.now); n != 0 {
-		t.Fatalf("the bounced run was counted: %d", n)
+	if c := h.d.runsToday(h.now); c.N != 0 {
+		t.Fatalf("the bounced run was counted: %d", c.N)
 	}
 	// The reload fails: the set in use stays, and so does the hold.
 	h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("set invalid") }

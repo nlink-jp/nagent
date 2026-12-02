@@ -748,12 +748,25 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		d.idleOn = false
 		return notes
 	}
-	day, n := d.runsToday(now)
-	if n >= d.set.Decl.Budget.DailyRuns {
-		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", n))
+	runs := d.runsToday(now)
+	if runs.Unreadable {
+		// Taken as the day's limit reached, and written so: the next day
+		// counts afresh (§16.2, J15).
+		runs.N, runs.Unreadable = int64(d.set.Decl.Budget.DailyRuns), false
+		_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
+		return append(notes, "the day's count of runs ("+runsTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
+	}
+	if runs.N >= int64(d.set.Decl.Budget.DailyRuns) {
+		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", runs.N))
 	}
 	if d.startNext(now, awake) {
-		_ = writeAtomic(filepath.Join(d.Dir, runsTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n+1), 0o600)
+		runs.N++
+		_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
+		if d.cur != nil {
+			// The day it is counted on, a later one when the clock went
+			// back (§16.2, J16).
+			d.cur.day = runs.Day
+		}
 	}
 	return notes
 }
@@ -866,19 +879,10 @@ func (d *RunbookDispatcher) dropWaiting() {
 	d.waiting = nil
 }
 
-func (d *RunbookDispatcher) runsToday(now time.Time) (string, int) {
-	day := now.Local().Format("2006-01-02")
-	var rec struct {
-		Day  string `json:"day"`
-		Runs int    `json:"runs"`
-	}
-	if b, err := readNoFollow(filepath.Join(d.Dir, runsTodayFile), 256); err == nil {
-		_ = json.Unmarshal(b, &rec)
-	}
-	if rec.Day != day {
-		return day, 0
-	}
-	return day, rec.Runs
+// runsToday reads the day's runs (design §11.6), failing closed on a
+// file it cannot read (§16.2, J15).
+func (d *RunbookDispatcher) runsToday(now time.Time) dayCount {
+	return readDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", now)
 }
 
 // startNext starts the next child: a waiting fire and a queued entry
@@ -1150,8 +1154,9 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		d.bounced[a.info.Runbook] = true
 		// Nor a run of the day's: a set left broken must not use up the
 		// day's runs (L1).
-		if day, n := d.runsToday(d.now()); day == a.day && n > 0 {
-			_ = writeAtomic(filepath.Join(d.Dir, runsTodayFile), fmt.Appendf(nil, `{"day":%q,"runs":%d}`, day, n-1), 0o600)
+		if runs := d.runsToday(d.now()); runs.Day == a.day && runs.N > 0 {
+			runs.N--
+			_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
 		}
 		if a.info.EntryID != "" {
 			before := d.index[a.info.EntryID]
