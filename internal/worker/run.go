@@ -219,7 +219,23 @@ func (r *Runner) Run(ctx context.Context) int {
 			}
 		}
 
-		paused := current != Running
+		if bw, ok := r.Dispatch.(BinaryWatcher); ok {
+			bw.SetBinaryMissing(binaryMissing)
+		}
+		// The breaker holds the worker as paused without touching
+		// desired, the operator's intent (design §16.3).
+		tripped := false
+		if bh, ok := r.Dispatch.(BreakerHolder); ok {
+			var change string
+			tripped, change = bh.BreakerTick()
+			switch change {
+			case "tripped":
+				r.event(current, Paused, "breaker")
+			case "cleared":
+				r.event(Paused, current, "resume")
+			}
+		}
+		paused := current != Running || tripped
 		wall := r.now()
 		var fires []Fire
 		var missed []Missed

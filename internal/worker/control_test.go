@@ -648,3 +648,34 @@ func TestInEffect(t *testing.T) {
 		t.Fatalf("%v %q", ok, why)
 	}
 }
+
+// resume asks a tripped breaker to clear and says so; with nothing
+// tripped it leaves no request (design §16.3).
+func TestResumeAsksTheBreakerToClear(t *testing.T) {
+	tc := setup(t, "running")
+	if r, err := tc.c.Resume(); err != nil || has(r, "breaker") {
+		t.Fatalf("%v %v", r, err)
+	}
+	if _, err := os.Lstat(filepath.Join(tc.dir, breakerResetFile)); err == nil {
+		t.Fatal("a request with nothing tripped")
+	}
+	b := BreakerState{Runbooks: map[string]*BreakerCount{"label": {Count: 3}}, TrippedAt: time.Now(), TrippedBy: "label"}
+	if err := writeBreaker(tc.dir, b); err != nil {
+		t.Fatal(err)
+	}
+	r, err := tc.c.Resume()
+	if err != nil || !has(r, "the breaker (3 failures in a row of label)") {
+		t.Fatalf("%v %v", r, err)
+	}
+	if _, err := os.Lstat(filepath.Join(tc.dir, breakerResetFile)); err != nil {
+		t.Fatal("no request")
+	}
+	// Pause and stop do not ask.
+	_ = os.Remove(filepath.Join(tc.dir, breakerResetFile))
+	if _, err := tc.c.Pause(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(tc.dir, breakerResetFile)); err == nil {
+		t.Fatal("pause asked")
+	}
+}

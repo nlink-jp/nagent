@@ -189,8 +189,25 @@ func (c *Controller) Pause() (Report, error) {
 }
 
 // Resume starts fires again, starting the worker when it is not running.
+// A tripped breaker is asked to clear too: the worker clears it when it
+// reads the request, now or when it next starts (design §16.3).
 func (c *Controller) Resume() (Report, error) {
 	var r Report
+	if b := ReadBreaker(c.Dir); b.Tripped() {
+		if err := RequestBreakerReset(c.Dir, c.now()); err != nil {
+			return r, fmt.Errorf("worker/%s: %w", breakerResetFile, err)
+		}
+		switch {
+		case b.Unreadable:
+			r.say("the breaker's unreadable record is cleared by the worker when it reads this")
+		default:
+			n := 0
+			if cnt := b.Runbooks[b.TrippedBy]; cnt != nil {
+				n = cnt.Count
+			}
+			r.say("the breaker (%d failures in a row of %s) is cleared by the worker when it reads this", n, b.TrippedBy)
+		}
+	}
 	if err := WriteDesired(c.Dir, Running, c.now()); err != nil {
 		return r, fmt.Errorf("worker/desired: %w", err)
 	}

@@ -244,6 +244,12 @@ type RunbookDispatcher struct {
 	// could not be read.
 	tokens       dayCount
 	unknownUsage int
+	// br is the breaker as last read or written (design §16.3), and
+	// breakerChange what changed since the runner last asked; binMissing
+	// says the worker's binary is being swapped (§10.9).
+	br            BreakerState
+	breakerChange string
+	binMissing    bool
 }
 
 func (d *RunbookDispatcher) now() time.Time {
@@ -262,6 +268,7 @@ func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.refresh()
+	d.br = ReadBreaker(d.Dir)
 	return d.reload(set, err)
 }
 
@@ -292,6 +299,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
+	d.pruneBreaker(set)
 	d.bounced = nil
 	d.intakeHeldBySet, d.intakeHeld = false, ""
 	d.settleMissing()
@@ -689,7 +697,10 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lastAwake = awake
-	var notes []string
+	notes := d.breakerNotes()
+	// A tripped breaker holds as paused here too, whoever drives the
+	// dispatcher (design §16.3).
+	paused = paused || d.br.Tripped()
 	if d.cur != nil {
 		d.watch(awake)
 	}
@@ -1066,7 +1077,9 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 			return true
 		}
 	}
-	// It did not start: the attempt counts as a failure.
+	// It did not start: the attempt counts as a failure, and so does the
+	// breaker, unless the binary is being swapped (design §16.3).
+	d.strike(rb.Name, runID, StatusFailed, "start_failed", 0)
 	if e != nil {
 		before := d.index[e.ID]
 		if ne, ferr := d.Ledger.Finish(e.ID, false, "start_failed"); ferr == nil {
@@ -1212,9 +1225,23 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 			d.ledgerEvent(before, ne)
 		}
 	}
+	d.strike(a.info.Runbook, a.info.RunID, outcome, reason, info.Denials)
 	if d.Events != nil {
 		d.Events.RunEnd(a.info, outcome, reason, awake-a.awake, len(info.Missing))
 	}
+}
+
+// SetBinaryMissing implements BinaryWatcher.
+func (d *RunbookDispatcher) SetBinaryMissing(missing bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.binMissing = missing
+}
+
+// BinaryWatcher is implemented by a Dispatcher that wants to know the
+// worker's binary is being swapped (design §10.9, §16.3).
+type BinaryWatcher interface {
+	SetBinaryMissing(missing bool)
 }
 
 // ingest puts what a discovery reported into the ledger, each line

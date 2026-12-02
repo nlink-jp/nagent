@@ -139,6 +139,14 @@ func (e *runEvents) DiscoveryResult(rb, runID string, rep, acc, dup, drop, disab
 func (e *runEvents) IntakeEvaluation(id, rb, evaluator, verdict, code, set string, try int) {
 	e.add("intake %s %s %s %s %d", id, evaluator, verdict, code, try)
 }
+func (e *runEvents) BreakerState(rb string, count, limit int, reason string, tripped bool) {
+	if tripped {
+		e.add("breaker %s %d tripped", rb, count)
+		return
+	}
+	e.add("breaker %s %d %s", rb, count, reason)
+}
+
 func (e *runEvents) has(sub string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
