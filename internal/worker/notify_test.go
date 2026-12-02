@@ -226,7 +226,6 @@ func TestCheckNotifyCommand(t *testing.T) {
 		"a system shell and a script":    {"/bin/sh", ok},
 		"an argument that names nothing": {ok, "/nonexistent/log"},
 		"a relative argument":            {ok, "notify.go"},
-		"a directory argument inside":    {ok, g},
 		"a relative argument inside":     {ok, "tell.sh"},
 		"to be made inside":              {ok, filepath.Join(g, "log", "today.txt")},
 	} {
@@ -273,6 +272,7 @@ func TestCheckNotifyCommand(t *testing.T) {
 		"a link argument":                       {[]string{"/bin/sh", link}, uid, g},
 		"a hard link":                           {[]string{hard}, uid, g},
 		"a hard link argument":                  {[]string{"/bin/sh", hard}, uid, g},
+		"a directory argument inside":           {[]string{ok, mkdir(t, g, "lib")}, uid, g},
 		"a directory":                           {[]string{g}, uid, g},
 		"group-writable":                        {[]string{loose}, uid, g},
 		"in a group-writable directory":         {[]string{inLooseDir}, uid, g},
@@ -440,5 +440,110 @@ func TestRunDeliveryStartsInTheGuardedDirectory(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(g)
 	if strings.TrimSpace(string(got)) != real {
 		t.Fatalf("started in %q, want %q", got, real)
+	}
+}
+
+// A file of the user's outside the guarded directory is not a system
+// file, even where no one else can write any step up to it (K4).
+func TestAFileOfTheUsersIsNotASystemFile(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory")
+	}
+	base, err := os.MkdirTemp(home, ".nagent-notify-test-")
+	if err != nil {
+		t.Skip("cannot create a directory under home")
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	script := writeCommand(t, base)
+	if !stepsClean(base) {
+		t.Skip("a step above the home directory is a link or writable by others")
+	}
+	if err := CheckNotifyCommand([]string{script}, os.Getuid(), t.TempDir()); err == nil {
+		t.Fatal("a file of the user's was taken as a system file")
+	}
+}
+
+// stepsClean says no step from p up is a link or writable by others.
+func stepsClean(p string) bool {
+	for ; ; p = filepath.Dir(p) {
+		st, err := os.Lstat(p)
+		if err != nil || st.Mode()&os.ModeSymlink != 0 || st.Mode().Perm()&0o022 != 0 {
+			return false
+		}
+		if p == filepath.Dir(p) {
+			return true
+		}
+	}
+}
+
+// What was sent is taken off the queue: two notices, two deliveries
+// (K4).
+func TestEachNoticeGoesOnce(t *testing.T) {
+	now := time.Now()
+	n, rec := newTestNotifier(t, &now)
+	n.Desktop = true
+	n.Start()
+	n.Add(Notice{Kind: NotifyBreaker})
+	n.Add(Notice{Kind: NotifyFailed, ID: "x"})
+	waitFor(t, func() bool { rec.mu.Lock(); defer rec.mu.Unlock(); return len(rec.got) >= 2 })
+	time.Sleep(200 * time.Millisecond)
+	n.Stop()
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.got) != 2 || len(pendingKinds(n)) != 0 {
+		t.Fatalf("%d deliveries, pending %v", len(rec.got), pendingKinds(n))
+	}
+}
+
+// The desktop script takes the title first and the text second; a trip
+// is never gathered (K4).
+func TestTheScriptAndTheTripsAreAsSaid(t *testing.T) {
+	script := strings.Join(desktopScript, " ")
+	if !strings.Contains(script, "display notification (item 2 of argv) with title (item 1 of argv)") {
+		t.Fatal(script)
+	}
+	now := time.Now()
+	n, _ := newTestNotifier(t, &now)
+	n.Add(Notice{Kind: NotifyBreaker})
+	n.Add(Notice{Kind: NotifyBreaker})
+	if len(pendingKinds(n)) != 2 {
+		t.Fatalf("a trip was gathered: %v", pendingKinds(n))
+	}
+}
+
+// A delivery past its time gets SIGTERM before SIGKILL, and a command
+// gets the environment less the runtime's own names (K4).
+func TestRunDeliveryTermsFirstAndNarrowsTheEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "termed")
+	envOut := filepath.Join(dir, "env")
+	script := filepath.Join(dir, "s.sh")
+	body := "#!/bin/sh\nenv > " + envOut + "\ntrap 'echo t > " + mark + "; exit 0' TERM\nwhile :; do sleep 0.1; done\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("NAGENT_STATE_DIR", "/should/not/pass")
+	n := &Notifier{Dir: dir, Timeout: 500 * time.Millisecond}
+	if err := n.runDelivery(context.Background(), []string{script}, nil); !errors.Is(err, errTimeout) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatal("not sent SIGTERM first")
+	}
+	env, _ := os.ReadFile(envOut)
+	if strings.Contains(string(env), "NAGENT_STATE_DIR") {
+		t.Fatal("the runtime's own name reached the command")
+	}
+}
+
+// A directory inside the guarded directory is refused as one, whatever
+// its link count says (a commit security review of 80fb654).
+func TestADirectoryArgumentInsideIsRefusedAsOne(t *testing.T) {
+	g := t.TempDir()
+	ok := writeCommand(t, g)
+	err := CheckNotifyCommand([]string{ok, mkdir(t, g, "lib")}, os.Getuid(), g)
+	if err == nil || !strings.Contains(err.Error(), "name the files the command uses one by one") {
+		t.Fatalf("%v", err)
 	}
 }

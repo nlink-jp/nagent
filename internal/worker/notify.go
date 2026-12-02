@@ -449,7 +449,7 @@ func CheckNotifyCommand(argv []string, uid int, guarded string) error {
 			}
 			// It may be made later: where it would be made is judged,
 			// by its nearest directory that is there (J2).
-			if err := placed(nearestExisting(p), uid, guarded); err != nil {
+			if err := placedDir(nearestExisting(p), uid, guarded); err != nil {
 				return fmt.Errorf("%s does not exist, and %w", a, err)
 			}
 			continue
@@ -488,10 +488,18 @@ func placed(path string, uid int, guarded string) error {
 		// let whoever can write there change what runs (pre-release pass
 		// 1, K3). A system file is root's and cannot be changed, whatever
 		// its names.
-		if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
-			if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 {
-				return fmt.Errorf("%s has another name elsewhere (a hard link); keep one copy in %s", path, guarded)
-			}
+		st, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !st.Mode().IsRegular() {
+			// What a program finds inside a directory — files with other
+			// names, links out — is not judged here: name its files one by
+			// one (a commit security review of 80fb654).
+			return fmt.Errorf("%s is a directory inside %s; name the files the command uses one by one", path, guarded)
+		}
+		if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 {
+			return fmt.Errorf("%s has another name elsewhere (a hard link); keep one copy in %s", path, guarded)
 		}
 		return nil
 	}
@@ -502,6 +510,15 @@ func placed(path string, uid int, guarded string) error {
 		return fmt.Errorf("%s is not a system file, and nagent's configuration directory is not known", path)
 	}
 	return fmt.Errorf("%s is neither inside %s (yours, and writable by no one else) nor a system file you cannot write", path, guarded)
+}
+
+// placedDir is where a path not made yet would be made: inside guarded
+// and uid's, or in a system directory uid cannot write.
+func placedDir(dir string, uid int, guarded string) error {
+	if insideGuarded(dir, uid, guarded) || systemFile(dir) {
+		return nil
+	}
+	return fmt.Errorf("%s is neither inside %s (yours, and writable by no one else) nor a system directory you cannot write", dir, guarded)
 }
 
 // insideGuarded walks from path up to guarded: every step uid's and
