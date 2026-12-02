@@ -986,7 +986,7 @@ TUI と、端末で動く簡易の REPL で使える（G8）。どれも出力�
 
 ### 12.10 テレメトリ
 
-- `runbook.change`：手順書の名前、操作（`create`・`change`・`remove`・`disable`・`enable`・`restore`・`budget`）、新しい版の指紋、前の版の指紋、worker が新しいセットを読んだか（G10）。本文・説明・完了の条件は書かない。
+- `runbook.change`：手順書の名前、操作（`create`・`change`・`remove`・`disable`・`enable`・`restore`・`budget`、§14.13.6 の `confirm`）、新しい版の指紋、前の版の指紋、worker が新しいセットを読んだか（G10）。本文・説明・完了の条件は書かない。
 - 台帳の操作は段 2 の `ledger.state`・`intake.evaluation` をそのまま使う。使わない手順書への投入は `discovery.result` の `runbook_disabled`（G5）。
 
 ### 12.11 試験の設計

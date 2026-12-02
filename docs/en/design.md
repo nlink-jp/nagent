@@ -986,7 +986,7 @@ Available in the TUI and in the plain REPL at a terminal (G8). All output goes t
 
 ### 12.10 Telemetry
 
-- `runbook.change`: the runbook's name, the operation (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`), the new version's fingerprint, the earlier version's fingerprint, and whether the worker loaded the new set (G10). No body, description or completion criteria.
+- `runbook.change`: the runbook's name, the operation (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, and `confirm` from §14.13.6), the new version's fingerprint, the earlier version's fingerprint, and whether the worker loaded the new set (G10). No body, description or completion criteria.
 - Ledger operations use step 2's `ledger.state` and `intake.evaluation` as they are. A submission to a disabled runbook is `runbook_disabled` in `discovery.result` (G5).
 
 ### 12.11 Test design
