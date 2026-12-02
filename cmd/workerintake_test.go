@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nlink-jp/nagent/internal/intake"
+	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
@@ -167,5 +169,123 @@ func TestIntakeChildReadsNoProject(t *testing.T) {
 	r, _ = runWorkerChildProc(t, e, turns, spec, "x")
 	if r.status != 0 || len(recordedCalls(t, r.calls)) != 5 || strings.Contains(r.calls, "report_result") {
 		t.Fatalf("status %d\n%s", r.status, r.calls)
+	}
+}
+
+// rejectedByIntake is an entry of runbook the evaluators rejected.
+func rejectedByIntake(t *testing.T, st *ledger.Store, rb string) ledger.Entry {
+	t.Helper()
+	e, err := st.Add(ledger.New{Runbook: rb, Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "find"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.BeginEvaluation(e.ID, "r-"+e.ID); err != nil {
+		t.Fatal(err)
+	}
+	e, err = st.Evaluated(e.ID, ledger.IntakeResult{RunID: "r-" + e.ID, Outcome: ledger.OutcomeRejected,
+		Lines: []ledger.Decision{{Name: "intake/injection", Verdict: "rejected", Code: "instruction", Reason: "addresses the agent", Try: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// Overturning the evaluators' rejection is said so: the CLI needs
+// --overrule and shows what they found, the TUI asks with "Do not
+// overturn" the default; the operator's own rejection and an unconfirmed
+// runbook are refused (design §15.5, I6, I20).
+func TestOverrulingTheEvaluators(t *testing.T) {
+	s, rec, d, _ := savedAndEdited(t) // tidy confirmed, label edited by hand
+	m := d.msgs
+	t.Cleanup(func() { flagLedgerOverrule = false })
+	st, _, err := workerLedger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := rejectedByIntake(t, st, "tidy")
+	out, err := runCmd(t, "worker", "ledger", "approve", e.ID)
+	if err == nil || !strings.Contains(err.Error(), "--overrule") || !strings.Contains(err.Error(), "intake/injection") ||
+		!strings.Contains(err.Error(), "addresses the agent") || !strings.Contains(err.Error(), "the evaluator model's words") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got, _ := st.Get(e.ID); got.State != ledger.Rejected {
+		t.Fatalf("%+v", got)
+	}
+	if out, _ = runCmd(t, "worker", "ledger", "show", e.ID); !strings.Contains(out, "--overrule") || !strings.Contains(out, "(model output)") || !strings.Contains(out, "intake/injection rejected instruction") {
+		t.Fatalf("%s", out)
+	}
+	// The TUI asks; "Do not overturn" leaves it.
+	rec.answer = 0
+	s.run(context.Background(), "/ledger approve "+e.ID)
+	if len(rec.asked) != 1 || rec.asked[0][0] != m.LedgerAskOverrule || rec.asked[0][1] != m.LedgerDontOverrule || !strings.Contains(rec.said(), "addresses the agent") {
+		t.Fatalf("%v\n%s", rec.asked, rec.said())
+	}
+	if got, _ := st.Get(e.ID); got.State != ledger.Rejected {
+		t.Fatalf("%+v", got)
+	}
+	rec.answer = 1
+	s.run(context.Background(), "/ledger approve "+e.ID)
+	if got, _ := st.Get(e.ID); got.State != ledger.Queued || got.ApprovedBy != ledger.ApprovedByOperator || got.LastReason != ledger.ReasonOverruled {
+		t.Fatalf("%+v\n%s", got, rec.said())
+	}
+	// The CLI with --overrule.
+	e2 := rejectedByIntake(t, st, "tidy")
+	if out, err := runCmd(t, "worker", "ledger", "approve", e2.ID, "--overrule"); err != nil || !strings.Contains(out, "is queued") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	flagLedgerOverrule = false
+	// The operator's own rejection stays.
+	e3, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	if _, err := runCmd(t, "worker", "ledger", "reject", e3.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCmd(t, "worker", "ledger", "approve", e3.ID); err == nil || strings.Contains(err.Error(), "evaluators") {
+		t.Fatalf("the operator's rejection was taken for the evaluators': %v", err)
+	}
+	if _, err := runCmd(t, "worker", "ledger", "approve", e3.ID, "--overrule"); err == nil {
+		t.Fatal("the operator's rejection was overturned")
+	}
+	flagLedgerOverrule = false
+	// An unconfirmed runbook is refused, overruling or not.
+	e4 := rejectedByIntake(t, st, "label")
+	if _, err := runCmd(t, "worker", "ledger", "approve", e4.ID, "--overrule"); err == nil || !strings.Contains(err.Error(), "not confirmed") {
+		t.Fatalf("%v", err)
+	}
+	flagLedgerOverrule = false
+	if got, _ := st.Get(e4.ID); got.State != ledger.Rejected {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// ledger show says where an entry's evaluation stands (design §15.5).
+func TestLedgerShowsTheEvaluation(t *testing.T) {
+	_, _, _, _ = savedAndEdited(t)
+	st, _, err := workerLedger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "find"})
+	before, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1})
+	unconfirmed, _ := st.Add(ledger.New{Runbook: "label", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "tidy"})
+	for id, want := range map[string]string{
+		waiting.ID:     "not now — the discovery runbook that found it is gone",
+		before.ID:      "came in before the evaluation at intake",
+		unconfirmed.ID: "not confirmed",
+	} {
+		if out, _ := runCmd(t, "worker", "ledger", "show", id); !strings.Contains(out, want) {
+			t.Errorf("%s: %s", want, out)
+		}
+	}
+	passed, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "tidy"})
+	_, _ = st.BeginEvaluation(passed.ID, "r")
+	_, _ = st.Evaluated(passed.ID, ledger.IntakeResult{RunID: "r", Outcome: ledger.OutcomeApproved, OperatorReview: true})
+	if out, _ := runCmd(t, "worker", "ledger", "show", passed.ID); !strings.Contains(out, "waits for your review") {
+		t.Errorf("%s", out)
+	}
+	tried, _ := st.Add(ledger.New{Runbook: "tidy", Body: "b", State: ledger.Review, MaxAttempts: 1, Discovery: "tidy"})
+	_, _ = st.BeginEvaluation(tried.ID, "r2")
+	_, _ = st.Evaluated(tried.ID, ledger.IntakeResult{RunID: "r2", Outcome: ledger.OutcomeNoAnswer})
+	if out, _ := runCmd(t, "worker", "ledger", "show", tried.ID); !strings.Contains(out, "1 of 3 tries") {
+		t.Errorf("%s", out)
 	}
 }

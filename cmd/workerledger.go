@@ -15,6 +15,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/intake"
 	"github.com/nlink-jp/nagent/internal/ledger"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/runbook"
@@ -90,7 +91,10 @@ func workerLedger() (*ledger.Store, string, error) {
 	return s, dir, err
 }
 
-var flagLedgerReason string
+var (
+	flagLedgerReason   string
+	flagLedgerOverrule bool
+)
 
 func init() {
 	runbooks := &cobra.Command{Use: "runbooks", Short: "Check the runbook set and list its runbooks", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerRunbooks}
@@ -102,6 +106,7 @@ func init() {
 	approve := &cobra.Command{Use: "approve <id>", Short: "Approve a task waiting for review", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerDecide(true)}
 	reject := &cobra.Command{Use: "reject <id>", Short: "Reject a task waiting for review", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerDecide(false)}
 	reject.Flags().StringVar(&flagLedgerReason, "reason", "", "why (kept in the evaluation record)")
+	approve.Flags().BoolVar(&flagLedgerOverrule, "overrule", false, "overturn the evaluators' rejection at intake and queue the task")
 	cancel := &cobra.Command{Use: "cancel <id>", Short: "Stop a task: now if it waits, through the worker if it runs", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerCancel}
 	retry := &cobra.Command{Use: "retry <id>", Short: "Queue a failed task again, with one more attempt", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerRetry}
 	ledgerCmd.AddCommand(show, approve, reject, cancel, retry)
@@ -364,13 +369,23 @@ func ledgerShow(out io.Writer, id string) error {
 	}
 	if ds, err := s.Evaluations(e.ID); err == nil {
 		for _, d := range ds {
-			verdict := "rejected"
-			if d.Approved {
-				verdict = "approved"
+			verdict := d.Verdict
+			if verdict == "" {
+				verdict = "rejected"
+				if d.Approved {
+					verdict = "approved"
+				}
+			}
+			if strings.HasPrefix(d.Name, "intake/") {
+				// The evaluator's reason is model output the task's text can
+				// steer (design §15.5, I20).
+				fmt.Fprintf(out, "  evaluation (try %d): %s %s %s on %s %s — %s (model output)\n", d.Try, one(d.Name), verdict, one(d.Code), one(d.ModelSet), one(d.Model), one(d.Reason))
+				continue
 			}
 			fmt.Fprintf(out, "  evaluation: %s %s %s\n", one(d.Name), verdict, one(d.Reason))
 		}
 	}
+	writeIntakeState(out, e)
 	if len(e.Runs) > 0 {
 		dir, _ := workerDir()
 		runDir := filepath.Join(worker.RunsDir(dir), e.Runs[len(e.Runs)-1])
@@ -385,6 +400,31 @@ func ledgerShow(out io.Writer, id string) error {
 	return nil
 }
 
+// writeIntakeState says where an entry's evaluation at intake stands
+// (design §15.5, §15.7).
+func writeIntakeState(out io.Writer, e ledger.Entry) {
+	switch {
+	case intakeRejected(e):
+		fmt.Fprintf(out, "rejected by the evaluators at intake (%s): to overturn it, `nagent worker ledger approve %s --overrule`\n", e.LastReason, e.ID)
+	case e.State != ledger.Review || e.ApprovedBy != "" || e.Timed:
+	case e.Intake.Passed:
+		fmt.Fprintln(out, "evaluation at intake: every perspective approved; it waits for your review (set.toml [intake] operator_review)")
+	default:
+		set, err := loadRunbookSet()
+		if err == nil {
+			if why := worker.IntakeWhy(set, e); why != "" {
+				fmt.Fprintf(out, "evaluation at intake: not now — %s\n", why)
+				return
+			}
+		}
+		if e.Intake.Tries > 0 {
+			fmt.Fprintf(out, "evaluation at intake: %d of %d tries ended without every answer; the next is not before %s\n", e.Intake.Tries, ledger.MaxIntakeTries, e.Intake.Next.Local().Format(time.DateTime))
+			return
+		}
+		fmt.Fprintln(out, "evaluation at intake: waiting for the worker")
+	}
+}
+
 func orDash(s string) string {
 	if s == "" {
 		return "-"
@@ -394,14 +434,34 @@ func orDash(s string) string {
 
 func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		return ledgerDecide(cmd.OutOrStdout(), args[0], approve, flagLedgerReason)
+		return ledgerDecide(cmd.OutOrStdout(), args[0], approve, flagLedgerReason, approve && flagLedgerOverrule)
 	}
+}
+
+// intakeRejected says whether an entry was rejected by the evaluators at
+// intake, which the operator may overturn (design §15.5, I6).
+func intakeRejected(e ledger.Entry) bool {
+	return e.State == ledger.Rejected && (e.LastReason == ledger.ReasonIntakeRejected || e.LastReason == ledger.ReasonEvaluatorUnavailable)
+}
+
+// rejectingLines are the evaluators' rejections of an entry, as the
+// operator reads them before overturning: the perspective, the code and
+// the reason, marked as the evaluator model's output (I20).
+func rejectingLines(s *ledger.Store, id string) []string {
+	ds, _ := s.Evaluations(id)
+	var out []string
+	for _, d := range ds {
+		if d.Verdict == string(intake.Rejected) || (d.Verdict == string(intake.None) && strings.HasPrefix(d.Name, "intake/")) {
+			out = append(out, fmt.Sprintf("  %s %s %s — %s (the evaluator model's words, which the task's text can steer)", one(d.Name), d.Verdict, one(d.Code), one(d.Reason)))
+		}
+	}
+	return out
 }
 
 // ledgerDecide approves or rejects an entry under review: an approval
 // binds to the runbook as it is loaded now (F8), and one for a disabled
 // runbook is refused (G5).
-func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
+func ledgerDecide(out io.Writer, id string, approve bool, reason string, overrule bool) error {
 	s, dir, err := workerLedger()
 	if err != nil {
 		return err
@@ -411,6 +471,12 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 		return err
 	}
 	e := before
+	if approve && intakeRejected(before) && !overrule {
+		// Overturning the evaluators is said so, with what they found in
+		// sight (design §15.5, I20).
+		lines := rejectingLines(s, id)
+		return fmt.Errorf("%s was rejected by the evaluators at intake (%s):\n%s\nto overturn their rejection and queue it, approve it with --overrule", id, before.LastReason, strings.Join(lines, "\n"))
+	}
 	hash := ""
 	var approvedRb runbook.Runbook
 	if approve {
@@ -436,7 +502,11 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string) error {
 		}
 		hash, approvedRb = rb.Hash, rb
 	}
-	e, err = s.Decide(id, ledger.Decision{Name: "operator", Approved: approve, Reason: reason}, hash)
+	if approve && intakeRejected(before) {
+		e, err = s.Overrule(id, ledger.Decision{Name: "operator", Approved: true, Reason: reason, Verdict: string(intake.Approved), Code: ledger.ReasonOverruled}, hash)
+	} else {
+		e, err = s.Decide(id, ledger.Decision{Name: "operator", Approved: approve, Reason: reason}, hash)
+	}
 	if err != nil {
 		return err
 	}

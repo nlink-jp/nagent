@@ -88,7 +88,7 @@ func (r runbookSlash) run(ctx context.Context, input string) {
 	case "/runbook":
 		r.runbook(ctx, f[1:])
 	case "/ledger":
-		r.ledger(f[1:])
+		r.ledger(ctx, f[1:])
 	case "/worker":
 		r.worker(f[1:])
 	}
@@ -336,7 +336,7 @@ func (r runbookSlash) history(t runbookTarget, name string) {
 	r.say(m.RbRestoreHintFmt, name)
 }
 
-func (r runbookSlash) ledger(args []string) {
+func (r runbookSlash) ledger(ctx context.Context, args []string) {
 	m := r.msgs
 	sub := ""
 	if len(args) > 0 {
@@ -352,12 +352,30 @@ func (r runbookSlash) ledger(args []string) {
 		if !r.writes() {
 			return
 		}
+		overrule := false
+		if sub == "approve" {
+			if s, _, err := workerLedger(); err == nil {
+				if e, err := s.Get(args[1]); err == nil && intakeRejected(e) {
+					// What the evaluators found, then the question, "Do not
+					// overturn" first and the default (design §15.5, I20).
+					r.say(m.LedgerRejectedByIntakeFmt, e.ID, e.LastReason)
+					for _, l := range rejectingLines(s, e.ID) {
+						r.say("%s", l)
+					}
+					idx, err := r.desk.ask(ctx, m.LedgerAskOverrule, []string{m.LedgerDontOverrule, m.LedgerOverrule})
+					if err != nil || idx != 1 {
+						return
+					}
+					overrule = true
+				}
+			}
+		}
 		r.captured(func(b *bytes.Buffer) error {
 			switch sub {
 			case "approve":
-				return ledgerDecide(b, args[1], true, "")
+				return ledgerDecide(b, args[1], true, "", overrule)
 			case "reject":
-				return ledgerDecide(b, args[1], false, strings.Join(args[2:], " "))
+				return ledgerDecide(b, args[1], false, strings.Join(args[2:], " "), false)
 			case "cancel":
 				return ledgerCancel(b, args[1])
 			}

@@ -175,24 +175,33 @@ func combine(spec Spec, lines []IntakeLine) (ledger.Outcome, []IntakeLine) {
 	return ledger.OutcomeApproved, out
 }
 
-// intakeWhy says why an entry at review is not evaluated now, "" when it
-// may be (design §15.2's entries not evaluated).
-func (d *RunbookDispatcher) intakeWhy(e ledger.Entry) string {
-	rb, ok := d.set.Find(e.Runbook)
+// IntakeWhy says why an entry at review is not evaluated against set,
+// "" when nothing in the set holds it (design §15.2's entries not
+// evaluated). The worker adds what only it knows (a bounce).
+func IntakeWhy(set *runbook.Set, e ledger.Entry) string {
+	rb, ok := set.Find(e.Runbook)
 	switch {
 	case !ok:
 		return "its runbook is gone"
 	case rb.Disabled:
 		return "its runbook is disabled"
-	case !d.set.IsConfirmed(rb):
+	case !set.IsConfirmed(rb):
 		return "its runbook is not confirmed as it is"
-	case d.bounced[rb.Name]:
-		return "its runbook's model set did not reload"
 	case e.Discovery == "":
 		return "it came in before the evaluation at intake, so it waits for your review"
 	}
-	if _, ok := d.set.Find(e.Discovery); !ok {
+	if _, ok := set.Find(e.Discovery); !ok {
 		return "the discovery runbook that found it is gone, so it waits for your review"
+	}
+	return ""
+}
+
+func (d *RunbookDispatcher) intakeWhy(e ledger.Entry) string {
+	if why := IntakeWhy(d.set, e); why != "" {
+		return why
+	}
+	if d.bounced[e.Runbook] {
+		return "its runbook's model set did not reload"
 	}
 	return ""
 }

@@ -219,7 +219,7 @@ func (w workerScreen) do(row tui.WorkerRow, a tui.WorkerAction) (tui.WorkerData,
 			}
 		}
 	case actApprove, actReject:
-		err = ledgerDecide(&b, row.Key, a.ID == actApprove, "")
+		err = ledgerDecide(&b, row.Key, a.ID == actApprove, "", false)
 	case actCancel:
 		err = ledgerCancel(&b, row.Key)
 	case actRetry:

@@ -571,69 +571,73 @@ type Messages struct {
 	RbModelsShortFmt    string // %s set, %s destinations
 	RbModelsUnknown     string
 	// Confirming a runbook (nagent design §14.13).
-	RbConfirming          string
-	RbNeverConfirmed      string
-	RbNeverConfirmedTask  string
-	RbChangedSinceFmt     string // %s date
-	RbChangeFormat        string
-	RbChangeModelSetFmt   string // %s was, %s now
-	RbChangeDestFmt       string // %s use, %s was, %s now
-	RbChangeTools         string
-	RbChangeLane          string
-	RbChangeMCPFmt        string // %s server
-	RbChangeIntakeFmt     string // %s perspective, %s was, %s now
-	RbChangeBody          string
-	RbChangeHead          string
-	RbChangeRest          string
-	RbChangeFile          string
-	RbYesConfirms         string
-	RbConfirmHintFmt      string // %s name
-	RbConfirmTaskHintFmt  string // %s name
-	RbAskConfirm          string
-	RbDontConfirm         string
-	RbConfirmIt           string
-	RbAlreadyConfirmedFmt string // %s name
-	RbConfirmDisabledFmt  string // %s name, %s name
-	RbNothingToConfirm    string
-	RbUnconfirmedMark     string
-	RbUnconfirmedTaskMark string
-	RbUnconfirmedCountFmt string // %d count
-	RbDisabledMark        string
-	RbRemoveFmt           string // %s name, %s name
-	RbDisableFmt          string // %s name
-	RbBudgetFmt           string // %s before, %s after
-	RbBudgetValFmt        string // %d tokens, %d runs
-	RbNone                string
-	RbAskSave             string
-	RbAskChange           string
-	RbDontSave            string
-	RbSave                string
-	RbDontChange          string
-	RbChangeIt            string
-	RbNotChanged          string
-	RbNotWrittenFmt       string // %v reason
-	RbWrittenFmt          string // %s what, %s fingerprint
-	RbInEffect            string
-	RbNotInEffectFmt      string // %s reason
-	RbSetName             string
-	RbAsItIs              string
-	RbNotAtTerminal       string
-	RbUsage               string
-	LedgerUsage           string
-	WorkerUsage           string
-	RbOtherConfigFmt      string // %s config, %s its set, %s the worker's set
-	RbNoSetFmt            string // %s dir
-	RbSetInvalidFmt       string // %s dir
-	RbSetFmt              string // %s dir, %d runbooks, %d tokens, %d runs
-	RbListLineFmt         string // %s name, %s kind, %s model set, %s when, %s fingerprint, %s state
-	RbNoDraftFmt          string // %d number
-	RbNoRunbookFmt        string // %s name
-	RbNoDrafts            string
-	RbDraftLineFmt        string // %d number, %s name, %d bytes
-	RbNoHistoryFmt        string // %s name
-	RbHistoryLineFmt      string // %d number, %s time, %s version
-	RbRestoreHintFmt      string // %s name
-	RbRestoringFmt        string // %d number, %s version, %s name
+	RbConfirming              string
+	RbNeverConfirmed          string
+	RbNeverConfirmedTask      string
+	RbChangedSinceFmt         string // %s date
+	RbChangeFormat            string
+	RbChangeModelSetFmt       string // %s was, %s now
+	RbChangeDestFmt           string // %s use, %s was, %s now
+	RbChangeTools             string
+	RbChangeLane              string
+	RbChangeMCPFmt            string // %s server
+	RbChangeIntakeFmt         string // %s perspective, %s was, %s now
+	RbChangeBody              string
+	RbChangeHead              string
+	RbChangeRest              string
+	RbChangeFile              string
+	RbYesConfirms             string
+	RbConfirmHintFmt          string // %s name
+	RbConfirmTaskHintFmt      string // %s name
+	RbAskConfirm              string
+	RbDontConfirm             string
+	RbConfirmIt               string
+	RbAlreadyConfirmedFmt     string // %s name
+	RbConfirmDisabledFmt      string // %s name, %s name
+	RbNothingToConfirm        string
+	RbUnconfirmedMark         string
+	RbUnconfirmedTaskMark     string
+	RbUnconfirmedCountFmt     string // %d count
+	RbDisabledMark            string
+	RbRemoveFmt               string // %s name, %s name
+	RbDisableFmt              string // %s name
+	RbBudgetFmt               string // %s before, %s after
+	RbBudgetValFmt            string // %d tokens, %d runs
+	RbNone                    string
+	RbAskSave                 string
+	RbAskChange               string
+	RbDontSave                string
+	RbSave                    string
+	RbDontChange              string
+	RbChangeIt                string
+	RbNotChanged              string
+	RbNotWrittenFmt           string // %v reason
+	RbWrittenFmt              string // %s what, %s fingerprint
+	RbInEffect                string
+	RbNotInEffectFmt          string // %s reason
+	RbSetName                 string
+	RbAsItIs                  string
+	RbNotAtTerminal           string
+	RbUsage                   string
+	LedgerUsage               string
+	LedgerRejectedByIntakeFmt string // %s id, %s reason
+	LedgerAskOverrule         string
+	LedgerDontOverrule        string
+	LedgerOverrule            string
+	WorkerUsage               string
+	RbOtherConfigFmt          string // %s config, %s its set, %s the worker's set
+	RbNoSetFmt                string // %s dir
+	RbSetInvalidFmt           string // %s dir
+	RbSetFmt                  string // %s dir, %d runbooks, %d tokens, %d runs
+	RbListLineFmt             string // %s name, %s kind, %s model set, %s when, %s fingerprint, %s state
+	RbNoDraftFmt              string // %d number
+	RbNoRunbookFmt            string // %s name
+	RbNoDrafts                string
+	RbDraftLineFmt            string // %d number, %s name, %d bytes
+	RbNoHistoryFmt            string // %s name
+	RbHistoryLineFmt          string // %d number, %s time, %s version
+	RbRestoreHintFmt          string // %s name
+	RbRestoringFmt            string // %d number, %s version, %s name
 }
 
 // BroadReason maps a broadRoot key ("root", "home", "home-ancestor")
@@ -1047,6 +1051,10 @@ keys:
 	RbNotAtTerminal:             "This works only in a session at a terminal (standard input and output both a terminal): piped text could type the command and the answer to its question.",
 	RbUsage:                     "usage: /runbook [list] | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | confirm [<name>] | budget <tokens> <runs>",
 	LedgerUsage:                 "usage: /ledger | show <id> | approve <id> | reject <id> [reason] | cancel <id> | retry <id>",
+	LedgerRejectedByIntakeFmt:   "%s was rejected by the evaluators at intake (%s):",
+	LedgerAskOverrule:           "Overturn the evaluators' rejection and queue this task?",
+	LedgerDontOverrule:          "Do not overturn",
+	LedgerOverrule:              "Overturn and queue it",
 	WorkerUsage:                 "usage: /worker | pause | resume | reload",
 	RbOtherConfigFmt:            "This session read %s, whose runbook set is %s; the worker's set, the one changed here, is %s.",
 	RbNoSetFmt:                  "No runbook set yet (%s). Ask for a runbook in the conversation, or write one there by hand.",
@@ -1460,6 +1468,10 @@ var ja = Messages{
 	RbNotAtTerminal:             "端末で動くセッション（標準入力と標準出力がどちらも端末）でだけ使えます：パイプで渡した文字が、コマンドとその問いへの答えの両方を打ててしまうためです。",
 	RbUsage:                     "使い方：/runbook [list] | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | confirm [<名前>] | budget <トークン> <回数>",
 	LedgerUsage:                 "使い方：/ledger | show <id> | approve <id> | reject <id> [理由] | cancel <id> | retry <id>",
+	LedgerRejectedByIntakeFmt:   "%s は取り込み時の評価器が却下しました（%s）：",
+	LedgerAskOverrule:           "評価器の却下を覆して、このタスクを待ちに入れますか？",
+	LedgerDontOverrule:          "覆さない",
+	LedgerOverrule:              "覆して待ちに入れる",
 	WorkerUsage:                 "使い方：/worker | pause | resume | reload",
 	RbOtherConfigFmt:            "このセッションは %s を読んでおり、その手順書のセットは %s です。ここで変えるのは worker のセット %s です。",
 	RbNoSetFmt:                  "手順書のセットはまだありません（%s）。会話で手順書を頼むか、そこに手で書いてください。",
