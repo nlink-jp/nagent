@@ -1638,3 +1638,164 @@ model_set = "local"            # optional; without it, §15.3's model
 - **Q15-5 (I7) The evaluation child's slot → the run child's single slot; a freed slot goes to evaluation first** (recommended; §11.5's Q4 unchanged). Not chosen: a slot of its own beside it (verdicts come sooner, but `stop`, `pause` and idleness gain rules, and a local server makes it wait).
 - **Q15-6 (I7) The evaluation's cost → a daily cap on evaluation alone, `daily_intake`** (recommended). Not chosen: counting it in `daily_runs` (eats the day's runs when discoveries are many); no cap until step 4.
 - **Q15-7 (I14) Turning the operator's review off → takes effect at once, said by the heartbeat, `status` and a session's start; finished entries are evaluated again** (recommended). Not chosen: putting the review setting in the task runbooks' fingerprint, without effect until confirmed.
+
+## 16. Phase 3 step 4 supplement: budget, breaker and notification
+
+> Status: first draft (before its independent pass). Q16-1 to Q16-4 were decided by the user (§16.11). The "decided in the design" items of §16.11 are put to the pass.
+
+This builds RFP §2 "Cost and how it stops" and development plan Phase 3 step 4 on step 2 (§11) and step 3 (§15). Step 2 checked only the shape of the budget's declaration and enforced `daily_runs` as a bridge (§11.6). Step 3 added the day's bound on evaluations, `daily_intake`, and left the tokens the evaluation uses to be counted in step 4 (§15.1). This step counts tokens and stops on them, stops the worker when failures or rejections keep coming, and tells the operator what it stopped and what rejections they may overturn.
+
+### 16.1 What is built and what is not
+
+- Built:
+  - Counting the tokens a child uses, in the child, at every call, and stopping at its cap. The cap is the smaller of the runbook's `tokens_per_run` and what is left of the day (`daily_tokens` less what was used) (Q16-1).
+  - The worker counting and keeping the tokens used in a day, and starting no child when they are used up. The evaluation child's tokens count too (§15.1).
+  - The breaker: the worker stops itself when run failures and rejections during a run keep coming (Q16-2). `nagent worker resume` starts it again.
+  - Notification: macOS's Notification Center and a command the operator writes (Q16-3). What is told: what was stopped, rejections the operator may overturn, and failures that used up their tries (Q16-4). The same kind is gathered.
+  - Display (`status`, the heartbeat, `/worker`) and telemetry (RFP §2's "budget spent and left", "breaker and stop" and "a notification sent").
+- Not built:
+  - A budget in money (§11.6 as it is).
+  - Counting the tokens of an interactive terminal session. Only the worker's children are counted.
+  - A breaker per runbook (not chosen in Q16-2).
+  - Writing the notification's settings in the TUI. They are written by hand in `config.toml`.
+  - Acting from a notification (resuming on a click and the like). A notification only tells; it neither stops nor starts anything (RFP §2).
+
+### 16.2 How tokens are counted
+
+- **What is counted**: the `Total` of the usage records (`session.KindUsage`) a child writes, whatever their source. The main calls, the ladder (`risk`), summaries, `web_*`, the librarian, file search, the riskbook, compaction and the evaluation child's `intake` all go through the same record (`Logger.Log`) (read in the code). This is §11.6's "input and output, with the side calls such as the ladder and summaries" (Q3).
+- **Counted in the child**: the child adds to its total, through `Logger`'s `onUsage`, every time it writes a record. It rewrites the total to `worker/runs/<run-id>/usage.json` (0600, a temporary file and rename): `{"tokens": N, "calls": N, "unmetered": N, "cap": N, "stopped": ""}`. The worker (the parent) has no way today to learn a child's usage: the records are in the child's transcript and carry no `run-id`. §11.6's "found by `run-id`" is in fact reached only through the session id in `child.json`. This step adds `usage.json` and so corrects it.
+- **The child's cap**: the worker puts a cap, `token_cap`, in the spec when it starts a child.
+  - `task`, `idle`, `discovery`: `min(the runbook's tokens_per_run, daily_tokens − what the day used)`.
+  - The evaluation child: what is left of the day. Its calls are one per perspective and bounded in time (§15.2), so it has no runbook cap.
+- **How it stops at the cap**: when the total reaches `token_cap`, the child cancels its context and stops (the path SIGTERM takes today). A call in flight is cancelled. `child.json`'s `Stopped` says `token_cap` when the runbook's cap decided, `daily_tokens` when the day's remainder did.
+  - The evaluation child calls no further perspective once at its cap, and a perspective without a verdict is no answer (§15.6; not counted: "The ledger" below).
+- **How far over**: the cap is judged after a call's record, so it can be passed by the last call. One call's size is set by the context it sends (at most the context window) and the output cap. The manual says so.
+- **Usage not recorded** (a limit): a call that ends in a failure, a lost connection or a cancel leaves no usage record, even when the provider counted something (read in the code: `ChatStream` returns before the record when it errs). RFP §7's "Gemini 4 is billed even when an output over 32K times out" falls here. The manual says these cannot be counted.
+- **Destinations that return no usage**: a call with an answer and zero usage is counted as `unmetered`. The budget cannot count it. `status` and the heartbeat say "a run of this runbook had N calls that returned no usage" (it is mostly a local server, which costs no money; `daily_runs` stays as the bound on runs).
+- **The worker's total for the day**: each time a child ends, the worker reads its `usage.json`, bounded, and adds it to `worker/tokens-today.json` (`{"day":"YYYY-MM-DD","tokens":N}`, 0600; only the worker writes it).
+  - A child counts on the day it was **started** (the spec's cap was set from that day's remainder). The day turns at local midnight, as `runs-today` does (§11.6).
+  - A child whose `usage.json` is missing, unreadable or too large (it did not start, or was killed before writing) counts as 0, and `status` says how many runs had unknown usage.
+  - While a child runs, the display is the day's total plus the running child's `usage.json`.
+- **The check before starting**: when the day's total is at or over `daily_tokens`, neither an evaluation child nor a run child starts. It sits beside the checks of `daily_runs` and `daily_intake`: any of them reached, nothing starts. The heartbeat and `status` say it was reached, and it is notified (once that day, §16.4).
+
+### 16.3 The breaker
+
+- **What counts** (Q16-2): the end of a `task`, `idle` or `discovery` child counts as one of the "failures in a row" when it is:
+  - A failure: `reported_failed`, `no_result`, `exit_<code>`, `awake_cap`, `max_turns`, `token_cap`, `start_failed`.
+  - A rejection during the run: even a run that ends `done` counts if the ladder, the ceiling or a hook denied one or more calls during it. The child writes the number of denials to `child.json` (`denials`; today they are only in the transcript's `gate_decision` and in the `approval.decision` telemetry, and the worker counts none of them).
+- **What does not count**:
+  - What the operator or the worker stopped: `cancelled`, `interrupted`.
+  - Bounces: `model_set_missing`, `model_set_changed`, `model_set_held`, `mcp_changed`, `unconfirmed` (§14).
+  - `daily_tokens`, stopped by the day's remainder (not a failure of the run).
+  - Every evaluation child (a rejection at intake is the evaluation working; `evaluator_unavailable` has §15.6's retries).
+- **What resets**: a run that ends `done` with zero denials sets the count back to 0. Evaluation children neither count nor reset.
+- **How many stop it**: 3 in a row (`set.toml`'s `[breaker] consecutive`, 1 to 20; 3 when left out; a value set by inference).
+- **Where the count is kept**: `worker/breaker.json` (0600; only the worker and `resume` write it): `{"count": N, "strikes": [{"at", "run_id", "runbook", "reason"}], "tripped_at": ""}`. `strikes` keeps the last 20. It survives a restart (the organization's lesson: keep a count of spending on disk).
+- **How it stops**: when the count reaches the limit, the worker writes `tripped_at` and behaves as `paused` (it starts no new fire and only records it; it starts no evaluation child either). There is one slot, so no child is running when it trips.
+  - It does not write `desired`. `desired` stays the operator's intent, written only by the operator's commands (§10). The worker's state shows as `paused` (reason `breaker`) in the heartbeat, `status` and telemetry.
+  - The trip is notified (§16.4).
+- **Resuming**: `nagent worker resume` (and `/worker`'s resume) sets `breaker.json`'s count to 0 and clears `tripped_at`, then writes `desired = running` as it does today. It works while the worker is not running too (it only rewrites the file).
+  - `pause` and `stop` do not clear the breaker.
+- **Display**: `status` gives whether it has tripped, the count, and the failures in a row (time, runbook, reason, run-id). Short of a trip, a count of 1 or more shows as "failures in a row N/3".
+
+### 16.4 Notification
+
+- **Where to** (Q16-3):
+  - **macOS's Notification Center** (used by default). It starts `/usr/bin/osascript`, passing the text as the script's arguments (`on run argv` with `display notification (item 1 of argv) with title (item 2 of argv)`). The text is never put inside the script's source (so that it is never read as AppleScript).
+  - **A command the operator writes** (optional): `config.toml`'s `[worker.notify] command = ["<path>", "<arg>", ...]` (an argument array, never through a shell). One event goes to its standard input as JSON.
+- **What was measured** (ADR-023; 2026-12-02, macOS 27.2, the user's screen):
+  - `osascript -e 'display notification …'` typed in Terminal showed a banner, under Script Editor's icon.
+  - The same started as a temporary job in launchd's gui domain (`RunAtLoad`, `ProcessType = Background`) showed a banner too (exit code 0). The job was removed.
+  - Not measured: a machine where Script Editor's notifications are not allowed (a new machine's first notification) and a Focus mode. osascript ends with 0 whether a banner showed or not, so delivery cannot be known.
+- **Where the settings live**: `config.toml` (the machine's configuration). §11.2 said "step 4's notification goes in set.toml too"; that is changed, because:
+  - The command runs outside the sandbox with the operator's rights. A runbook set can come from drafts in a conversation (written on the operator's approval, §12), so it holds no command to run.
+  - Where to tell is about how the operator is told; it belongs to the machine and the operator, not to a runbook set.
+  - `config.toml` is a guarded place (§12.7): the model's writes to it are refused.
+  - `[worker.notify] desktop = false` turns Notification Center off.
+- **What is told** (Q16-4). Each says what happened and the command to type next:
+
+  | Kind | When | Next |
+  |---|---|---|
+  | `breaker` | the breaker trips | look at the failures in a row with `nagent worker status`, then `nagent worker resume` |
+  | `budget` | `daily_tokens`, `daily_runs` or `daily_intake` is reached for the first time that day (once a day for each) | wait for the next day, or `/runbook budget` |
+  | `intake_rejected` | the evaluators reject a task | `nagent worker ledger show <id>`; to overturn, `ledger approve <id> --overrule` |
+  | `evaluator_unavailable` | rejected for want of answers | the same |
+  | `failed` | a task ends `failed` with its tries used up | `ledger show <id>`, `ledger retry <id>` |
+
+- **Gathering**: `breaker` and `budget` go at once (rare, and their coming is the news). For `intake_rejected`, `evaluator_unavailable` and `failed`, each kind sends its first at once, holds what comes in the next hour, and sends that as one "N more" when the hour is up. What is held is kept in `worker/notify.json` (0600) and survives a restart.
+- **What it holds**: fixed text (in the operator's language, `[tui] language`), the kind, the ledger id, the runbook's name, the reason code and the next command. **Never the ingested text, `title`, the evaluators' `reason` or model output** (so that an attacker's text never reaches Notification Center or the operator's script as the runtime's words; the lesson of §15). A runbook's name is one the operator confirmed.
+- **Running the command**:
+  - It is started with the worker's environment (the launchd job's, §10), in the state directory. Its standard output and error are read and dropped (bounded).
+  - Not ended in 10 seconds, it is stopped (SIGTERM, kill 2 seconds later, with its descendants).
+  - One at a time. While one runs, the next event waits (held in `notify.json`).
+  - A non-zero exit, a timeout or a failure to start counts as "not sent", said by `status` and telemetry. It is not retried (a mechanism that only tells does not take on the operator's script's defects).
+  - The JSON passed: `{"version":1, "kind", "at", "lang", "text", "next", "id", "runbook", "reason", "count"}`. `text` and `next` are the words Notification Center shows.
+- **When it cannot send**: a failed notification never stops the worker and never counts toward the breaker (RFP §2).
+
+### 16.5 How it acts on the ledger
+
+- A run stopped at `token_cap` (the runbook's cap) uses a try, as any failure does (§11.10; with tries left it goes back to `queued`).
+- A run stopped at `daily_tokens` (the day's remainder) is not counted as a try and goes back to `queued` (giving the try back, as `BackToReview` does; reason `daily_tokens`). `idle` and `discovery` have no ledger entry; only the record remains.
+- An evaluation child stopped at `daily_tokens` falls under §15.6's "not counted", and the entry stays in `review` to be evaluated the next day.
+- The breaker changes no ledger entry (`queued` stays `queued` and runs on resume).
+
+### 16.6 Display
+
+- **The heartbeat** (`Heartbeat`) gains: the day's tokens and their limit, the running child's usage, the breaker's state and count, notifications not sent, notifications held.
+- **`nagent worker status`**: gives the above, with the day's three limits (tokens, runs, evaluations) on one line. When the breaker has tripped, the first line says so with the reason and the next command.
+- **The `/worker` screen**: the worker's row shows the day's tokens and the breaker's state. Resuming after a trip is the existing `u` (resume).
+- **`ledger show`**: gives each run's tokens (`usage.json`) while its record is kept (30 days).
+- **A runbook's rendering** (§12): the "per run" and "per day" lines say the limits are counted and stop (changing step 2's "not yet counted or enforced").
+
+### 16.7 Telemetry
+
+The three Phase 3 events of RFP §2 still missing are added, metadata only:
+
+- `budget.usage`: each time a child ends. `run_id`, kind, runbook, `tokens`, `calls`, `unmetered`, the day's total, `daily_tokens`, the reason it stopped (`token_cap`, `daily_tokens` or empty).
+- `budget.exhausted`: when one of the day's limits is reached for the first time. `budget` (`tokens`, `runs`, `intake`), used, limit.
+- `breaker.state`: when the count changes, on a trip and on resume. `count`, `limit`, `reason` (the counted run's reason code, or `resume`), `tripped` (a boolean). A trip writes `worker.state` too (`to = paused`, `reason = breaker`).
+- `notify.sent`: per destination. `kind`, `channel` (`desktop`, `command`), `outcome` (`sent`, `failed`, `timeout`), `count` (how many were gathered).
+- `run.end` gains `tokens` and `denials`.
+
+### 16.8 Documents
+
+- Manual: 15.14's budget section (`daily_tokens` and `tokens_per_run` count and stop, how far over, usage that cannot be counted, destinations that return no usage, the day's turn). The breaker (what counts, what does not, resuming). Notification (the two destinations, `[worker.notify]`, Script Editor's notification permission, Focus modes, gathering, the JSON a command gets). `status`'s display. The telemetry table gains the four events and `run.end`'s fields.
+- `config.example.toml`: an example of `[worker.notify]`.
+- README (en/ja): a line for step 4.
+- CHANGELOG: after the upgrade, `daily_tokens` and `tokens_per_run`, declared until now, take effect. A set written with small values may stop from the day of the upgrade.
+
+### 16.9 Test design
+
+- The child's count: the total grows with every usage record and is written to `usage.json`; it counts every source (main, ladder, summary, evaluation). At the cap it stops, with `Stopped` `token_cap` or `daily_tokens` (by which side set the cap). How `unmetered` is counted.
+- The check before starting: the day's total stops a start; the three limits side by side; a new day counts afresh; a child counts on the day it started; a child whose `usage.json` is missing, broken or too large.
+- The ledger: `token_cap` uses a try, `daily_tokens` does not; an evaluation child stopped at `daily_tokens` is not counted.
+- The breaker: what counts, what does not, what resets (tested from a table of every reason code). A `done` with denials counts. Three stop it; it behaves as `paused` (reason `breaker`) and starts no evaluation child. It survives a restart. `resume` clears it (while the worker is not running too). `pause` and `stop` do not. The worker never writes `desired`.
+- Notification: how each destination is started (osascript gets the text as arguments, never in the script; tests swap the starter). Each kind's fixed text and next command. No ingested text, `title` or `reason`. Gathering (the first at once, an hour's holding, across a restart). `budget` once a day. The command's timeout, non-zero exit, failure to start, one at a time. The worker does not stop when it cannot send.
+- Telemetry: the four events and `run.end`'s fields; metadata only.
+- On the machine (added to §11.14): with the real worker, a runbook with a small `tokens_per_run` stops at `token_cap`; `daily_tokens` starts nothing until the next day; a failing runbook trips the breaker in three, a notification shows, and `resume` brings it back. Using the test machine's Notification Center (the real plist and configuration unchanged; in a separate HOME, as step 2b's check was).
+
+### 16.10 Holes and limits that remain
+
+- `usage.json` and `breaker.json` are in the state directory, where an MCP server running outside the sandbox can write (the hole of §15.12). Writing a smaller number slips the budget; writing 0 slips the breaker. `daily_runs` stays a count only the worker writes.
+- Usage not recorded (failed, lost or cancelled calls) and destinations that return no usage cannot be counted (§16.2).
+- A limit can be passed by the last call (§16.2).
+- Whether a notification arrived cannot be known (osascript ends with 0). A machine where Script Editor's notifications are not allowed, and Focus modes, were not measured.
+- The breaker counts failures in a row, so a run that alternates failure and success is not stopped.
+
+### 16.11 Decisions
+
+Decided by the user (2026-12-02):
+
+- **Q16-1 When the day's budget would run out during a run → the child's cap is the smaller of the runbook's `tokens_per_run` and what is left of the day** (recommended). The day's budget is passed by at most the last call. Not chosen: using the day's budget only to decide starts and letting a running child run to the runbook's cap (over by up to one `tokens_per_run`).
+- **Q16-2 What the breaker counts → run failures and runs with a rejection during them; 3 in a row stop the whole worker. Rejections at intake are not counted, only notified** (recommended). Not chosen: counting rejections at intake too (lining up bad tasks at a discovery source would stop the worker), stopping per runbook.
+- **Q16-3 Where notifications go → macOS's Notification Center (by default) and a command the operator writes (optional)** (recommended). That a launchd job can post to Notification Center was measured on the machine before the design (§16.4). Not chosen: the command only, Notification Center only.
+- **Q16-4 What is told → what was stopped (breaker, budget), rejections that may be overturned (rejections at intake, `evaluator_unavailable`) and failures with their tries used up** (recommended). Not chosen: only what was stopped.
+
+Decided in the design (put to the independent pass):
+
+- The breaker writes no `desired`; it is kept in a file of its own, `breaker.json` (§16.3), to keep the operator the only writer of `desired`.
+- Notification's settings go in `config.toml`, not `set.toml` (§16.4; changing §11.2).
+- A run stopped at `daily_tokens` is not counted as a try (§16.5).
+- A call that returns no usage is counted and said, not stopped (§16.2).
+- Tokens count on the day the child was started (§16.2).
+- The breaker's 3, the notification's one hour and the command's 10 seconds are values set by inference, to be revisited in use.
