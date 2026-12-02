@@ -120,7 +120,16 @@ func sgrLen(s string) int {
 //
 // It is safe for concurrent use, as the *os.File it usually wraps is: the
 // plain REPL's interrupt handler and its turn both write to stderr.
-func Writer(w io.Writer) io.Writer { return &writer{w: w} }
+//
+// A writer that is already inert is returned as it is: the root command
+// and runREPL both make a terminal's streams inert, and wrapping twice
+// would hold back a split rune at both (pre-release pass 2, #6).
+func Writer(w io.Writer) io.Writer {
+	if x, ok := w.(*writer); ok {
+		return x
+	}
+	return &writer{w: w}
+}
 
 type writer struct {
 	mu      sync.Mutex

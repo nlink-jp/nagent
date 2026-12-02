@@ -180,9 +180,22 @@ func (l lockedWriter) Write(p []byte) (int, error) {
 
 // Underlying is the stream under the inert writers, however many there
 // are, and a plain writer itself.
+// Making an inert writer inert again is the same writer (pre-release
+// pass 2, #6).
+func TestWriterWrapsOnce(t *testing.T) {
+	var b bytes.Buffer
+	w := Writer(&b)
+	if Writer(w) != w {
+		t.Fatal("wrapped twice")
+	}
+	if x, ok := w.(*writer); !ok || x.w != &b {
+		t.Fatalf("%#v", w)
+	}
+}
+
 func TestUnderlying(t *testing.T) {
 	var b bytes.Buffer
-	if Underlying(&b) != &b || Underlying(Writer(&b)) != &b || Underlying(Writer(Writer(&b))) != &b {
+	if Underlying(&b) != &b || Underlying(Writer(&b)) != &b || Underlying(&writer{w: &writer{w: &b}}) != &b {
 		t.Fatal("not the stream underneath")
 	}
 	if u, ok := Writer(&b).(interface{ Unwrap() io.Writer }); !ok || u.Unwrap() != &b {
