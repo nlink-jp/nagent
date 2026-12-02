@@ -33,6 +33,6 @@ So as not to touch the real configuration and state, a directory for the check w
 | K8 | Low | The manual said "every argument that names a file" is checked (not `env`'s PATH, not `--x=/path`) | Named in the manual and the example configuration |
 | K9 | Low | Small gaps against the design (`runbooks`'s spend lines, the heartbeat's fields, the screen's unreadable count, the cleanup event's names, a test of `stop`, `worker.state` for a breaker held at start, a comment's place) | Fixed (8e8e3df, d202961); for the heartbeat's fields the design was brought to the implementation (§16.12) |
 | K10 | Info | An evaluation child stopped at `unmetered` ends, after its retries, as `evaluator_unavailable`, never naming `unmetered` | It errs on the safe side (never an approval) and is left; the manual's "a server that answers without saying what it spent" covers it |
-| K11 | Info | Under load, two existing timing-sensitive tests can fail | They pass alone; unrelated to this step |
+| K11 | Info | Under load, two existing timing-sensitive tests can fail | Fixed (5a00489): the single look became a wait for the condition. Before the fix, the worker package's `-race` run failed once right after a make check (not reproduced in four more runs) |
 
 - The verifier left its copies and results in the OS temporary directory (under `$TMPDIR`); they were not removed, under the rule against recursive deletion.
