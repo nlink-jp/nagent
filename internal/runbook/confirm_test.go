@@ -1,6 +1,7 @@
 package runbook
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -202,6 +203,148 @@ func TestChanges(t *testing.T) {
 	}
 	if ch := Changes(Elements{File: "a", Body: "b"}, Elements{File: "c", Body: "b"}); len(ch) != 1 || ch[0].What != "file" {
 		t.Fatalf("%+v", ch)
+	}
+	// The declaration is said beside the body, not folded into it
+	// (pre-release pass 2, #4).
+	if ch := Changes(Elements{Head: "h1", Body: "b1", File: "f1"}, Elements{Head: "h2", Body: "b2", File: "f2"}); len(ch) != 2 || ch[0].What != "head" || ch[1].What != "body" {
+		t.Fatalf("%+v", ch)
+	}
+	// A compact entry on either side is compared by its digest.
+	full := Elements{ModelSet: "a", Tools: []string{"x"}}
+	full.Rest = restDigest(full)
+	moved := Elements{ModelSet: "b", Tools: []string{"x"}}
+	moved.Rest = restDigest(moved)
+	compact := Elements{Rest: full.Rest, Compact: true}
+	if ch := Changes(compact, moved); len(ch) != 1 || ch[0].What != "rest" {
+		t.Fatalf("%+v", ch)
+	}
+	if ch := Changes(compact, full); len(ch) != 0 {
+		t.Fatalf("%+v", ch)
+	}
+}
+
+// A set's 64 runbooks, entries at their bound or past it, all stay
+// confirmed: an entry past its bound as written is compact, and the file
+// stays within its cap (design §14.13.4, pre-release pass 2, #1, where
+// 51 ordinary runbooks passed the 64 KiB the file had and every
+// confirmation was lost).
+func TestConfirmedHoldsAFullSet(t *testing.T) {
+	f := newFixture(t)
+	env := f.canEnv()
+	env.MCPDefinition = func(project, server string) []byte { return []byte(`{"command":"` + server + `"}`) }
+	decl := func(servers int) string {
+		var tools []string
+		for i := 0; i < servers; i++ {
+			tools = append(tools, fmt.Sprintf(`"mcp__server-with-a-long-name-%02d__*"`, i))
+		}
+		return "tools = [" + strings.Join(tools, ", ") + "]"
+	}
+	name := func(i int) string { return fmt.Sprintf("runbook-with-a-name-as-long-as-a-name-may-be-%019d", i) }
+	if len(name(0)) != maxNameLen {
+		t.Fatalf("%d", len(name(0)))
+	}
+	// Probe the bound one server at a time: an entry is never written
+	// past it, and the largest one kept whole is near it.
+	at, largest := 0, 0
+	for n := 20; n <= 80; n++ {
+		f.write(name(0)+".md", taskWith(decl(n)))
+		set, err := Load(f.set, env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rb, _ := set.Find(name(0))
+		// Measured as written, not through entryBytes, which is what is
+		// under test.
+		raw, err := encodeConfirmed(map[string]Confirmation{rb.Name: {Fingerprint: rb.Hash, ConfirmedAt: latest, Elements: rb.Elements}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		size := len(raw)
+		if size > MaxConfirmationBytes || rb.Elements.Rest == "" || rb.Elements.Head == "" {
+			t.Fatalf("%d servers: %d bytes, %+v", n, size, rb.Elements)
+		}
+		if !rb.Elements.Compact {
+			at, largest = n, size
+		}
+	}
+	if at == 0 || at == 80 || largest < MaxConfirmationBytes-400 {
+		t.Fatalf("kept whole up to %d servers, %d bytes", at, largest)
+	}
+	// One in four is past the bound; the rest are at it, which 64 KiB
+	// could not hold.
+	compact := func(i int) bool { return i%4 == 0 }
+	want := map[string]string{}
+	var names []string
+	for i := 0; i < MaxRunbooks; i++ {
+		servers := at
+		if compact(i) {
+			servers = 80
+		}
+		f.write(name(i)+".md", taskWith(decl(servers)))
+		names = append(names, name(i))
+	}
+	set, err := Load(f.set, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, n := range names {
+		rb, _ := set.Find(n)
+		want[n] = rb.Hash
+		if rb.Elements.Compact != compact(i) || (len(rb.Elements.MCP) == 0) != compact(i) {
+			t.Fatalf("%s: compact %v: %+v", n, compact(i), rb.Elements)
+		}
+	}
+	if _, err := Apply(f.set, env, Write{Want: want, Confirm: names}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(filepath.Join(f.set, ConfirmedFile))
+	if err != nil || st.Size() > MaxConfirmedBytes || st.Size() <= 64<<10 {
+		t.Fatalf("%v %v", st.Size(), err)
+	}
+	got, err := Load(f.set, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := got.Unconfirmed(); len(u) != 0 || got.ConfirmedNote != "" {
+		t.Fatalf("%d unconfirmed: %s", len(u), got.ConfirmedNote)
+	}
+}
+
+// The digest a compact entry keeps moves with each element it stands for.
+func TestRestDigestTakesEachElement(t *testing.T) {
+	base := Elements{ModelSet: "a", Dests: map[string]string{"main": "x"}, Tools: []string{"t"}, ShellLane: "read", MCP: map[string]string{"s": "h"}}
+	for name, e := range map[string]Elements{
+		"model_set":  {ModelSet: "b", Dests: base.Dests, Tools: base.Tools, ShellLane: base.ShellLane, MCP: base.MCP},
+		"dest":       {ModelSet: "a", Dests: map[string]string{"main": "y"}, Tools: base.Tools, ShellLane: base.ShellLane, MCP: base.MCP},
+		"tools":      {ModelSet: "a", Dests: base.Dests, Tools: []string{"t", "u"}, ShellLane: base.ShellLane, MCP: base.MCP},
+		"shell_lane": {ModelSet: "a", Dests: base.Dests, Tools: base.Tools, ShellLane: "write", MCP: base.MCP},
+		"mcp":        {ModelSet: "a", Dests: base.Dests, Tools: base.Tools, ShellLane: base.ShellLane, MCP: map[string]string{"s": "i"}},
+	} {
+		if restDigest(e) == restDigest(base) {
+			t.Errorf("%s does not move the digest", name)
+		}
+	}
+}
+
+// An ordinary runbook keeps every element, so what changed is said by
+// name.
+func TestAnOrdinaryEntryKeepsItsElements(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith(`can = ["read_project"]`))
+	rb, _ := f.mustLoad().Find("label")
+	if e := rb.Elements; e.Compact || len(e.Tools) == 0 || e.Rest != restDigest(e) {
+		t.Fatalf("%+v", e)
+	}
+	// The declaration's hash moves with the declaration and not with
+	// the body; the body's the other way round.
+	text := taskWith(`can = ["read_project"]`)
+	f.write("label.md", strings.Replace(text, `max_awake = "20m"`, `max_awake = "25m"`, 1))
+	moved, _ := f.mustLoad().Find("label")
+	f.write("label.md", strings.Replace(text, "Do the work.", "Do other work.", 1))
+	body, _ := f.mustLoad().Find("label")
+	if moved.Elements.Head == rb.Elements.Head || moved.Elements.Body != rb.Elements.Body ||
+		body.Elements.Head != rb.Elements.Head || body.Elements.Body == rb.Elements.Body {
+		t.Fatalf("%+v\n%+v\n%+v", rb.Elements, moved.Elements, body.Elements)
 	}
 }
 

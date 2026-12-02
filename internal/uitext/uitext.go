@@ -582,6 +582,8 @@ type Messages struct {
 	RbChangeMCPFmt        string // %s server
 	RbChangeBody          string
 	RbChangeHead          string
+	RbChangeRest          string
+	RbChangeFile          string
 	RbYesConfirms         string
 	RbConfirmHintFmt      string // %s name
 	RbAskConfirm          string
@@ -1003,6 +1005,8 @@ keys:
 	RbChangeMCPFmt:              "the definition of the MCP server %s",
 	RbChangeBody:                "the body",
 	RbChangeHead:                "the declaration",
+	RbChangeRest:                "the model set, a destination, the tools or an MCP server",
+	RbChangeFile:                "the file's other bytes (spacing, the lines around the declaration)",
 	RbYesConfirms:               "answering yes also confirms it as shown",
 	RbConfirmHintFmt:            "the worker holds it until it is confirmed: /runbook confirm %s",
 	RbAskConfirm:                "Confirm this runbook as it is now and have the worker reload?",
@@ -1410,6 +1414,8 @@ var ja = Messages{
 	RbChangeMCPFmt:              "MCP サーバ %s の定義",
 	RbChangeBody:                "本文",
 	RbChangeHead:                "宣言",
+	RbChangeRest:                "モデルの組・送り先・道具・MCP サーバのいずれか",
+	RbChangeFile:                "ファイルのその他のバイト（空白、宣言を囲む行）",
 	RbYesConfirms:               "「はい」と答えると、この形で確かめたことにもなる",
 	RbConfirmHintFmt:            "確かめるまで worker は保留にする：/runbook confirm %s",
 	RbAskConfirm:                "この手順書をいまの形で確かめ、worker に読み込み直させますか？",

@@ -176,6 +176,21 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 	}
 	writeConfirmed := note != "" || len(w.Confirm) > 0 || len(next) != len(confirmed)
 	set.Confirmed, set.ConfirmedNote = next, ""
+	// Encoded before anything is written: a record past the cap would
+	// read back as nothing confirmed, so it is refused here, with the set
+	// as it was (pre-release pass 2, #1). Entries are bounded, so only a
+	// set past MaxRunbooks could reach it.
+	var confirmedRaw []byte
+	if writeConfirmed {
+		raw, err := encodeConfirmed(next)
+		if err != nil {
+			return nil, err
+		}
+		if len(raw) > MaxConfirmedBytes {
+			return nil, fmt.Errorf("%s would be %d bytes, past its %d, so nothing was changed", ConfirmedFile, len(raw), MaxConfirmedBytes)
+		}
+		confirmedRaw = raw
+	}
 	set.Fingerprint = setFingerprint(set, set.setRaw)
 	// set.toml first: a new set whose runbook landed and whose set.toml did
 	// not would not load, and the operator would be told nothing was
@@ -206,11 +221,7 @@ func Apply(dir string, env Env, w Write) (*Set, error) {
 	// Last: a runbook written whose confirmation then fails to write is
 	// held, the safe side.
 	if writeConfirmed {
-		raw, err := encodeConfirmed(next)
-		if err != nil {
-			return nil, err
-		}
-		if err := replace(root, ConfirmedFile, raw); err != nil {
+		if err := replace(root, ConfirmedFile, confirmedRaw); err != nil {
 			return nil, fmt.Errorf("%s: %w", ConfirmedFile, err)
 		}
 	}

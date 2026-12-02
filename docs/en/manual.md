@@ -3329,7 +3329,7 @@ Confirm with `/runbook confirm <name>` in a session, or
 `nagent worker runbooks confirm <name>` at a terminal. Either prints the
 runbook in full, headed by why it is held — never confirmed, or what changed
 since the date you confirmed it (a use's destination, a server's definition,
-the body) — and asks; "Do not confirm" is the default, and an empty answer
+the declaration, the body) — and asks; "Do not confirm" is the default, and an empty answer
 at the shell is no. `/runbook confirm` without a name goes through the
 unconfirmed runbooks one at a time. `/runbook`, the `/worker` screen,
 `nagent worker runbooks`, `nagent worker status` and a session's start say

@@ -342,3 +342,23 @@ func TestRenderFoldsToTheTerminal(t *testing.T) {
 		}
 	}
 }
+
+// Each element that changed is said in its own words: the declaration,
+// a compact entry's digest and the file's other bytes are not one
+// another's (pre-release pass 2, #1 and #4).
+func TestChangeTextNamesEachElement(t *testing.T) {
+	r := renderer(uitext.EN, fakeMCPView{})
+	m := r.msgs
+	for what, want := range map[string]string{"head": m.RbChangeHead, "rest": m.RbChangeRest, "file": m.RbChangeFile, "body": m.RbChangeBody, "tools": m.RbChangeTools} {
+		if got := r.changeText(runbook.Change{What: what}); got != want {
+			t.Errorf("%s: %q", what, got)
+		}
+	}
+	seen := map[string]bool{}
+	for _, s := range []string{m.RbChangeHead, m.RbChangeRest, m.RbChangeFile, m.RbChangeBody} {
+		if s == "" || seen[s] {
+			t.Fatalf("%q", s)
+		}
+		seen[s] = true
+	}
+}

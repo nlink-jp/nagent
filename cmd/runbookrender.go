@@ -590,8 +590,12 @@ func (r runbookRenderer) changeText(c runbook.Change) string {
 		return fmt.Sprintf(m.RbChangeMCPFmt, whole(c.Key))
 	case "body":
 		return m.RbChangeBody
+	case "head":
+		return m.RbChangeHead
+	case "rest":
+		return m.RbChangeRest
 	}
-	return m.RbChangeHead
+	return m.RbChangeFile
 }
 
 func orNone(m *uitext.Messages, s string) string {
