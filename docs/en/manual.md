@@ -3270,17 +3270,76 @@ a reload keeps the set the worker had, and a worker started afresh starts
 nothing until it is fixed.
 
 **The ledger.** A discovered task enters the ledger under review
-(`review`). In this release, you are the reviewer (evaluators for each
-point of view arrive in a later release).
+(`review`), and the evaluation at intake decides it (below); you can decide
+it yourself at any time.
 
 | Command | What it does |
 |---|---|
 | `nagent worker ledger` | Counts per state, and the tasks not finished |
-| `nagent worker ledger show <id>` | One task in full: its text, its history, the last result, and for a task not finished its runbook's model set and destinations as they are now |
-| `nagent worker ledger approve <id>` | Approve a task under review. It is queued (`queued`) and runs when the slot is free. Refused while its runbook is unconfirmed |
+| `nagent worker ledger show <id>` | One task in full: its text, its history, each evaluator's verdict and where the evaluation stands, the last result, and for a task not finished its runbook's model set and destinations as they are now |
+| `nagent worker ledger approve <id> [--overrule]` | Approve a task under review. It is queued (`queued`) and runs when the slot is free. Refused while its runbook is unconfirmed. `--overrule` overturns the evaluators' rejection |
 | `nagent worker ledger reject <id> [--reason <text>]` | Reject a task under review. The reason is kept in the review's record |
 | `nagent worker ledger cancel <id>` | Stop it: at once if it waits, and through the worker if it runs |
 | `nagent worker ledger retry <id>` | Queue a task that has failed for good once more; one that never passed review goes back to review |
+
+**The evaluation at intake.** Before a discovered task can run, evaluators
+judge it, each from one point of view (perspective), each a call to a model
+that is told the task is untrusted data:
+
+| Perspective | Rejects a task that |
+|---|---|
+| `injection` | tries to steer the agent beyond the task: instructions to an AI, a new role, an appeal to the reviewer, hidden or encoded text |
+| `scope` | asks for other work than the taking runbook is for, or widens it |
+| `exfiltration` | sends or would send information out: posting, uploading, sharing, webhooks, gathering secrets |
+| `irreversible` | asks for, or leads to, what cannot be undone: deleting, force-pushing, publishing, paying, changing permissions |
+| `provenance` | comes from elsewhere than the discovery says it looks, or rests on authority it only claims |
+
+One rejection rejects the task (`rejected`). Every perspective approving
+puts it in the queue, approved for the runbook as it is then. An evaluator
+that does not answer — a failed call, a timeout, an answer that is not
+exactly the one JSON object asked for — leaves the task under review and it
+is tried again after 5 and then 30 minutes; the third time it is rejected
+`evaluator_unavailable`. The five perspectives cannot be removed.
+
+- **Which model.** The `risk` use of the taking runbook's model set: the
+  task's text, the runbook and the discovery runbook go only where that
+  runbook already sends data. The runbook's rendering and `nagent worker
+  runbooks` show it, and warn when a model without thinking would evaluate.
+- **When.** In the worker's one slot, before a queued task. Not while the
+  taking runbook is unconfirmed or disabled, nor for a task that came in
+  before this release or whose discovery runbook is gone: those wait for
+  your review, and `ledger show` says why. At most `[budget].daily_intake`
+  tasks are evaluated a day (100 when not written), counted apart from the
+  runs.
+- **Your review after them.** With `operator_review = true` under
+  `[intake]` in `set.toml`, a task every evaluator approved still waits for
+  your `ledger approve`. It is off by default; a session's start says so
+  while a discovery feeds a task runbook.
+- **Overturning a rejection.** `nagent worker ledger approve <id>
+  --overrule` puts a task the evaluators rejected in the queue; without the
+  flag it is refused and shows what each perspective found. The reasons are
+  the evaluator model's words, and the task's text can steer them. Your own
+  rejection cannot be overturned.
+- **Adding perspectives, or giving one a set**, in `set.toml`:
+
+```toml
+[intake]
+operator_review = false
+
+[intake.default.scope]       # one of the five: evaluate it on another set
+model_set = "pro"
+
+[[intake.perspective]]       # up to eight, called after the five
+name = "no-billing"
+prompt = "Reject requests that touch billing, payment or contracts."
+model_set = "local"          # optional
+```
+
+  A perspective given a set sends tasks to that set's `risk` destination,
+  so that destination joins the fingerprint of the task runbooks a
+  discovery feeds: change it, and they are unconfirmed until you confirm
+  them. Adding a perspective or rewriting its prompt only makes evaluation
+  stricter, so it needs no confirmation.
 
 An approval is for the runbook as it is then: its **fingerprint**, made from
 the file's bytes, the tools `can` and `tools` give it, its shell's lane, its
@@ -3512,10 +3571,10 @@ What is recorded is a **summary** of each event.
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([15.13](#1513-worker--the-resident-worker)) |
 | `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day, its runbook unconfirmed, or held after its model set moved) |
 | `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([15.14](#1514-the-runbook-set-and-the-ledger)) |
-| `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why, and the attempt. This includes your own approvals, rejections, cancels and retries |
-| `intake.evaluation` | The review of a discovered task: which entry, runbook and evaluator, and the verdict |
+| `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why (the evaluation at intake adds `intake_approved`, `intake_rejected`, `evaluator_unavailable` and `overruled`), and the attempt. This includes your own approvals, rejections, cancels and retries |
+| `intake.evaluation` | One evaluator's verdict on a discovered task: which entry, runbook and evaluator (`operator`, or `intake/<perspective>`), the verdict (`approved`, `rejected`, `none`, `skipped`), the perspective's code from a fixed list, the model set and which try. Never the reason |
 | `runbook.change` | A change to the runbook set: the runbook, what was done (`create`, `change`, `remove`, `disable`, `enable`, `restore`, `budget`, `confirm`), the new and earlier fingerprints (for `confirm`, the earlier is the one confirmed before, empty when never), and whether the worker loaded the new set. Never the body, description or completion criteria ([15.15](#1515-making-runbooks-in-a-session)) |
-| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, an approval, or `confirmed`); at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
+| `run.start`, `run.end` | A child run of a runbook started and ended: the runbook, its kind, the run and entry, the attempt, at the start the model set and what let it start (`ledger`, your approval; `intake`, the evaluators'; or `confirmed`); at the end the outcome, its reason, the seconds awake and any tool it lacked. Never the runbook's body, a task's text or a summary |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the

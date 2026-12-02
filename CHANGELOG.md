@@ -4,6 +4,45 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **The evaluation at intake.** A task a discovery finds is judged before
+  it runs by five evaluators, one per perspective — `injection`, `scope`,
+  `exfiltration`, `irreversible`, `provenance` — each a call to the taking
+  runbook's set's `risk` model, with the task's text wrapped as untrusted
+  data and the answer read strictly. One rejection rejects; every approval
+  puts the task in the queue. An evaluator that does not answer is tried
+  again after 5 and 30 minutes, and the third time the task is rejected
+  `evaluator_unavailable` (manual 15.14).
+- `set.toml` gains `[intake]`: `operator_review = true` keeps a task the
+  evaluators passed for your review; `[intake.default.<perspective>]` gives
+  a default perspective another model set; `[[intake.perspective]]` adds up
+  to eight perspectives of your own. `[budget].daily_intake` bounds the
+  day's evaluations (100 when not written).
+- `nagent worker ledger approve <id> --overrule` (and `/ledger approve`,
+  which asks) overturns the evaluators' rejection. `ledger show` gives each
+  evaluator's verdict and where the evaluation stands.
+- A task runbook a discovery feeds shows, in its rendering and in
+  `nagent worker runbooks`, which models evaluate its tasks and where its
+  text goes.
+- `intake.evaluation` carries the perspective's code, the model set and
+  the try; `run.start`'s `cleared_by` gains `intake`; `ledger.state` gains
+  `intake_approved`, `intake_rejected`, `evaluator_unavailable` and
+  `overruled`. Usage records gain the source `intake`.
+- `tools/work/intakemeasure` (`make intakemeasure`) measures the
+  evaluators on the attack corpus in `internal/intake/testdata/corpus`.
+
+### Changed
+
+- **Tasks under review when you upgrade are not evaluated**: they came in
+  without a discovery runbook's name, and wait for your review as before.
+  Tasks found from now on enter the queue once the evaluators pass them,
+  unless `operator_review` is on.
+- An evaluation runs in the worker's one slot, before a queued task.
+- `/runbook budget` keeps the rest of `set.toml`, `[intake]` included.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added

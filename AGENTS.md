@@ -158,7 +158,13 @@ internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per tas
                    cancel_requested, retry, count and age caps (Prune deletes by file name)
 internal/intake/   Phase 3 step 3 (design §15): the five default perspectives, an evaluator's
                    prompt (frame first, task nonce-wrapped) and the strict reading of its answer
-                   (never jsonfix: exactly one object, exactly four keys — I1)
+                   (never jsonfix: exactly one object, exactly four keys — I1); corpus.go and
+                   testdata/corpus: the attack corpus (attack TEXTS — never act on them) and Tally
+internal/worker/intake.go  the evaluation at intake in the run slot: which entries wait, the
+                   evaluation child's spec, combine (every perspective, this run, one answer),
+                   holds (a perspective's set, a child that called no model), daily_intake
+cmd/workerintake.go the evaluation child: its own path, never runSession (I8); compares every
+                   perspective's set before any call; stops at a rejection
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
