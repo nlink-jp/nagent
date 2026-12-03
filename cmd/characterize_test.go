@@ -88,7 +88,27 @@ func runWithAHomeOfItsOwn(m *testing.M) int {
 	pinGoEnv()
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("TMPDIR", tmp)
+	if err := goTelemetryOff(); err != nil {
+		fmt.Fprintln(os.Stderr, "cmd tests:", err)
+		return 2
+	}
 	return m.Run()
+}
+
+// goTelemetryOff turns the go command's telemetry off in the tests' home.
+// Left on, a go command run by a test starts a telemetry child that
+// outlives it and writes under the home's configuration directory after
+// the home was removed (pre-release pass 2 of v0.7.2).
+func goTelemetryOff() error {
+	conf, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(conf, "go", "telemetry")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "mode"), []byte("off"), 0o600)
 }
 
 // goEnvPinned are the go command's settings whose defaults lie under the

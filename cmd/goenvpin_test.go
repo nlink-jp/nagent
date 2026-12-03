@@ -13,14 +13,29 @@ import (
 // v0.7.2).
 func TestGoCachesStayOutsideTheTestHome(t *testing.T) {
 	home := os.Getenv("HOME")
-	for _, k := range goEnvPinned {
+	// Named here, not read from the list the pinning walks, so a name
+	// dropped from it is caught. GOENV keeps the real go env file
+	// (GOFLAGS, GOPROXY, GOPRIVATE and the like).
+	for _, k := range []string{"GOENV", "GOPATH", "GOMODCACHE", "GOCACHE"} {
 		v := os.Getenv(k)
-		if v == "" {
-			t.Errorf("%s is not pinned", k)
+		if k == "GOENV" && v == "off" {
 			continue
 		}
-		if v == home || strings.HasPrefix(filepath.Clean(v), filepath.Clean(home)+string(filepath.Separator)) {
-			t.Errorf("%s = %q lies in the test's home %q", k, v, home)
+		if v == "" || v == home || strings.HasPrefix(filepath.Clean(v), filepath.Clean(home)+string(filepath.Separator)) {
+			t.Errorf("%s = %q is not pinned outside the test's home %q", k, v, home)
 		}
+	}
+}
+
+// The go command's telemetry is off in the tests' home, so no telemetry
+// child writes there after the home is removed.
+func TestGoTelemetryIsOffInTheTestHome(t *testing.T) {
+	conf, err := os.UserConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(conf, "go", "telemetry", "mode"))
+	if err != nil || string(b) != "off" {
+		t.Fatalf("%q %v", b, err)
 	}
 }
