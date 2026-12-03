@@ -2899,7 +2899,9 @@ worker は、ログインしているあいだ、裏で自分で動く nagent �
 `~/.config/nagent/runbooks` を使います。それも無いときや、手順書セットに誤りが
 あるときは、動き続けますが何も始めず、`status` でそう言います。
 `[worker].runbooks` は絶対パスか `~/` で始まるパスで書きます。相対パスは断ります。
-worker とセッションとで、読む基準のディレクトリが違うためです。
+worker とセッションとで、読む基準のディレクトリが違うためです。既定の場所を勧めます。
+プロジェクトを共有しうる gem-agent と lagent は、`~/.config/nagent` をそれぞれの
+モデルの書き込みから守りますが、別の場所に置いたセットは守りません。
 
 worker が読むのは、既定の設定ファイル `~/.config/nagent/config.toml` だけです。
 `--config` は無く、launchd はシェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数を渡しません。

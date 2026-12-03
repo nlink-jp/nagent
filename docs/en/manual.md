@@ -3018,7 +3018,9 @@ the set is `~/.config/nagent/runbooks`. When that does not exist either, or
 the set has a fault, it keeps running, starts nothing, and `status` says so.
 `[worker].runbooks` is an absolute path or starts with `~/`; a relative one is
 refused, because the worker and a session would read it from different
-directories.
+directories. Prefer the default place: gem-agent and lagent, which may share
+your projects, protect `~/.config/nagent` from their models' writes, but not
+a set kept elsewhere.
 
 The worker reads only the default configuration file,
 `~/.config/nagent/config.toml`: it has no `--config`, and launchd gives it
