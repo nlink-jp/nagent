@@ -536,6 +536,11 @@ func buildConfinement(sess *liveSession, fl runFlags, rs runSettings, adm admiss
 		// their cage and their prompt.
 		enforcement.ReadLane = false
 	}
+	if sess.sandboxOn && sandbox.InProtected(realOrSelf(sess.projectDir), base.Protected) {
+		// Said once, here: a rebuild at /clear or on a grant would repeat
+		// it (design §12.7, upstream reconciliation).
+		laneNotes = append(laneNotes, "the project lies in nagent's own configuration, state or runbook set: write-lane commands cannot write it, and file writes there are yours to approve")
+	}
 	for _, n := range laneNotes {
 		fmt.Fprintf(sess.stderr, "warning: %s\n", n)
 	}

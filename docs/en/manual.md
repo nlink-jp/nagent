@@ -1077,7 +1077,9 @@ Some things that are useful to know:
   lies in the state directory, is written as before. While the runbook set
   does not exist yet, the directories on the way to it cannot be created from
   the `write` lane either; git operations that touch them (checkout, pull) in
-  the repository holding the set go in the `operator` lane.
+  the repository holding the set go in the `operator` lane. A session
+  started in such a place says so once at startup, and its commands stay
+  confined.
 - **A tool that writes files does not land in a protected file it was not
   judged for.** A write is judged
   on its path as it is when the call is made. If a directory on the way is

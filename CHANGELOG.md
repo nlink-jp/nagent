@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format follows
 - **A subcommand's error reaches a terminal inert.** Cobra prints it
   through the root command's stderr, which was not wrapped: control
   characters in an error went to the terminal as they were.
+- **A session started inside nagent's own configuration, state or runbook
+  set stays confined.** The startup check proved an ordinary write in the
+  project, which the write lane refuses there by design, so the sandbox was
+  dropped without a reason and every command asked. The check now proves it
+  in the session's work directory, and startup says once that the project
+  lies in a protected place.
 
 ### Changed
 

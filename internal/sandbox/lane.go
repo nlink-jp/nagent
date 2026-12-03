@@ -920,8 +920,26 @@ func VerifyWriteLane(profile string, spec Spec) (leftovers []string, err error) 
 		return nil, fmt.Errorf("cannot create a probe directory in the project: %w", err)
 	}
 	persistent := filepath.Join(probeDir, "AGENTS.md")
-	plain := filepath.Join(probeDir, "plain")
-	defer func() { leftovers = append(leftovers, removeProbes(persistent, plain, probeDir)...) }()
+	projPlain := filepath.Join(probeDir, "plain")
+	defer func() { leftovers = append(leftovers, removeProbes(persistent, projPlain, probeDir)...) }()
+	plain := projPlain
+	if InProtected(spec.ProjectDir, spec.Protected) {
+		// A project inside one of nagent's own places (design §12.7) is
+		// written by no write-lane command, by design: the ordinary write
+		// is proved in the work directory, which the lane allows again.
+		// With no work directory there is no ordinary place to prove; the
+		// persistent-name probe still tells a cage from none (upstream
+		// reconciliation).
+		plain = ""
+		if spec.WorkDir != "" {
+			plainDir, err := os.MkdirTemp(spec.WorkDir, ".nagent-lane-probe-*")
+			if err != nil {
+				return nil, fmt.Errorf("cannot create a probe directory in the work directory: %w", err)
+			}
+			plain = filepath.Join(plainDir, "plain")
+			defer func() { leftovers = append(leftovers, removeProbes(plain, plainDir)...) }()
+		}
+	}
 	run := func(sandboxed bool, command string) error {
 		var cmd *exec.Cmd
 		if sandboxed {
@@ -951,8 +969,10 @@ func VerifyWriteLane(profile string, spec Spec) (leftovers []string, err error) 
 			return nil, fmt.Errorf("the write lane allowed %s", m.what)
 		}
 	}
-	if err := run(true, "echo x > "+shellQuote(plain)); err != nil {
-		return nil, fmt.Errorf("the write lane cannot write an ordinary project file: %w", err)
+	if plain != "" {
+		if err := run(true, "echo x > "+shellQuote(plain)); err != nil {
+			return nil, fmt.Errorf("the write lane cannot write an ordinary project file: %w", err)
+		}
 	}
 	if err := run(true, "/usr/bin/true"); err != nil {
 		return nil, fmt.Errorf("the write lane cannot run a program: %w", err)
