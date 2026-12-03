@@ -202,6 +202,10 @@ func (a *Agent) writtenName(tc llm.ToolCall) (string, bool) {
 	if p == "" {
 		return "", false
 	}
+	// Cleaned first: ".claude/settings.json/" names that file, not one
+	// below it, and the open treats it so (design §12.7, upstream
+	// reconciliation).
+	p = filepath.Clean(p)
 	dir, err := a.registry.RealPath(filepath.Dir(p))
 	if err != nil || dir == "" {
 		return "", false

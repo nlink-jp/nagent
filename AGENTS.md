@@ -401,17 +401,19 @@ a new hook) is an architecture change and takes the same rows as a
   (`unattended` in one-shot and worker runs); `riskbook.Scan` skips those
   and reads only attended stretches, switching at each `resumed` record.
 - **A file tool's write is judged again where it lands** (design §12.7):
-  `replaceFile` opens the deepest existing directory once (`openDeepest`) and
-  does the read-back (`landingPath`, spelled from the registry's root), the
+  `replaceFile` opens the deepest existing directory once (`openDeepest`,
+  each prefix opened from the root, deepest first, so a link that climbs out
+  of its own directory works — before the judge) and holds it; it does the
+  read-back (`landingPath`, spelled from the registry's root), the
   `WriteJudge` the agent puts on the context (`Agent.writeJudge`, which is
   `decide` on the landing path — `risk.Classify` stays in `decide`), the
   missing directories (`makeDirIn`, after the judge), the temporary file
-  and the rename inside it. Never go back to path-walking
-  opens from the root after the judge: a link swapped in after the answer
+  and the rename inside it, all in the held directory. Never walk the name
+  again after the judge: a link swapped in after the answer
   would move the write (measured before the fix: a write judged ordinary
   landed in `.git/hooks`, `.claude/` and a place). A guarded landing must be
   `Decision.Target`, compared with case folded. `decide` judges a write's
-  name (`writtenName`: directory resolved, last component as written) as
+  name (`writtenName`: cleaned, directory resolved, last component as written) as
   well as its link target, and keeps the stricter — the rename replaces the
   name.
   The judge runs on the tool's goroutine, which outlives an abandoned call,

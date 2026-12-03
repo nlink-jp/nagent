@@ -15,6 +15,14 @@ All notable changes to this project are documented here. The format follows
   lock that saving `policy.toml` writes beside `--config` are protected,
   since a link planted at the temporary name made nagent itself overwrite
   what it led to.
+- **A write through a link that climbs out of its own directory works**
+  (`packages/app/shared -> ../../shared`, a workspace's shape). Each
+  directory on a write's way is opened from the project's root, so an
+  ordinary `write_file` or `edit_file` there no longer fails with "escape";
+  what is judged is still where the write lands.
+- **A path written with a trailing slash is judged as the file it names**
+  (`.claude/settings.json/`): the approval screen no longer calls it an
+  ordinary edit (the write was already refused where it lands).
 
 ### Changed
 
