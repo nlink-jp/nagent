@@ -126,21 +126,30 @@ func appendRequired(existing any, name string) []string {
 // the purpose argument into every approval-gated tool. Built-ins and
 // MCP tools go through the same path, so no tool definition repeats the
 // boilerplate and a freshly loaded server is covered automatically.
-func toolDefs(registry *tools.Registry, advertise func(name string) bool) ([]llm.ToolDef, map[string]bool) {
+//
+// The strip table it returns holds every registered tool the purpose
+// argument applies to, declared or not (nagent design §18.7 step 4):
+// under advertise = "on-request" an MCP tool is called through mcp_call
+// and never declared, and the loop puts mcp_call's purpose into the
+// routed call. A table built from what is declared would let that
+// purpose reach the server, hooks and the risk evaluator, and the
+// approval prompt would show none. Stripping keys the registered name.
+func toolDefs(registry *tools.Registry, declare func(name string) bool) ([]llm.ToolDef, map[string]bool) {
 	var defs []llm.ToolDef
 	injected := map[string]bool{}
 	for _, t := range registry.List() {
-		// Registered is not advertised (gem-agent ADR-0083 §1): a tool the
-		// predicate refuses is declared to nobody. The purpose map is
-		// keyed by registered name and computed over what is declared,
-		// so stripping on execution keys the same names.
-		if advertise != nil && !advertise(t.Name) {
+		gated := gatedForPurpose(t)
+		if gated {
+			injected[t.Name] = true
+		}
+		// Registered is not declared (gem-agent ADR-0083 §1): a tool the
+		// predicate refuses is declared to nobody.
+		if declare != nil && !declare(t.Name) {
 			continue
 		}
 		params := t.Parameters
-		if gatedForPurpose(t) {
+		if gated {
 			params = withPurposeParam(params)
-			injected[t.Name] = true
 		}
 		defs = append(defs, llm.ToolDef{
 			Name:        t.Name,

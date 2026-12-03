@@ -225,7 +225,7 @@ func TestArgsErrorIsNotRan(t *testing.T) {
 	if ran || denied || remote != nil {
 		t.Errorf("ran=%v denied=%v remote=%v, want a refusal that did not run", ran, denied, remote)
 	}
-	a.remoteFault(tc.Name, remote, ran, 1)
+	a.remoteFault(tc.Name, "", remote, ran, 1)
 	if f := a.mcpFaults[tc.Name]; f == nil || f.count != 2 {
 		t.Errorf("the refusal cleared the fault streak: %+v", f)
 	}

@@ -22,7 +22,7 @@ func TestRefusedBeforeRunIsNotRan(t *testing.T) {
 	if ran || remote != nil {
 		t.Errorf("ran=%v remote=%v, want a refusal that did not run", ran, remote)
 	}
-	a.remoteFault(tc.Name, remote, ran, 1)
+	a.remoteFault(tc.Name, "", remote, ran, 1)
 	if f := a.mcpFaults[tc.Name]; f == nil || f.count != 2 {
 		t.Errorf("the refusal cleared the fault streak: %+v", f)
 	}
@@ -37,14 +37,14 @@ func TestOtherRefusalsBeforeRunAreNotRan(t *testing.T) {
 		if ran || denied {
 			t.Errorf("%s: ran=%v denied=%v, want a runtime refusal", tc.Name, ran, denied)
 		}
-		a.remoteFault(tc.Name, nil, ran, 1)
+		a.remoteFault(tc.Name, "", nil, ran, 1)
 		if f := a.mcpFaults[tc.Name]; f == nil || f.count != 2 {
 			t.Errorf("%s: the refusal cleared the fault streak: %+v", tc.Name, f)
 		}
 	}
 	t.Run("not advertised", func(t *testing.T) {
 		a, _ := newAgent(t, &mockBackend{}, &approveAll{}, 5)
-		a.advertise = func(string) bool { return false }
+		a.callable = func(string) (bool, string) { return false, "" }
 		check(t, a, llm.ToolCall{ID: "a", Name: "list_files", Args: map[string]any{}})
 	})
 	t.Run("invalid lane", func(t *testing.T) {

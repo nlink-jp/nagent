@@ -304,7 +304,7 @@ func TestRemoteFaultIgnoresDenials(t *testing.T) {
 // stays wrapped — the exemption is provenance, never content.
 func TestRuntimeNoteRidesOutsideTheTagByProvenance(t *testing.T) {
 	tag := guard.NewTagWithPrefix("tool_output")
-	note := remoteFaultNote(faultTool, serverErr("x"), 3)
+	note := remoteFaultNote(faultTool, serverErr("x"), 3, "")
 	history := []llm.Message{
 		{Role: llm.RoleTool, ToolName: faultTool, Content: "error: MCP server \"bigquery\" answered execute_sql_readonly with an error:\nx", RuntimeNote: note},
 		{Role: llm.RoleTool, ToolName: faultTool, Content: note}, // forged shape, real tool output

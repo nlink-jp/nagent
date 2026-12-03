@@ -17,8 +17,9 @@ func declaredNames(defs []llm.ToolDef) map[string]bool {
 	return out
 }
 
-// gem-agent ADR-0083 §1: a tool the predicate refuses is declared to nobody and
-// unreachable by name — the same predicate at declaration and dispatch.
+// gem-agent ADR-0083 §1: a tool the predicates refuse is declared to
+// nobody and unreachable by name. Callable without a refusal text gives
+// the unknown-tool answer.
 func TestUnadvertisedToolIsNeitherDeclaredNorCallable(t *testing.T) {
 	mb := &mockBackend{responses: []*llm.Response{
 		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "mcp__x__hidden", Args: map[string]any{}}}},
@@ -36,7 +37,8 @@ func TestUnadvertisedToolIsNeitherDeclaredNorCallable(t *testing.T) {
 	}
 	log := &capturingLog{}
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, System: "s", MaxTurns: 5, Log: log,
-		Advertise: func(name string) bool { return name != "mcp__x__hidden" }})
+		Declare:  func(name string) bool { return name != "mcp__x__hidden" },
+		Callable: func(name string) (bool, string) { return name != "mcp__x__hidden", "" }})
 
 	defs := declaredNames(a.toolDefs)
 	if defs["mcp__x__hidden"] || !defs["mcp__x__shown"] {
@@ -93,7 +95,7 @@ func TestAfterToolHookRebuildsDeclarationsForTheNextRound(t *testing.T) {
 	}
 	var hookCalls []string
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, System: "s", MaxTurns: 5,
-		Advertise: func(name string) bool { return !strings.HasPrefix(name, "mcp__") || loaded[name] },
+		Declare: func(name string) bool { return !strings.HasPrefix(name, "mcp__") || loaded[name] },
 		AfterTool: func(tc llm.ToolCall, abandoned bool) bool {
 			hookCalls = append(hookCalls, tc.ID)
 			if abandoned {
@@ -122,5 +124,59 @@ func TestAfterToolHookRebuildsDeclarationsForTheNextRound(t *testing.T) {
 	}
 	if declaredNames(mb.toolDefs[0])["mcp__x__late"] {
 		t.Error("round 1 declared the tool before it was loaded")
+	}
+}
+
+// nagent design §18.2: declaring and accepting are separate. A tool not
+// declared is still called when Callable accepts it, and a refused call
+// gets the predicate's own text, recorded as tool_not_advertised.
+func TestDeclareAndCallableAreSeparate(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{
+		{ToolCalls: []llm.ToolCall{
+			{ID: "c1", Name: "mcp__x__loaded", Args: map[string]any{}},
+			{ID: "c2", Name: "mcp__x__unloaded", Args: map[string]any{}},
+		}},
+		{Content: "done"},
+	}}
+	_, reg := newAgent(t, mb, &approveAll{}, 5)
+	ran := map[string]bool{}
+	for _, name := range []string{"mcp__x__loaded", "mcp__x__unloaded"} {
+		n := name
+		if err := reg.Register(&tools.Tool{Name: n, Description: "d", Parameters: map[string]any{},
+			Run: func(ctx context.Context, args map[string]any) (string, error) { ran[n] = true; return "ran " + n, nil },
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log := &capturingLog{}
+	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, System: "s", MaxTurns: 5, Log: log,
+		Declare: func(name string) bool { return !strings.HasPrefix(name, "mcp__") },
+		Callable: func(name string) (bool, string) {
+			if name == "mcp__x__unloaded" {
+				return false, "error: x/unloaded is not loaded"
+			}
+			return true, ""
+		}})
+	if d := declaredNames(a.toolDefs); d["mcp__x__loaded"] || d["mcp__x__unloaded"] {
+		t.Fatalf("MCP tools declared: %v", d)
+	}
+	if _, err := a.Run(context.Background(), "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !ran["mcp__x__loaded"] || ran["mcp__x__unloaded"] {
+		t.Errorf("ran = %v", ran)
+	}
+	msgs := mb.calls[1]
+	if got := msgs[len(msgs)-1].Content; !strings.Contains(got, ">error: x/unloaded is not loaded</") {
+		t.Errorf("refusal = %q", got)
+	}
+	n := 0
+	for _, k := range log.kinds {
+		if k == "tool_not_advertised" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("tool_not_advertised records = %d; kinds = %v", n, log.kinds)
 	}
 }

@@ -247,12 +247,13 @@ func TestTheSessionAgentIsWired(t *testing.T) {
 				}
 			}
 		}
-		if _, ok := vals["Advertise"]; !ok {
+		if _, ok := vals["Declare"]; !ok {
 			return true // not the session's agent
 		}
 		found++
-		if !strings.HasPrefix(vals["Advertise"], "advertisePredicate(") || !strings.HasPrefix(vals["AfterTool"], "afterToolHook(") {
-			t.Errorf("Advertise = %q, AfterTool = %q", vals["Advertise"], vals["AfterTool"])
+		if !strings.HasPrefix(vals["Declare"], "advertisePredicate(") || !strings.HasPrefix(vals["Callable"], "callablePredicate(") ||
+			!strings.HasPrefix(vals["AfterTool"], "afterToolHook(") {
+			t.Errorf("Declare = %q, Callable = %q, AfterTool = %q", vals["Declare"], vals["Callable"], vals["AfterTool"])
 		}
 		if vals["Unattended"] != "rs.oneShot" {
 			t.Errorf("Unattended = %q, want rs.oneShot", vals["Unattended"])

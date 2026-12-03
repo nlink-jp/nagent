@@ -23,6 +23,14 @@ func advertisePredicate(cfg *config.Config, adv *mcpAdvertiser) func(name string
 	return adv.Advertise
 }
 
+// callablePredicate is Options.Callable, on the same condition.
+func callablePredicate(cfg *config.Config, adv *mcpAdvertiser) func(name string) (bool, string) {
+	if !cfg.MCP.OnRequest() {
+		return nil
+	}
+	return adv.Callable
+}
+
 // registeredIn is setInventory's registry predicate: the inventory also
 // lists the names an exclusion removed, and those are not tools.
 func registeredIn(registry *tools.Registry) func(name string) bool {

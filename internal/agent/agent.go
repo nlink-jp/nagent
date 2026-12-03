@@ -105,10 +105,13 @@ type Agent struct {
 	// they follow backend and model wherever those are swapped.
 	riskBackend llm.Backend
 	riskModel   string
-	// advertise and afterTool are Options.Advertise / Options.AfterTool
-	// (gem-agent ADR-0083); nil means every registered tool is declared and no
+	// declare, callable, route and afterTool are the Options of the same
+	// names (gem-agent ADR-0083; nagent design §18); nil means every
+	// registered tool is declared and callable, nothing is routed and no
 	// hook runs.
-	advertise  func(name string) bool
+	declare    func(name string) bool
+	callable   func(name string) (bool, string)
+	route      func(tc llm.ToolCall) (llm.ToolCall, *Unresolved)
 	afterTool  func(tc llm.ToolCall, abandoned bool) bool
 	unattended bool // Options.Unattended
 	// ceiling is the lane ceiling and its watcher, read and written
@@ -315,12 +318,27 @@ type Options struct {
 	// under Model, as before.
 	RiskBackend llm.Backend
 	RiskModel   string
-	// Advertise, when set, decides which registered tools are declared
-	// to the model (gem-agent ADR-0083 §1). A tool it refuses is also unreachable
-	// by name at dispatch — the same predicate serves both, so a name
-	// the model holds from a transcript or a skill cannot reach an
-	// unadvertised tool. nil declares everything, as before the record.
-	Advertise func(name string) bool
+	// Declare, when set, decides which registered tools are declared to
+	// the model; nil declares everything (gem-agent ADR-0083 §1). It is
+	// not what may be called: under advertise = "on-request" no MCP tool
+	// is declared and the declarations never change during a session,
+	// while loaded tools are called through mcp_call (nagent design
+	// §18.2).
+	Declare func(name string) bool
+	// Callable, when set, decides whether a call to a registered tool is
+	// accepted at dispatch, whatever is declared: a name the model holds
+	// from a transcript, a skill or mcp_call cannot reach a tool it
+	// refuses. The text is the answer to the model ("" for the unknown-
+	// tool answer); the refusal is recorded as tool_not_advertised. nil
+	// accepts every registered tool.
+	Callable func(name string) (ok bool, refusal string)
+	// Route, when set, resolves a call the model made through mcp_call
+	// to the registered tool it names (nagent design §18.7). It returns
+	// any other call, and one whose arguments did not parse, unchanged;
+	// a resolved call with the real name and the tool's arguments; or
+	// why it could not be resolved, in which case the call is answered
+	// in the loop and runs nothing.
+	Route func(tc llm.ToolCall) (llm.ToolCall, *Unresolved)
 	// AfterTool, when set, runs on the loop's goroutine after each tool
 	// call returns or is abandoned (gem-agent ADR-0065), with the call and whether
 	// it was abandoned. It returns true when the declarations must be
@@ -444,7 +462,7 @@ type Options struct {
 
 // New creates an agent.
 func New(opts Options) *Agent {
-	defs, purposeTools := toolDefs(opts.Registry, opts.Advertise)
+	defs, purposeTools := toolDefs(opts.Registry, opts.Declare)
 	if opts.Msgs == nil {
 		// English, so a caller that never asked for a language still
 		// gets sentences rather than empty format strings.
@@ -458,7 +476,9 @@ func New(opts Options) *Agent {
 		model:         opts.Model,
 		riskBackend:   opts.RiskBackend,
 		riskModel:     opts.RiskModel,
-		advertise:     opts.Advertise,
+		declare:       opts.Declare,
+		callable:      opts.Callable,
+		route:         opts.Route,
 		afterTool:     opts.AfterTool,
 		unattended:    opts.Unattended,
 		ceiling:       opts.Ceiling,
@@ -961,7 +981,7 @@ func (a *Agent) AttachData(ref, kind, content string) {
 // a turn is in flight — so it shares AddContext's single-writer
 // discipline.
 func (a *Agent) RefreshTools() {
-	a.toolDefs, a.purposeTools = toolDefs(a.registry, a.advertise)
+	a.toolDefs, a.purposeTools = toolDefs(a.registry, a.declare)
 }
 
 // SetSystem replaces the system prompt (gem-agent ADR-0039: a skills reload
@@ -1244,6 +1264,17 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			if tc.ArgsError != "" && resp.Truncated() && i == len(resp.ToolCalls)-1 {
 				tc.ArgsError = argsCutPrefix + tc.ArgsError
 			}
+			// A call through mcp_call becomes the call it names, once,
+			// before anything shows, judges, runs or records it (nagent
+			// design §18.7): display, loop detection, hooks, approval, the
+			// risk evaluator, execution and the records all see the real
+			// tool. The assistant message above keeps the call as the
+			// model wrote it. One that cannot be resolved is answered
+			// below without running anything (§18.8).
+			var unresolved *Unresolved
+			if a.route != nil {
+				tc, unresolved = a.routeCall(tc)
+			}
 			if a.onToolCall != nil {
 				a.onToolCall(tc)
 			}
@@ -1304,6 +1335,16 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 				// Shown as proposed, never executed: the audit trail says
 				// so instead of going silent (review round 3).
 				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "skipped", a.laneOf(tc), tc.Via != "")
+			} else if unresolved != nil {
+				// Answered here, never through execCall (nagent design
+				// §18.8): mcp_call's declaration is approval-gated, and
+				// sent on it would ask the operator about a call that
+				// names nothing, then fail. No hook, approval, ceiling or
+				// risk evaluation is consulted and no "always allow" is
+				// recorded.
+				result = unresolved.Text
+				a.logRecord("mcp_call_unresolved", map[string]any{"server": unresolved.Server, "tool": unresolved.Tool, "reason": unresolved.Reason})
+				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "error", a.laneOf(tc), false)
 			} else {
 				result, denied, ran, remote = a.execCall(tools.WithSaveRecorder(ctx, saves), tc)
 			}
@@ -1311,7 +1352,9 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 				a.onToolDone(tc)
 			}
 			msg := llm.Message{
-				Role:       llm.RoleTool,
+				Role: llm.RoleTool,
+				// The name the model called: Vertex answers a function
+				// under its call's name. RoutedTo, below, is what ran.
 				ToolName:   tc.Name,
 				ToolCallID: tc.ID,
 				Content:    result,
@@ -1323,7 +1366,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 				// identical failure (gem-agent ADR-0075 §3): provenance again — set
 				// here from the typed error the executor returned, never
 				// from the result text. Empty for every other call.
-				RuntimeNote: a.remoteFault(tc.Name, remote, ran, round),
+				RuntimeNote: a.remoteFault(tc.Name, tc.Via, remote, ran, round),
 				// The files the runtime saved for this result (gem-agent ADR-0105
 				// §1): provenance from the intake through the context,
 				// never read out of the text a server wrote.
@@ -1363,6 +1406,9 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 						}
 					}
 				}
+			}
+			if tc.Via != "" {
+				msg.ToolName, msg.RoutedTo = tc.Via, tc.Name
 			}
 			a.appendMessage(msg)
 		}
@@ -1720,13 +1766,19 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		}
 		return fmt.Sprintf("error: unknown tool %q", tc.Name), false, false, floorRefused, nil
 	}
-	// Registered but not advertised (gem-agent ADR-0083 §1): the model was never
-	// given this declaration, so a call by name — from a resumed
-	// transcript, a skill's prose, or a guess — is answered exactly as
-	// an unknown name is. The distinction is kept in the record.
-	if a.advertise != nil && !a.advertise(tc.Name) {
-		a.logRecord("tool_not_advertised", map[string]any{"name": tc.Name})
-		return fmt.Sprintf("error: unknown tool %q", tc.Name), false, false, floorRefused, nil
+	// Registered but not callable (gem-agent ADR-0083 §1; nagent design
+	// §18.8): a withheld tool, or one not loaded. A call by name — from a
+	// resumed transcript, a skill's prose, a guess or mcp_call — gets the
+	// answer the predicate gives, or the unknown-name answer. The
+	// distinction is kept in the record.
+	if a.callable != nil {
+		if ok, refusal := a.callable(tc.Name); !ok {
+			a.logRecord("tool_not_advertised", map[string]any{"name": tc.Name})
+			if refusal == "" {
+				refusal = fmt.Sprintf("error: unknown tool %q", tc.Name)
+			}
+			return refusal, false, false, floorRefused, nil
+		}
 	}
 	// Arguments the client could not parse (llm.ToolCall.ArgsError; only
 	// the kind=openai backend sets it) are the model's fault, and the

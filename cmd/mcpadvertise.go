@@ -226,6 +226,11 @@ func (a *mcpAdvertiser) Advertise(name string) bool {
 	return a.loadedServers[server] || a.loadedTools[name]
 }
 
+// Callable is the agent's dispatch predicate.
+func (a *mcpAdvertiser) Callable(name string) (bool, string) {
+	return a.Advertise(name), ""
+}
+
 // Stage records a tool call's effect under its id, to be applied by
 // AfterTool when the loop accepts the call's result — the empty id
 // included, which a caller outside the loop commits the same way. A

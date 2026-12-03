@@ -1141,7 +1141,8 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		RiskModel:   md.riskModel,
 		// Registered is not advertised under on-request (gem-agent ADR-0083);
 		// nil for both keeps today's behaviour.
-		Advertise: advertisePredicate(sess.cfg, sess.adv),
+		Declare:   advertisePredicate(sess.cfg, sess.adv),
+		Callable:  callablePredicate(sess.cfg, sess.adv),
 		AfterTool: afterToolHook(sess.cfg, sess.adv),
 		// A one-shot run has nobody to ask (gem-agent ADR-0065); its denials name
 		// the route instead (gem-agent ADR-0084 §2).
