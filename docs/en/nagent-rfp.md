@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01). Addendum C (showing MCP tools on request without breaking the prefix cache) is a draft (2026-12-04; every open decision is made, awaiting approval)
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01). Addendum C (showing MCP tools on request without breaking the prefix cache) approved too (2026-12-04)
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -370,7 +370,7 @@ Each went to the recommended option. The options not chosen stay in each item.
 
 ## Addendum C: showing MCP tools on request without breaking the prefix cache (2026-12-04)
 
-> Status: rewritten draft (decisions C-Q5 to C-Q8 made by the user; awaiting approval). The first proposal (grouping servers of the same shape; decisions C-Q1 to C-Q4) was withdrawn (C.5)
+> Status: approved (2026-12-04). Decisions C-Q5 to C-Q8 were made by the user. The first proposal (grouping servers of the same shape; decisions C-Q1 to C-Q4) was withdrawn (C.5)
 > Origin: the field cost measurement (2026-12-04), the user's observation (2026-12-04), and a reference article the user provided (2026-12-04)
 
 ### C.1 Problem Statement
