@@ -111,6 +111,15 @@ func goTelemetryOff() error {
 	return os.WriteFile(filepath.Join(dir, "mode"), []byte("off"), 0o600)
 }
 
+// systemTempDir is the system's TMPDIR before the tests took one of their
+// own, which is removed when they end: package variables are set before
+// TestMain runs. What a failing test leaves for the reader goes there.
+var systemTempDir = os.TempDir()
+
+// characterizeGotDir is where a characterization that no longer matches
+// leaves what it got, for the reader to compare after the run.
+func characterizeGotDir() string { return filepath.Join(systemTempDir, "nagent-characterize") }
+
 // goEnvPinned are the go command's settings whose defaults lie under the
 // home. The tests that build a binary run `go build` under the test's
 // home; left to their defaults these would put a module cache there,
@@ -738,9 +747,9 @@ func checkCharacterization(t *testing.T, name, got string) {
 		t.Fatalf("%v — record the reference with -update on code known to be right", err)
 	}
 	if got != string(want) {
-		// Outside t.TempDir, which is removed when the test ends: the
-		// file is what the reader compares.
-		dir := filepath.Join(os.TempDir(), "nagent-characterize")
+		// Outside t.TempDir and the tests' own TMPDIR, which are removed
+		// when the tests end: the file is what the reader compares.
+		dir := characterizeGotDir()
 		_ = os.MkdirAll(dir, 0o755)
 		gotPath := filepath.Join(dir, name+".got.txt")
 		_ = os.WriteFile(gotPath, []byte(got), 0o644)

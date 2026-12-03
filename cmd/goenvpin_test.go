@@ -39,3 +39,16 @@ func TestGoTelemetryIsOffInTheTestHome(t *testing.T) {
 		t.Fatalf("%q %v", b, err)
 	}
 }
+
+// What a failing characterization leaves for the reader outlives the
+// tests' own TMPDIR, which is removed when they end (pre-release pass 2
+// of v0.7.2).
+func TestCharacterizeGotDirOutlivesTheTests(t *testing.T) {
+	got, tmp := filepath.Clean(characterizeGotDir()), filepath.Clean(os.TempDir())
+	if got == tmp || strings.HasPrefix(got, tmp+string(filepath.Separator)) {
+		t.Fatalf("%s lies in the tests' TMPDIR %s", got, tmp)
+	}
+	if home := filepath.Clean(os.Getenv("HOME")); strings.HasPrefix(got, filepath.Dir(home)+string(filepath.Separator)) {
+		t.Fatalf("%s lies beside the tests' home %s", got, home)
+	}
+}
