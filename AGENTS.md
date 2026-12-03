@@ -253,6 +253,7 @@ the rows marked *checked* fail `make check` when missed.
 | a new transcript record or state-directory file | sessions.md (records and layout); an *Amended by* note under gem-agent ADR-0022 for a state file |
 | `/clear`, reload or startup-order behaviour | integration.md (reloads), sessions.md §Session ids, architecture.md §Configuration |
 | `!`, slash commands, keys, dialogs | interface.md |
+| the worker, runbooks, the ledger, the evaluation at intake, the budget, the breaker or notifications | reference/worker.md (every key, state, reason code, event and file); manual.md chapter 18 when an operator's step changes, and 15.13 for the `[worker]` table |
 | anything an earlier ADR states differently | an *Amended by* line under that ADR's table (see gem-agent ADR-0001/0004/0022/0023) |
 | anything an operator sees or does — a flag, key, default, limit, command, key binding, dialog, notice, file location | manual.md: the chapter that explains it **and** the appendix table that lists it (A flags, B slash commands, C tools, D files, E environment variables, F troubleshooting) |
 | every behaviour change | CHANGELOG, README.md/README.ja.md, this file's Structure and Gotchas when non-obvious |

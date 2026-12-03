@@ -136,7 +136,7 @@ insecure = false
 enabled = false
 # project = "..."          # 既定: main の vertex プロファイルの、または唯一の vertex プロファイルの
 
-[worker]                   # 常駐の worker（manual 15.13・15.14・15.15）。このファイルからだけ読む
+[worker]                   # 常駐の worker（manual 15.13・18 章、worker.ja.md）。このファイルからだけ読む
 # runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）。既定は ~/.config/nagent/runbooks
 [worker.env]               # `nagent worker install` がログインシェルから読むものを、名前ごとに上書きする
 # PATH = "/opt/homebrew/bin:/usr/bin:/bin"   # PATH・LANG・LC_ALL・GOOGLE_APPLICATION_CREDENTIALS・CLOUDSDK_CONFIG・NO_PROXY だけ。秘密は書かない
@@ -442,7 +442,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトを含むもの・`~/.config/nagent`・状態ディレクトリ・資格情報の置き場所の中またはそれを含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むもの、（`--add-dir` なら）nagent の守る場所（手順書セット、`--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先 — [承認](approval.ja.md)）の中またはそれを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないもの、守る場所の中にあるかそれを含む write ルートは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
 | `sessions` | 再開可能なセッション一覧 |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
-| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`・`reject`・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003） |
+| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`・`reject`・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003）。詳しくは[自律実行](worker.ja.md) |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（gem-agent ADR-0074） |
 | `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
 

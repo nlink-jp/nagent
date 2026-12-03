@@ -1,7 +1,7 @@
 # Architecture
 
 Current behaviour of nagent, written to be readable cold. Why a given
-decision was made lives in the [ADRs](../INDEX.md#adrs); this document
+decision was made lives in the [ADRs](../INDEX.md#architecture-decision-records); this document
 describes what the code does today.
 
 ## Shape

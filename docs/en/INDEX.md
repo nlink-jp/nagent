@@ -23,7 +23,7 @@ Working material (translated from the Japanese record; the issue drafts are the 
   balancing approval against safety, sessions, directories outside the
   project, one-shot runs, instruction files and trust, MCP, skills and
   hooks, the configuration reference, audit logging, the safety model and
-  its limits, and appendices (commands, tools, files, environment
+  its limits, running the worker autonomously, and appendices (commands, tools, files, environment
   variables, troubleshooting, glossary). Updated in the same commit as any
   change an operator can see.
 
@@ -50,6 +50,10 @@ Feature references (the README links here; one domain per file):
 - [`reference/configuration.md`](reference/configuration.md) — install,
   the config file, precedence, flags, telemetry, content filters,
   endpoints
+- [`reference/worker.md`](reference/worker.md) — autonomous runs: the
+  worker and launchd, the runbook set, children, the ledger, the
+  evaluation at intake, confirmation, budget, breaker, notifications,
+  telemetry, files, and the protections and their limits
 
 Project references:
 
