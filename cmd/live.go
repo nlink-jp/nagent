@@ -244,7 +244,12 @@ func (sess *liveSession) mcpHeader() func() []string {
 // preloadedForms counts the forms the system prompt shows from the
 // start, as composePreload would render them now (telemetry's
 // mcp_preloaded_tools, design §18.11).
+//
+// -1 under "all", where the attribute is not written.
 func (sess *liveSession) preloadedForms() int {
+	if !sess.cfg.MCP.OnRequest() {
+		return -1
+	}
 	_, n, _ := mcpPreloadForms(sess.registry, sess.adv.ShownFromStart(), sess.formsTag)
 	return n
 }
@@ -254,6 +259,7 @@ func (sess *liveSession) preloadedForms() int {
 func (sess *liveSession) composePreload() string {
 	block, n, omitted := mcpPreloadForms(sess.registry, sess.adv.ShownFromStart(), sess.formsTag)
 	sess.formsShown, sess.formsOmitted = n, omitted
+	sess.adv.SetFormsOmitted(omitted)
 	return block
 }
 

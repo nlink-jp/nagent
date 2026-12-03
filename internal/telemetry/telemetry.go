@@ -423,14 +423,17 @@ type Use struct {
 //
 // mcpPreloadedTools is the number of MCP tools whose forms the system
 // prompt shows from the start under advertise = "on-request" (nagent
-// design §18.11); 0 otherwise.
+// design §18.11). Negative under "all": the attribute is then not
+// written, so a session that did not opt in records what it did before.
 func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers, mcpPreloadedTools int, uses []Use) {
 	attrs := []attribute.KeyValue{
 		attribute.String("model", model),
 		attribute.Bool("sandbox", sandbox),
 		attribute.Bool("auto_approve", autoApprove),
 		attribute.Int("mcp_servers", mcpServers),
-		attribute.Int("mcp_preloaded_tools", mcpPreloadedTools),
+	}
+	if mcpPreloadedTools >= 0 {
+		attrs = append(attrs, attribute.Int("mcp_preloaded_tools", mcpPreloadedTools))
 	}
 	for _, u := range uses {
 		attrs = append(attrs,

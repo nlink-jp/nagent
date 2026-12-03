@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/nlink-jp/nagent/internal/llm"
+	"github.com/nlink-jp/nagent/internal/policy"
+	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/telemetry"
 	"github.com/nlink-jp/nagent/internal/tools"
 )
@@ -327,5 +329,97 @@ func TestRemoteFaultNoteViaMCPCall(t *testing.T) {
 	}
 	if note := remoteFaultNote("mcp__srv__read", spoke, 3, ""); strings.Contains(note, "mcp_call") {
 		t.Errorf("a direct call's note names mcp_call: %q", note)
+	}
+}
+
+// A routed call meets the operator's rules by its real name: a "never"
+// rule for the tool runs it unasked; an "always" rule for the server
+// asks even in auto mode and spends no risk evaluation (design §18.7).
+func TestRoutedCallMeetsPolicyByRealName(t *testing.T) {
+	never, _, err := policy.Build(map[string]string{"mcp__srv__read": "never"}, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, f := routeAgent(t, []*llm.Response{{ToolCalls: []llm.ToolCall{routedCall("c1", "read", nil, "p")}}, {Content: "done"}},
+		func(o *Options) { o.Policy = never })
+	if _, err := a.Run(context.Background(), "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.got["mcp__srv__read"] == nil || len(f.gate.asked) != 0 {
+		t.Errorf("never rule: ran %v, asked %v", f.got, f.gate.asked)
+	}
+
+	always, _, err := policy.Build(map[string]string{"mcp__srv__*": "always"}, nil, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	judge := &mockBackend{}
+	a, f = routeAgent(t, []*llm.Response{{ToolCalls: []llm.ToolCall{routedCall("c1", "read", nil, "p")}}, {Content: "done"}},
+		func(o *Options) { o.Policy, o.AutoApprove, o.RiskBackend = always, true, judge })
+	if _, err := a.Run(context.Background(), "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.gate.asked) != 1 || !strings.HasPrefix(f.gate.asked[0], "mcp__srv__read: ") || len(judge.calls) != 0 {
+		t.Errorf("always rule: asked %v, risk calls %d", f.gate.asked, len(judge.calls))
+	}
+}
+
+// In auto mode the risk evaluator judges the real tool; an unresolved
+// call reaches no evaluator and no gate (design §18.7, §18.8).
+func TestRoutedCallIsRiskEvaluatedAsTheRealTool(t *testing.T) {
+	v := `{"approve": true, "confidence": 0.95, "reason": "benign"}`
+	judge := &mockBackend{responses: []*llm.Response{{Content: v}, {Content: v}}}
+	a, f := routeAgent(t, []*llm.Response{{ToolCalls: []llm.ToolCall{
+		routedCall("c1", "read", map[string]any{"channel": "C1"}, "reading"),
+		{ID: "c2", Name: mcpCallTool, Args: map[string]any{"server": "nowhere", "tool": "read"}},
+	}}, {Content: "done"}}, func(o *Options) { o.AutoApprove, o.RiskBackend = true, judge })
+	if _, err := a.Run(context.Background(), "go", nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.got["mcp__srv__read"] == nil {
+		t.Fatalf("the routed call did not run: %v", f.got)
+	}
+	// The evaluator may judge one call in more than one round (the
+	// baseline round, then with the operator's instruction); every round
+	// is of the real tool, and none of the unresolved call.
+	if len(judge.calls) == 0 {
+		t.Fatal("the routed call was not risk-evaluated")
+	}
+	for i, c := range judge.calls {
+		input := c[len(c)-1].Content
+		if !strings.Contains(input, "tool: mcp__srv__read\n") || strings.Contains(input, "nowhere") ||
+			strings.Contains(input, "tool: "+mcpCallTool) || strings.Contains(input, PurposeArg) {
+			t.Errorf("risk round %d judged the wrong call or saw the purpose argument:\n%s", i, input)
+		}
+	}
+	decisions := 0
+	for i, k := range f.log.kinds {
+		if k == "auto_decision" {
+			decisions++
+			if d, ok := f.log.data[i].(map[string]any); ok && d["tool"] != nil && d["tool"] != "mcp__srv__read" {
+				t.Errorf("auto_decision under %v", d["tool"])
+			}
+		}
+	}
+	if decisions != 1 || len(f.gate.asked) != 0 {
+		t.Errorf("auto decisions %d, asked %v", decisions, f.gate.asked)
+	}
+}
+
+// The read-only ceiling treats a routed MCP call as the tool called by
+// its own name: it does not bound another server's effects
+// (gem-agent ADR-0077), so both go to approval alike (design §18.7).
+func TestRoutedCallMeetsTheCeilingAsTheDirectCall(t *testing.T) {
+	ceiling := func(o *Options) { o.Ceiling = sandbox.Ceiling{ReadOnly: true} }
+	routed, rf := routeAgent(t, []*llm.Response{{ToolCalls: []llm.ToolCall{routedCall("c1", "read", nil, "p")}}, {Content: "done"}}, ceiling)
+	direct, df := routeAgent(t, []*llm.Response{{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "mcp__srv__read", Args: map[string]any{PurposeArg: "p"}}}}, {Content: "done"}}, ceiling)
+	for _, a := range []*Agent{routed, direct} {
+		if _, err := a.Run(context.Background(), "go", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(rf.gate.asked, "|") != strings.Join(df.gate.asked, "|") || len(rf.gate.asked) != 1 ||
+		(rf.got["mcp__srv__read"] == nil) != (df.got["mcp__srv__read"] == nil) {
+		t.Errorf("routed asked %v ran %v; direct asked %v ran %v", rf.gate.asked, rf.got, df.gate.asked, df.got)
 	}
 }

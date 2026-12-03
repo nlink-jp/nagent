@@ -26,9 +26,11 @@ All notable changes to this project are documented here. The format follows
   librarian's reason and names the rest. A call to a tool that is not
   loaded, to an unknown server or tool, or with arguments that are not an
   object is answered with what to do and runs nothing; a withheld tool is
-  answered as one that does not exist. Startup, `/mcp`, `/tools` and
-  `agent_info` say how many tools are declared, how many MCP tools are
-  callable through `mcp_call` and how many are shown from the start.
+  answered as one that does not exist. Startup and `/mcp` say how many
+  tools are declared, how many MCP tools are callable through `mcp_call`
+  and how many are shown from the start; `agent_info` counts the tools
+  callable through `mcp_call`, and `/tools` marks each MCP tool
+  "via mcp_call".
   `preload` can be smaller than before. With a local model as main
   (`kind = "openai"`), whether it writes arguments from a form it reads has
   not been measured: keep the default `advertise = "all"` there. Under
@@ -37,8 +39,22 @@ All notable changes to this project are documented here. The format follows
   turns lagent's `"deferred"` into `"on-request"`, no longer calls that the
   same behaviour: its list says MCP tools are then called through
   `mcp_call` and that `"all"` is the setting for a local model as main.
+  Telemetry's `session.start` carries `mcp_preloaded_tools` under
+  on-request only, and a routed `tool.call` carries `via_mcp_call`.
 
 ### Fixed
+
+- **An MCP server's sentence about itself can no longer name the
+  tool-result tag** under `[mcp].advertise = "on-request"`. The system
+  prompt's server list quotes the first sentence of each server's
+  `instructions`, outside any wrap; a `{{DATA_TAG}}` in it was expanded to
+  the tag that marks tool results as untrusted data, so a server could
+  name that tag in the system prompt every turn. It is now defused, as in
+  the tool forms.
+- **A tool is no longer filed under another server** when two configured
+  servers' names sanitise alike (`a b` and `a_b`) and one of them excludes
+  a tool whose name the other registered. Under on-request the load state,
+  `/mcp` and what is shown from the start could read the wrong server's.
 
 - **A runbook naming an undefined MCP server is refused when the set loads**
   (design §11.3). Before, only the name's form was checked, so a misspelt

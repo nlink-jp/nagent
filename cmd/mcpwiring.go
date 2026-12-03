@@ -43,8 +43,16 @@ func routePredicate(cfg *config.Config, registry *tools.Registry, adv *mcpAdvert
 
 // registeredIn is setInventory's registry predicate: the inventory also
 // lists the names an exclusion removed, and those are not tools.
-func registeredIn(registry *tools.Registry) func(name string) bool {
-	return func(name string) bool { _, ok := registry.Get(name); return ok }
+//
+// The tool must also be the server's own: two servers whose names
+// sanitise alike share a prefix, and the inventory lists the names an
+// exclusion removed, so one server's excluded name can be the other's
+// registered tool (pre-release verification).
+func registeredIn(registry *tools.Registry) func(server, name string) bool {
+	return func(server, name string) bool {
+		t, ok := registry.Get(name)
+		return ok && (t.MCP == nil || t.MCP.Server == server)
+	}
 }
 
 // afterToolHook is Options.AfterTool, on the same condition.

@@ -25,7 +25,7 @@ func advInventory(servers map[string][]string) mcpInventory {
 
 // everything treats every inventory name as registered — the tests
 // that need the registry's say-so pass a real predicate.
-func everything(string) bool { return true }
+func everything(string, string) bool { return true }
 
 type recordingLog struct {
 	kinds []string
@@ -92,7 +92,7 @@ func TestInventoryKeepsOnlyRegisteredNames(t *testing.T) {
 	inv := advInventory(map[string][]string{"obsidian": {"read", "patch"}, "gone": {"x"}})
 	registered := map[string]bool{"mcp__obsidian__read": true}
 	adv := newMCPAdvertiser(true, nil, nil, nil)
-	adv.setInventory(inv, func(n string) bool { return registered[n] })
+	adv.setInventory(inv, func(_, n string) bool { return registered[n] })
 	if lines := adv.PromptLines(); len(lines) != 1 || lines[0] != "- obsidian (1 tools)" {
 		t.Errorf("prompt lines = %v", lines)
 	}

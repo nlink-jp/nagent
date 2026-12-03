@@ -47,8 +47,11 @@ type mcpAdvertiser struct {
 	present       map[string]bool
 	// about is each server's first sentence about itself, from the
 	// inventory (design B-cmd-06).
-	about   map[string]string
-	pending map[string]*pendingLoad // call id -> staged effect
+	about map[string]string
+	// formsOmitted are the servers whose forms the system prompt could
+	// not show from the start (design §18.5), as last composed.
+	formsOmitted map[string]bool
+	pending      map[string]*pendingLoad // call id -> staged effect
 	// dead remembers the ids of abandoned calls (a bounded ring): a
 	// Run that stages after its call was abandoned finds its id here
 	// and is dropped, instead of leaving an entry nobody reaps.
@@ -178,13 +181,18 @@ func (a *mcpAdvertiser) Reset() {
 // (gem-agent ADR-0083 §8): a server or tool that is still there stays loaded;
 // the flags are cleared, because the descriptions may have changed
 // and the next librarian call judges them again.
-func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name string) bool) {
+func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(server, name string) bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.owner = map[string]string{}
 	a.present = map[string]bool{}
 	a.about = map[string]string{}
 	for server, text := range inv.instructions {
+		// {{DATA_TAG}} is defused as in the forms (design §18.5): the
+		// agent expands it to the tool-result tag each time it sends
+		// the system prompt, and this sentence is not inside any wrap
+		// (pre-release verification).
+		text = strings.ReplaceAll(text, "{{DATA_TAG}}", "{{DATA-TAG}}")
 		if first := firstSentence(tools.OneLine(text)); first != "" {
 			a.about[server] = clipRunes(first, catalogSentenceCap)
 		}
@@ -192,7 +200,7 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name stri
 	for server, names := range inv.registered {
 		has := false
 		for _, n := range names {
-			if strings.HasPrefix(n, mcpToolPrefix(server)) && (registered == nil || registered(n)) {
+			if strings.HasPrefix(n, mcpToolPrefix(server)) && (registered == nil || registered(server, n)) {
 				a.owner[n] = server
 				has = true
 			}
@@ -289,6 +297,17 @@ func (a *mcpAdvertiser) ShownFromStart() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// SetFormsOmitted records the servers whose forms the system prompt
+// could not show from the start, for /mcp's status.
+func (a *mcpAdvertiser) SetFormsOmitted(servers []string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.formsOmitted = map[string]bool{}
+	for _, s := range servers {
+		a.formsOmitted[s] = true
+	}
 }
 
 // preloaded reports whether a preload or a --allow grant names server.
@@ -496,10 +515,13 @@ func (a *mcpAdvertiser) Status(server string) string {
 		}
 	}
 	var parts []string
-	if a.preloaded(server) {
+	switch {
+	case (a.preloaded(server) || a.preloadedToolCount(server) > 0) && a.formsOmitted[server]:
+		parts = append(parts, "its forms not shown from the start")
+	case a.preloaded(server):
 		parts = append(parts, "shown from the start")
-	} else if n := a.preloadedToolCount(server); n > 0 {
-		parts = append(parts, fmt.Sprintf("%d shown from the start", n))
+	case a.preloadedToolCount(server) > 0:
+		parts = append(parts, fmt.Sprintf("%d shown from the start", a.preloadedToolCount(server)))
 	}
 	switch {
 	case loaded == 0:
@@ -696,7 +718,7 @@ func registerMCPLoadTool(registry *tools.Registry, adv *mcpAdvertiser) error {
 			mcpToolsByShownName(lines)
 			var b strings.Builder
 			if already {
-				fmt.Fprintf(&b, "%s is already loaded; call its tools with mcp_call. Its tools:\n", server)
+				fmt.Fprintf(&b, "%s is already loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n", server)
 			} else {
 				fmt.Fprintf(&b, "%s loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n", server)
 			}

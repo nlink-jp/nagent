@@ -13,6 +13,11 @@ type MCPOrigin struct {
 	Server         string
 	Remote         string
 	RawDescription string
+	// Shown, when set, is the name settled among the server's tools at
+	// registration (cmd's settleShownNames): two tools of one server
+	// must never be shown under one name, so a clash falls back to the
+	// registered name, which is unique. Empty means MCPShownName's rule.
+	Shown string
 }
 
 // safeShownName is a tool name shown to the model as the server wrote
@@ -27,6 +32,9 @@ var safeShownName = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,128}$`)
 func (t *Tool) MCPShownName() string {
 	if t.MCP == nil {
 		return ""
+	}
+	if t.MCP.Shown != "" {
+		return t.MCP.Shown
 	}
 	if safeShownName.MatchString(t.MCP.Remote) {
 		return t.MCP.Remote

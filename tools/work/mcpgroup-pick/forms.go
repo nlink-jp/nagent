@@ -223,7 +223,7 @@ func (c *cSession) load(args map[string]any) string {
 	var b strings.Builder
 	if len(names) == 0 {
 		if c.servers[server] {
-			fmt.Fprintf(&b, "%s is already loaded; call its tools with mcp_call. Its tools:\n", server)
+			fmt.Fprintf(&b, "%s is already loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n", server)
 		} else {
 			fmt.Fprintf(&b, "%s loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n", server)
 		}

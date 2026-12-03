@@ -278,7 +278,7 @@ func TestMCPLoadWithTools(t *testing.T) {
 	adv.Stage("s", []string{"slack"}, nil, nil)
 	commit(adv, "s")
 	out, err = load.Run(tools.WithCallID(context.Background(), "c3"), map[string]any{"server": "slack"})
-	if err != nil || !strings.HasPrefix(out, "slack is already loaded; call its tools with mcp_call. Its tools:\n") {
+	if err != nil || !strings.HasPrefix(out, "slack is already loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n") {
 		t.Errorf("already loaded: %q %v", out, err)
 	}
 }
@@ -478,8 +478,14 @@ func TestMCPLoadThenCallInOneResponse(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
-	if a, b := names(backend.toolDefs[0]), names(backend.toolDefs[1]); a != b || strings.Contains(a, "mcp__") || !strings.Contains(a, MCPCallName) {
-		t.Errorf("declarations changed or carry an MCP tool:\n%s\n%s", a, b)
+	if a := names(backend.toolDefs[0]); strings.Contains(a, "mcp__") || !strings.Contains(a, MCPCallName) {
+		t.Errorf("declarations carry an MCP tool or lack mcp_call: %s", a)
+	}
+	// Not a name, not a byte: the prefix cache depends on it.
+	before, _ := json.Marshal(backend.toolDefs[0])
+	after, _ := json.Marshal(backend.toolDefs[1])
+	if string(before) != string(after) {
+		t.Errorf("declarations changed across the load:\n%s\n%s", before, after)
 	}
 }
 

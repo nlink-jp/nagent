@@ -97,6 +97,20 @@ func TestEventsCarryAuditAttributes(t *testing.T) {
 	}
 }
 
+// mcp_preloaded_tools is written under on-request only (nagent design
+// §18.11): a session under "all" records what it did before.
+func TestSessionStartPreloadedToolsOnRequestOnly(t *testing.T) {
+	s, rec := recordingSink(t)
+	s.SessionStart("m", true, false, 3, 0, nil)
+	s.SessionStart("m", true, false, 3, -1, nil)
+	if a := attrsOf(rec.recs[0]); a["mcp_preloaded_tools"] != "0" || a["mcp_servers"] != "3" {
+		t.Errorf("on-request: %v", a)
+	}
+	if _, ok := attrsOf(rec.recs[1])["mcp_preloaded_tools"]; ok {
+		t.Error("written under all")
+	}
+}
+
 // Metadata, not payloads (gem-agent ADR-0035 §3): long details are clipped.
 func TestDetailIsClipped(t *testing.T) {
 	s, rec := recordingSink(t)

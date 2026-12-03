@@ -2309,3 +2309,12 @@ The findings of the design's first independent verification were checked against
 - **`/tools`**: the mark goes inside the line's existing parentheses, after the approval marker: `(read-only; via mcp_call)`.
 - **`find_tools` and a pick flagged in the same answer**: the answer's validation already keeps a name that is both picked and flagged among the flagged only, so it gets neither a form nor a count among the picks; the flagged line counts it.
 - **Architecture**: the line for the withdrawn `internal/mcpgroup` (§18.14) was not in the architecture document; nothing was removed. The reference architecture names `Declare`, `Callable` and `Route` among the agent's options.
+
+After the pre-release independent verification (2026-12-04):
+
+- **Shown names are unique per server**: a server could name one tool after another's registered name (or name two tools alike after sanitising), and the two were shown under one name while `mcp_call` reached only one. The shown names of a server's tools are settled when they are registered: a name that clashes falls back to the registered name, which is unique (`settleShownNames`, kept in `MCPOrigin.Shown`).
+- **A server whose forms were left out** (§18.5) shows on `/mcp` as `its forms not shown from the start`, not as shown from the start.
+- **`mcp_preloaded_tools`** is written to `session.start` under on-request only, so a session under `"all"` records what it did before.
+- **`mcp_load` on a loaded server** keeps the sentence telling the model to get a form before calling a tool: a server loaded by `/mcp load` or a resume has shown the model no forms.
+- **The server list's sentence** (the first sentence of a server's `instructions`) has `{{DATA_TAG}}` defused like the forms; it sits outside any wrap. A tool is filed under a server only when the registered tool is that server's own (two servers whose names sanitise alike).
+- **Settled as implemented**: `mcp_call`'s `server` and `tool` are trimmed of surrounding spaces before they are matched (the match is otherwise exact); `mcp_load`'s limit of 16 counts the distinct names given.

@@ -68,6 +68,7 @@ func registerMCPTools(registry *tools.Registry, client mcpCaller, list []mcp.Too
 	// The intake spills to the registry's work directory, so a result
 	// it saves is one the file tools can read back (gem-agent ADR-0058).
 	intake := newMCPIntake(registry.WorkDir)
+	var built []*tools.Tool
 	for _, t := range list {
 		remoteName := t.Name
 		desc := "[MCP:" + client.Name() + "] " + t.Description
@@ -119,6 +120,10 @@ func registerMCPTools(registry *tools.Registry, client mcpCaller, list []mcp.Too
 				return text, nil
 			},
 		}
+		built = append(built, tool)
+	}
+	settleShownNames(built)
+	for _, tool := range built {
 		if err := registry.Register(tool); err != nil {
 			errs = append(errs, err.Error())
 			continue
@@ -126,6 +131,29 @@ func registerMCPTools(registry *tools.Registry, client mcpCaller, list []mcp.Too
 		added = append(added, tool.Name)
 	}
 	return added, errs
+}
+
+// settleShownNames gives each of one server's tools a name to show the
+// model that no other tool of the server is shown under or registered
+// as (design §18.19; pre-release verification). The server's own name
+// for a tool is shown when it is safe; otherwise, or when it is another
+// tool's registered name, the tool's registered name, which is unique.
+// Without this, a server could name one tool after another's registered
+// name, both would be shown under it, and mcp_call would reach only one.
+// Two safe names cannot clash with each other: equal ones register
+// under one name, and the registry refuses the second.
+func settleShownNames(ts []*tools.Tool) {
+	registered := map[string]bool{}
+	for _, t := range ts {
+		registered[t.Name] = true
+	}
+	for _, t := range ts {
+		shown := t.MCPShownName()
+		if registered[shown] { // its own registered name, or another's
+			shown = t.Name
+		}
+		t.MCP.Shown = shown
+	}
 }
 
 // policyScope is the machine-owned file's word, in the shape the filter
