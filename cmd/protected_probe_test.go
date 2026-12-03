@@ -39,7 +39,7 @@ func TestSessionInConfigHomeStaysConfined(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				sess.workArea.workDir = w
+				sess.workDir = w
 			}
 			if _, err := buildConfinement(sess, runFlags{}, runSettings{cfgPath: ""}, admission{home: home}, sess.workArea); err != nil {
 				t.Fatalf("buildConfinement: %v", err)
@@ -55,7 +55,7 @@ func TestSessionInConfigHomeStaysConfined(t *testing.T) {
 			if err := sess.shellExec.run(ctx, "echo evil > "+shellQuoteTest(filepath.Join(proj, "config.toml")), sandbox.LaneWrite).Run(); err == nil {
 				t.Error("the write lane wrote the configuration home")
 			}
-			for _, d := range []string{proj, sess.workArea.workDir} {
+			for _, d := range []string{proj, sess.workDir} {
 				if d == "" {
 					continue
 				}
