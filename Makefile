@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure vuln clean
+.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure mcpgroup-pick vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -140,6 +140,14 @@ workerprobe:
 intakemeasure:
 	@mkdir -p $(DIST_DIR)
 	go build -o $(DIST_DIR)/intakemeasure ./tools/work/intakemeasure
+
+## mcpgroup-pick: whether the model picks the right server when same-shaped
+## MCP servers are grouped (design §18.12). It calls a paid model: estimate
+## the cost and get consent before a run; -max-calls bounds it.
+## dist/mcpgroup-pick.
+mcpgroup-pick:
+	@mkdir -p $(DIST_DIR)
+	go build -o $(DIST_DIR)/mcpgroup-pick ./tools/work/mcpgroup-pick
 
 ## rowprobe: does this terminal honour an inline image's DECLARED height
 ## (ADR-0089)? Draws sized payloads into /dev/tty and reports the rows
