@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -217,6 +218,19 @@ func TestRunDeliveryStopsTheGroup(t *testing.T) {
 	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// readPid is the background child's pid once the script wrote it
+	// whole.
+	readPid := func() (int, bool) {
+		b, err := os.ReadFile(pidFile)
+		if err != nil || !strings.HasSuffix(string(b), "\n") {
+			return 0, false
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+		return pid, err == nil && pid > 0
+	}
+	gone := func(pid int) func() bool {
+		return func() bool { return syscall.Kill(pid, 0) != nil }
+	}
 	n := &Notifier{Dir: dir, Timeout: 300 * time.Millisecond}
 	start := time.Now()
 	if err := n.runDelivery(context.Background(), []string{script}, []byte("{}")); !errors.Is(err, errTimeout) {
@@ -225,24 +239,33 @@ func TestRunDeliveryStopsTheGroup(t *testing.T) {
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("not stopped in time")
 	}
-	waitFor(t, func() bool {
-		b, err := os.ReadFile(pidFile)
-		if err != nil {
-			return false
-		}
-		var pid int
-		for _, c := range strings.TrimSpace(string(b)) {
-			pid = pid*10 + int(c-'0')
-		}
-		return syscall.Kill(pid, 0) != nil
-	})
-	// A cancelled context stops it too.
+	// Under load the group can be stopped before the script wrote the
+	// pid; then there is no child to look for, and the cancelled run
+	// below checks the group.
+	if pid, ok := readPid(); ok {
+		waitFor(t, gone(pid))
+	}
+	if err := os.Remove(pidFile); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	// A cancelled context stops it too, with its whole group: cancelled
+	// once the background child is known to run.
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	n.Timeout = time.Minute
-	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
-	if err := n.runDelivery(ctx, []string{script}, nil); !errors.Is(err, errTimeout) {
+	done := make(chan error, 1)
+	go func() { done <- n.runDelivery(ctx, []string{script}, nil) }()
+	var pid int
+	waitFor(t, func() bool {
+		p, ok := readPid()
+		pid = p
+		return ok
+	})
+	cancel()
+	if err := <-done; !errors.Is(err, errTimeout) {
 		t.Fatalf("%v", err)
 	}
+	waitFor(t, gone(pid))
 	if err := n.runDelivery(context.Background(), []string{"/usr/bin/true"}, nil); err != nil {
 		t.Fatal(err)
 	}
