@@ -85,9 +85,36 @@ func runWithAHomeOfItsOwn(m *testing.M) int {
 			return 2
 		}
 	}
+	pinGoEnv()
 	_ = os.Setenv("HOME", home)
 	_ = os.Setenv("TMPDIR", tmp)
 	return m.Run()
+}
+
+// goEnvPinned are the go command's settings whose defaults lie under the
+// home. The tests that build a binary run `go build` under the test's
+// home; left to their defaults these would put a module cache there,
+// downloaded afresh each run and left behind read-only (pre-release
+// pass 1 of v0.7.2).
+var goEnvPinned = []string{"GOENV", "GOPATH", "GOMODCACHE", "GOCACHE"}
+
+// pinGoEnv sets goEnvPinned to what the go command reports under the real
+// home, before the home is replaced. Without a go command nothing is
+// set: the tests that need one fail on their own.
+func pinGoEnv() {
+	out, err := exec.Command("go", append([]string{"env", "-json"}, goEnvPinned...)...).Output()
+	if err != nil {
+		return
+	}
+	var env map[string]string
+	if json.Unmarshal(out, &env) != nil {
+		return
+	}
+	for _, k := range goEnvPinned {
+		if v := env[k]; v != "" {
+			_ = os.Setenv(k, v)
+		}
+	}
 }
 
 // runCharacterizeChild is the session under test: the root command with
