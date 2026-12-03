@@ -1968,291 +1968,280 @@ The user's policy: a setting known not to work is not left in silence.
   5. A notification: when a task of that runbook is `queued` in the ledger, a notice (kind `never_starts`, sent at once) with the runbook's name and the first entry's id; the next step is "lower `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`" (as the budget notice says). It goes once for each runbook each time the pair of that runbook's version and `daily_tokens` changes, kept in `notify.json` so that a restart does not repeat it. A runbook that no longer never starts (set right, or gone from the set) is forgotten, so one set right and then wrong again is told again.
 - **Tests**: the judgement (the boundary: equal does not warn; `task` only), each of the five places warning, those tasks leaving the next-day notice, and the notification going once for each runbook, and again after the version or `daily_tokens` changes or after being set right and then wrong again; only queued tasks are counted.
 
-## 18. Addendum to RFP addendum C: grouping MCP servers of the same shape (2026-12-04)
+## 18. Design for RFP addendum C: showing MCP tools on request without changing the declarations (2026-12-04)
 
-The design of how RFP addendum C (decisions C-Q1 to C-Q4) is built.
+How RFP addendum C (decisions C-Q5 to C-Q8) is built.
 
-> Status: withdrawn (2026-12-04). RFP addendum C was rewritten as showing on request without changing declarations (addendum C.5). This section is replaced by that design. The rule of §18.5 (resolve to the real name at the call's entrance) and the handling of the findings in §18.17 carry over to the replacement.
+> Status: draft (before independent verification). The first version (grouping servers of the same shape) was withdrawn (§18.17).
 
 ### 18.1 What is built and what is not
 
 - **Built**:
-  - Groups in the configuration (`[mcp.groups]`).
-  - Building the grouped declarations (a new package, `internal/mcpgroup`).
-  - Routing at the call's entrance.
-  - Records.
-  - How on-request showing and a worker's child are covered.
-  - Group suggestions.
-  - Display and telemetry.
+  - Splitting the declaration predicate from the callable predicate (§18.2).
+  - A tool's MCP origin (§18.3) and how a tool's form is written (§18.4).
+  - Putting the forms shown from the start in the system prompt (§18.5).
+  - `mcp_load` in two steps, and `find_tools` returning forms (§18.6).
+  - The tool that calls an MCP tool, `mcp_call`, and routing at the call's entrance (§18.7, §18.8).
+  - Records, display and telemetry (§18.9 to §18.11).
 - **Not built**:
+  - Any change to `advertise = "all"` or to a worker's child (the child runs with `advertise = "all"` and shows its runbook's declared tools as typed declarations, design §11.4).
+  - A cache of forms across sessions (decision C-Q5; the next stage).
   - Changes on the server side.
-  - Writing approval rules, `--allow`, hooks or a runbook's `tools` with a group's name. These stay with real names, as today; anything written with a group's name is reported or refused as §18.2 says.
-  - A description per server of a group.
-  - How old tool results are kept (out of RFP addendum C.3's scope).
+  - Code Mode and Programmatic Tool Calling, and the handling of old tool results (out of scope in RFP addendum C.3).
 
-### 18.2 Configuration
+### 18.2 Declarations and what can be called
 
-```toml
-[mcp.groups]
-slack = ["<server>", "<server>", "<server>"]
+Today's `Options.Advertise` (`internal/agent`) does two jobs with one predicate: whether a tool is declared (`toolDefs`) and whether a call to it is accepted (`execCallInner`). It is split in two.
+
+- `Options.Declare`: whether a tool is declared.
+- `Options.Callable`: whether a call is accepted. The same judgement as today's `Advertise` (withheld tools no; `preload`, `--allow`, and loaded servers and tools yes).
+
+Under `advertise = "all"` both are nil: everything is declared and accepted, as today.
+
+Under `advertise = "on-request"`:
+
+- **Declarations**: the built-in tools, `find_tools`, `mcp_load` and `mcp_call`. No MCP tool is declared. `Declare` does not look at what is loaded, so the declarations do not change by a byte during a session.
+- **What can be called**: `Callable` decides. A load is still committed in `AfterTool` (gem-agent ADR-0083 §3).
+- `AfterTool`'s return value (whether the declarations changed) is always false under this setting. `RefreshTools`, if called, builds the same declarations.
+
+### 18.3 A tool's MCP origin
+
+`tools.Tool` gains its MCP origin (`MCP *tools.MCPOrigin`; nil for a built-in), carried over from §18.3 of the withdrawn version.
+
+- `Server`: the server's configured name (the name the system prompt's list shows).
+- `Remote`: the tool's name as the server gave it.
+- `RawDescription`: the description exactly as the server returned it, before `[MCP:<server>] ` is prefixed and before any cut.
+
+`registerMCPTools` fills it in. Writing forms and routing read only this; they never infer anything by splitting a registered name (`mcp__<server>__<tool>`), so a name cut past 64 characters, or a server name containing `__`, cannot mislead them.
+
+`tools.Registry` gains a function that finds a registered tool from `(Server, Remote)`. A server name matches when it equals the configured name, or when the two sanitised names (`sanitizeToolName`) are the same (today's matching for `preload`).
+
+### 18.4 How a tool's form is written
+
+The form of one tool shown to the model is these three lines (`mcpForm`, `cmd`).
+
+```text
+- server <server> / tool <tool>
+  <description>
+  input: <input form>
 ```
 
-- **Where it can be written**: only in the operator's configuration (`config.toml`). A project's `.nagent.toml` and `policy.toml` (`/settings`) cannot hold groups. A group changes what the model is shown, so the operator decides it.
-- **Names**:
-  - A group's name uses only `[A-Za-z0-9_.-]` and does not contain `__`.
-  - The tool name built with the group's name in the place of a server's (`mcp__<group>__<tool>`) follows the same rule as today's tool names (`mcpToolName`; past 64 characters it is cut and given a fingerprint).
-- **The form of names**: a server's name is handled everywhere in the cleaned form used in tool names (`sanitizeToolName`): the `enum` values, the routing key and the overlap checks. The configuration's entries match either the name as written or the cleaned one (as `preload` does today).
-- **Refused on reading**: each stops startup and names the entry.
-  - A group name that breaks the naming rule.
-  - One server in two groups.
-  - A group name equal to the name of a server defined in the global `mcp.json` (compared in cleaned form), because the operator's own two files disagree. Equal to a server in the project's `.mcp.json`, startup does not stop; it is reported, and the overlapping tools are not grouped by §18.4 rule 3.
-- **Reported** (startup does not stop; handled like exclusion's "names that match nothing"):
-  - A server name that is not defined.
-  - The name of an excluded server.
-  - A group left with one member or none. A one-member group is still declared under the group's name, so the name the model sees does not change when a second member is added later.
-  - A group's name in `preload` (the report names the group's servers).
-- **Rules written with a group's name are refused**: a group's name never appears after routing, so a rule written with it matches nothing. When any of these has a name that starts with `mcp__<group>__`, startup stops and says to write it with the real server's name.
-  - Approval rules: the operator's `[approval.tools]`, `policy.toml`, and a project's `.nagent.toml` `[approval.tools]`.
-  - Hook targets. An `a|b` form is split and each part checked.
-  - `--allow`.
-  
-  It is not only reported because a tightening rule would go on without effect. `always` is the operator's floor that asks before the auto-approve ladder, every time (`internal/policy`). If it matches nothing, the ladder lets writes through. A hook would also stop guarding, silently.
-- **Turning suggestions off**: `[mcp] suggest_groups = false` (default `true`; §18.9).
+- `<server>` is `Server` and `<tool>` is `Remote`: the same text `mcp_call` takes.
+- `<description>` is `RawDescription` folded to one line (`tools.OneLine`) and cut at 2000 characters, as the declarations are today. It is folded so that a newline in a description cannot add a line for a tool that does not exist (the reason `toolLine` folds; gem-agent 09d0ee3).
+- `<input form>` is the server's input form as one line of JSON (keys in order; newlines and control characters inside strings are escaped). `{"type":"object"}` when there is none.
+- The purpose argument (`nagent_purpose`) is not part of the form: it is an argument of `mcp_call` (§18.7).
+- The same tool always yields the same text, for the prefix cache and for the tests.
 
-### 18.3 Where a tool came from
+A form is text a server wrote. In the conversation it is wrapped in nonce tags like every other tool result (`mcp_load` and `find_tools` are not instruction tools, so they are wrapped as today). In the system prompt it is wrapped too (§18.5).
 
-`tools.Tool` gains the MCP origin (`MCP *tools.MCPOrigin`; nil for built-ins).
+### 18.5 What is shown from the start (decision C-Q5)
 
-- `Server`: the real server's name, as cleaned for tool names.
-- `Remote`: the tool's name as the server gave it.
-- `RawDescription`: the description exactly as the server returned it, before `[MCP:<server>] ` is added and before any cut.
+- **Which tools**:
+  - The servers of `[mcp].preload` (matched by the configured name or the sanitised one, today's `resolvePreload`).
+  - The servers of `--allow mcp__<server>__*` and the tools of `--allow mcp__<server>__<tool>` (today's `grantsFromAllow`).
+- **Where**: in the system prompt's MCP section (`mcpOnRequestSection`), after the server list.
+  - A lead sentence: `Tools you can call from the start with mcp_call. Their forms are quoted as data, as the servers published them:`
+  - Then the forms of those tools (§18.4), wrapped in the session's tag. The tag is one per session, as for `find_tools`' catalogue.
+  - Ordered by server name, and within a server by tool name (`Remote`).
+  - Withheld tools and excluded tools (which are not registered) are left out.
+- **When it changes**: only when the system prompt is recomposed today (`composeSystem`): a server reconnect, `/mcp reload` or `/settings` (`syncAdvertised`), `/clear` and the like. Loading (`mcp_load`, `find_tools`) does not change it.
+- **Withheld mid-session**: `find_tools`' librarian may withhold a tool shown from the start. Calls to it are refused at once (`Callable`). Its form stays until the system prompt is next recomposed: it has been before the model since the session began, removing it does not unsee it, and removing it breaks the prefix cache.
+- **The operator's `/mcp load`**: makes the server callable only, and does not change the system prompt. The model gets the list and forms with `mcp_load` as usual (`mcp_load` answers that the server is already loaded and returns its list).
 
-`registerMCPTools` fills them in. Building groups reads only these and never guesses by splitting names (so a server name like `mcp__a__b__c` cannot mislead it).
+### 18.6 Finding tools (decision C-Q6)
 
-### 18.4 Building grouped declarations (`internal/mcpgroup`)
+**`mcp_load`**:
 
-A pure function, called from `toolDefs` (`internal/agent/purpose.go`). Its input and output:
+- Arguments: `server` (required) and `tools` (optional; an array of 1 to 16 tool names).
+- With `server` only:
+  - The server is loaded (staged with `Stage` and committed in `AfterTool`, as today).
+  - The result: the list of its tools (one per line: the `Remote` name, then the first sentence of the description, cut at 160 characters as `toolLine` does today), and one sentence saying to get a tool's form with `mcp_load` and `tools` before calling it.
+  - If it is already loaded, the result says so and returns the same list.
+- With `tools`:
+  - The forms of the named tools (§18.4) are returned.
+  - If the server is not loaded, only the named tools are loaded (as `find_tools` loads single tools).
+  - Names the server does not have are listed as missing after the forms.
+  - More than 16 is an error (and nothing is loaded).
+- Withheld tools are neither listed nor formed, as today; only their number is given.
+- The declaration's `Description` is rewritten for the two steps.
 
-- Input:
-  - The list of tools shown, after today's `advertise` predicate.
-  - The groups' configuration.
-- Output:
-  - The list of declarations.
-  - The routing table: grouped name → `{picked value → real name}`.
-  - The reverse lookup: real name → (grouped name, picked value).
-  - The tools not grouped, with the reason.
+**`find_tools`**:
 
-Rules:
+- The librarian's catalogue is built from the registered names, as today.
+- The result is the form (§18.4) of each tool the librarian picked, with the librarian's reason on one line; it replaces today's "name: reason" lines.
+- Loading (`Stage`) and withholding do not change.
 
-1. **Candidates**: a group's servers' registered tools (excluded ones are never registered) are gathered by `Remote`. Whether a tool is grouped is decided over the registered tools only, whatever is shown at the moment. So loading a server under on-request showing never changes the grouping (a grouped name never vanishes mid-session). Being shown affects only the `enum` (rule 5).
-2. **Sameness**: `RawDescription` is the same text, and the input schema (`Parameters`) is the same. Schemas are compared as JSON text (keys in sorted order).
-3. **Not grouped** (each declared under its real name, as today):
-   - Any candidate differs: the reason is "mismatch" (decision C-Q2).
-   - The input schema is not `type: object`: the reason is "shape". A schema without a `type` counts as an object (as in `withPurposeParam`).
-   - The input schema already has an argument named `nagent_server`: the reason is "name clash".
-   - The grouped name equals a registered real name (possible when server or tool names contain `__`: group `a` with tool `b__c`, and server `a__b` with tool `c`): the reason is "name clash".
-4. **The grouped declaration**:
-   - Name: `mcp__<group>__<tool>`.
-   - Description: `[MCP:<group>] ` + `RawDescription`, cut at 2000 characters as today.
-   - Input schema: a copy of the original with `nagent_server` added and required. The original is never modified (the same practice as `withPurposeParam`).
-5. **`nagent_server`**:
-   - Shape: a string. Its `enum` is the names of the grouped tool's servers that are shown to the model now (excluded, withheld and not-loaded ones are not among them), in the order the configuration lists them. With no server shown, the grouped declaration is not given.
-   - Description: `Which server of the <group> group to call: one of <names>. Pick it from what the request is about; there is no default.`
-6. **The purpose argument** (`nagent_purpose`): added to grouped declarations by today's rule. The strip table (`purposeTools`) holds every grouped real name, not the grouped name, because stripping happens after routing.
-7. **Order**: a grouped declaration takes the place where any of its tools first appears in registration order (`registry.List()`), and everything else keeps today's order. The same input always gives the same list of declarations, so the cached prefix is never broken by the order wobbling.
+**The system prompt's list and trigger sentence**: the server list (`PromptLines`) stays as it is. The trigger sentence (`mcpOnRequestTrigger`) is rewritten to: get the form with `find_tools` or `mcp_load`, then call with `mcp_call`.
 
-The routing table and the reverse lookup are built from the registered tools (whether shown or not). They are rebuilt when registration changes (connect, reconnect, reload) and kept on `Agent`. So the reverse lookup is available when `mcp_load` and `find_tools` write their result text (inside `Run`, before the load is committed). Whether a picked value can be used now is decided not by the table but by the showing predicate at that moment (`advertise`), on the real name. A grouped call that follows `mcp_load` in the same response is accepted, as today's `advertise` would.
+### 18.7 `mcp_call` and routing
 
-### 18.5 Routing (the call's entrance)
+**Declaration**:
 
-Resolved in the loop that walks a response's calls one by one (`for i, tc := range resp.ToolCalls` in `internal/agent/agent.go`), after the output-cut mark (`argsCutPrefix`) is added and before `onToolCall`. Like `intoRoots`, it is the "once, before anything shows, judges, runs or records the call" place (`intoRoots` never touches MCP tools, so their order does not matter).
+- Name: `mcp_call`.
+- Arguments: `server` (string, required), `tool` (string, required), `arguments` (object, optional; an empty object when absent).
+- Description: calls a tool of an MCP server; `server` and `tool` are written as the system prompt or a `mcp_load` or `find_tools` result writes them; `arguments` is an object that follows the tool's input form; the tool must be loaded first (unless it is shown from the start).
+- `Mutating: true`, so today's rule (`gatedForPurpose`) gives it the purpose argument `nagent_purpose`.
+- Its `Run` runs only when reached without routing, and returns an error (so a hole in routing does not pass silently).
 
-- **When it resolves**:
-  - `tc` becomes a copy with the real name and without `nagent_server`.
-  - The call in the history (what the model made) is not rewritten.
-  - Everything after it sees the real-named `tc`: the display (`onToolCall`, `Describe`), the loop detector, hooks, approval (`decide`, rules, the session's "always allow"), the risk model's input, the riskbook, running, result copies, the fault ledger (`remoteFault`) and telemetry.
-- **When it does not resolve**: no tool is called, and nothing is routed to a default server.
-  - Cases: the argument is missing; the value is not one of the group's servers; the value's server is not shown now (`advertise` refuses the real name); the arguments could not be read (`ArgsError`).
-  - The model gets: `error: <grouped name> needs nagent_server, one of: <names of the servers shown now>`. When the arguments could not be read, this line follows today's argument error (`ArgsRefusedFmt`, with the cut route when the output was cut).
-  - Records: `mcp_group_unresolved` (`name`, `value`). When the arguments could not be read, `tool_args_invalid` as today. Telemetry's outcome is `error`.
-  - The other paths go on as today with the call as the model made it: the display (`onToolCall`, `onToolDone`), the loop detector (three missing calls in a row stop it, as today), and `tool_skipped` in a round the loop guard stopped. `tool_skipped`'s `decide` treats an unregistered name as it does today.
-- **Calls by a real name**: a grouped tool called by its real name (`mcp__<server>__<tool>`) is accepted and called when that server is shown. The real name's `advertise` is still true, so no code changes. There is no new capability (the same tool, under the same rules). Calls from a session resumed from a transcript before grouping, or from a runbook's prose that names real names, just work.
-- **The result message**: `ToolName` stays the name the model made (the grouped name), because Vertex needs a function response under the same name as its call. A new field `RoutedTo` (JSON `routed_to`) holds the real name.
-- **The fault note** (`remoteFault`): the counting key stays the real name. The note to the model (`remoteFaultNote`) is written with the name the model called (the grouped name and the `nagent_server` value), and `nagent_server` joins `nagent_purpose` as a removed argument. Today's note says "the identifier the model already holds" and "removing only its own purpose field", which would be false with the real name.
+**Where routing happens**: in the loop that walks a response's calls one by one (`for i, tc := range resp.ToolCalls` in `internal/agent/agent.go`), after the output-cut mark (`argsCutPrefix`) is set and before `onToolCall`. Carried over from §18.5 of the withdrawn version: the place that is "once, before anything shows, judges, runs or records the call" (`intoRoots` does not touch MCP tools, so the order between them does not matter).
 
-### 18.6 Records and resume
+**The steps**:
 
-- **Transcript**:
-  - The assistant message keeps the calls exactly as the model made them.
+1. The agent calls `Options.Route` (a function `cmd` passes in). A call other than `mcp_call` passes through unchanged. The agent need not know the MCP configuration.
+2. `Route` finds the registered tool from `server` and `tool` (§18.3) and checks that `arguments` is an object. It returns the call with the name replaced by the real (registered) name and `Args` a copy of `arguments`; `ID` is unchanged. If it cannot resolve the call, it returns the reason (§18.8).
+3. If the tool routed to is one the purpose argument applies to (`gatedForPurpose`), the agent puts `mcp_call`'s `nagent_purpose` into `Args`, overwriting the same name inside `arguments` (the server did not declare it). A tool whose server declares `nagent_purpose` itself is not one of them, and `arguments` reaches it as written (as today).
+4. The strip table (`purposeTools`) holds, besides the declared tools, the tools callable through `mcp_call` that the purpose argument applies to: they are stripped after routing.
+
+**After routing**:
+
+- Everything after it sees the routed call: display (`onToolCall`, `Describe`, the approval prompt), loop detection, hooks, approval (the rules, `--allow`, the session's "always allow"), the risk evaluator's input, the riskbook, execution, the saved result, the failure record (`remoteFault`) and telemetry. Rules per server and per tool keep working as today.
+- Whether the call is accepted (`Callable`) is checked for the real name where today's declaration check sits (`execCallInner`). A `mcp_call` after a `mcp_load` in the same response is checked after the earlier call's `AfterTool` committed the load, so it is accepted.
+- The call in the history (the `mcp_call` the model emitted) is not rewritten.
+- **The result message**: `ToolName` stays the name the model emitted (`mcp_call`), since Vertex needs a function's answer under the same name as its call. A new field `RoutedTo` (JSON `routed_to`) holds the real name. Carried over from the withdrawn version.
+- **The failure note** (`remoteFault`): it counts by the real name. Its text to the model (`remoteFaultNote`) says the call was made through `mcp_call` and names the server and tool (the values of `server` and `tool`), and says the arguments were sent as written in `arguments`, removing only nagent's `nagent_purpose`. Today's text assumes a call by function name and would be false as it stands.
+
+**A call by the real name**: the model may call `mcp__<server>__<tool>` directly as a function (resuming a transcript from before this change, a skill's text, a guess). It is accepted when `Callable` is true, though not declared. Nothing new is gained (the same tool under the same rules). If the tool is not loaded, it is refused with the "not loaded" text of §18.8.
+
+### 18.8 When a call cannot be resolved or called
+
+None of these runs the tool, and none routes to a default server or tool.
+
+| Case | Found in | Text to the model | Record |
+|---|---|---|---|
+| `server` is absent or not a registered server | `Route` | `error: no MCP server "<s>" this session; the servers are: <list>` | `mcp_call_unresolved` (`server`, `tool`, `reason`) |
+| The server has no `tool` (an excluded one included) | `Route` | `error: <s> has no tool "<t>"; call mcp_load with server "<s>" for its tools` | the same |
+| `arguments` is not an object | `Route` | `error: arguments must be an object that follows the tool's input form; the call was not run` | the same |
+| The arguments did not parse (`ArgsError`) | as today | today's text (`ArgsRefusedFmt` and the cut route) | `tool_args_invalid` |
+| Not loaded | `execCallInner` | `error: <s>/<t> is not loaded; load it first with mcp_load (server and tools) or find_tools` | `tool_not_advertised` |
+| Withheld | `execCallInner` | as today, the same text as an unknown name | `tool_not_advertised` |
+
+- An unresolved call (the first four rows) goes through display, loop detection and `tool_skipped` as the `mcp_call` the model emitted. Three identical mistakes in a row are stopped by loop detection, as today.
+- A call that cannot be called (the last two rows) has been routed, so it goes through under the real name.
+- A withheld tool is answered as an unknown name, as decided today (gem-agent ADR-0083 §1, §6); the difference is kept only in the record.
+- `mcp_call`'s `server` and `tool` values are folded to one line and cut at 200 characters before they go into a record or a text to the model, since the model wrote them.
+
+### 18.9 Records and resume
+
+- **transcript**:
+  - The assistant message keeps `mcp_call` exactly as the model emitted it.
   - The tool message keeps `routed_to`.
-  - The approval and risk records (`gate_decision`, `auto_decision`) are written with real names, as today.
+  - The approval and risk records (`gate_decision`, `auto_decision`) are written under the real name, as today.
+  - The load record (`mcp_advertise`) does not change.
 - **Resume**:
-  - Re-sending to the model follows the record (grouped names).
-  - `mcp_advertise` replay stays with real names, unchanged.
-  - A session resumed after its group was removed from the configuration only re-sends the grouped calls in its history; it never runs them.
-- **Compaction** (`compact.go`): written with the recorded names (grouped names), as today.
-
-### 18.7 Showing on request (`advertise = "on-request"`)
-
-- **Loading**: loading and withholding are counted by real names, as today. Loading a server adds it to the grouped declarations' `enum`.
-- **The system prompt**: the server list (`PromptLines`) gains one line per group: `Servers <a>, <b>, <c> form the group <g>: once loaded, call their tools as mcp__<g>__<tool> with nagent_server set to the server.`
-- **`mcp_load` and `/mcp load`**:
-  - Accept only server names, as today. Given a group's name, they load nothing and answer with the group's server names (the operator's `/mcp load` too).
-  - The tool lines in its result (`toolLine`) are written with the name the model calls: `mcp__<g>__<tool> (nagent_server="<server>")`.
-- **`find_tools`**: the librarian's catalogue is built with real names, as today. Its result is turned into the names the model calls through the reverse lookup. The reverse lookup is built from registration (§18.4), so it is available before the load is committed.
-
-### 18.8 A worker's child (decision C-Q3)
-
-After narrowing to the runbook's `tools` (design §11.4), a child goes through the same `toolDefs`. So undeclared servers are not in any `enum`. These do not change:
-
-- How a runbook's `tools` are written (real names).
-- Validation (`mcpRE` in `internal/runbook`).
-- The fingerprint (`fingerprintWith`).
-- The MCP definition check (§14.13.3).
-
-A group's name in a runbook's `tools` is a declaration error. Today's validation (`mcpRE`) checks only the form, so `mcp__<group>__x` passes, and a server with no definition shows only as a note in the detail view (`RbMCPUndefined`) and in the child's `Missing`. So when the runbook set is read (with the configuration the worker reads; design §14.3), a name starting with a group's name is the error "write the server's name, not the group's". By step 2's rule the whole runbook set is invalid. A child reads the groups from the operator's configuration too, so it groups the same way as the worker.
-
-### 18.9 Group suggestions (decision C-Q1)
-
-- **When**: at an interactive session's (TUI, REPL) startup, and in `/mcp`. A one-shot `-p` run and a worker's child do not report it.
-- **What**: servers not in a group are divided by the set of tool names they give (before exclusion). When two or more servers have the same set, and one or more of their tools has the same declaration (§18.4 rule 2), they are a candidate. The whole set of tool names must be the same so that small tools whose names overlap, like `get_usage`, do not make different servers a candidate.
-- **At startup**: one line per candidate.
-  - Text: `MCP: <a>, <b>, <c> have the same tools; grouping them would save about N KB per call (see /mcp).`
-  - N is the total size of the same declarations × (number of servers − 1).
-- **In `/mcp`**: for each candidate:
-  - The server names, with how many declarations are the same and how many are not.
-  - The configuration to write: `<name> = ["<a>", "<b>", "<c>"]` under `[mcp.groups]`. The suggested name is the servers' common leading text with trailing `-`, `_` and `.` removed; `group1` when that is shorter than 2 characters. When the suggestion equals a defined server's name, `-group` is added.
-- **Turning it off**: `[mcp] suggest_groups = false` stops the startup line. `/mcp` always shows it.
+  - What is resent to the model is as recorded (`mcp_call` and its answer).
+  - Replaying `mcp_advertise` restores the loads. The forms of the tools the model loaded are in the history; the forms shown from the start enter when the system prompt is composed.
+  - A transcript from before this change (MCP tools declared and called under their real names) is resent as it is. Whether Vertex accepts a request whose history holds function calls to names not declared is measured before implementing (§18.12).
+- **Compaction** (`compact.go`): as today. If compaction drops a form, the model can get it again with `mcp_load` or `find_tools`. Compaction does not drop the load state, so calls are accepted and wrong arguments are refused by the server.
 
 ### 18.10 Display
 
-- **`/mcp`**: for each group:
-  - The server names.
-  - How many tools were grouped.
-  - The tools not grouped, with the reason (mismatch, shape, name clash).
-- **The startup display**:
-  - The number of groups and of grouped tools ride on the MCP line.
-  - When some tools were not grouped, their number is shown in a `warning:` line (details in `/mcp`).
-- **The call display and the approval screen**: they see the routed `tc`, so the real server's name shows.
-- **`/tools`**: listed with real names, as today. The grouped name is added after each line as `(group <g>)`.
+- **At startup**: the MCP line adds how many tools are shown from the start (for example `MCP: 26 servers, 412 tools (on request; 31 shown from the start, called through mcp_call)`).
+- **`/mcp`**: each server's load state stays as today (loaded, not loaded, how many loaded, how many withheld). A server shown from the start says so.
+- **Call display and the approval prompt**: they see the routed call, so the real server and tool names show.
+- **`/tools`**: lists the registered names as today. Under this setting, an MCP tool's line adds `(via mcp_call)`.
 
 ### 18.11 Telemetry
 
-- **`tool.call`**: the `tool` attribute is the real name (its meaning today). A routed call gains the `mcp_group` attribute (the group's name). `ToolCall` gains an argument for the group's name.
-- **`session.start`**: gains `mcp_groups` (the number of groups) and `mcp_grouped_tools` (the number of grouped tools). The attribute names join words with underscores, like today's `mcp_servers`.
+- **`tool.call`**: the `tool` attribute is the real name (its meaning today). A call routed from `mcp_call` adds the `via_mcp_call` attribute (true). An unresolved call's `tool` is `mcp_call`, with result `error`.
+- **`session.start`**: adds `mcp_preloaded_tools` (the number of tools shown from the start). Attribute names join words with underscores, like today's `mcp_servers`.
 
-All of it is metadata only, per the rule of §6.
+All of it is metadata only, under the rules of §6.
 
-### 18.12 What is measured before implementing (decision C-Q4, ADR-023)
+### 18.12 What is measured before implementing (decision C-Q8, ADR-023)
 
-Measure whether the model picks the right server with the picking argument.
+Whether the model builds `mcp_call`'s arguments correctly by reading a form in the conversation, against today's calling from typed declarations. The tool is `tools/work/mcpgroup-pick`, extended.
 
-- **Declarations**: the tool list (24 tools) the local slack-mcp-extender returns. As three servers with made-up names, two sets of declarations are built.
-  - A (today's form): 72 declarations named `mcp__<server>__<tool>`.
-  - B (grouped): 24 declarations, as §18.4 builds them.
-  - The description prefix (`[MCP:…] `) and the purpose argument are added as nagent adds them.
-- **Requests**:
-  - 24: 8 per workspace, reading, searching, sending and reading threads.
-  - Some name the workspace and some can be told from the channel or the topic; Japanese and English are mixed.
-  - The right server and tool are fixed for each request.
-- **Calling**: the real model (the configuration's main, Neon today) is given only the declarations and the request. Only the first function call is looked at (no tool runs). Each request is called once with A and once with B.
+- **First checks** (about two calls):
+  - Whether Vertex accepts `mcp_call`'s declaration, where `arguments` is an object with no fixed content (an `object` without `properties`). If it does not, `arguments` becomes a JSON string, and this section and §18.7 are revised.
+  - Whether Vertex accepts a request whose history holds a function call to a name not declared, with its answer (resending an old transcript, §18.9).
+- **Declarations and requests**: the same 24 tools of the Slack proxy × 3 made-up workspaces and the same 24 requests as the previous measurement (`docs/{ja,en}/work/measurements-addendumC-2026-12-04`).
+- **Forms**:
+  - A (today's form): 72 typed declarations. The previous run did not look at arguments, so it is measured again with the arguments recorded.
+  - C1 (shown from the start): the declarations are only `mcp_load` and `mcp_call`; the forms of the three servers' tools are in the system prompt as §18.5 says. The first call is looked at.
+  - C2 (loading): the same declarations, with only the server list in the system prompt. When the model calls `mcp_load`, the tool returns the result §18.6 describes, and the round trip goes on until a `mcp_call` comes (at most 4 round trips a request). `find_tools` is not measured, since it needs the librarian model; the forms it returns are the same as `mcp_load`'s.
 - **What is looked at**:
-  - How often the picked server is right.
-  - How often the picked tool is right.
-  - How many B calls lack `nagent_server` or give a value outside the `enum`.
-- **Counting**: an answer in text without a function call (a clarifying question included) counts as a wrong server in either form, and is also counted on its own. Whether the tool is right is counted for reference only and does not decide (reading and searching have reasonable alternatives; the two search tools count as one).
-- **Judgment**: A and B are paired per request, and the pairs that disagree (only one right) are counted. B passes when both of these hold.
-  - The pairs where only B is wrong are not 2 or more above the pairs where only A is wrong.
-  - It has no missing or out-of-range `nagent_server`.
-
-  With 24 pairs of one call each, a difference within the noise cannot be judged. On a borderline result (pairs where only B is wrong are 1 or 2 above those where only A is), measuring again with 3 calls per form is put to the user with a cost estimate. If it fails, the design is revisited (a different description, or a description per server).
-- **Not measured**: a worker's child may run on another model set (addendum B). Only main (Neon) is measured here; whether Hydrogen or others differ is not known from this (§18.15).
-- **Cost estimate**:
-  - A has about 50k input tokens per call, B about 18k.
-  - Without cache hits, the 48 calls cost about $5 of input and about $1–2 of output and thinking.
-  - The declarations are the same between calls, so with implicit cache hits it comes to around $1.
-  - The estimate is shown to the user before running.
-- **Record**: the results go into `docs/{ja,en}/work/` (a measurement record). The tool (a small measuring program) goes into `tools/work/`, with the declarations and requests it used.
+  - Whether the server and tool are right (counted as last time).
+  - Whether the arguments fit the form: the required arguments present, no argument outside the form, types (string, number, boolean, array, object) and `enum` matching.
+  - Whether a value the request wrote (a channel ID and the like) is in the arguments (counted separately).
+  - The number of calls whose `arguments` is not an object.
+  - C2's number of round trips.
+  - Input, cached, output and thought tokens.
+- **Judgement**: pair each request's A with C1, and A with C2, and count the pairs that disagree on whether the arguments are right. C1 and C2 each pass when both of these hold.
+  - The pairs where only C is wrong are not 2 or more above the pairs where only A is wrong.
+  - No call's `arguments` is anything but an object.
+  
+  At the borderline (pairs where only C is wrong 1 or 2 above), measuring again with 3 runs a form is put to the user with its cost (the counting carried over from the withdrawn version). On a failure, the user is consulted (change how forms are written, or reconsider how the tools shown from the start are shown).
+- **Cost estimate** (Neon; $3 input and $15 output per million tokens; no cache hits):
+  - A: about 57k tokens × 24 calls ≈ 1.37M tokens.
+  - C1: about 50k–60k tokens × 24 calls ≈ 1.3M tokens.
+  - C2: about 5k–15k tokens a round trip × about 3 round trips × 24 requests ≈ 0.9M tokens.
+  - First checks: about 20k tokens.
+  - In all about 3.6M input tokens (about $11) and about $1–2 of output and thoughts: about $12–13. Implicit cache hits bring it lower.
+  - The estimate is shown to the user and consented to before running. Usage is logged to the session record (gem-usage-lens sees it).
+- **Not measured**: a worker's child, which does not change. Only main (Neon) is measured.
+- **Record**: the results are added to `docs/{ja,en}/work/measurements-addendumC-2026-12-04`.
 
 ### 18.13 Test design
 
-- **`internal/mcpgroup`** (table tests):
-  - The same tools become one declaration, with the `enum` in configuration order.
-  - A tool whose description differs by one character, or whose schema differs, is not grouped, with the reason "mismatch".
-  - A non-`object` schema, and one that has `nagent_server`, are not grouped.
-  - Servers not shown are not in the `enum`.
-  - A one-member group still gets the grouped name.
-  - The same input always gives the same order of declarations.
-  - The original schemas are not modified.
-  - The reverse lookup matches.
-  - Grouping does not change with what is shown (the grouped name is the same before and after a mismatching server is loaded).
-  - A tool whose grouped name overlaps a registered real name is not grouped.
-  - A schema without a `type` counts as an object.
-- **Configuration**:
-  - Refused: the naming rule, a server in two groups, a group name equal to a server's in the global `mcp.json`, and a group's name in `--allow`, approval rules (the operator's, `policy.toml`, a project's) and hook targets (even one side of `a|b`).
-  - Reported: servers that do not exist, excluded servers, groups with one member or none, a group's name in `preload`, and a group name equal to a server's in the project's `.mcp.json`.
-  - `groups` cannot be written in a project's `.nagent.toml`.
+- **Declarations and what can be called**:
+  - Under on-request, the declarations are only the built-ins, `find_tools`, `mcp_load` and `mcp_call`. Before and after `mcp_load`, `find_tools`, the operator's `/mcp load` and a reconnect, the declarations (`toolDefs`' result as JSON) do not change by a byte.
+  - `Callable` answers `preload`, `--allow`, loads and withholding as today's `Advertise` does.
+  - The declarations under `all` are today's (no `mcp_call`). A worker's child's declarations are today's (typed MCP tools present; no `mcp_call`, `mcp_load` or `find_tools`).
+- **Forms** (§18.4): the same tool always gives the same text; a description's newlines are folded and no `[MCP:…] ` is added; the cut at 2000 characters; the input form's keys in order, with newlines and control characters escaped; no purpose argument; for a name cut past 64 characters or a server name containing `__`, `server` and `tool` follow the origin.
+- **Shown from the start** (§18.5): which tools (`preload` under both spellings, `--allow` servers and tools), the order, withheld and excluded tools left out, the wrapping tag. `mcp_load` and `find_tools` leave the system prompt unchanged, and `syncAdvertised` recomposes it. A tool withheld mid-session is refused while its form stays until the recomposition.
+- **`mcp_load`** (§18.6): with a server only, it returns the list (`Remote` names) and loads the server; with `tools`, it returns forms and loads only the named tools; names that do not exist, 17 or more, withheld tools, a server already loaded.
+- **`find_tools`**: the result holds forms and reasons; loading and withholding as today.
 - **Routing** (two fake MCP servers):
-  - The picked value calls the real server.
-  - All of these use the real name: the hook's `tool_name`, which approval rule matches, the session's "always allow", the risk model's input, the riskbook key, the result copies' file names, telemetry's `tool`, the display. Per-server rules (`always` on only one) are kept.
-  - Missing, out-of-range, not-shown-server and `ArgsError` calls call nothing, return the allowed values, and write `mcp_group_unresolved` (with `ArgsError`, `tool_args_invalid` and the cut route). Three missing calls in a row stop the loop detector.
-  - A call by a real name works when the server is shown.
-  - A grouped call that follows `mcp_load` in the same response goes through with the loaded server's value.
-  - The fault note is written with the grouped name and the `nagent_server` value, and lists `nagent_server` as removed; the counting key is the real name.
-  - The result message's `ToolName` is the grouped name and `routed_to` the real name.
-  - The purpose argument is stripped after routing.
-- **Resume and compaction**: resuming a transcript with grouped calls re-sends them to Vertex with function calls and function responses under the same names. Compaction (`compact.go`) writes grouped names.
-- **Showing on request**:
-  - Only loaded servers are in the `enum`.
-  - `mcp_load` and `/mcp load` given a group's name load nothing and answer with the server names.
-  - The results of `mcp_load` and `find_tools` are written with the names the model calls.
-  - `PromptLines` has the group's line.
-- **A worker's child**:
-  - Grouping happens after narrowing to the runbook's `tools`, and undeclared servers are not in the `enum`.
-  - The groups' configuration does not change the fingerprint.
-  - A runbook that names a group makes the runbook set invalid, with an error that says to write the server's name.
-- **Suggestions**:
-  - Servers with the same set of tool names become a candidate; servers whose names only partly overlap do not.
-  - Grouped servers drop out of the candidates.
-  - The startup line is not shown with `suggest_groups = false`.
-  - Nothing is shown in `-p` or a child.
-  - The example configuration and the suggested name follow the rules; a suggestion equal to a server's name gets `-group`.
+  - `mcp_call` calls the real tool, and the server receives the arguments as in `arguments` (without the purpose argument).
+  - All of these are the real name: the hook's `tool_name`, the approval rule matched, the session's "always allow", the risk evaluator's input, the riskbook key, the saved result's file name, telemetry's `tool`, the display. A rule per server (`always` on one only) holds.
+  - Purpose: `mcp_call`'s value shows on the approval prompt; the same name inside `arguments` is overwritten; a `nagent_purpose` the server declares itself reaches it unchanged.
+  - Each row of §18.8's table: not called, that text returned, that record written. Three unresolved calls in a row are stopped by loop detection.
+  - A `mcp_call` after `mcp_load` in the same response goes through.
+  - A direct call by the real name goes through when loaded and is refused when not.
+  - The result message's `ToolName` is `mcp_call` and `routed_to` the real name; in the conversion for Vertex the function call's and the answer's names agree.
+  - The failure note names `mcp_call` and the values of `server` and `tool`, and counts by the real name.
+  - `mcp_call`'s `Run`, called directly, returns an error.
+- **Resume**: resuming a transcript holding `mcp_call` resends it consistently, and `mcp_advertise` restores the loads.
+- **Mutation check**: for routing, the `Callable` check, the purpose handling and the fixed declarations, each has a test that fails when it is broken, confirmed by mutation.
 
 ### 18.14 Documents
 
-- The manual: a section "grouping servers of the same shape" after §12.5, and `groups` and `suggest_groups` added to the `[mcp]` table in §15.7.
-- `config.example.toml`: a commented-out `[mcp.groups]` example.
-- Architecture: `internal/mcpgroup` added to the package list.
-- `AGENTS.md`: the structure and a gotcha (a group's name never appears after routing).
-- README.md and README.ja.md: one line in the feature list.
-- CHANGELOG: an entry for the release.
+- Manual: the on-request section (in the MCP chapter) is rewritten for `mcp_call` and two-step `mcp_load`, saying `preload` can shrink (RFP addendum C.3). The settings table's `advertise` and `preload` entries are revised.
+- Architecture: the line for the withdrawn `internal/mcpgroup` is removed.
+- `AGENTS.md`: the gotchas (a tool message's `ToolName` is the name the model called, `mcp_call`, while everything after routing uses the real name; declaring and accepting are separate predicates).
+- README.md and README.ja.md: the feature list's line on showing on request.
+- CHANGELOG: the entry for the version that ships it, saying what the model sees changes (decision C-Q7).
 
-### 18.15 Remaining holes and limits
+### 18.15 Holes and limits
 
-- **Wrong picks**: the model may pick another workspace, as it may when picking by name today. A wrong read shows in its result. A write that asks for approval appears on the approval screen with the real server's name. A write that does not ask (a write set to `never`) is not stopped, as today; that follows from how the operator chose the rules and does not change with grouping. §18.12 measures picking accuracy before implementing.
-- **Declarations changing on reconnect**: when a server's declarations change on reconnect, grouping changes from the next call. Tools not grouped show in `/mcp`, but the startup `warning:` line shows only at startup.
-- **Saving only declarations**: grouping removes only the duplicated declarations. The build-up of results (about 70% of input) does not change.
-- **Only main is measured**: §18.12 measures Neon. When a worker's child runs on another set, picking accuracy is not measured. A child's writes go through the approval ladder, as today.
+- **Weaker type checking**: an MCP tool's arguments do not reach the model as a function declaration. Measured before implementing (§18.12). Wrong arguments are refused by the server and returned to the model, as today.
+- **The size of what is shown from the start**: it moves from the declarations to the system prompt and is about the same size. What this design saves is the price of mid-session loads breaking the cache, plus whatever the operator trims from `preload`. A cache across sessions is considered at the next stage (decision C-Q5); it will have to deal with the tag wrapping the system prompt's forms differing per session.
+- **A form withheld mid-session**: it stays until the system prompt is next recomposed (§18.5). Calls are refused.
+- **Compaction drops forms**: the model can get them again (§18.9).
+- **The size of an input form**: no limit, as there is none on today's declarations.
+- **`arguments` passed as a string**: refused (§18.8). §18.12 counts whether Gemini does it.
+- **Only main is measured**: Neon.
 
-### 18.16 What is confirmed on the real machine (RFP addendum C.4)
+### 18.16 Checked on the real machine (RFP addendum C.4)
 
-- With the field configuration, compare a session's first-call input before and after grouping (p10 from recent transcripts, gathered with the same one-liner as the measurement that started §18).
-- Through the grouped Slack tools, pick and read two or more workspaces (in an interactive session, with requests that name the workspace and requests where the topic tells it).
-- The operator's rule (`always` only for one workspace's writes) applies to that workspace only, through grouped calls too.
+- With the field configuration, the input of the session's first call before and after the change (the p10 over recent transcripts, collected with the same one line as the first measurement).
+- After a mid-session load, the next call hits the cache (`cached` in the usage record).
+- Reading three workspaces' Slack through `mcp_call`, the operator's rule (`always` for writes to one workspace only) applies to that workspace only.
 
-### 18.17 What the independent verification changed (2026-12-04)
+### 18.17 History: what was carried over from the first version
 
-The findings of the design's first independent verification were triaged, and these were changed.
+The first version (grouping servers of the same shape in the configuration and showing them as one set of declarations with a choosing argument `nagent_server`; f8504ef, and c634b6c after its independent verification) was withdrawn, because RFP addendum C was rewritten (addendum C.5).
 
-- Grouping is decided by registration, not by what is shown (§18.4 rule 1). A grouped name never vanishes on a load, and the reverse lookup is available before the load is committed (the result text of `mcp_load` and `find_tools`).
-- Whether a picked value can be used is decided by `advertise` at that moment, on the real name (end of §18.4). How a call after `mcp_load` in the same response is handled is decided.
-- An overlap between a grouped name and a real name is a per-tool reason not to group (§18.4 rule 3).
-- Approval rules and hook targets written with a group's name are refused, not reported (§18.2), so a tightening rule cannot silently stop working.
-- A group's name in a runbook turned out to pass today's validation, so it is an error when the runbook set is read (§18.8).
-- The unresolved path (display, loop detector, cut mark, `tool_args_invalid`, `tool_skipped`) and calls by a real name are decided (§18.5).
-- The fault note is written with the name the model called (§18.5).
-- The form of server names (cleaned) is decided (§18.2). An overlap with the project's `.mcp.json` does not stop startup (§18.2).
-- A group's name in `preload` and `/mcp load` (§18.2, §18.7).
-- Telemetry attribute names join words with underscores (§18.11).
-- The measurement's counting and judgment are by disagreeing pairs, with a re-measurement put to the user on a borderline result (§18.12).
-- What is confirmed on the real machine is added (§18.16).
+Carried over into this design:
+
+- Resolving to the real name at one place, the call's entrance, with everything after it running today's code under the real name; where routing happens (§18.7).
+- The route of an unresolved call: display, loop detection, the cut mark, `tool_args_invalid`, `tool_skipped` (§18.8).
+- Accepting a direct call by the real name when it can be called (§18.7).
+- Keeping the result message's `ToolName` as the name the model called, and adding `routed_to` (§18.7).
+- Writing the failure note in the form the model called (§18.7).
+- Stripping the purpose argument after routing (§18.7).
+- A tool's MCP origin (§18.3).
+- Telemetry attribute names joined with underscores (§18.11).
+- Judging the measurement by disagreeing pairs, and putting a re-measure to the user at the borderline (§18.12).
+
+Not carried over, since they no longer exist: the grouping setting (`[mcp.groups]`), group suggestions, refusing rules written with a group name, and the choosing argument's `enum`. The hole where a runbook's `tools` naming an undefined server passed (found in §18.8 of the first version) was fixed apart from this design (69de2dd, §11.3).

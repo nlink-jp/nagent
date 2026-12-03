@@ -35,7 +35,6 @@ nagent (one Go module, one binary, macOS arm64)
 │
 ├─ Connections outward (Phase 2)
 │   ├─ internal/mcp, mcpfilter     MCP client (nlink-jp/mcp)
-│   ├─ internal/mcpgroup            grouping MCP servers of the same shape (design §18)
 │   ├─ internal/mediastore, docext  GCS relay (Vertex profiles only), Office extraction
 │   └─ internal/telemetry           three destinations (OTLP, Cloud Logging, local log)
 │
