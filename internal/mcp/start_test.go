@@ -21,11 +21,31 @@ func slowHello(hold time.Duration) *fakeServer {
 	return f
 }
 
+// heldHello is a stand-in whose initialize waits until the test lets it
+// go (or 10 seconds pass), so a test acts while a start is surely being
+// opened, whatever the machine's load: a fixed hold let the start finish
+// before Close under load (pre-release pass 1 of v0.7.1, P8).
+func heldHello(t *testing.T) *fakeServer {
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	f := &fakeServer{}
+	f.handler = func(f *fakeServer, method string, params json.RawMessage) ([]string, any, bool) {
+		if method == "initialize" {
+			select {
+			case <-gate:
+			case <-time.After(10 * time.Second):
+			}
+		}
+		return stdHandler(f, method, params)
+	}
+	return f
+}
+
 // Close while a start is being opened kills that start's process, and the
 // start does not become current afterwards: nothing is left running.
 func TestCloseDuringAStartKillsIt(t *testing.T) {
-	f := slowHello(300 * time.Millisecond)
-	c := newClient("slowhello", f.spawn, 2*time.Second, 2*time.Second, "test", "")
+	f := heldHello(t)
+	c := newClient("slowhello", f.spawn, 30*time.Second, 30*time.Second, "test", "")
 	done := make(chan error, 1)
 	go func() {
 		_, err := c.ListTools(context.Background())
