@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01). Addendum C (showing MCP tools on request without breaking the prefix cache) is a rewritten draft (2026-12-04)
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01). Addendum C (showing MCP tools on request without breaking the prefix cache) is a draft (2026-12-04; every open decision is made, awaiting approval)
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -370,7 +370,7 @@ Each went to the recommended option. The options not chosen stay in each item.
 
 ## Addendum C: showing MCP tools on request without breaking the prefix cache (2026-12-04)
 
-> Status: rewritten draft (decisions C-Q5 to C-Q8 await the user). The first proposal (grouping servers of the same shape; decisions C-Q1 to C-Q4) was withdrawn (C.5)
+> Status: rewritten draft (decisions C-Q5 to C-Q8 made by the user; awaiting approval). The first proposal (grouping servers of the same shape; decisions C-Q1 to C-Q4) was withdrawn (C.5)
 > Origin: the field cost measurement (2026-12-04), the user's observation (2026-12-04), and a reference article the user provided (2026-12-04)
 
 ### C.1 Problem Statement
@@ -394,13 +394,16 @@ So today's showing on request has two prices: tools shown from the start ride on
   - The built-in tools.
   - `find_tools` and `mcp_load`.
   - A tool that calls an MCP tool, `mcp_call` (new).
-  - The `preload` tools (C-Q5).
   
-  Finding and loading tools does not change the declarations. They change only when the operator changes the configuration and reloads (`/mcp reload`, `/settings`, or a reconnect that changes the `preload` tools).
+  No MCP tool is declared, the `preload` ones included. So neither finding and loading tools nor changing `preload` changes the declarations.
+- **What is shown from the start (`preload`)** (C-Q5):
+  - The tools of the servers named in `preload` count as loaded from the start. Their full forms (description and input form) are put in the system prompt in a fixed order. They are called through `mcp_call`, like any other.
+  - The configuration names only servers, as today; the operator does not need to know the tools' forms.
+  - This part of the system prompt changes only when the operator changes the configuration and reloads (`/mcp reload`, `/settings`, or a reconnect that changes a `preload` server's forms).
 - **Finding tools**:
   - The system prompt's server list stays as it is (name, number of tools, and the first sentence the server says about itself).
   - `find_tools` has the librarian model pick tools, as today, and returns the picked tools' full form (description and input schema) to the model as its result.
-  - What `mcp_load` returns is decided by C-Q6.
+  - `mcp_load` returns in two steps (C-Q6). Given only a server name, it returns the list of its tools (name and first sentence, as today). Given tool names too, it returns their full forms.
   - The returned forms go into the conversation and, on later calls, become part of the prefix that hits the cache.
 - **Calling tools**: `mcp_call` takes a server name, a tool name and the arguments (an object).
   - At the call's entrance, before anything else, it is resolved to the real tool name (`mcp__<server>__<tool>`). Everything after that runs on the real name: approval rules and `--allow`, the session's "always allow", the risk model's input, the riskbook, hooks, exclusion, telemetry, result copies, the fault ledger, the approval screen and the TUI display.
@@ -411,6 +414,7 @@ So today's showing on request has two prices: tools shown from the start ride on
   - A resumed session reloads what it had loaded, as today. The forms are in the history.
   - After compaction removes a form, the model may call without knowing it. It can get the form again with `find_tools` or `mcp_load`. That does not change the declarations, so the cache does not break.
 - **Display**: `/mcp` and the startup display show the number of declared tools and of loaded tools separately.
+- **Replacement** (C-Q7): today's `on-request` is replaced by this form. The configuration is written the same way. The CHANGELOG and the manual say that what the model sees changes.
 - **Measure** (C-Q8): before implementing, measure whether Gemini builds `mcp_call`'s arguments correctly by reading the form in the conversation, against today's calling from declarations.
 
 ### C.3 Design Decisions
@@ -420,24 +424,26 @@ So today's showing on request has two prices: tools shown from the start ride on
   - Found tools' forms go into the conversation, not the declarations. The conversation only grows behind the prefix, so the cache does not break.
   - This follows, in Gemini's function-calling form, the same idea as Anthropic's Tool Search in the reference article: show only the most-used tools first, and find the rest by searching.
 - **One tool for calling**: the server name and tool name are arguments. Several servers of the same shape add no declarations. The duplication the first proposal (grouping) tried to solve remains only for `preload`.
+- **`preload` can shrink**: today's `preload` is large partly to avoid the price of mid-session loads (C.1). Once loading no longer breaks the cache, servers used only now and then can leave `preload` and be loaded when needed. How far to shrink it is the operator's call.
 - **Resolve to the real name at the entrance**: carried over from the withdrawn grouping design: resolve to the real name in one place, the call's entrance, and leave everything after it on today's code. Approval, risk evaluation, rules and records gain no new path.
 - **Risk assessment**:
   - Who: the model.
   - What it holds: the tools loaded (as today).
   - What it newly gains: nothing. The set of callable tools and the decisions are unchanged; only the form of a call moves from a function name to `mcp_call`'s arguments.
   - The approval screen shows the real server and tool names, as today.
-- **Weaker type checking**: a loaded tool's arguments do not reach the model as a function declaration, so the model builds them by reading the form in the conversation. The model-side help a declaration gives does not apply, and argument mistakes may rise. So it is measured before implementing (C-Q8). Wrong arguments are refused by the server and returned to the model, as today.
+- **Weaker type checking**: an MCP tool's arguments (the `preload` ones included) do not reach the model as a function declaration, so the model builds them by reading the form in the conversation. The model-side help a declaration gives does not apply, and argument mistakes may rise. So it is measured before implementing (C-Q8). Wrong arguments are refused by the server and returned to the model, as today.
 - **Out of scope**:
   - Code Mode and Programmatic Tool Calling (calling tools inside code and keeping intermediate results out of the conversation). They target the build-up of results, about 70% of input, but need a bridge from sandboxed code to MCP and a design for approving and risk-evaluating calls made from code. They are considered separately, together with how old tool results are kept.
   - How `advertise = "all"` and a worker's child show tools.
   - Changes on the server side.
+  - A cache of tool forms across sessions (keeping the `preload` forms, learning the most-used tools, and the like). To avoid complexity from the start, it is considered at the next stage (C-Q5).
 
 ### C.4 Development Plan
 
 - The detailed design replaces the withdrawn grouping design (design §18). After one independent verification and approval, it is implemented. Two independent verifications before release.
 - **Measure before implementing** (C-Q8, ADR-023):
   - The measuring tool made for the grouping proposal (`tools/work/mcpgroup-pick`) gains the new form.
-  - In the new form, the real model (Neon) actually goes round trip: it gets the form with `mcp_load` or `find_tools` and calls with `mcp_call`.
+  - In the new form, the real model (Neon) actually goes round trip: it gets the form with `mcp_load` or `find_tools` and calls with `mcp_call`. Calling with `mcp_call` from the `preload` forms in the system prompt is measured too.
   - What is looked at: whether the server, the tool and the arguments (required arguments present and matching the form) are right, against today's calling from declarations.
   - The cost estimate is shown before running.
 - **Done when**:
@@ -445,7 +451,8 @@ So today's showing on request has two prices: tools shown from the start ride on
     - Under the on-request setting, the declarations do not change by a single byte before and after a load.
     - `mcp_call` is routed to the real tool, and approval rules, "always allow", the risk model's input, hooks, telemetry, display and result copies run on the real name. Per-server rules are kept.
     - An `mcp_call` to a tool not loaded, withheld or excluded is refused without calling.
-    - `find_tools` and `mcp_load` return forms.
+    - `find_tools` returns forms, and `mcp_load` returns the list and the forms in two steps.
+    - The `preload` servers' forms are put in the system prompt in a fixed order and can be called with `mcp_call`.
     - Loads come back on resume.
     - The declarations under `all` and in a worker's child do not change.
   - Confirmed on the real machine:
@@ -461,21 +468,17 @@ So today's showing on request has two prices: tools shown from the start ride on
 
 The user provided a reference article, and the rewrite is the user's decision.
 
-**Open decisions (awaiting the user)**:
+**Decisions (2026-12-04, the user's)**:
 
-- **C-Q5 How `preload` tools are shown**:
-  - Recommended: as typed function declarations from the start, keeping argument accuracy for the most-used tools.
-  - In addition, `preload` can list single tools as well as servers (the `server/tool` form of `exclude`), so only the tools used, not a whole server, are shown from the start.
-  - Not taken: calling `preload` tools through `mcp_call` too (fewer declarations still, but lower argument accuracy for the most-used tools).
-- **C-Q6 What `mcp_load` puts into the conversation**:
-  - Recommended: given only a server name, the list of its tools (name and first sentence, as today). Given tool names too, their full forms (two steps).
+- **C-Q5 How `preload` tools are shown**: `preload` tools are called through `mcp_call` too (the user's proposal).
+  - The recommendation was typed function declarations, with `preload` able to list single tools.
+  - The user pointed out that naming single tools means the operator must know the tools' forms accurately at every point, and chose to call `preload` tools through `mcp_call` too. The configuration still names only servers, and their forms are put in the system prompt.
+  - A cache of forms (kept across sessions, learning the most-used tools, and the like) is considered at the next stage: a complicated design from the start risks not working (the user's decision).
+- **C-Q6 What `mcp_load` puts into the conversation**: two steps, as recommended. Given only a server name, the list; given tool names too, their full forms.
   - Not taken: always every tool's full form (one step, but for Slack about 16k tokens enter the conversation at once and ride on every call until compaction).
-- **C-Q7 Whether today's `on-request` is replaced**:
-  - Recommended: replace it. The configuration is written the same way and the operator's intent (show on request) is the same; only the cost changes. What the model sees changes, so the CHANGELOG and the manual say so.
-  - Not taken: add a new value (for example `advertise = "on-demand"`) and keep `on-request` as it is (today's form stays selectable, but there are two forms to maintain and test).
-- **C-Q8 Whether to measure before implementing**:
-  - Recommended: measure, with the cost shown before running.
-  - Not taken: implement without measuring and check on the real machine.
+- **C-Q7 Whether today's `on-request` is replaced**: replaced, as recommended.
+  - Not taken: add a new value (for example `advertise = "on-demand"`) and keep `on-request` as it is (two forms to maintain and test).
+- **C-Q8 Whether to measure before implementing**: measure, as recommended, with the cost shown before running.
 
 ## Discussion Log
 
@@ -503,3 +506,4 @@ The user provided a reference article, and the rewrite is the user's decision.
 17. **The model a worker's child uses (addendum B, 2026-12-01)**: the real-machine check before the step 2b release showed that a runbook made while talking under a local-model configuration ran unattended on the default configuration's paid model. The user said the specification needs reconsidering. I recommended that a runbook's declaration name a named model set: the choice of model changes where data goes, the cost and the quality of the unattended run's judge, so it belongs in the runbook the operator approves by saving. The user decided to go with the recommended options (B-Q1 to B-Q3). Scrutinizing the text then showed B-Q3 (no return to review on a change of a set's contents) contradicted B.1, and the user revised it to put only the backend kind and destination into the fingerprint; also decided were the reserved name `default`, showing a discovery's targets' sets and destinations, when the set is read, leaving the key's name to the design, and bringing it in before step 3.
 18. **Grouping MCP servers of the same shape (addendum C, 2026-12-04)**: costs ran high in the field, and the user measured the transcripts collected with agent-report. Every session's first call carried a fixed part of about 124k tokens, whose largest piece was the declarations of the same Slack proxy connected three times, once per workspace. The user pointed out that servers multiply because one MCP server serves one workspace, and asked whether that is one of the causes. I compared grouping in nagent and in the proxy, and recommended nagent: credentials stay separate per workspace, the approval and exclusion rules written by name keep working, and it works for Splunk and Atlassian too. The user decided to group in nagent. The open decisions went to the recommended options, and for C-Q1 the user added a feature: nagent finds servers that could be grouped and suggests them.
 19. **From grouping to showing on request without changing declarations (addendum C rewritten, 2026-12-04)**: after the grouping design and its first independent verification, the user said grouping might not be enough and provided an article introducing the strategies of leading agent runtimes. Setting the article's Tool Search, Code Mode and Programmatic Tool Calling against the field measurement, grouping removes only the duplication of declarations shown from the start, and the price of mid-session loads breaking the cache remains. I recommended putting found tools' forms into the conversation rather than the declarations, with one tool for calling. The declarations do not change, so loading does not break the cache, and the duplication of servers of the same shape remains only for what is shown from the start. The user decided to redesign this way. Code Mode and Programmatic Tool Calling target the build-up of results but need a design for approving calls made from code, so they are considered separately.
+20. **Decisions C-Q5 to C-Q8 (2026-12-04)**: C-Q6 to C-Q8 went to the recommended options. For C-Q5 I recommended showing `preload` tools as typed declarations, with single tools listable. The user pointed out that naming tools requires the operator to know their forms, and proposed calling `preload` tools through `mcp_call` too, with some mechanism to cache forms. Asked what the cache meant (keeping forms across sessions, or learning the most-used tools), the user decided to consider the cache at the next stage, since a complicated design from the start risks growing too complex to work.
