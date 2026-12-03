@@ -346,7 +346,8 @@ func (n *Notifier) runDelivery(ctx context.Context, argv []string, stdin []byte)
 		timeout = NotifyTimeout
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
-	// The guarded directory, where a relative argument was judged (J2).
+	// The configuration directory, where the command starts (design
+	// §17.2).
 	cmd.Dir = n.Dir
 	if n.Guarded != "" {
 		cmd.Dir = n.Guarded

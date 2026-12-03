@@ -61,7 +61,7 @@ func TestSubcommandErrorThroughTheRootIsInert(t *testing.T) {
 	t.Cleanup(func() { commandTerminal = prev })
 	var rootErr bytes.Buffer
 	rootCmd.SetErr(&rootErr)
-	t.Cleanup(func() { rootCmd.SetErr(nil); rootCmd.SetArgs(nil) })
+	t.Cleanup(func() { rootCmd.SetOut(nil); rootCmd.SetErr(nil); rootCmd.SetArgs(nil) })
 	sub := &cobra.Command{Use: "zz-hostile", RunE: func(*cobra.Command, []string) error { return fmt.Errorf("bad \x1b[2J text") }}
 	rootCmd.AddCommand(sub)
 	t.Cleanup(func() { rootCmd.RemoveCommand(sub) })

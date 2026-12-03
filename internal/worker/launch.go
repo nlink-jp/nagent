@@ -63,13 +63,8 @@ func (l ExecLauncher) Launch(spec Spec, runDir, stdin string) (ChildProc, error)
 	cmd.Dir = spec.Project
 	cmd.Env = append(ExecEnv(os.Environ()), l.Env...)
 	cmd.Stdin = strings.NewReader(stdin)
-	out, err := newCappedFile(filepath.Join(runDir, StdoutFile), MaxStdout)
+	out, errOut, err := openChildOutputs(runDir)
 	if err != nil {
-		return nil, err
-	}
-	errOut, err := newCappedFile(filepath.Join(runDir, StderrFile), MaxStderr)
-	if err != nil {
-		_ = out.Close()
 		return nil, err
 	}
 	cmd.Stdout, cmd.Stderr = out, errOut
@@ -147,6 +142,21 @@ func (c *execChild) Companion() (int, time.Time) {
 		return 0, time.Time{}
 	}
 	return c.caff.Process.Pid, c.caffStart
+}
+
+// openChildOutputs opens a child's stdout and stderr files in its run
+// directory, each held to its cap (design §11.5).
+func openChildOutputs(runDir string) (out, errOut *cappedFile, err error) {
+	out, err = newCappedFile(filepath.Join(runDir, StdoutFile), MaxStdout)
+	if err != nil {
+		return nil, nil, err
+	}
+	errOut, err = newCappedFile(filepath.Join(runDir, StderrFile), MaxStderr)
+	if err != nil {
+		_ = out.Close()
+		return nil, nil, err
+	}
+	return out, errOut, nil
 }
 
 // cappedFile writes up to limit bytes to a file and counts the rest.

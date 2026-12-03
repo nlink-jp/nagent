@@ -65,13 +65,13 @@ func TestVerifyWriteLaneInAProtectedProject(t *testing.T) {
 		return p + ")"
 	}
 	for _, c := range []struct {
-		name, profile string
-		spec          Spec
+		name, profile, says string
+		spec                Spec
 	}{
-		{"a protected project whose work directory cannot be written", denyWrites(proj, work), Spec{ProjectDir: proj, WorkDir: work, Protected: []string{proj}}},
-		{"a project that cannot be written", denyWrites(plainProj), Spec{ProjectDir: plainProj}},
+		{"a protected project whose work directory cannot be written", denyWrites(proj, work), "ordinary file in the work directory", Spec{ProjectDir: proj, WorkDir: work, Protected: []string{proj}}},
+		{"a project that cannot be written", denyWrites(plainProj), "ordinary project file", Spec{ProjectDir: plainProj}},
 	} {
-		if _, err := VerifyWriteLane(c.profile, c.spec); err == nil || !strings.Contains(err.Error(), "ordinary") {
+		if _, err := VerifyWriteLane(c.profile, c.spec); err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s: passed the check (%v)", c.name, err)
 		}
 	}

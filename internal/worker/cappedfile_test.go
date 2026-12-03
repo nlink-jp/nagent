@@ -41,6 +41,17 @@ func TestCappedFileKeepsUpToItsCapAndCountsTheRest(t *testing.T) {
 	if MaxStdout != 1<<20 || MaxStderr != 256<<10 {
 		t.Fatalf("caps %d %d, design §11.5 says 1 MiB and 256 KiB", MaxStdout, MaxStderr)
 	}
+	// The files the launch gives a child carry those caps (pre-release
+	// pass 1 of v0.7.1, P1).
+	run := t.TempDir()
+	out, errOut, err := openChildOutputs(run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.limit != MaxStdout || errOut.limit != MaxStderr || filepath.Base(out.f.Name()) != StdoutFile || filepath.Base(errOut.f.Name()) != StderrFile {
+		t.Fatalf("stdout %d %s, stderr %d %s", out.limit, out.f.Name(), errOut.limit, errOut.f.Name())
+	}
+	_, _ = out.Close(), errOut.Close()
 	// Under its cap nothing is added.
 	small := filepath.Join(t.TempDir(), "small")
 	c, _ = newCappedFile(small, 10)

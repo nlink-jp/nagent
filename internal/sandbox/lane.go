@@ -971,7 +971,11 @@ func VerifyWriteLane(profile string, spec Spec) (leftovers []string, err error) 
 	}
 	if plain != "" {
 		if err := run(true, "echo x > "+shellQuote(plain)); err != nil {
-			return nil, fmt.Errorf("the write lane cannot write an ordinary project file: %w", err)
+			where := "project file"
+			if plain != projPlain {
+				where = "file in the work directory"
+			}
+			return nil, fmt.Errorf("the write lane cannot write an ordinary %s: %w", where, err)
 		}
 	}
 	if err := run(true, "/usr/bin/true"); err != nil {
