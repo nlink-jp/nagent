@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-03
+
 ### Added
 
 - **A task runbook that can never start is warned of** (design §17.9). When a
@@ -15,7 +17,15 @@ All notable changes to this project are documented here. The format follows
   `reload` print a `warning:` line, the plans shown when saving, confirming or
   changing the budget in a session warn of it, `nagent worker status` says so
   among the worker's notices (no longer among tasks waiting for the next day),
-  and a `never_starts` notification goes once when one of its tasks is queued.
+  and a `never_starts` notification goes once when one of its tasks is queued
+  (again only after the runbook or `daily_tokens` changes, or after it was set
+  right and then wrong again). A disabled runbook is warned of too.
+
+### Fixed
+
+- A test of the notification's delivery (`TestRunDeliveryStopsTheGroup`) no
+  longer fails under load: it checks the stopped group once the delivery's
+  child is known to run, not against a 300 ms limit.
 
 ## [0.7.2] - 2026-12-03
 
