@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
@@ -33,6 +35,28 @@ func ledgerHome(t *testing.T, extra string) *ledger.Store {
 func ledgerHomeOutsideTemp(t *testing.T, extra string) *ledger.Store {
 	t.Helper()
 	return ledgerHomeAt(t, underHome(t, "home"), extra)
+}
+
+// defineGlobalMCP writes the global MCP list under $HOME with a stdio
+// entry for each name, so a runbook naming them passes the check that
+// its servers are defined (design §11.3). Nothing starts them.
+func defineGlobalMCP(t *testing.T, names ...string) {
+	t.Helper()
+	servers := map[string]mcp.ServerConfig{}
+	for _, n := range names {
+		servers[n] = mcp.ServerConfig{Command: n + "-mcp"}
+	}
+	b, err := json.Marshal(map[string]any{"mcpServers": servers})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := mcp.GlobalConfigPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func ledgerHomeAt(t *testing.T, home, extra string) *ledger.Store {
@@ -350,6 +374,8 @@ func TestTheManualsSampleRunbookLoadsAtTheDefaultLocation(t *testing.T) {
 	if err := os.MkdirAll(proj, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// The manual tells the reader to define the server the sample names.
+	defineGlobalMCP(t, "github-write")
 	writeDefaultSet(t, map[string]string{"label.md": string(m[1])})
 	set, err := loadRunbookSet()
 	if err != nil {
@@ -391,5 +417,28 @@ func TestWorkerAndChildNeverReachAWrite(t *testing.T) {
 	b, _ := os.ReadFile("workerledger.go")
 	if n := len(writes.FindAllString(string(b), -1)); n < 2 {
 		t.Fatalf("the pattern found %d writes in workerledger.go", n)
+	}
+}
+
+// The worker's load asks the real MCP lists (design §11.3): a runbook
+// naming a server that the global list and the project's .mcp.json both
+// lack makes the set invalid, and defining it in the project is enough —
+// the project as resolved, not as the runbook spells it.
+func TestTheWorkerRefusesAnUndefinedMCPServer(t *testing.T) {
+	ledgerHomeOutsideTemp(t, "")
+	proj := filepath.Join(os.Getenv("HOME"), "proj")
+	if err := os.Mkdir(proj, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	defineGlobalMCP(t, "gh")
+	writeDefaultSet(t, map[string]string{"label.md": "+++\nkind = \"task\"\ndescription = \"label\"\nproject = \"~/proj\"\ncan = [\"read_project\"]\ntools = [\"mcp__tracker__add_labels\"]\n[limits]\nmax_awake = \"5m\"\n[budget]\ntokens_per_run = 100\n[done]\ncriteria = \"done\"\n+++\nLabel it.\n"})
+	if _, err := loadRunbookSet(); err == nil || !strings.Contains(err.Error(), `no MCP server "tracker" is defined`) {
+		t.Fatalf("an undefined server loaded: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".mcp.json"), []byte(`{"mcpServers":{"tracker":{"command":"tracker-mcp"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadRunbookSet(); err != nil {
+		t.Fatalf("a server the project defines was refused: %v", err)
 	}
 }

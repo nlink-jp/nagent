@@ -302,3 +302,42 @@ func contains(list []string, s string) bool {
 	}
 	return false
 }
+
+// A runbook naming an MCP server no definition names is refused
+// (design §11.3): the child would start without it. Asked once per
+// server, against the runbook's project; a file that cannot be read is
+// refused too, since nothing can tell; no hook asks nothing.
+func TestAnUndefinedMCPServerIsRefused(t *testing.T) {
+	f := newFixture(t)
+	f.write("label.md", taskWith("can = [\"read_project\"]\ntools = [\"mcp__gh__issue_read\", \"mcp__gh__add_labels\", \"mcp__ghx__issue_read\"]"))
+	env := f.canEnv()
+	if _, err := Load(f.set, env); err != nil {
+		t.Fatalf("without the hook the names are checked by form only: %v", err)
+	}
+	asked := map[string]int{}
+	defined := map[string]bool{"gh": true}
+	var readErr error
+	env.MCPDefined = func(project, server string) (bool, error) {
+		if project != f.proj {
+			t.Errorf("asked about %q in %q", server, project)
+		}
+		asked[server]++
+		return defined[server], readErr
+	}
+	_, err := Load(f.set, env)
+	if err == nil || !strings.Contains(err.Error(), `no MCP server "ghx" is defined`) || strings.Contains(err.Error(), `"gh" is`) {
+		t.Fatalf("an undefined server was not refused alone: %v", err)
+	}
+	if asked["gh"] != 1 || asked["ghx"] != 1 {
+		t.Fatalf("each server is asked once: %v", asked)
+	}
+	defined["ghx"] = true
+	if _, err := Load(f.set, env); err != nil {
+		t.Fatalf("defined servers were refused: %v", err)
+	}
+	readErr = fmt.Errorf("parse mcp.json: bad")
+	defined = map[string]bool{}
+	if _, err := Load(f.set, env); err == nil || !strings.Contains(err.Error(), `cannot tell whether the MCP server "gh" is defined: parse mcp.json: bad`) {
+		t.Fatalf("an unreadable list passed: %v", err)
+	}
+}

@@ -514,8 +514,10 @@ so rewriting one as the other makes the runbook unconfirmed.
 `tools` names built-in tools, `mcp__<server>__<function>`, or
 `mcp__<server>__*` (all of one server's functions).
 
-- A misspelled built-in name is an error. An MCP name is checked for its form
-  only (what a server offers is not known until it starts).
+- A misspelled built-in name is an error. So is an MCP server that neither the
+  global MCP list nor the project's `.mcp.json` defines. A function name is
+  checked for its form only (what a server offers is not known until it
+  starts).
 - A discovery runbook may not use `mcp__<server>__*`: an MCP call runs outside
   the sandbox, where the read-only ceiling does not stop it.
 - `report_result` and `submit_task` come to the child without being declared;

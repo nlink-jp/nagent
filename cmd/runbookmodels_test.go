@@ -38,6 +38,7 @@ name = "judge"
 // (design §14.7).
 func TestRenderModelSets(t *testing.T) {
 	tg, proj := opsTargetWith(t, modelSetsConfig)
+	defineGlobalMCP(t, "gh")
 	m := uitext.For(uitext.EN)
 	r := renderer(uitext.EN, fakeMCPView{same: true})
 	p, err := tg.planSave("fix", fixRunbook(proj, "can = [\"read_project\", \"search_web\", \"fetch_web\"]\nmodel_set = \"local\""), 1000, 5)

@@ -45,6 +45,7 @@ func fixRunbook(proj, decl string) []byte {
 func plannedSet(t *testing.T, fixDecl string) (*runbookPlan, string) {
 	t.Helper()
 	tg, proj := opsTarget(t)
+	defineGlobalMCP(t, "gh")
 	p, err := tg.planSave("fix", fixRunbook(proj, fixDecl), 1000, 5)
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **A runbook naming an undefined MCP server is refused when the set loads**
+  (design §11.3). Before, only the name's form was checked, so a misspelt
+  server name passed: the child started without that server and the run went
+  on short of the tools it declared, recorded only among the missing tools. Now
+  a server that neither the global MCP list nor the project's `.mcp.json`
+  defines makes the set invalid, with the runbook and the server named, as a
+  misspelt built-in name does. Function names are still checked by form only.
+
 ## [0.7.3] - 2026-12-03
 
 ### Added

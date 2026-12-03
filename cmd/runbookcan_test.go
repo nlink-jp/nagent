@@ -108,3 +108,33 @@ func TestWorkerChildShellHeldToTheReadLane(t *testing.T) {
 		t.Fatal("a child not held to the read lane was capped")
 	}
 }
+
+// mcpDefined looks where mcpDefinitions does, matching the name a tool
+// spells: either file defining the server is enough, and a file that
+// cannot be read is an error only when nothing defines it.
+func TestMCPDefinedLooksInBothLists(t *testing.T) {
+	dir := t.TempDir()
+	global, project := filepath.Join(dir, "mcp.json"), filepath.Join(dir, ".mcp.json")
+	write := func(p, text string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(server string, want bool, wantErr bool) {
+		t.Helper()
+		got, err := mcpDefined(global, project, server)
+		if got != want || (err != nil) != wantErr {
+			t.Fatalf("%s: got %v, %v", server, got, err)
+		}
+	}
+	check("gh", false, false) // neither file exists
+	write(global, `{"mcpServers":{"git hub":{"command":"gh-mcp"}}}`)
+	check("git_hub", true, false)
+	check("other", false, false)
+	write(project, `{"mcpServers":{"other":{"command":"o"}}}`)
+	check("other", true, false)
+	write(global, `not json`)
+	check("other", true, false)
+	check("git_hub", false, true)
+}

@@ -335,6 +335,11 @@ type Env struct {
 	// project could use; they go into the fingerprint only (§12.2a, G4).
 	// nil adds nothing.
 	MCPDefinition func(project, server string) []byte
+	// MCPDefined reports whether an MCP server a runbook names (as the
+	// tool name spells it) is defined where the child in project looks:
+	// the global list or the project's .mcp.json. An error means a file
+	// could not be read, so it cannot tell. nil skips the check.
+	MCPDefined func(project, server string) (bool, error)
 	// ModelSets resolves a model set's name, DefaultModelSet included,
 	// against the worker's configuration (design §14.4); false for a
 	// name it does not define. nil knows DefaultModelSet only, with no
@@ -826,6 +831,7 @@ func (c *checker) tools(rb *Runbook) {
 		words[w] = true
 	}
 	seen := map[string]bool{}
+	servers := map[string]bool{}
 	for _, t := range rb.Head.Tools {
 		switch {
 		case seen[t]:
@@ -840,6 +846,10 @@ func (c *checker) tools(rb *Runbook) {
 				// Read-only is a ceiling the sandbox enforces; an MCP
 				// call is outside it and only judged (F1).
 				c.bad("%s: a discovery runbook must name MCP functions one by one, not %s", n, t)
+			}
+			if m != nil && !servers[m[1]] {
+				servers[m[1]] = true
+				c.mcpServer(rb, m[1])
 			}
 		case c.env.Waiting[t]:
 			c.bad("%s: %s cannot run in the worker's child (it waits for a person or a screen, adds tools, or writes memory)", n, t)
@@ -871,6 +881,23 @@ func (c *checker) tools(rb *Runbook) {
 				c.bad("%s: %s uses %s inside it, so tools must list %s too", n, t, need, need)
 			}
 		}
+	}
+}
+
+// mcpServer refuses a server no definition names (design §11.3): the
+// child would start without it, so the runbook would run short of the
+// tools it declared. The server's functions are known only once it
+// starts, so they are checked by form alone. Without a project (already
+// an error) there is nowhere to look.
+func (c *checker) mcpServer(rb *Runbook, server string) {
+	if c.env.MCPDefined == nil || rb.Project == "" {
+		return
+	}
+	switch ok, err := c.env.MCPDefined(rb.Project, server); {
+	case err != nil:
+		c.bad("%s: cannot tell whether the MCP server %q is defined: %v", rb.Name, server, err)
+	case !ok:
+		c.bad("%s: no MCP server %q is defined in the global MCP list or in the project's .mcp.json (check the spelling)", rb.Name, server)
 	}
 }
 

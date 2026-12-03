@@ -85,7 +85,36 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	env.MCPDefinition = func(project, server string) []byte {
 		return mcpDefinitions(mcp.GlobalConfigPath(), filepath.Join(project, ".mcp.json"), server)
 	}
+	env.MCPDefined = func(project, server string) (bool, error) {
+		return mcpDefined(mcp.GlobalConfigPath(), filepath.Join(project, ".mcp.json"), server)
+	}
 	return env
+}
+
+// mcpDefined reports whether server — as a tool name spells it — has a
+// definition in the global list or the project's .mcp.json, the files
+// mcpDefinitions reads. A definition in either is enough; a file that
+// cannot be read is an error only when the other does not define it.
+func mcpDefined(globalPath, projectPath, server string) (bool, error) {
+	var firstErr error
+	for _, path := range []string{globalPath, projectPath} {
+		if path == "" {
+			continue
+		}
+		servers, err := mcp.LoadRaw(path)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for n := range servers {
+			if sanitizeToolName(n) == server {
+				return true, nil
+			}
+		}
+	}
+	return false, firstErr
 }
 
 // useDests is a set's uses as a runbook holds them (design §14.4): each
