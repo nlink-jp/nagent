@@ -247,3 +247,74 @@ func TestReconnectRemovesTheServersOwnNamesNotAPrefix(t *testing.T) {
 		}
 	})
 }
+
+// Two servers whose names sanitise alike ("a b" and "a_b") share registry
+// names. Toggling one takes neither the other's live tool nor its
+// exclusion record (pre-release verification of design §18).
+func TestReconnectLeavesAnAlikeNamedServersNames(t *testing.T) {
+	ctx := context.Background()
+	alike := func(t *testing.T) (*tools.Registry, *mcpInventory) {
+		reg, inv := reconnectHarness(t)
+		inv.Servers = []string{"a b", "a_b"}
+		for _, s := range inv.Servers {
+			inv.Scopes[s], inv.configured[s] = "global", true
+		}
+		return reg, inv
+	}
+
+	t.Run("the other's live tool stays", func(t *testing.T) {
+		reg, inv := alike(t)
+		ab := &stubServer{stubCaller: stubCaller{name: "a_b"}, tools: []string{"x"}}
+		sp := &stubServer{stubCaller: stubCaller{name: "a b"}, tools: []string{"x", "y"}}
+		var warn bytes.Buffer
+		f := filterOf(t, "a b/x")
+		attachMCPServer(ctx, ab, time.Second, reg, &warn, f, inv)
+		attachMCPServer(ctx, sp, time.Second, reg, &warn, f, inv)
+		if reg.Excluded("mcp__a_b__x") {
+			t.Error("a_b's live tool was noted as excluded by a b")
+		}
+		reconnectMCPServer(ctx, "a b", sp, nil, time.Second, reg, &warn, f, inv)
+		if tl, ok := reg.Get("mcp__a_b__x"); !ok || tl.MCP.Server != "a_b" {
+			t.Errorf("toggling a b took a_b's tool: %v %v", tl, ok)
+		}
+		if tl, ok := reg.Get("mcp__a_b__y"); !ok || tl.MCP.Server != "a b" {
+			t.Errorf("a b's own tool did not come back: %v %v", tl, ok)
+		}
+	})
+
+	t.Run("the other's exclusion note stays", func(t *testing.T) {
+		reg, inv := alike(t)
+		ab := &stubServer{stubCaller: stubCaller{name: "a_b"}, tools: []string{"x", "z"}}
+		sp := &stubServer{stubCaller: stubCaller{name: "a b"}, tools: []string{"x", "y"}}
+		var warn bytes.Buffer
+		f := filterOf(t, "a b/x", "a_b/x")
+		attachMCPServer(ctx, ab, time.Second, reg, &warn, f, inv)
+		attachMCPServer(ctx, sp, time.Second, reg, &warn, f, inv)
+		// a b comes back with nothing to list, so nothing of its own
+		// notes x again: what is left is a_b's record alone.
+		empty := &stubServer{stubCaller: stubCaller{name: "a b"}}
+		reconnectMCPServer(ctx, "a b", nil, func() mcpServer { return empty }, time.Second, reg, &warn, f, inv)
+		if !reg.Excluded("mcp__a_b__x") {
+			t.Error("toggling a b withdrew a_b's exclusion of x")
+		}
+	})
+
+	t.Run("the other's whole-server exclusion stays", func(t *testing.T) {
+		reg, inv := alike(t)
+		sp := &stubServer{stubCaller: stubCaller{name: "a b"}, tools: []string{"y"}}
+		var warn bytes.Buffer
+		f := filterOf(t, "a_b")
+		excludeMCPServer("a_b", reg, inv)
+		attachMCPServer(ctx, sp, time.Second, reg, &warn, f, inv)
+		reconnectMCPServer(ctx, "a b", sp, nil, time.Second, reg, &warn, f, inv)
+		if !reg.Excluded("mcp__a_b__never_listed") {
+			t.Error("toggling a b withdrew a_b's whole-server exclusion")
+		}
+		// a b turned off and on alone still withdraws its own note.
+		reconnectMCPServer(ctx, "a b", sp, nil, time.Second, reg, &warn, filterOf(t, "a b"), inv)
+		reconnectMCPServer(ctx, "a b", nil, func() mcpServer { return sp }, time.Second, reg, &warn, filterOf(t), inv)
+		if reg.Excluded("mcp__a_b__never_listed") {
+			t.Error("a b's own whole-server note survived turning it back on")
+		}
+	})
+}

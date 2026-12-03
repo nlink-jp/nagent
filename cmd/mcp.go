@@ -321,7 +321,12 @@ func attachListedMCPServer(listed mcpListing, registry *tools.Registry, stderr i
 	offered, kept, excluded := splitByFilter(name, toolList, filter)
 	for _, n := range excluded {
 		// Not registered. The name is kept so the transcript can say
-		// the operator removed it (gem-agent ADR-0077 §5).
+		// the operator removed it (gem-agent ADR-0077 §5) — unless a
+		// server whose name sanitises alike registered it, whose live
+		// tool it is.
+		if t, ok := registry.Get(n); ok && t.MCP != nil && t.MCP.Server != name {
+			continue
+		}
 		registry.NoteExcluded(n)
 	}
 	removed := len(excluded)
@@ -362,8 +367,10 @@ func attachListedMCPServer(listed mcpListing, registry *tools.Registry, stderr i
 func reconnectMCPServer(ctx context.Context, name string, running mcpServer, start func() mcpServer, budget time.Duration, registry *tools.Registry, stderr io.Writer, filter mcpfilter.Filter, inv *mcpInventory) mcpServer {
 	// Exactly this server's names, as recorded when it attached; the
 	// prefix note is its own record and is withdrawn by value.
-	registry.Remove(inv.registered[name]...)
-	registry.ForgetExcludedPrefix(mcpToolPrefix(name))
+	registry.Remove(ownedNames(name, registry, inv)...)
+	if !prefixHeldByAnother(name, filter, inv) {
+		registry.ForgetExcludedPrefix(mcpToolPrefix(name))
+	}
 	delete(inv.registered, name)
 	if filter.Server(name) {
 		if running != nil {
@@ -383,6 +390,55 @@ func reconnectMCPServer(ctx context.Context, name string, running mcpServer, sta
 		return nil
 	}
 	return client
+}
+
+// ownedNames is the part of a server's recorded names that a reconnect
+// of it may remove: a tool it registered, or a name it noted excluded
+// that no other server recorded. Two servers whose names sanitise alike
+// ("a b" and "a_b") share registry names, and toggling one must take
+// neither the other's live tool nor its exclusion note (pre-release
+// verification of design §18).
+func ownedNames(name string, registry *tools.Registry, inv *mcpInventory) []string {
+	var out []string
+	for _, n := range inv.registered[name] {
+		if t, ok := registry.Get(n); ok {
+			if t.MCP != nil && t.MCP.Server == name {
+				out = append(out, n)
+			}
+			continue
+		}
+		if !recordedByAnother(name, n, inv) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func recordedByAnother(name, n string, inv *mcpInventory) bool {
+	for other, names := range inv.registered {
+		if other == name {
+			continue
+		}
+		for _, m := range names {
+			if m == n {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// prefixHeldByAnother reports whether another configured server whose
+// name sanitises alike is excluded whole: the prefix note is then its
+// record too, and stays.
+func prefixHeldByAnother(name string, filter mcpfilter.Filter, inv *mcpInventory) bool {
+	prefix := mcpToolPrefix(name)
+	for _, other := range inv.Servers {
+		if other != name && mcpToolPrefix(other) == prefix && filter.Server(other) {
+			return true
+		}
+	}
+	return false
 }
 
 // splitByFilter divides one server's advertised tools into what the

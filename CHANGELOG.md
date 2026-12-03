@@ -55,6 +55,12 @@ All notable changes to this project are documented here. The format follows
   servers' names sanitise alike (`a b` and `a_b`) and one of them excludes
   a tool whose name the other registered. Under on-request the load state,
   `/mcp` and what is shown from the start could read the wrong server's.
+- **Turning one such server off or on in the settings panel leaves the
+  other's tools alone.** The reconnect removed every name the toggled
+  server had recorded, the ones it excluded included, so it could take the
+  other server's live tool, its exclusion record, or the record that it was
+  not started. It now removes only the tools it registered and the names no
+  other server recorded.
 
 - **A runbook naming an undefined MCP server is refused when the set loads**
   (design §11.3). Before, only the name's form was checked, so a misspelt

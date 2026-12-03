@@ -2312,7 +2312,8 @@ The findings of the design's first independent verification were checked against
 
 After the pre-release independent verification (2026-12-04):
 
-- **Shown names are unique per server**: a server could name one tool after another's registered name (or name two tools alike after sanitising), and the two were shown under one name while `mcp_call` reached only one. The shown names of a server's tools are settled when they are registered: a name that clashes falls back to the registered name, which is unique (`settleShownNames`, kept in `MCPOrigin.Shown`).
+- **Shown names are unique per server**: a server could name one tool after another's registered name, and the two were shown under one name while `mcp_call` reached only one. The shown names of a server's tools are settled when they are registered: a name that clashes falls back to the registered name, which is unique (`settleShownNames`, kept in `MCPOrigin.Shown`). Two tools whose names sanitise alike are not a case of this: they share one registered name, and the registry refuses the second with a warning, as before.
+- **Reconnecting one server of two whose names sanitise alike** (the settings panel's toggle) removes only the tools it registered and the excluded names no other server recorded, and keeps the other's record of being excluded whole. It had removed every name it recorded, which could take the other server's live tool.
 - **A server whose forms were left out** (§18.5) shows on `/mcp` as `its forms not shown from the start`, not as shown from the start.
 - **`mcp_preloaded_tools`** is written to `session.start` under on-request only, so a session under `"all"` records what it did before.
 - **`mcp_load` on a loaded server** keeps the sentence telling the model to get a form before calling a tool: a server loaded by `/mcp load` or a resume has shown the model no forms.
