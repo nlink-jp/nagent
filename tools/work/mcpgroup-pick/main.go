@@ -393,6 +393,9 @@ func report(args []string) error {
 	type tally struct{ n, server, tool, noCall, problem, badPick, prompt, cached, output, thoughts int }
 	t := map[string]*tally{"A": {}, "B": {}}
 	var wrong []string
+	// right[request][form]: the server was right (design §18.12 pairs
+	// A and B per request).
+	right := map[string]map[string]bool{}
 	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 		var r result
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
@@ -404,6 +407,10 @@ func report(args []string) error {
 			continue
 		}
 		x.n++
+		if right[r.Request] == nil {
+			right[r.Request] = map[string]bool{}
+		}
+		right[r.Request][r.Form] = r.Problem == "" && !r.NoCall && r.Server == w.Server
 		x.prompt += r.Prompt
 		x.cached += r.Cached
 		x.output += r.Output
@@ -432,6 +439,21 @@ func report(args []string) error {
 		fmt.Printf("%s: n=%d server_right=%d tool_right=%d no_call=%d problem=%d bad_pick=%d prompt=%d cached=%d output=%d thoughts=%d\n",
 			form, x.n, x.server, x.tool, x.noCall, x.problem, x.badPick, x.prompt, x.cached, x.output, x.thoughts)
 	}
+	onlyA, onlyB := 0, 0
+	for _, f := range right {
+		a, okA := f["A"]
+		bb, okB := f["B"]
+		if !okA || !okB {
+			continue
+		}
+		if a && !bb {
+			onlyB++ // only B is wrong
+		}
+		if bb && !a {
+			onlyA++ // only A is wrong
+		}
+	}
+	fmt.Printf("pairs: only_A_wrong=%d only_B_wrong=%d\n", onlyA, onlyB)
 	sort.Strings(wrong)
 	for _, w := range wrong {
 		fmt.Println("wrong:", w)
