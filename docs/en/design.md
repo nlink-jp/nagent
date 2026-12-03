@@ -681,7 +681,7 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 
 - `[budget].daily_tokens` in `set.toml` (the day's total, a positive integer) and each runbook's `[budget].tokens_per_run` are required. The unit is tokens (input, output, and side calls such as the ladder and summaries; Q3). A set where either is missing or not positive starts no child (RFP §2 "a runbook set without a budget does not start the worker", read as Q6 says).
 - Counting tokens and the cutoff when the budget is passed are step 4. This step checks only that usage records are kept per child (found by `run-id`), so step 4 can count them.
-- **A stopgap cap until step 4** (F11; **made optional in §17.3**): step 2 ships as a version too (v0.3.0), so until step 4 idle runs or a discovery every minute could keep calling models with no cap on spending. `[budget].daily_runs` in `set.toml` (how many children may start in a day, a positive integer) is required and enforced in this step. Past it, no child starts for the rest of that day (until local midnight), and `status` and the heartbeat say so. The cap stays after step 4 starts counting and stopping on the token budget (§16.2).
+- **A stopgap cap until step 4** (F11): step 2 ships as a version too (v0.3.0), so until step 4 idle runs or a discovery every minute could keep calling models with no cap on spending. `[budget].daily_runs` in `set.toml` (how many children may start in a day, a positive integer) is required and enforced in this step. Past it, no child starts for the rest of that day (until local midnight), and `status` and the heartbeat say so. The cap stays after step 4 starts counting and stopping on the token budget (§16.2).
 - Not chosen: a budget in money. nagent has no price table (confirmed in the code), local models have no price, and prices change. Converting to money belongs to a reader such as gem-usage-lens.
 
 ### 11.7 The completion criteria and the result
@@ -1840,7 +1840,7 @@ The three Phase 3 events of RFP §2 still missing are added, metadata only:
 - Costs that do not show in tokens are outside the budget: Vertex grounding (`web_search`), billed per request (its number is recorded), and what an MCP server pays itself (J20).
 - An attacker lining up items at a discovery source can have the evaluation's tokens eat `daily_tokens` and stop that day's legitimate tasks (bounded by `daily_intake`'s number; J20).
 - Whether a notification arrived cannot be known (osascript ends with 0). A machine where Script Editor's notifications are not allowed, and Focus modes, were not measured.
-- A swap of the notification command between its check and its start (§16.4).
+- ~~A swap of the notification command between its check and its start (§16.4).~~ Gone with the check (§17.2).
 - The breaker counts each runbook's failures in a row, so runs of one runbook that alternate failure and success are not stopped.
 
 ### 16.11 Decisions
@@ -1858,14 +1858,14 @@ Decided by the user (2026-12-02):
 Decided in the design (found right by the independent pass, or corrected):
 
 - The breaker writes no `desired`; it is kept in a file of its own, `breaker.json` (§16.3), to keep the operator the only writer of `desired`. The pass found it right on condition that only the worker writes the file (J7; done).
-- Notification's settings go in `config.toml`, not `set.toml` (§16.4; changing §11.2). The pass found it right on condition that the command's placement is checked (J2; done).
+- Notification's settings go in `config.toml`, not `set.toml` (§16.4; changing §11.2). The pass found it right on condition that the command's placement is checked (J2; done). **§17.2 replaced that condition with the §17.1 line (the level of hooks and MCP commands).**
 - Tokens count on the day the child was started (§16.2). Found right.
 - The first draft's "a run stopped at `daily_tokens` is not counted as a try" and "a call that returns no usage is counted and said, not stopped" were replaced by Q16-5 and Q16-6.
 - The breaker's 3 is revisited from the share of runs with denials counted on the machine (J9). The notification's one hour and 10 seconds are values set by inference, to be revisited in use.
 
 ### 16.12 What changed in the implementation (2026-12-02)
 
-- **Where the notification command lives** (§16.4): a commit security review found three things. Listing the places a model may write could not list the projects of interactive sessions, and did not check an interpreter's script argument. The user decided the following.
+- **Where the notification command lives** (§16.4; **this item with Q16-8 and Q16-9, K3, L3 and the three remaining holes below were removed in §17.2**): a commit security review found three things. Listing the places a model may write could not list the projects of interactive sessions, and did not check an interpreter's script argument. The user decided the following.
   - **Q16-8 Allow only guarded places** (recommended): the program, and every argument naming a file or directory by an absolute path, is used only inside nagent's configuration directory (`~/.config/nagent`, whose writes every session refuses, §12.7), every step up to it yours and writable by no one else; or as a system file you cannot write (every step from it to `/` root's and writable by no one else). Not chosen: strengthening the listing.
   - **Q16-9 System programs are allowed too**: a system interpreter such as `/bin/sh` may be the command. A path written inside an argument's text (in `-c "…"`, say) cannot be checked, and is written as a hole in the manual and §16.10. Not chosen (the recommendation): the program only inside the configuration directory.
   - The check walks the path's spelling step by step, so no step may be a link (whoever can write the link's directory could point it elsewhere after the check), and the path must be clean (no `..`, `.` or doubled `/`: a `..` passes the configuration directory in spelling while the kernel opens elsewhere).
@@ -1910,16 +1910,16 @@ At the user's question (are the protections excessive, including what has shippe
 - **A program the operator's own configuration names is held to the level of hooks and MCP commands.** A hook in `config.toml` and an MCP command in `mcp.json` run outside the sandbox and their placement is not checked. The configuration itself lies in a protected place (§12.7), so the model cannot write it. Not pointing it at a place the model can write is the operator's part, written in the manual.
 - Before fixing a finding with narrow preconditions, set "who, holding what, gains what" against the level already accepted (the two above, and the approval ladder's auto mode).
 
-### 17.2 The notification command's placement check is removed (revises §16.4, Q16-8 and Q16-9 of §16.11, and §16.12)
+### 17.2 The notification command's placement check is removed (revises §16.4, §16.10, §16.11, and Q16-8 and Q16-9 of §16.12)
 
 - The §16.4 "placement check" of the command (a protected place or a system file; links, hard links, directory arguments, path shapes) is removed, by the second line of §17.1. What stays: `[worker.notify]` is read from the machine's `config.toml` only (I10; a protected place), `argv[0]` is an absolute path, no shell, a narrowed environment, started in `~/.config/nagent`, stopped after 10 seconds.
 - The manual says "keep your script in `~/.config/nagent/`; do not point at a file in a place the model can write (a project, say)". The three remaining holes of §16.12 (paths inside an argument's text, a swap between the check and the start, the hard-link check's limit) go, as the check does.
 - The user's step-4 decisions Q16-8 (only protected places) and Q16-9 (system programs too) are replaced by this one.
+- Going with the check: the `refused` outcome of `notify.sent` (§16.7), the heartbeat's "the notification command is not used: …" and `preflight`'s same warning (§16.6, §10.7), and their tests. `argv[0]` being absolute is refused when the configuration is read (`validateNotify`), and its test stays.
 
-### 17.3 `daily_runs` may be left out (revises §11.6 and §16.2)
+### 17.3 `daily_runs` stays required (the review's proposal withdrawn)
 
-- `[budget].daily_runs` is no longer required. It was made required as the stand-in cost cap before step 4 brought `daily_tokens`; the token cap now stops the same harm. Written, it works as before. On a local server that returns no usage (counted as unmetered and reported; Q16-6) the token cap does not bite, so write it there when a cap is wanted.
-- For a set without it, `status` does not show "runs a day", and `/runbook budget`, rewriting `set.toml`, does not add a `daily_runs` that was not written.
+- The review proposed letting `[budget].daily_runs` be left out, and the user decided so once. The design pass (R1 to R3) found about ten places in the code that rely on it being required: the three paths that write `set.toml` (adding a `daily_runs = 0` that was not written), drafting and saving, the `/runbook budget` form, the count check (a cap of 0 starts nothing; an unreadable count sends a budget notice), and the save and approval screen, `status`, `nagent worker runbooks` and the `/runbook` list. What it gains is one line in `set.toml`, and each place needs a branch and a test for "not written". A change meant to simplify would add code, so it was withdrawn (the user's decision, 2026-12-03). §11.6 and §16.2 do not change.
 
 ### 17.4 The §12.7 upstream-reconciliation addendum is narrowed
 
@@ -1937,6 +1937,5 @@ As the §12.7 addendum says (the sibling runtimes' places, the plain classificat
 ### 17.7 Tests and done
 
 - The removed check's tests go. What stays (`argv[0]` absolute, read from `config.toml` only, the environment and time limits) keeps its tests.
-- A set without `daily_runs` passes and its children are not stopped by count; a set with it stops as before; `/runbook budget` adds no `daily_runs` that was not written. Each held by a mutation.
 - The §12.7 addendum's tests (as written there).
 - Done when these pass, `make check` passes, and two independent pre-release passes are made.
