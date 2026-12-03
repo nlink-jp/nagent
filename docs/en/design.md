@@ -1939,3 +1939,16 @@ As the §12.7 addendum says (the sibling runtimes' places, the plain classificat
 - The removed check's tests go. What stays (`argv[0]` absolute, read from `config.toml` only, the environment and time limits) keeps its tests.
 - The §12.7 addendum's tests (as written there).
 - Done when these pass, `make check` passes, and two independent pre-release passes are made.
+
+### 17.8 Design text found to differ from the code while tidying the documents (2026-12-03)
+
+Writing the autonomous-runs reference (`reference/worker`) and manual chapter 18, the writer and an independent read-through found places where the design's text differs from the code. The code is right in each, and the operator documents follow it. The design's body stays as the record of its time; today's facts are written here.
+
+- §11.3: the head requires `project`, and `can` or `tools` (the table makes `tools` required and does not list `project`). `[done]` is required for `task`, optional for `idle`, and refused for `discovery` (the table says "task only").
+- §11.2, §11.3: a runbook's name is at most 64 characters and starts with a lowercase letter or a digit; past 4,096 entries in the runbook set the whole set is invalid; `idle_after` is at least one minute.
+- §11.5: the descendants' record is named `descendants.json`.
+- §10.4: the 60 seconds after waking hold only the schedules (the scheduler); queued ledger entries, evaluations and idle runbooks are not held (no conflict with "no new fires"; the manual's old "starts nothing" was corrected).
+- §10.6: a name in `[worker.env]` outside the list is refused at `install`, not when the configuration is read.
+- §16.3: even with the worker stopped, `resume` takes no lock and only leaves the request (as §16.12 revised).
+- §16.4: osascript's script takes the title as its first argument and the body as its second.
+- The design's mentions of manual 15.14 and 15.15 (§15.9, §16.8 and others) stay as the record. The operating explanation moved to manual chapter 18 and the reference; the 15.14 and 15.15 headings remain as summaries that point there.
