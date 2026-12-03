@@ -24,16 +24,7 @@ func TestUnderHomeCredentialDirAgreesWithTheReadLane(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	realHome, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(realHome, ".nagent-keyfile-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = filepath.EvalSymlinks(proj)
+	proj := outsideScratchDir(t)
 	home := filepath.Join(proj, "home")
 	write := func(p string) string {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

@@ -71,20 +71,9 @@ func TestLaneProfilesAddedRoots(t *testing.T) {
 }
 
 func TestRefuseRoot(t *testing.T) {
-	// Under the real home: t.TempDir sits inside TMPDIR, a shared
-	// temporary directory RefuseRoot refuses by rule.
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	base, err := os.MkdirTemp(userHome, ".nagent-refuse-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(base) }()
-	if base, err = ResolveWriteDir(base); err != nil {
-		t.Fatal(err)
-	}
+	// Outside TMPDIR, a shared temporary directory RefuseRoot refuses by
+	// rule (TMPDIR goes elsewhere for the test), and not in the real home.
+	base := outsideScratchDir(t)
 	mk := func(rel string) string {
 		p := filepath.Join(base, rel)
 		if err := os.MkdirAll(p, 0o700); err != nil {
@@ -216,8 +205,10 @@ func TestRefuseRoot(t *testing.T) {
 	}
 	// A root holding a scratch root or the devices (review of the step 1
 	// implementation, #5).
+	// Judged in an empty context: the test's own home, project and
+	// places lie under /private/var, and their rules would answer first.
 	for _, p := range []string{"/private/var", "/dev"} {
-		if _, err := RefuseRoot(p, false, c); err == nil || !strings.Contains(err.Error(), "contains a shared temporary directory or the devices") {
+		if _, err := RefuseRoot(p, false, RootContext{}); err == nil || !strings.Contains(err.Error(), "contains a shared temporary directory or the devices") {
 			t.Errorf("%s: %v", p, err)
 		}
 	}
@@ -282,16 +273,7 @@ func TestAddedRootEnforcement(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	base, err := os.MkdirTemp(home, ".nagent-root-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(base) }()
-	base, _ = ResolveWriteDir(base)
+	base := outsideScratchDir(t)
 	fakeHome := filepath.Join(base, "home")
 	proj := filepath.Join(base, "proj")
 	wroot := filepath.Join(base, "notes")
@@ -454,19 +436,13 @@ func TestProbesReturnLeftoversWhateverTheResult(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	base, err := os.MkdirTemp(home, ".nagent-leftover-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(base) }()
-	base, _ = ResolveWriteDir(base)
+	// A home of the test's own: the probes make files under the home,
+	// and nothing is made in the real one.
+	base := outsideScratchDir(t)
+	home := filepath.Join(base, "home")
 	proj := filepath.Join(base, "proj")
 	wroot := filepath.Join(base, "notes")
-	for _, d := range []string{proj, wroot} {
+	for _, d := range []string{home, proj, wroot} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -541,18 +517,7 @@ func TestVerifyAddedRootsFailsAReadRootThatIsGone(t *testing.T) {
 // own places nor contain one — the worker's runbook set among them,
 // which need not lie in the configuration home. A read root may.
 func TestRefuseRootKeepsWriteRootsOffTheProtectedPlaces(t *testing.T) {
-	userHome, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	base, err := os.MkdirTemp(userHome, ".nagent-refuse-places-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(base) }()
-	if base, err = ResolveWriteDir(base); err != nil {
-		t.Fatal(err)
-	}
+	base := outsideScratchDir(t)
 	for _, d := range []string{"home/repo/runbooks/sub", "home/repo/src", "home/proj"} {
 		if err := os.MkdirAll(filepath.Join(base, d), 0o700); err != nil {
 			t.Fatal(err)

@@ -144,16 +144,7 @@ type protectedFixture struct {
 
 func newProtectedFixture(t *testing.T) protectedFixture {
 	t.Helper()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-protected-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(proj) })
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	f := protectedFixture{proj: proj, conf: filepath.Join(proj, "conf/nagent"), state: filepath.Join(proj, "state/nagent"), notYet: filepath.Join(proj, "repo/runbooks")}
 	f.work = filepath.Join(f.state, "p/work/s1")
 	for _, d := range []string{f.conf, f.work, filepath.Dir(f.notYet), filepath.Join(f.work, ".scratch")} {

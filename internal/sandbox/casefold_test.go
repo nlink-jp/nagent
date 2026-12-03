@@ -25,16 +25,7 @@ func TestLanesFoldCase(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-case-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	// Is this volume case-insensitive? The probes below only mean
 	// something there; on a case-sensitive volume the variants are
 	// unrelated files and the assertions still hold (denied by the

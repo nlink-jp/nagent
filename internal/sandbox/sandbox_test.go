@@ -230,17 +230,9 @@ func TestLaneEnforcement(t *testing.T) {
 		t.Skipf("sandbox-exec cannot apply a profile here (nested sandbox?): %v", err)
 	}
 	// The project must not sit under a scratch root, or the read
-	// lane's scratch allow would cover it: use the home directory.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-lane-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	// lane's scratch allow would cover it (TMPDIR goes elsewhere for the
+	// test).
+	proj := outsideScratchDir(t)
 	fakeHome := filepath.Join(proj, "home")
 	for _, d := range []string{".git/hooks", "home/.ssh", ".git/modules/sub/hooks", ".git/modules/sub/info", ".git/modules/a/b/hooks", ".git/modules/sub/objects", ".git/worktrees/wt", ".git/modules/sub/objects/info", ".git/modules/sub/refs/heads", ".git/modules/sub/logs/refs/heads"} {
 		if err := os.MkdirAll(filepath.Join(proj, d), 0o700); err != nil {
@@ -418,16 +410,7 @@ func TestReadLaneCorpus(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-corpus-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	target := filepath.Join(proj, "f.txt")
 	if err := os.WriteFile(target, []byte("keep\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -564,16 +547,7 @@ func TestVerifyReadLane(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-verify-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	scratch, _ := ResolveWriteDir(t.TempDir())
 	spec := Spec{ProjectDir: proj, Home: filepath.Join(proj, "nohome"), DenyExec: DefaultDenyExec, ReadScratch: scratch}
 	profile, err := LaneProfile(LaneRead, spec)
@@ -620,16 +594,7 @@ func TestReadLaneDeniesAWorkDirUnderASharedRoot(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-r3-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	work, err := os.MkdirTemp("/private/var/tmp", "nagent-r3-work-")
 	if err != nil {
 		t.Skip("cannot create a directory under /private/var/tmp")
@@ -691,16 +656,7 @@ func TestWriteLaneDeniesPersistentParents(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	proj, err := os.MkdirTemp(home, ".nagent-parents-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
+	proj := outsideScratchDir(t)
 	if err := os.MkdirAll(filepath.Join(proj, "sub/deep"), 0o755); err != nil {
 		t.Fatal(err)
 	}
