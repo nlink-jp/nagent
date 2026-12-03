@@ -494,7 +494,7 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	}
 	if set != nil {
 		if n := len(set.Unconfirmed()); n > 0 {
-			fmt.Fprintf(out, "note: %d runbook(s) are unconfirmed (design §14.13): the worker holds their runs, and their tasks cannot be approved, until each is confirmed — `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
+			fmt.Fprintf(out, "note: %d runbook(s) are unconfirmed: the worker holds their runs, and their tasks cannot be approved, until each is confirmed — `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
 		}
 	}
 	exe, err := os.Executable()
@@ -724,7 +724,8 @@ func noticeText(m *uitext.Messages, x worker.Notice) worker.NoticeText {
 		case "runs":
 			t.Text = m.NotifyBudgetRuns
 		case "intake":
-			t.Text = m.NotifyBudgetIntake
+			// /runbook budget does not change daily_intake.
+			t.Text, t.Next = m.NotifyBudgetIntake, m.NotifyNextBudgetIntake
 		default:
 			t.Text = m.NotifyBudgetTokens
 		}

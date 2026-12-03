@@ -296,7 +296,7 @@ func (c *Controller) InEffect(want, version string, wait time.Duration) (bool, s
 			case s.hb.ReloadError != "":
 				return false, "the worker's reload failed, and it keeps the set it had: " + s.hb.ReloadError
 			case version != "" && s.hb.Version != version:
-				return false, fmt.Sprintf("the worker runs nagent %s, not %s; restart it (`nagent worker stop`, then `nagent worker start`) to run this version", s.hb.Version, version)
+				return false, fmt.Sprintf("the worker runs nagent %s, not %s; restart it (`nagent worker stop`, then `nagent worker resume`) to run this version", s.hb.Version, version)
 			}
 			return false, "the worker has not reloaded yet"
 		}

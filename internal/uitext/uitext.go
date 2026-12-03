@@ -666,6 +666,7 @@ type Messages struct {
 	NotifyMoreFmt                 string // %d how many more
 	NotifyNextBreaker             string
 	NotifyNextBudget              string
+	NotifyNextBudgetIntake        string
 	NotifyNextShowFmt             string // %s id
 	NotifyTest                    string
 }
@@ -1126,6 +1127,7 @@ keys:
 	NotifyMoreFmt:                 "and %d more like it in the last hour",
 	NotifyNextBreaker:             "See nagent worker status, then nagent worker resume.",
 	NotifyNextBudget:              "Wait for tomorrow, or raise it with /runbook budget.",
+	NotifyNextBudgetIntake:        "Wait for tomorrow, or raise [budget].daily_intake in set.toml, check it with `nagent worker runbooks` and run `nagent worker reload`.",
 	NotifyNextShowFmt:             "See nagent worker ledger show %s.",
 	NotifyTest:                    "This is a test notification from nagent worker preflight.",
 }
@@ -1572,6 +1574,7 @@ var ja = Messages{
 	NotifyMoreFmt:                 "この 1 時間に同じものがほかに %d 件",
 	NotifyNextBreaker:             "nagent worker status で確かめてから nagent worker resume。",
 	NotifyNextBudget:              "明日まで待つか、/runbook budget で上げてください。",
+	NotifyNextBudgetIntake:        "明日まで待つか、set.toml の [budget].daily_intake を上げ、`nagent worker runbooks` で確かめてから `nagent worker reload` を打ってください。",
 	NotifyNextShowFmt:             "nagent worker ledger show %s で確かめてください。",
 	NotifyTest:                    "nagent worker preflight からの試しの通知です。",
 }

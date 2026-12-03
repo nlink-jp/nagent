@@ -307,7 +307,7 @@ func TestUnconfirmedIsShown(t *testing.T) {
 	// install says how many are unconfirmed, before it reaches launchd
 	// (which tests replace and which refuses here).
 	out, _ = runCmd(t, "worker", "install")
-	if !strings.Contains(out, "note: 2 runbook(s) are unconfirmed") {
+	if !strings.Contains(out, "note: 2 runbook(s) are unconfirmed") || strings.Contains(out, "§") {
 		t.Fatalf("%s", out)
 	}
 }

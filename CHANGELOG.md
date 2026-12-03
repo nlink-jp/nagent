@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- After a runbook is saved or confirmed while the worker runs another
+  version, the message now says to restart it with `nagent worker stop`,
+  then `nagent worker resume` (it named a `start` subcommand that does not
+  exist).
+- When the day's evaluations (`daily_intake`) are used up, the notification
+  says to raise `[budget].daily_intake` in `set.toml` and reload; it
+  suggested `/runbook budget`, which does not change that limit.
+- `nagent worker install`'s note on unconfirmed runbooks no longer cites a
+  design section.
+
 ## [0.7.1] - 2026-12-03
 
 ### Fixed

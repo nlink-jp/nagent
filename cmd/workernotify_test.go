@@ -72,6 +72,15 @@ func TestNoticeText(t *testing.T) {
 		if len(budgets) != 3 {
 			t.Errorf("%s: the three limits share words", lang)
 		}
+		// /runbook budget does not change daily_intake: its notice says
+		// where it is changed instead.
+		in := noticeText(m, worker.Notice{Kind: worker.NotifyBudget, Budget: "intake"}).Next
+		if strings.Contains(in, "/runbook budget") || !strings.Contains(in, "daily_intake") || !strings.Contains(in, "nagent worker reload") {
+			t.Errorf("%s: the evaluations' notice says %q", lang, in)
+		}
+		if tok := noticeText(m, worker.Notice{Kind: worker.NotifyBudget, Budget: "tokens"}).Next; !strings.Contains(tok, "/runbook budget") {
+			t.Errorf("%s: the tokens' notice says %q", lang, tok)
+		}
 	}
 }
 

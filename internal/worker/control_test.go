@@ -619,7 +619,7 @@ func TestInEffect(t *testing.T) {
 	}
 	for _, c := range []struct{ reloadErr, version, want string }{
 		{"label: broken", "v1", "reload failed, and it keeps the set it had: label: broken"},
-		{"", "v0", "runs nagent v0, not v1"},
+		{"", "v0", "runs nagent v0, not v1; restart it (`nagent worker stop`, then `nagent worker resume`)"},
 		{"", "v1", "has not reloaded yet"},
 	} {
 		tc := setup(t, "running")
