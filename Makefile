@@ -141,9 +141,11 @@ intakemeasure:
 	@mkdir -p $(DIST_DIR)
 	go build -o $(DIST_DIR)/intakemeasure ./tools/work/intakemeasure
 
-## mcpgroup-pick: whether the model picks the right server when same-shaped
-## MCP servers are grouped (design §18.12). It calls a paid model: estimate
-## the cost and get consent before a run; -max-calls bounds it.
+## mcpgroup-pick: whether the model calls the right MCP server and tool, with
+## arguments that fit the form, when forms are shown as text and called
+## through mcp_call (design §18.12), against today's typed declarations.
+## It calls a paid model: estimate the cost and get consent before a run;
+## -max-calls bounds it.
 ## dist/mcpgroup-pick.
 mcpgroup-pick:
 	@mkdir -p $(DIST_DIR)
