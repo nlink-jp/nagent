@@ -1953,3 +1953,17 @@ Writing the autonomous-runs reference (`reference/worker`) and manual chapter 18
 - §16.4: osascript's script takes the title as its first argument and the body as its second.
 - §15.6: `pause` does not stop a running evaluation child (it only starts no new one). What is evaluated again uncounted is one stopped by `stop` or by a signal to the worker (a logout and the like).
 - The design's mentions of manual 15.14 and 15.15 (§15.9, §16.8 and others) stay as the record. The operating explanation moved to manual chapter 18 and the reference; the 15.14 and 15.15 headings remain as summaries that point there.
+
+### 17.9 Warning of a runbook known never to start (2026-12-03)
+
+The user's policy: a setting known not to work is not left in silence.
+
+- **What**: a runbook of `kind = "task"` whose `tokens_per_run` is more than the set's `[budget].daily_tokens`. A task's child starts only when what is left of the day is at least its `tokens_per_run` (§16.2, Q16-5), so such a task never starts. Discoveries and idle runbooks run with their cap cut to what is left of the day (Q16-1) and are not included.
+- **Handling**: the set is not made invalid (loading does not refuse it). Both values are the operator's, either one fixes it, and an invalid set would stop the other runbooks too.
+- **The judgement** is one function of the runbook set (`Set.NeverStarts`), used by each of these:
+  1. `nagent worker runbooks`: a `warning:` line on that runbook, with the two values and how to fix it.
+  2. `nagent worker install` and `reload`: a `warning:` line naming the runbooks and how to fix it.
+  3. The plans shown when saving in a session, for `/runbook budget` and when confirming (`worker runbooks confirm` too): a warning in the "Limits" part. Saving and confirming are not stopped.
+  4. `nagent worker status`: the worker's notices name the runbook, and its tasks leave the notice of tasks waiting for the next day (§16.2), which would be wrong: they do not start the next day either.
+  5. A notification: when a task of that runbook is `queued` in the ledger, a notice (kind `never_starts`, sent at once) with the runbook's name and the first entry's id; the next step is "lower `tokens_per_run`, or raise `[budget].daily_tokens` in `set.toml`". It goes once for each runbook each time the pair of that runbook's version and `daily_tokens` changes, kept in `notify.json` so that a restart does not repeat it.
+- **Tests**: the judgement (the boundary: equal does not warn; `task` only), each of the five places warning, those tasks leaving the next-day notice, and the notification going once, and again after the version or `daily_tokens` changes.
