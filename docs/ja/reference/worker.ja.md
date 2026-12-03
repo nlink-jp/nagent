@@ -490,7 +490,7 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
   `search_files`・`read_file`・`file_info`・`read_document`・`summarize_file` も書きます。
 - 子では動けない道具は、書くとセットが無効になります：`ask_user`・
   `request_directory`・`find_tools`・`mcp_load`・`show_image`（人や画面を待つ・
-  道具を足す）、`save_memory`・`delete_memory`（記憶への書き込みはいつもあなたの判断）、
+  道具を足す）、`mcp_call`（子は MCP の道具を本物の名前で宣言する）、`save_memory`・`delete_memory`（記憶への書き込みはいつもあなたの判断）、
   `runbook_options`・`propose_runbook`・`save_runbook`（手順書セットは端末のセッション
   からだけ変える）。発見の手順書では、読み取り専用の天井が断る `write_file`・`edit_file`・
   `web_search`・`web_fetch` も書けません。
@@ -688,8 +688,8 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
   `submit_task` だけです。宣言に無い組み込みの道具は登録簿から取り除かれ、
   モデルに見えず、呼んでも「無い」になります。
 - MCP は、宣言に出てこないサーバーを起こさず、出てくるサーバーからは宣言に無い
-  関数を取り除きます。`[mcp].on_request` は使わず、`find_tools` と読み込みの道具も
-  入れません。宣言したが起動後に無かったもの（サーバーが起きない、関数が無い）は、
+  関数を取り除きます。子は設定にかかわらず
+  `[mcp].advertise = "all"` で動くので、`find_tools` と読み込みの道具と `mcp_call` は入れません。宣言したが起動後に無かったもの（サーバーが起きない、関数が無い）は、
   `run.end` の `missing_tools` に数え、実行は止めません。
 - 状態を変える呼び出しと MCP の呼び出しは、毎回承認の梯子（規則の段とモデルの段）で
   判定し、人に尋ねる段に上がったものは断ります。モデルの段は手順書の本文を指示として

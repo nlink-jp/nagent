@@ -527,7 +527,8 @@ so rewriting one as the other makes the runbook unconfirmed.
   `read_document` and `summarize_file`.
 - A tool a child cannot run makes the set invalid: `ask_user`,
   `request_directory`, `find_tools`, `mcp_load` and `show_image` (they wait
-  for a person or a screen, or add tools), and `save_memory` and
+  for a person or a screen, or add tools), `mcp_call` (a child declares MCP
+  tools by their real names), and `save_memory` and
   `delete_memory` (a memory write is always your call), and `runbook_options`,
   `propose_runbook` and `save_runbook` (the runbook set is changed from a
   session at a terminal only). A discovery runbook
@@ -754,8 +755,9 @@ to swap versions (the 60 seconds after a wake hold only scheduled times). A fire
   removed from its registry: the model does not see them, and calling one gets
   "no such tool".
 - An MCP server named nowhere in the declaration is not started; one that is
-  has its undeclared functions removed. `[mcp].on_request` is not used, and
-  neither `find_tools` nor the loading tool is given. What was declared but
+  has its undeclared functions removed. A child runs under
+  `[mcp].advertise = "all"` whatever the configuration says, so neither
+  `find_tools`, the loading tool nor `mcp_call` is given. What was declared but
   missing after start (a server that did not start, a function that does not
   exist) is counted in `run.end` as `missing_tools`; the run is not stopped.
 - Every call that changes state and every MCP call is judged by the approval

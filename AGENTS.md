@@ -771,7 +771,8 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   decides.
 - **Server text on a line the runtime writes goes through
   `tools.OneLine`** (gem-agent 0bf0901, ee154fb, bbe0af7; lagent#3) — the
-  catalog in the system prompt, the `mcp_load` and `find_tools` lists, the
+  catalog in the system prompt, the forms (`mcpForm`), the `mcp_load` and
+  `find_tools` lists, the
   librarian catalogue, the withheld reason `/mcp` shows and the risk
   reviewer's labelled payload. A newline in a server's text (or in the
   librarian's words, which read it) wrote lines of its own there: a forged
@@ -1290,17 +1291,36 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   decided here — no table of models; the API refuses and the 400 hint
   names the way back. `internal/llm/levels_live_test.go` measures what a
   model accepts, `levelswitch_live_test.go` a switch between two levels.
-- **Registered is not advertised under `[mcp].advertise = "on-request"`**
-  (gem-agent ADR-0083) — `cmd/mcpadvertise.go` owns the advertised and withheld
-  sets; `Options.Advertise` is its predicate and serves BOTH `toolDefs`
-  and dispatch (a refused name gets the unknown-tool wording, recorded
-  as `tool_not_advertised`). A load is never applied inside a tool's
-  `Run` — that goroutine may be abandoned (gem-agent ADR-0065) — it is staged under
-  `tools.CallID(ctx)` and committed by `Options.AfterTool` on the loop's
-  goroutine, which then calls `RefreshTools`. `find_tools` (the librarian,
-  `cmd/librarian.go`) and `mcp_load` stage; `/mcp load` and a resume replay
-  apply directly, between turns. Under `"all"` both options are nil: do not
-  route anything through the advertiser unless `cfg.MCP.OnRequest()`.
+- **Registered is not declared under `[mcp].advertise = "on-request"`**
+  (gem-agent ADR-0083; design §18) — no MCP tool is declared: the model
+  reads a tool's form as text and calls it through `mcp_call`.
+  `cmd/mcpadvertise.go` owns the loaded and withheld sets. Declaring and
+  accepting are SEPARATE predicates: `Options.Declare` (`toolDefs`; the
+  built-ins only, never looking at loads, so the declarations do not
+  change by a byte in a session) and `Options.Callable` (dispatch; a
+  refusal carries its own text and is recorded as `tool_not_advertised`).
+  `Options.Route` (`routeMCPCall`, `cmd/mcpcall.go`) resolves `mcp_call` in
+  the per-call loop after the argument cut and before `OnToolCall`:
+  everything after it — display, hooks, the ceiling, approval, risk,
+  `execCall`, records, telemetry — sees the real name. The one exception
+  is the tool message: its `ToolName` stays `mcp_call` (Vertex answers a
+  function under its call's name) and `RoutedTo` holds the real name. An
+  unresolved `mcp_call` is answered in the loop (`mcp_call_unresolved`)
+  and runs nothing. The purpose argument is mcp_call's: the strip table
+  covers every registered gated tool, loaded or not. Writing forms and
+  routing read `tools.Tool.MCP` (`MCPOrigin`), never a split of the
+  registered name; the server matches only by its exact configured name.
+  A load is never applied inside a tool's `Run` — that goroutine may be
+  abandoned (gem-agent ADR-0065) — it is staged under `tools.CallID(ctx)`
+  and committed by `Options.AfterTool` on the loop's goroutine; under
+  on-request `AfterTool` returns false (nothing to re-declare).
+  `find_tools` (the librarian, `cmd/librarian.go`) and `mcp_load` stage;
+  `/mcp load` and a resume replay apply directly, between turns. The forms
+  shown from the start sit in the system prompt inside a per-session tag
+  (`liveSession.formsTag`), with `{{DATA_TAG}}` defused. Under `"all"` all
+  four options are nil and `mcp_call` is not registered: do not route
+  anything through the advertiser unless `cfg.MCP.OnRequest()`. A worker's
+  child always runs under `"all"`.
 - **The shell's environment is `laneEnv`, and toolchain caches live in the
   scratch** (gem-agent ADR-0084) — `toolchainCacheEnv` renders the operator's table
   `[sandbox].scratch_caches` (`config.SandboxConfig.Caches()`; shipped row

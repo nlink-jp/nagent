@@ -1972,7 +1972,7 @@ The user's policy: a setting known not to work is not left in silence.
 
 How RFP addendum C (decisions C-Q5 to C-Q8) is built.
 
-> Status: approved (2026-12-04; after the first independent verification, §18.18). The first version (grouping servers of the same shape) was withdrawn (§18.17).
+> Status: approved (2026-12-04; after the first independent verification, §18.18); implemented, and what the implementation settled is in §18.19. The first version (grouping servers of the same shape) was withdrawn (§18.17).
 
 ### 18.1 What is built and what is not
 
@@ -2301,3 +2301,11 @@ The findings of the design's first independent verification were checked against
 - The telemetry attribute name (`outcome`), the declared and callable counts on display, and refusing `mcp_call` in a worker's child (§18.10, §18.11, §11.4, §18.2).
 - The measurement's judgement adds whether the server is right, measures with the texts as implemented, and settles transport failures (§18.12); not measuring an OpenAI-compatible main is recorded as a limit (§18.15).
 - Tests were added (§18.13).
+
+### 18.19 What the implementation settled (2026-12-04)
+
+- **The startup line**: `mcp: <n> servers, <m> tools (on request: <s> shown from the start, <c> callable through mcp_call; <d> tools declared)` — the declared and callable counts of §18.10 on the one inventory line.
+- **`/mcp`**: the listing begins with `declared to the model: <d> tools · callable through mcp_call: <c> MCP tools (<s> shown from the start)`, then a line per server whose forms could not be wrapped (§18.5).
+- **`/tools`**: the mark goes inside the line's existing parentheses, after the approval marker: `(read-only; via mcp_call)`.
+- **`find_tools` and a pick flagged in the same answer**: the answer's validation already keeps a name that is both picked and flagged among the flagged only, so it gets neither a form nor a count among the picks; the flagged line counts it.
+- **Architecture**: the line for the withdrawn `internal/mcpgroup` (§18.14) was not in the architecture document; nothing was removed. The reference architecture names `Declare`, `Callable` and `Route` among the agent's options.

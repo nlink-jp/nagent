@@ -101,11 +101,12 @@ startup_timeout_sec = 30   # デフォルト; サーバーが挨拶を返すま�
 #                          # ここで切ったサーバーは後で再接続が要り、待つより高くつく。
 #                          # サーバーは並列に起動するので、これが縛るのは合計ではなく最も遅い 1 本
 # exclude = ["chrome-pilot", "obsidian/patch_vault_file"]   # 下記参照
-# advertise = "all"        # デフォルト; "on-request" は MCP ツールをロードされてから宣言する —
-#                          # モデルが（find_tools で司書に尋ねる / mcp_load でサーバーを名指す）か、
+# advertise = "all"        # デフォルト; "on-request" は MCP ツールを宣言しない。モデルは
+#                          # ツールの書式を文として読み、ロードされたものを mcp_call で呼ぶ —
+#                          # ロードはモデルが（find_tools で司書に尋ねる / mcp_load でサーバーを名指す）か、
 #                          # あなたが（preload・--allow mcp__<server>__*・/mcp load）（マニュアル 12.5）。
 #                          # opt-in: 未設定なら従来どおり全ツールが宣言される
-# preload = ["tor-exit-lookup", "asn-lookup"]   # on-request で最初から広告するサーバー
+# preload = ["tor-exit-lookup", "asn-lookup"]   # on-request で書式を最初から見せるサーバー
 
 [tui]
 theme = "auto"             # auto | dark | light | plain
@@ -489,7 +490,8 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
   `risk_reasoning_effort` は `[model.risk]` に、`[model].context_window` は
   `[model.main].context_window` になります。lagent の評価器の既定は明示します:
   `[model.risk].thinking = "none"`。`[mcp].advertise = "deferred"` は `"on-request"` に
-  なります。書いていなければ nagent の既定の `"all"` になり、一覧がそう知らせます。
+  なり、一覧は、そのとき nagent がモデルに MCP のツールを `mcp_call` で呼ばせることと、
+  メインがローカルのモデルでは測っていないこと（そこでは `"all"` を使う）を知らせます。書いていなければ nagent の既定の `"all"` になり、一覧がそう知らせます。
   `[approval].model_tier` には nagent のキーが無く、写しません。`--auto` のときは、Review の
   呼び出しすべてをモデルが判定します。
 - 一覧には、移した値をすべて出します。`api_key` は名前だけで、値は出しません。

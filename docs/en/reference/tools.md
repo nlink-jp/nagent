@@ -337,38 +337,65 @@ Web content is untrusted: digests return as ordinarily nonce-wrapped
 tool results, and the fetch prompt carries the defensive framing for
 the layer that cannot be wrapped.
 
-## On-request MCP: `find_tools`, `mcp_load` (gem-agent ADR-0083)
+## On-request MCP: `find_tools`, `mcp_load`, `mcp_call` (gem-agent ADR-0083; design §18)
 
 Present only under `[mcp].advertise = "on-request"`. Every MCP tool is
-registered, gated and recorded exactly as under `"all"`, but the
-model's tool list carries only what was loaded; the system prompt
-lists the connected servers with their tool counts and says how to
-load.
+registered, gated and recorded exactly as under `"all"`, but none is
+declared to the model: the declarations are the built-ins, these three
+tools among them, and they do not change during a session. The system
+prompt lists the connected servers with their tool counts, then the
+**forms** of the tools shown from the start (the `preload` servers and
+what `--allow` names) inside a per-session nonce tag its lead sentence
+names as untrusted data, then how to load. A form is three lines:
+`- server <server> / tool <tool>`, the server's description folded to
+one line and cut at 2000 characters, and `input:` with the input schema
+as one line of JSON. The tool's name is the one the server gave when it
+is a safe name (`[A-Za-z0-9_./-]`, 1–128), the registered name
+otherwise.
 
 - **`find_tools(task)`** — the model describes the task in its own
   words; a one-shot side call, the librarian, reads the whole
   catalogue (every registered MCP tool's name, description and
   parameter names, nonce-wrapped as untrusted data) and names the
-  tools to load. They join the model's list from the next round; the
-  result lists them with the librarian's reason. Tools whose
-  descriptions address the assistant rather than describe a tool are
-  **withheld** — absent from the list and unreachable by name — and
-  shown on `/mcp`; `/mcp load <server>` overrides. Names the
-  librarian invents are ignored and said so. The call bills the
-  librarian's slot (`[model.librarian]`, unset = the model tier's
-  backend) and fails closed: on any error nothing loads.
-- **`mcp_load(server)`** — when the model already knows the server
-  (mcp-tactics names them), it loads the whole server without a
-  librarian round; the result lists the server's tools. An unknown
-  name is refused with the servers that exist.
+  tools to load. They become callable from the next call; the result
+  gives up to 16 of their forms, each with the librarian's reason, and
+  names the rest. Tools whose descriptions address the assistant
+  rather than describe a tool are **withheld** — no form, and a call
+  to one is answered as for a tool that does not exist — and shown on
+  `/mcp`; `/mcp load <server>` overrides. Names the librarian invents
+  are ignored and said so. The call bills the librarian's slot
+  (`[model.librarian]`, unset = the model tier's backend) and fails
+  closed: on any error nothing loads.
+- **`mcp_load(server, tools?)`** — when the model already knows the
+  server (mcp-tactics names them). With `server` only, it loads the
+  whole server without a librarian round and lists its tools one line
+  each. With `tools` (at most 16), it returns those tools' forms, names
+  the ones the server does not have, and — when the server is not
+  loaded — loads only those. An unknown server is refused with the
+  servers that exist.
+- **`mcp_call(server, tool, arguments)`** — calls an MCP tool. Before
+  anything shows, judges, runs or records the call, the loop resolves
+  it to the real tool: `server` must be a connected server's exact
+  configured name and `tool` one of its tools by the name the form
+  gives (or the registered name); `arguments` must be an object. The
+  routed call keeps the call id and is shown, approved, risk-evaluated,
+  hooked, run and recorded under the real name; `mcp_call`'s
+  `nagent_purpose` goes to the approval prompt and never to the
+  server. A call that does not resolve (no such server, no such tool,
+  arguments not an object) is answered in the loop with what to do and
+  runs nothing; a tool that is not loaded is refused with how to load
+  it. The answer message keeps `mcp_call` as its name and records the
+  real one as `routed_to`; telemetry's `tool.call` carries the real
+  name and `via_mcp_call`.
 
-Loading changes what the model reads and nothing else: a loaded tool
+Loading changes what the model can call and nothing else: a loaded tool
 is approved, risk-evaluated and policed exactly as before. `--allow
 mcp__<server>__*` preloads a server and `--allow mcp__<server>__<tool>`
 one tool, so a pipeline never depends on the model remembering to
 load; a session allowlist entry or a grant for a tool the librarian
 withheld stays recorded and is unreachable until `/mcp load` lifts
-the flag.
+the flag. A worker's child runs under `"all"`, so a runbook cannot name
+`mcp_call` (nor `find_tools` or `mcp_load`).
 
 ## The rest
 

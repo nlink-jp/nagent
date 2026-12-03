@@ -263,9 +263,9 @@ func (c *conversion) lagent() {
 	}
 	if m, ok := table(c.doc, "mcp"); ok && m["advertise"] == "deferred" {
 		m["advertise"] = "on-request"
-		c.say("[mcp].advertise = \"deferred\" → \"on-request\" (the same behaviour under nagent's name)")
+		c.say("[mcp].advertise = \"deferred\" → \"on-request\" (tools load on request as in lagent, and nagent has the model call them through mcp_call — not measured with a local model as main; write advertise = \"all\" there)")
 	} else if !ok || m["advertise"] == nil {
-		c.say("[mcp].advertise not written: lagent's default was \"deferred\", nagent's is \"all\" — every MCP tool is advertised from the start; write advertise = \"on-request\" for lagent's behaviour")
+		c.say("[mcp].advertise not written: lagent's default was \"deferred\", nagent's is \"all\" — every MCP tool is declared from the start, the setting for a local model as main; \"on-request\" loads tools on request and has the model call them through mcp_call")
 	}
 	c.place(name, be, main, uses)
 }

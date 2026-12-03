@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Under `[mcp].advertise = "on-request"`, MCP tools are called through
+  `mcp_call` and are no longer declared to the model** (RFP addendum C,
+  design §18). What the model sees changes: the declarations are the
+  built-in tools plus `find_tools`, `mcp_load` and the new `mcp_call`, and
+  they do not change during a session, so loading a tool part-way no longer
+  throws away the prompt cache. The model reads a tool's form — its server
+  and name, its description and its input as one line of JSON — as text: in
+  the system prompt for the tools shown from the start (`preload`, and what
+  `--allow` names), in a `mcp_load` or `find_tools` result for the rest. It
+  then calls the tool through `mcp_call` with the server, the tool and the
+  arguments; nagent resolves that to the real tool before anything shows,
+  approves, evaluates, runs or records the call, so approval rules, the risk
+  evaluation, hooks, records and telemetry see the real server and tool as
+  before. `mcp_load` takes an optional `tools` list (at most 16) and
+  returns those tools' forms; `find_tools` returns up to 16 forms with the
+  librarian's reason and names the rest. A call to a tool that is not
+  loaded, to an unknown server or tool, or with arguments that are not an
+  object is answered with what to do and runs nothing; a withheld tool is
+  answered as one that does not exist. Startup, `/mcp`, `/tools` and
+  `agent_info` say how many tools are declared, how many MCP tools are
+  callable through `mcp_call` and how many are shown from the start.
+  `preload` can be smaller than before. With a local model as main
+  (`kind = "openai"`), whether it writes arguments from a form it reads has
+  not been measured: keep the default `advertise = "all"` there. Under
+  `"all"` and in a worker's child nothing changes; a runbook naming
+  `mcp_call` is refused when the set loads. `nagent import lagent`, which
+  turns lagent's `"deferred"` into `"on-request"`, no longer calls that the
+  same behaviour: its list says MCP tools are then called through
+  `mcp_call` and that `"all"` is the setting for a local model as main.
+
 ### Fixed
 
 - **A runbook naming an undefined MCP server is refused when the set loads**

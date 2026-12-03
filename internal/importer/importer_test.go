@@ -271,7 +271,7 @@ func TestImportLagentConvertsAndMakesItsDefaultsExplicit(t *testing.T) {
 		t.Errorf("advertise = %q", cfg.MCP.Advertise)
 	}
 	out := rendered(p, false)
-	for _, want := range []string{`[approval].model_tier = "shell" not carried`, `risk_reasoning_effort = "none"`, `"deferred" → "on-request"`, "(set; not shown)"} {
+	for _, want := range []string{`[approval].model_tier = "shell" not carried`, `risk_reasoning_effort = "none"`, `"deferred" → "on-request"`, "through mcp_call — not measured with a local model as main", "(set; not shown)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q:\n%s", want, out)
 		}

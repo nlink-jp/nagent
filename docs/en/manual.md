@@ -285,7 +285,10 @@ never replaced: the list names it instead. Running the other import as well
 adds its server as a second profile (`[backend.gemini]` and
 `[backend.local]`). The list also says what changes: for lagent, the risk
 model keeps `thinking = "none"`, `[approval].model_tier` has no nagent key,
-and `advertise = "deferred"` is called `"on-request"`. The comments of the
+and `advertise = "deferred"` becomes `"on-request"`, under which nagent has
+the model call MCP tools through `mcp_call` — not measured with a local model
+as main, where `"all"` is the setting to use
+([12.5](#125-when-there-are-many-tools)). The comments of the
 older file are not carried. In a project with `.gem-agent.toml` or
 `.lagent.toml`, `nagent import --project` copies it to `.nagent.toml`. The
 details are in the
@@ -2362,31 +2365,64 @@ the servers that have become necessary**.
 ```toml
 [mcp]
 advertise = "on-request"
-preload   = ["tor-exit-lookup", "asn-lookup"]   # servers shown from the start
+preload   = ["tor-exit-lookup", "asn-lookup"]   # servers whose tools are shown from the start
 ```
 
-With this setting, it still connects to every server, but all the model is
-shown is each server's name, its number of tools and the first sentence of
-what the server says about itself when it starts (its `instructions`, if
-it publishes any). A tool becomes callable
-by the model after it has been "loaded" in one of the following ways.
+With this setting, it still connects to every server, but **no MCP tool is
+declared to the model as a tool**. What the model is given instead:
+
+- each server's name, its number of tools and the first sentence of what the
+  server says about itself when it starts (its `instructions`, if it
+  publishes any);
+- the **forms** of the tools shown from the start — those of the `preload`
+  servers and those `--allow` names at startup — as text in the system
+  prompt. A form is three lines: the server and the tool's name, the
+  tool's description, and its input;
+- three tools of its own: `find_tools`, `mcp_load` and `mcp_call`.
+
+The model calls an MCP tool through `mcp_call`, naming the server, the tool
+and the arguments. nagent turns that into a call to the real tool before
+anything else sees it, so the display, the approval prompt, your approval
+rules, the risk evaluation, hooks and the session record all see the real
+server and tool, as they do with `advertise = "all"`.
+
+A tool not shown from the start is "loaded" before the model calls it, in
+one of the following ways.
 
 | Who | How |
 |---|---|
-| The model | `find_tools`: it says what it wants to do, and a separate model call reads the whole catalogue of tools and picks the ones that fit |
-| The model | `mcp_load`: when it knows the server's name, it loads that server's tools, except those `find_tools` withheld (below) |
+| The model | `find_tools`: it says what it wants to do, and a separate model call reads the whole catalogue of tools and picks the ones that fit. The result gives their forms (at most 16; any more are loaded and named) |
+| The model | `mcp_load` with a server's name: that server's tools, one line each. With `tools` too: those tools' forms (at most 16 at a time). Tools `find_tools` withheld (below) are left out |
 | You | `/mcp load <server>`, which loads the withheld ones too |
-| You | `preload` in the configuration, or `--allow mcp__<server>__*` (the server) or `--allow mcp__<server>__<tool>` (that tool) at startup |
+| You | `preload` in the configuration, or `--allow mcp__<server>__*` (the server) or `--allow mcp__<server>__<tool>` (that tool) at startup: their forms are shown from the start |
+
+What is declared to the model does not change during a session, so loading a
+tool part-way through does not throw away the model's cache of the
+conversation so far (the prompt cache). For the same reason `preload` can be
+smaller than it had to be before: a tool used now and then costs little to
+load when it is needed. Keep in `preload` the servers most sessions use.
 
 When `find_tools` picks tools, one whose description text is not a description
 of the tool but **an instruction to the model** ("you must always use this
 tool" and the like) is not picked and is **withheld**. A withheld tool is shown
-in `/mcp` with the reason, and `/mcp load <server>` overrides it.
+in `/mcp` with the reason, and `/mcp load <server>` overrides it. The model's
+call to a withheld tool is refused as if the tool did not exist.
 
-All that loading changes is what the model can see. How approval is handled
+All that loading changes is what the model can call. How approval is handled
 does not change. A resumed session loads again what it had loaded, and warns
 about any server or tool that is no longer there; `/clear` goes back to the
 `preload` servers and what `--allow` named at startup.
+
+`/mcp` begins with how many tools are declared to the model and how many MCP
+tools can be called through `mcp_call` (and how many of them are shown from
+the start); `/tools` marks each MCP tool "via mcp_call". If a server's text
+contains the tag this session wraps the forms in, that server's forms are not
+shown from the start, and startup and `/mcp` say so; the model can still load
+them with `mcp_load`.
+
+**With a local model as main** (`kind = "openai"`): whether a local model
+writes the arguments correctly from a form it reads as text has not been
+measured. There, use `advertise = "all"`.
 
 ### 12.6 Large results and saved results
 
@@ -2903,8 +2939,8 @@ The details are in [chapter 9](#9-working-in-directories-outside-the-project).
 | `call_timeout_sec` | `60` | The time limit for one tool call (seconds) |
 | `startup_timeout_sec` | `30` | How long to wait for a server to start and respond (seconds). Servers start at the same time, so this is not a total but the time allowed for the slowest one |
 | `exclude` | (none) | Servers and tools not to use ([12.4](#124-remove-tools-you-do-not-use)) |
-| `advertise` | `all` | With `on-request`, only loaded tools are shown to the model ([12.5](#125-when-there-are-many-tools)) |
-| `preload` | (none) | With `on-request`, the servers shown from the start |
+| `advertise` | `all` | With `on-request`, no MCP tool is declared: the model reads the forms of the tools shown from the start or loaded, and calls them through `mcp_call` ([12.5](#125-when-there-are-many-tools)) |
+| `preload` | (none) | With `on-request`, the servers whose tools' forms are shown from the start |
 
 ### 15.8 [approval] — approval
 
@@ -3952,7 +3988,7 @@ For other symptoms and the finer details, see the
 | `/tools` | The available tools, and whether each one asks for approval |
 | `/mcp` | List the connected MCP servers |
 | `/mcp reload` | Reconnect the MCP servers |
-| `/mcp load <server>` | Show that server's tools to the model (with `advertise = "on-request"`) |
+| `/mcp load <server>` | Let the model call that server's tools, withheld ones included (with `advertise = "on-request"`) |
 | `/auto [on\|off]` | Auto-approve mode. Toggles with no argument |
 | `/readonly [on\|off]` | Read-only mode. Shows the current state with no argument |
 | `/readonly auto [on\|off]` | The read-only watcher |
@@ -4056,8 +4092,10 @@ cannot use them.
 ### MCP server tools
 
 MCP server tools are added under the name `mcp__<server>__<tool>`. With
-`[mcp].advertise = "on-request"`, the two tools `find_tools` and `mcp_load`
-are added as well ([12.5](#125-when-there-are-many-tools)).
+`[mcp].advertise = "on-request"`, they are not declared to the model; the
+three tools `find_tools`, `mcp_load` and `mcp_call` are added instead, and the
+model calls an MCP tool through `mcp_call`
+([12.5](#125-when-there-are-many-tools)).
 
 ### Only in the worker's runs
 
@@ -4418,7 +4456,8 @@ These become looser than lagent:
 Other changes: the system prompt takes gem-agent's form (lagent's fixed bytes
 for the prefix cache, and memories in the facts message, are gone); MCP tools
 are all advertised by default (lagent's `deferred` is nagent's `on-request`,
-which `nagent import` writes); `summarize_file` and `agentic_file_search` are
+which `nagent import` writes, and under which MCP tools are called through
+`mcp_call`); `summarize_file` and `agentic_file_search` are
 registered on an `openai` profile too; there is no `version` subcommand
 (`--version`); an audit log is written by default. `/remember` and `/forget`
 stay.

@@ -103,11 +103,13 @@ startup_timeout_sec = 30   # default; how long a server may take to say hello
 #                          # here has to be reconnected later, which costs more than waiting.
 #                          # Servers start in parallel, so this bounds the slowest, not the sum
 # exclude = ["chrome-pilot", "obsidian/patch_vault_file"]   # see below
-# advertise = "all"        # default; "on-request" declares an MCP tool only once loaded —
-#                          # by the model (find_tools asks the librarian, mcp_load names a
-#                          # server) or by you (preload, --allow mcp__<server>__*, /mcp load)
-#                          # (manual 12.5). An opt-in: unset, every tool is declared as before
-# preload = ["tor-exit-lookup", "asn-lookup"]   # servers advertised from the start under on-request
+# advertise = "all"        # default; "on-request" declares no MCP tool: the model reads a
+#                          # tool's form as text and calls it through mcp_call, once it is
+#                          # loaded — by the model (find_tools asks the librarian, mcp_load
+#                          # names a server) or by you (preload, --allow mcp__<server>__*,
+#                          # /mcp load) (manual 12.5). An opt-in: unset, every tool is
+#                          # declared as before
+# preload = ["tor-exit-lookup", "asn-lookup"]   # servers whose forms are shown from the start under on-request
 
 [tui]
 theme = "auto"             # auto | dark | light | plain
@@ -511,7 +513,9 @@ config.toml unwritten, with the reason.
   become `[model.risk]`; `[model].context_window` becomes
   `[model.main].context_window`. lagent's judge default is written:
   `[model.risk].thinking = "none"`. `[mcp].advertise = "deferred"` becomes
-  `"on-request"`; left unwritten, it is nagent's default `"all"`, and the
+  `"on-request"`, and the list says that nagent then has the model call MCP
+  tools through `mcp_call`, not measured with a local model as main (use
+  `"all"` there); left unwritten, it is nagent's default `"all"`, and the
   list says so. `[approval].model_tier` has no nagent key and is not carried:
   with `--auto` the model judges every Review call.
 - The list prints every moved value; an `api_key` is named, never printed.

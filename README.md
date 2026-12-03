@@ -14,6 +14,10 @@ On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP s
 
 **An API key in the config file is readable from the read lane.** The configuration directory stays readable to sandboxed read-lane commands, so a `[backend.<name>].api_key` written there can be read with `cat`. Pass a secret key with `NAGENT_API_KEY` instead: nagent reads it and never hands it to a child process.
 
+## Many MCP servers
+
+With many MCP servers, `[mcp].advertise = "on-request"` keeps their tools out of what is declared to the model: the system prompt lists the servers and shows the forms of the tools you preload, the model loads the others when a task needs them (`find_tools` asks a librarian model, `mcp_load` names a server) and calls every MCP tool through `mcp_call`. The declarations never change during a session, so a load does not throw away the prompt cache; approval, risk evaluation, hooks and records still see the real server and tool. With a local model as main, keep the default `"all"`. See [the manual, 12.5](docs/en/manual.md#125-when-there-are-many-tools).
+
 ## Audit log
 
 nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
