@@ -191,10 +191,10 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(server, n
 		// {{DATA_TAG}} is defused as in the forms (design §18.5): the
 		// agent expands it to the tool-result tag each time it sends
 		// the system prompt, and this sentence is not inside any wrap
-		// (pre-release verification).
-		text = strings.ReplaceAll(text, "{{DATA_TAG}}", "{{DATA-TAG}}")
+		// (pre-release verification). On the final text: folding drops
+		// format runes, so a token split by one would come back whole.
 		if first := firstSentence(tools.OneLine(text)); first != "" {
-			a.about[server] = clipRunes(first, catalogSentenceCap)
+			a.about[server] = strings.ReplaceAll(clipRunes(first, catalogSentenceCap), "{{DATA_TAG}}", "{{DATA-TAG}}")
 		}
 	}
 	for server, names := range inv.registered {
