@@ -71,6 +71,9 @@ type Tool struct {
 	// an overwrite replaces. Display-only: it must not mutate anything,
 	// and an empty return means nothing to add.
 	Annotate func(args map[string]any) string
+	// MCP is the tool's MCP origin (nagent design §18.3); nil for a
+	// built-in.
+	MCP *MCPOrigin
 }
 
 // ExecFunc builds the exec.Cmd for a shell command. Tests inject a

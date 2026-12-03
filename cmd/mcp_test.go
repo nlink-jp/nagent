@@ -70,6 +70,11 @@ func TestRegisterMCPTools(t *testing.T) {
 	if !strings.HasPrefix(tool.Description, "[MCP:tor-exit]") {
 		t.Errorf("description = %q", tool.Description)
 	}
+	// The origin (design §18.3): the configured server name, the
+	// server's own tool name and its description as returned.
+	if o := tool.MCP; o == nil || o.Server != "tor-exit" || o.Remote != "check_ip" || o.RawDescription != "Check an IP." {
+		t.Errorf("origin = %+v", tool.MCP)
+	}
 
 	// The adapter must call the REMOTE name, not the namespaced one.
 	out, err := tool.Run(context.Background(), map[string]any{"ip": "192.0.2.1"})

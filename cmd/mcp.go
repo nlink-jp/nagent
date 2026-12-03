@@ -85,6 +85,7 @@ func registerMCPTools(registry *tools.Registry, client mcpCaller, list []mcp.Too
 			Description: desc,
 			Parameters:  params,
 			Mutating:    true,
+			MCP:         &tools.MCPOrigin{Server: client.Name(), Remote: remoteName, RawDescription: t.Description},
 			Run: func(ctx context.Context, args map[string]any) (string, error) {
 				blocks, isErr, err := client.CallTool(ctx, remoteName, args)
 				// Provenance is typed, never inferred from text (gem-agent ADR-0075
