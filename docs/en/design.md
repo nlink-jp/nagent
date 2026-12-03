@@ -1951,4 +1951,5 @@ Writing the autonomous-runs reference (`reference/worker`) and manual chapter 18
 - §10.6: a name in `[worker.env]` outside the list is refused at `install`, not when the configuration is read.
 - §16.3: even with the worker stopped, `resume` takes no lock and only leaves the request (as §16.12 revised).
 - §16.4: osascript's script takes the title as its first argument and the body as its second.
+- §15.6: `pause` does not stop a running evaluation child (it only starts no new one). What is evaluated again uncounted is one stopped by `stop` or by a signal to the worker (a logout and the like).
 - The design's mentions of manual 15.14 and 15.15 (§15.9, §16.8 and others) stay as the record. The operating explanation moved to manual chapter 18 and the reference; the 15.14 and 15.15 headings remain as summaries that point there.
