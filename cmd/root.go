@@ -94,7 +94,7 @@ macOS only. Documentation: README.md.`,
 	// too: `sessions` shows the first message of each session, and the
 	// worker's commands show a discovery's tasks (gem-agent ADR-0093 §3).
 	// A subcommand with its own PersistentPreRun calls the same.
-	PersistentPreRun: func(cmd *cobra.Command, _ []string) { inertStreams(cmd, commandTerminal) },
+	PersistentPreRun: func(cmd *cobra.Command, _ []string) { commandStreams(cmd, commandTerminal) },
 }
 
 // commandTerminal says whether a command writes to a terminal; tests

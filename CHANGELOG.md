@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
 - **A path written with a trailing slash is judged as the file it names**
   (`.claude/settings.json/`): the approval screen no longer calls it an
   ordinary edit (the write was already refused where it lands).
+- **A subcommand's error reaches a terminal inert.** Cobra prints it
+  through the root command's stderr, which was not wrapped: control
+  characters in an error went to the terminal as they were.
 
 ### Changed
 
