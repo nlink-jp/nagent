@@ -1967,3 +1967,248 @@ The user's policy: a setting known not to work is not left in silence.
   4. `nagent worker status`: the worker's notices name the runbook, and its tasks leave the notice of tasks waiting for the next day (§16.2), which would be wrong: they do not start the next day either.
   5. A notification: when a task of that runbook is `queued` in the ledger, a notice (kind `never_starts`, sent at once) with the runbook's name and the first entry's id; the next step is "lower `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`" (as the budget notice says). It goes once for each runbook each time the pair of that runbook's version and `daily_tokens` changes, kept in `notify.json` so that a restart does not repeat it. A runbook that no longer never starts (set right, or gone from the set) is forgotten, so one set right and then wrong again is told again.
 - **Tests**: the judgement (the boundary: equal does not warn; `task` only), each of the five places warning, those tasks leaving the next-day notice, and the notification going once for each runbook, and again after the version or `daily_tokens` changes or after being set right and then wrong again; only queued tasks are counted.
+
+## 18. Addendum to RFP addendum C: grouping MCP servers of the same shape (2026-12-04)
+
+The design of how RFP addendum C (decisions C-Q1 to C-Q4) is built.
+
+### 18.1 What is built and what is not
+
+- **Built**:
+  - Groups in the configuration (`[mcp.groups]`).
+  - Building the grouped declarations (a new package, `internal/mcpgroup`).
+  - Routing at the call's entrance.
+  - Records.
+  - How on-request showing and a worker's child are covered.
+  - Group suggestions.
+  - Display and telemetry.
+- **Not built**:
+  - Changes on the server side.
+  - Writing approval rules, `--allow`, hooks or a runbook's `tools` with a group's name. These stay with real names, as today; anything written with a group's name is reported or refused as §18.2 says.
+  - A description per server of a group.
+  - How old tool results are kept (out of RFP addendum C.3's scope).
+
+### 18.2 Configuration
+
+```toml
+[mcp.groups]
+slack = ["<server>", "<server>", "<server>"]
+```
+
+- **Where it can be written**: only in the operator's configuration (`config.toml`). A project's `.nagent.toml` and `policy.toml` (`/settings`) cannot hold groups. A group changes what the model is shown, so the operator decides it.
+- **Names**:
+  - A group's name uses only `[A-Za-z0-9_.-]` and does not contain `__`.
+  - The tool name built with the group's name in the place of a server's (`mcp__<group>__<tool>`) follows the same rule as today's tool names (`mcpToolName`; past 64 characters it is cut and given a fingerprint).
+- **Refused on reading**: each stops startup and names the entry.
+  - A group name that breaks the naming rule.
+  - One server in two groups.
+  - A group name equal to the name of a defined server (in the global `mcp.json` or the project's `.mcp.json`).
+- **Reported** (startup does not stop; handled like exclusion's "names that match nothing"):
+  - A server name that is not defined.
+  - The name of an excluded server.
+  - A group left with one member or none. A one-member group is still declared under the group's name, so the name the model sees does not change when a second member is added later.
+- **Reporting what is written with a group's name**: when an approval rule (`[approval.tools]` and `policy.toml`) or a hook's target has a name that starts with `mcp__<group>__`, it is reported. A group's name never appears after routing, so that rule matches nothing. The report adds the fix: write it with the real server's name. A group's name in `--allow` stops startup (`--allow` lifts approval, so it must not go on without effect).
+- **Turning suggestions off**: `[mcp] suggest_groups = false` (default `true`; §18.9).
+
+### 18.3 Where a tool came from
+
+`tools.Tool` gains the MCP origin (`MCP *tools.MCPOrigin`; nil for built-ins).
+
+- `Server`: the real server's name, as cleaned for tool names.
+- `Remote`: the tool's name as the server gave it.
+- `RawDescription`: the description exactly as the server returned it, before `[MCP:<server>] ` is added and before any cut.
+
+`registerMCPTools` fills them in. Building groups reads only these and never guesses by splitting names (so a server name like `mcp__a__b__c` cannot mislead it).
+
+### 18.4 Building grouped declarations (`internal/mcpgroup`)
+
+A pure function, called from `toolDefs` (`internal/agent/purpose.go`). Its input and output:
+
+- Input:
+  - The list of tools shown, after today's `advertise` predicate.
+  - The groups' configuration.
+- Output:
+  - The list of declarations.
+  - The routing table: grouped name → `{picked value → real name}`.
+  - The reverse lookup: real name → (grouped name, picked value).
+  - The tools not grouped, with the reason.
+
+Rules:
+
+1. **Candidates**: a group's servers' tools are gathered by `Remote`. Tools not shown (excluded, withheld, not loaded) are not in the input at all.
+2. **Sameness**: `RawDescription` is the same text, and the input schema (`Parameters`) is the same. Schemas are compared as JSON text (keys in sorted order).
+3. **Not grouped** (each declared under its real name, as today):
+   - Any candidate differs: the reason is "mismatch" (decision C-Q2).
+   - The input schema is not `type: object`: the reason is "shape".
+   - The input schema already has an argument named `nagent_server`: the reason is "name clash".
+4. **The grouped declaration**:
+   - Name: `mcp__<group>__<tool>`.
+   - Description: `[MCP:<group>] ` + `RawDescription`, cut at 2000 characters as today.
+   - Input schema: a copy of the original with `nagent_server` added and required. The original is never modified (the same practice as `withPurposeParam`).
+5. **`nagent_server`**:
+   - Shape: a string. Its `enum` is the names of the servers that show the tool, in the order the configuration lists them.
+   - Description: `Which server of the <group> group to call: one of <names>. Pick it from what the request is about; there is no default.`
+6. **The purpose argument** (`nagent_purpose`): added to grouped declarations by today's rule. The strip table (`purposeTools`) holds every grouped real name, not the grouped name, because stripping happens after routing.
+7. **Order**: a grouped declaration takes the place of its group's first server, and everything else keeps today's order. The same input always gives the same list of declarations, so the cached prefix is never broken by the order wobbling.
+
+The routing table and the reverse lookup are rebuilt with the declarations each time `toolDefs` is rebuilt (`RefreshTools`), and kept on `Agent`. Routing uses the table of the declarations last given to the model.
+
+### 18.5 Routing (the call's entrance)
+
+Resolved at the start of the loop that walks a response's calls one by one (`for i, tc := range resp.ToolCalls` in `internal/agent/agent.go`), before `intoRoots`. Like `intoRoots`, it is the "once, before anything shows, judges, runs or records the call" place.
+
+- **When it resolves**:
+  - `tc` becomes a copy with the real name and without `nagent_server`.
+  - The call in the history (what the model made) is not rewritten.
+  - Everything after it sees the real-named `tc`: the display (`onToolCall`, `Describe`), the loop detector, hooks, approval (`decide`, rules, the session's "always allow"), the risk model's input, the riskbook, running, result copies, the fault ledger (`remoteFault`) and telemetry.
+- **When it does not resolve**: no tool is called.
+  - Cases: the argument is missing, the value is not in the `enum`, or the arguments could not be read (`ArgsError`).
+  - The model gets: `error: <grouped name> needs nagent_server, one of: <names>` (when the arguments could not be read, this line is added to today's argument error).
+  - A `mcp_group_unresolved` record (`name`, `value`) is written, and telemetry's outcome is `error`.
+  - Nothing is routed to a default server.
+- **The result message**: `ToolName` stays the name the model made (the grouped name), because Vertex needs a function response under the same name as its call. A new field `RoutedTo` (JSON `routed_to`) holds the real name.
+
+### 18.6 Records and resume
+
+- **Transcript**:
+  - The assistant message keeps the calls exactly as the model made them.
+  - The tool message keeps `routed_to`.
+  - The approval and risk records (`gate_decision`, `auto_decision`) are written with real names, as today.
+- **Resume**:
+  - Re-sending to the model follows the record (grouped names).
+  - `mcp_advertise` replay stays with real names, unchanged.
+  - A session resumed after its group was removed from the configuration only re-sends the grouped calls in its history; it never runs them.
+- **Compaction** (`compact.go`): written with the recorded names (grouped names), as today.
+
+### 18.7 Showing on request (`advertise = "on-request"`)
+
+- **Loading**: loading and withholding are counted by real names, as today. Loading a server adds it to the grouped declarations' `enum`.
+- **The system prompt**: the server list (`PromptLines`) gains one line per group: `Servers <a>, <b>, <c> form the group <g>: once loaded, call their tools as mcp__<g>__<tool> with nagent_server set to the server.`
+- **`mcp_load`**:
+  - Accepts only server names, as today. Given a group's name, it loads nothing and answers with the group's server names.
+  - The tool lines in its result (`toolLine`) are written with the name the model calls: `mcp__<g>__<tool> (nagent_server="<server>")`.
+- **`find_tools`**: the librarian's catalogue is built with real names, as today. Its result is turned into the names the model calls through the reverse lookup.
+
+### 18.8 A worker's child (decision C-Q3)
+
+After narrowing to the runbook's `tools` (design §11.4), a child goes through the same `toolDefs`. So undeclared servers are not in any `enum`. These do not change:
+
+- How a runbook's `tools` are written (real names).
+- Validation (`mcpRE` in `internal/runbook`).
+- The fingerprint (`fingerprintWith`).
+- The MCP definition check (§14.13.3).
+
+A group's name in a runbook's `tools` is the "no such server" error, as today; the error gains "write the server's name, not the group's". A child reads the groups from the operator's configuration too, so it groups the same way as the worker.
+
+### 18.9 Group suggestions (decision C-Q1)
+
+- **When**: at an interactive session's (TUI, REPL) startup, and in `/mcp`. A one-shot `-p` run and a worker's child do not report it.
+- **What**: servers not in a group are divided by the set of tool names they give (before exclusion). When two or more servers have the same set, and one or more of their tools has the same declaration (§18.4 rule 2), they are a candidate. The whole set of tool names must be the same so that small tools whose names overlap, like `get_usage`, do not make different servers a candidate.
+- **At startup**: one line per candidate.
+  - Text: `MCP: <a>, <b>, <c> have the same tools; grouping them would save about N KB per call (see /mcp).`
+  - N is the total size of the same declarations × (number of servers − 1).
+- **In `/mcp`**: for each candidate:
+  - The server names, with how many declarations are the same and how many are not.
+  - The configuration to write: `<name> = ["<a>", "<b>", "<c>"]` under `[mcp.groups]`. The suggested name is the servers' common leading text with trailing `-`, `_` and `.` removed; `group1` when that is shorter than 2 characters.
+- **Turning it off**: `[mcp] suggest_groups = false` stops the startup line. `/mcp` always shows it.
+
+### 18.10 Display
+
+- **`/mcp`**: for each group:
+  - The server names.
+  - How many tools were grouped.
+  - The tools not grouped, with the reason (mismatch, shape, name clash).
+- **The startup display**:
+  - The number of groups and of grouped tools ride on the MCP line.
+  - When some tools were not grouped, their number is shown in a `warning:` line (details in `/mcp`).
+- **The call display and the approval screen**: they see the routed `tc`, so the real server's name shows.
+- **`/tools`**: listed with real names, as today. The grouped name is added after each line as `(group <g>)`.
+
+### 18.11 Telemetry
+
+- **`tool.call`**: the `tool` attribute is the real name (its meaning today). A routed call gains the `mcp.group` attribute (the group's name).
+- **`session.start`**: gains `mcp.groups` (the number of groups) and `mcp.grouped_tools` (the number of grouped tools).
+
+All of it is metadata only, per the rule of §6.
+
+### 18.12 What is measured before implementing (decision C-Q4, ADR-023)
+
+Measure whether the model picks the right server with the picking argument.
+
+- **Declarations**: the tool list (24 tools) the local slack-mcp-extender returns. As three servers with made-up names, two sets of declarations are built.
+  - A (today's form): 72 declarations named `mcp__<server>__<tool>`.
+  - B (grouped): 24 declarations, as §18.4 builds them.
+  - The description prefix (`[MCP:…] `) and the purpose argument are added as nagent adds them.
+- **Requests**:
+  - 24: 8 per workspace, reading, searching, sending and reading threads.
+  - Some name the workspace and some can be told from the channel or the topic; Japanese and English are mixed.
+  - The right server and tool are fixed for each request.
+- **Calling**: the real model (the configuration's main, Neon today) is given only the declarations and the request. Only the first function call is looked at (no tool runs). Each request is called once with A and once with B.
+- **What is looked at**:
+  - How often the picked server is right.
+  - How often the picked tool is right.
+  - How many B calls lack `nagent_server` or give a value outside the `enum`.
+- **Judgment**: B passes when both of these hold.
+  - Its number of right servers is not 2 or more below A's.
+  - It has no missing or out-of-range `nagent_server`.
+
+  If it fails, the design is revisited (a different description, or a description per server).
+- **Cost estimate**:
+  - A has about 50k input tokens per call, B about 18k.
+  - Without cache hits, the 48 calls cost about $5 of input and about $0.5 of output and thinking.
+  - The declarations are the same between calls, so with implicit cache hits it comes to around $1.
+  - The estimate is shown to the user before running.
+- **Record**: the results go into `docs/{ja,en}/work/` (a measurement record). The tool (a small measuring program) goes into `tools/work/`, with the declarations and requests it used.
+
+### 18.13 Test design
+
+- **`internal/mcpgroup`** (table tests):
+  - The same tools become one declaration, with the `enum` in configuration order.
+  - A tool whose description differs by one character, or whose schema differs, is not grouped, with the reason "mismatch".
+  - A non-`object` schema, and one that has `nagent_server`, are not grouped.
+  - Servers not shown are not in the `enum`.
+  - A one-member group still gets the grouped name.
+  - The same input always gives the same order of declarations.
+  - The original schemas are not modified.
+  - The reverse lookup matches.
+- **Configuration**:
+  - Refused: the naming rule, a server in two groups, a group name equal to a server's, a group's name in `--allow`.
+  - Reported: servers that do not exist, excluded servers, groups with one member or none, approval rules and hooks written with a group's name.
+  - `groups` cannot be written in a project's `.nagent.toml`.
+- **Routing** (two fake MCP servers):
+  - The picked value calls the real server.
+  - All of these use the real name: the hook's `tool_name`, which approval rule matches, the session's "always allow", the risk model's input, the riskbook key, the result copies' file names, telemetry's `tool`, the display. Per-server rules (`always` on only one) are kept.
+  - Missing, out-of-range and `ArgsError` calls call nothing, return the allowed values, and write `mcp_group_unresolved`.
+  - The result message's `ToolName` is the grouped name and `routed_to` the real name.
+  - The purpose argument is stripped after routing.
+- **Resume**: resuming a transcript with grouped calls re-sends them to Vertex with function calls and function responses under the same names.
+- **Showing on request**:
+  - Only loaded servers are in the `enum`.
+  - `mcp_load` given a group's name loads nothing and answers with the server names.
+  - The results of `mcp_load` and `find_tools` are written with the names the model calls.
+  - `PromptLines` has the group's line.
+- **A worker's child**:
+  - Grouping happens after narrowing to the runbook's `tools`, and undeclared servers are not in the `enum`.
+  - The groups' configuration does not change the fingerprint.
+  - A runbook that names a group gets the error with the added sentence.
+- **Suggestions**:
+  - Servers with the same set of tool names become a candidate; servers whose names only partly overlap do not.
+  - Grouped servers drop out of the candidates.
+  - The startup line is not shown with `suggest_groups = false`.
+  - Nothing is shown in `-p` or a child.
+  - The example configuration and the suggested name follow the rules.
+
+### 18.14 Documents
+
+- The manual: a section "grouping servers of the same shape" after §12.5, and `groups` and `suggest_groups` added to the `[mcp]` table in §15.7.
+- `config.example.toml`: a commented-out `[mcp.groups]` example.
+- Architecture: `internal/mcpgroup` added to the package list.
+- `AGENTS.md`: the structure and a gotcha (a group's name never appears after routing).
+- README.md and README.ja.md: one line in the feature list.
+- CHANGELOG: an entry for the release.
+
+### 18.15 Remaining holes and limits
+
+- **Wrong picks**: the model may pick another workspace, as it may when picking by name today. A wrong read shows in its result. A write that asks for approval appears on the approval screen with the real server's name. A write that does not ask (a write set to `never`) is not stopped, as today; that follows from how the operator chose the rules and does not change with grouping. §18.12 measures picking accuracy before implementing.
+- **Declarations changing on reconnect**: when a server's declarations change on reconnect, grouping changes from the next call. Tools not grouped show in `/mcp`, but the startup `warning:` line shows only at startup.
+- **Saving only declarations**: grouping removes only the duplicated declarations. The build-up of results (about 70% of input) does not change.

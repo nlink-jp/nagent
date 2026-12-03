@@ -35,6 +35,7 @@ nagent（1 つの Go モジュール、1 つのバイナリ、macOS arm64）
 │
 ├─ 外とのつながり（Phase 2）
 │   ├─ internal/mcp・mcpfilter     MCP クライアント（nlink-jp/mcp）
+│   ├─ internal/mcpgroup            同じ形の MCP サーバーの束ね（設計 §18）
 │   ├─ internal/mediastore・docext  GCS の中継（Vertex のプロファイルだけ）・Office の取り出し
 │   └─ internal/telemetry           送り先 3 つ（OTLP・Cloud Logging・ローカルのログ）
 │
