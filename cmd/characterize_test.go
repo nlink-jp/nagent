@@ -58,7 +58,36 @@ func TestMain(m *testing.M) {
 	if os.Getenv(charChildEnv) != "" {
 		os.Exit(runCharacterizeChild())
 	}
-	os.Exit(m.Run())
+	os.Exit(runWithAHomeOfItsOwn(m))
+}
+
+// runWithAHomeOfItsOwn runs the package's tests with a home and a TMPDIR
+// of their own, side by side in the system's temporary directory. The
+// lanes' startup check makes its outside probe under the home, and many
+// tests start the lanes: with the real home, a test killed mid-check
+// left a probe file there (pre-release pass 2 of v0.7.1). The home is
+// beside TMPDIR, not in it, as the real one is: the lanes treat TMPDIR
+// as scratch.
+func runWithAHomeOfItsOwn(m *testing.M) int {
+	base, err := os.MkdirTemp("", "nagent-cmd-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cmd tests:", err)
+		return 2
+	}
+	defer func() { _ = os.RemoveAll(base) }()
+	if real, err := filepath.EvalSymlinks(base); err == nil {
+		base = real
+	}
+	home, tmp := filepath.Join(base, "home"), filepath.Join(base, "tmp")
+	for _, d := range []string{home, tmp} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			fmt.Fprintln(os.Stderr, "cmd tests:", err)
+			return 2
+		}
+	}
+	_ = os.Setenv("HOME", home)
+	_ = os.Setenv("TMPDIR", tmp)
+	return m.Run()
 }
 
 // runCharacterizeChild is the session under test: the root command with
