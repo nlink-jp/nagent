@@ -1288,7 +1288,8 @@ What was confirmed is kept in the set's `.confirmed` (JSON).
   budget in a session, and a `notice: the runbook <name>'s tasks never start:
   …` line in `status`. Its tasks are not counted among those waiting for the
   next day. When one of its tasks is queued, a `never_starts` notification
-  goes once (see [Notifications](#notifications)). Equal is fine.
+  goes once (see [Notifications](#notifications)). Equal is fine. A disabled
+  runbook is warned of too: enabling it would not make its tasks start.
 - A child that reaches its cap stops and writes into `child.json`
   `token_cap` when the runbook set the cap, `daily_tokens` when what was left
   of the day did.
@@ -1389,7 +1390,7 @@ A notification only tells: it stops nothing and starts nothing.
 | `intake_rejected` | The evaluators rejected a task | `nagent worker ledger show <id>` |
 | `evaluator_unavailable` | A task was rejected for want of answers | `nagent worker ledger show <id>` |
 | `failed` | A task failed with no attempts left | `nagent worker ledger show <id>` |
-| `never_starts` | A task is queued for a runbook whose `tokens_per_run` is more than `daily_tokens`, so it never starts (once for each runbook, again only after the runbook or `daily_tokens` changes, across restarts) | Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`; `nagent worker ledger show <id>` |
+| `never_starts` | A task is queued for a runbook whose `tokens_per_run` is more than `daily_tokens`, so it never starts (once for each runbook, again only after the runbook or `daily_tokens` changes or after it was set right and then went wrong again, across restarts) | Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`; `nagent worker ledger show <id>` |
 
 - The command that overturns (`--overrule`) and `retry` are never in a
   notification.

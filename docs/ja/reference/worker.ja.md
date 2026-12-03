@@ -1148,7 +1148,8 @@ worker が心拍に書くので、変更が効いたかを書き手が確かめ�
   会話での保存・確かめ・予算の変更では計画の表示の中の警告、`status` では
   `notice: the runbook <名前>'s tasks never start: …` の行です。そのタスクは翌日を
   待つタスクには数えません。タスクが `queued` に入ると、`never_starts` の通知を 1 回
-  送ります（[通知](#通知)）。等しいときは警告しません。
+  送ります（[通知](#通知)）。等しいときは警告しません。無効にした手順書も警告します。
+  有効にしても、そのタスクは始まらないからです。
 - 上限に届いた子は止まり、`child.json` に、上限を決めたのが手順書なら `token_cap`、
   その日の残りなら `daily_tokens` を書きます。
 - 仕様に上限が無い・0 以下なら、子はモデルを呼ばずに止まります（`token_cap`）。
@@ -1239,7 +1240,7 @@ worker が心拍に書くので、変更が効いたかを書き手が確かめ�
 | `intake_rejected` | 評価器が却下したとき | `nagent worker ledger show <id>` |
 | `evaluator_unavailable` | 答えが揃わず却下したとき | `nagent worker ledger show <id>` |
 | `failed` | 試行を使い切って失敗で終わったとき | `nagent worker ledger show <id>` |
-| `never_starts` | `tokens_per_run` が `daily_tokens` より大きく、決して始まらない手順書のタスクが `queued` にあるとき（手順書ごとに 1 回。手順書か `daily_tokens` が変わったときだけもう一度。再起動をまたいでも繰り返さない） | 手順書の `tokens_per_run` を下げるか、`/runbook budget` で `daily_tokens` を上げる。`nagent worker ledger show <id>` |
+| `never_starts` | `tokens_per_run` が `daily_tokens` より大きく、決して始まらない手順書のタスクが `queued` にあるとき（手順書ごとに 1 回。手順書か `daily_tokens` が変わったとき、または一度直してから元に戻したときだけもう一度。再起動をまたいでも繰り返さない） | 手順書の `tokens_per_run` を下げるか、`/runbook budget` で `daily_tokens` を上げる。`nagent worker ledger show <id>` |
 
 - 覆すコマンド（`--overrule`）と `retry` は通知に載せません。
 - `breaker`・`budget`・`never_starts` はすぐに送ります。ほかの 3 つは種類ごとに、最初の 1 件を

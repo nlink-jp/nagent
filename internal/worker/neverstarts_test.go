@@ -3,6 +3,8 @@ package worker
 import (
 	"strings"
 	"testing"
+
+	"github.com/nlink-jp/nagent/internal/ledger"
 )
 
 func countKind(ns []Notice, kind string) int {
@@ -65,5 +67,81 @@ func TestATaskThatNeverStartsIsTold(t *testing.T) {
 	h.d.Reload()
 	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); strings.Contains(notes, "never start") {
 		t.Fatalf("%s", notes)
+	}
+}
+
+// Only queued tasks are counted, the first by id is named, and each
+// runbook is told on its own; a new version of a runbook is told again,
+// and so is one set right and then wrong again (design §17.9).
+func TestNeverStartsIsToldForEachRunbookAndVersion(t *testing.T) {
+	a := rbTask("a", "x")
+	a.Head.Budget.TokensPerRun = 2000
+	b := rbTask("b", "x")
+	b.Head.Budget.TokensPerRun = 3000
+	h, f := newFakeHarness(t, 50, a, b)
+	n := withNotifier(h)
+	// An entry under review is not queued, so it is not counted.
+	if _, err := h.d.Ledger.Add(ledger.New{Runbook: "a", RunbookHash: "h-a", MaxAttempts: 1, State: ledger.Review}); err != nil {
+		t.Fatal(err)
+	}
+	e1, e2 := h.queue("a", "1"), h.queue("a", "2")
+	h.queue("b", "")
+	first, last := e1.ID, e2.ID
+	if last < first {
+		first, last = last, first
+	}
+	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	if !strings.Contains(notes, "the runbook a's tasks never start: its tokens_per_run (2000) is more than the set's daily_tokens (1000)") ||
+		!strings.Contains(notes, "a's tasks never start: its tokens_per_run (2000) is more than the set's daily_tokens (1000) — lower its tokens_per_run, or raise daily_tokens (/runbook budget, or [budget] in set.toml); 2 task(s) are queued for it (the first is "+first+")") ||
+		!strings.Contains(notes, "the runbook b's tasks never start: its tokens_per_run (3000)") || len(f.started) != 0 {
+		t.Fatalf("started %d: %s", len(f.started), notes)
+	}
+	told := func() (a, b int) {
+		for _, x := range pending(n) {
+			if x.Kind != NotifyNeverStarts {
+				continue
+			}
+			switch x.Runbook {
+			case "a":
+				if x.ID != first {
+					t.Fatalf("named %s, not the first %s (the last is %s)", x.ID, first, last)
+				}
+				a++
+			case "b":
+				b++
+			}
+		}
+		return a, b
+	}
+	if ta, tb := told(); ta != 1 || tb != 1 {
+		t.Fatalf("told a %d, b %d", ta, tb)
+	}
+	// Each runbook keeps its own record: neither is told again.
+	h.step(true, false)
+	h.step(true, false)
+	if ta, tb := told(); ta != 1 || tb != 1 {
+		t.Fatalf("told a %d, b %d on later ticks", ta, tb)
+	}
+	// Set right (paused, so nothing starts), then wrong again with the
+	// same values: told again, though the key is what it was.
+	h.set.Decl.Budget.DailyTokens = 5000
+	h.d.Reload()
+	h.step(true, false)
+	if ta, tb := told(); ta != 1 || tb != 1 {
+		t.Fatalf("told a %d, b %d while it was right", ta, tb)
+	}
+	h.set.Decl.Budget.DailyTokens = 1000
+	h.d.Reload()
+	h.step(true, false)
+	if ta, tb := told(); ta != 2 || tb != 2 {
+		t.Fatalf("told a %d, b %d after it went wrong again", ta, tb)
+	}
+	// A new version of a runbook that still never starts: told again,
+	// for that runbook alone.
+	h.set.Runbooks[0].Hash = "h-a2"
+	h.d.Reload()
+	h.step(true, false)
+	if ta, tb := told(); ta != 3 || tb != 2 {
+		t.Fatalf("told a %d, b %d after a changed", ta, tb)
 	}
 }

@@ -71,10 +71,14 @@ func (d *RunbookDispatcher) neverStarts(e ledger.Entry) bool {
 }
 
 // neverStarting says which runbooks can never start their tasks, and
-// tells the operator once for each queued one (design §17.9).
+// tells the operator once for each queued one; a runbook that starts
+// again is forgotten, so it is told again if it stops again (design
+// §17.9).
 func (d *RunbookDispatcher) neverStarting() []string {
 	var notes []string
+	never := map[string]bool{}
 	for _, rb := range d.set.NeverStarting() {
+		never[rb.Name] = true
 		var ids []string
 		for id, e := range d.index {
 			if e.State == ledger.Queued && e.Runbook == rb.Name {
@@ -90,6 +94,9 @@ func (d *RunbookDispatcher) neverStarting() []string {
 				Key: fmt.Sprintf("%s/%d", rb.Hash, d.set.Decl.Budget.DailyTokens)})
 		}
 		notes = append(notes, note)
+	}
+	if d.Notifier != nil {
+		d.Notifier.KeepNeverSent(never)
 	}
 	return notes
 }

@@ -402,6 +402,25 @@ func (n *Notifier) runDelivery(ctx context.Context, argv []string, stdin []byte)
 	}
 }
 
+// KeepNeverSent forgets the never_starts notice of each runbook not in
+// never, the runbooks that never start now: one set right and then
+// wrong again is told again, and a runbook gone leaves no record
+// (design §17.9).
+func (n *Notifier) KeepNeverSent(never map[string]bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	changed := false
+	for name := range n.st.NeverSent {
+		if !never[name] {
+			delete(n.st.NeverSent, name)
+			changed = true
+		}
+	}
+	if changed {
+		n.save()
+	}
+}
+
 // Notes is what the heartbeat says of the notifier.
 func (n *Notifier) Notes() []string {
 	var out []string
