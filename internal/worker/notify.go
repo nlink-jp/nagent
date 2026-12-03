@@ -10,9 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -106,10 +104,9 @@ type Notifier struct {
 	Run     func(ctx context.Context, argv []string, stdin []byte) error
 	Timeout time.Duration
 	Now     func() time.Time
-	// UID is whose a command must be (os.Getuid() when 0 and unset).
-	UID int
-	// Guarded is nagent's configuration directory: the one place a
-	// command the operator wrote may live (design §16.4, J2).
+	// Guarded is nagent's configuration directory, where a command
+	// starts. Where the command itself lives is the operator's: it is
+	// held to the level of hooks and MCP commands (design §17.2).
 	Guarded string
 
 	mu         sync.Mutex
@@ -307,10 +304,6 @@ func (n *Notifier) deliver(ctx context.Context, x Notice) {
 		n.outcome(ctx, x, "desktop", run(ctx, argv, nil))
 	}
 	if len(n.Command) > 0 {
-		if err := n.checkCommand(); err != nil {
-			n.outcome(ctx, x, "command", errRefused)
-			return
-		}
 		stdin, _ := json.Marshal(map[string]any{
 			"version": 1, "kind": x.Kind, "at": x.At.Format(time.RFC3339), "lang": n.Lang,
 			"text": t.Text, "next": t.Next, "id": x.ID, "runbook": x.Runbook, "reason": x.Reason, "count": x.Count,
@@ -320,7 +313,6 @@ func (n *Notifier) deliver(ctx context.Context, x Notice) {
 }
 
 var (
-	errRefused = errors.New("the notification command's placement was refused")
 	errTimeout = errors.New("the notification timed out")
 )
 
@@ -330,8 +322,6 @@ func (n *Notifier) outcome(ctx context.Context, x Notice, channel string, err er
 	}
 	outcome := "sent"
 	switch {
-	case errors.Is(err, errRefused):
-		outcome = "refused"
 	case errors.Is(err, errTimeout):
 		outcome = "timeout"
 	case err != nil:
@@ -394,219 +384,9 @@ func (n *Notifier) runDelivery(ctx context.Context, argv []string, stdin []byte)
 	}
 }
 
-// checkCommand checks where the command and the files it names live
-// (design §16.4, J2).
-func (n *Notifier) checkCommand() error {
-	uid := n.UID
-	if uid == 0 {
-		uid = os.Getuid()
-	}
-	return CheckNotifyCommand(n.Command, uid, n.Guarded)
-}
-
-// CheckNotifyCommand is the placement check of a notification command
-// (design §16.4, J2). The worker runs it outside the sandbox with the
-// operator's rights, at a time an attacker can choose, so what it runs
-// must be where no model can write: the program, and every argument that
-// names a file or directory by an absolute path, lies inside guarded —
-// nagent's configuration directory, whose writes every session refuses
-// (§12.7) — and is uid's and writable by no one else all the way up to
-// it; or it is a system file uid cannot write at all, root's and
-// writable by no one else up to "/". Anything else is refused: the
-// places a model may write cannot be listed (a session may run in any
-// directory), so they are not.
-func CheckNotifyCommand(argv []string, uid int, guarded string) error {
-	if len(argv) == 0 || argv[0] == "" {
-		return errors.New("the command is empty")
-	}
-	if !filepath.IsAbs(argv[0]) {
-		return fmt.Errorf("%s is not an absolute path", argv[0])
-	}
-	for i, a := range argv {
-		if i == 0 || filepath.IsAbs(a) {
-			// A path is judged step by step up its spelling, so that
-			// spelling must be the one the kernel walks: no "..", no
-			// "." and no doubled slash (J2).
-			if filepath.Clean(a) != a {
-				return fmt.Errorf("%s is not a clean path; write it without \"..\", \".\" or a doubled slash", a)
-			}
-		} else if slices.Contains(strings.Split(a, "/"), "..") {
-			return fmt.Errorf("%s climbs out with \"..\"", a)
-		}
-		p := a
-		if !filepath.IsAbs(p) {
-			// A relative argument names what is in the directory the
-			// command starts in: the guarded one.
-			if guarded == "" || a == "" {
-				continue
-			}
-			p = filepath.Join(guarded, a)
-		}
-		st, err := os.Lstat(p)
-		if i > 0 && errors.Is(err, os.ErrNotExist) {
-			if !filepath.IsAbs(a) {
-				continue
-			}
-			// It may be made later: where it would be made is judged,
-			// by its nearest directory that is there (J2).
-			if err := placedDir(nearestExisting(p), uid, guarded); err != nil {
-				return fmt.Errorf("%s does not exist, and %w", a, err)
-			}
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		switch {
-		case st.Mode()&os.ModeSymlink != 0:
-			return fmt.Errorf("%s is a link; name what it points to", a)
-		case i == 0 && !st.Mode().IsRegular():
-			return fmt.Errorf("%s is not a regular file", a)
-		}
-		if err := placed(p, uid, guarded); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// nearestExisting is p's nearest ancestor that exists.
-func nearestExisting(p string) string {
-	for {
-		if _, err := os.Lstat(p); err == nil || p == filepath.Dir(p) {
-			return p
-		}
-		p = filepath.Dir(p)
-	}
-}
-
-// placed says whether path is inside guarded and uid's, or a system
-// file uid cannot write.
-func placed(path string, uid int, guarded string) error {
-	if insideGuarded(path, uid, guarded) {
-		// A second name elsewhere — a hard link from a project — would
-		// let whoever can write there change what runs (pre-release pass
-		// 1, K3). A system file is root's and cannot be changed, whatever
-		// its names.
-		st, err := os.Lstat(path)
-		if err != nil {
-			return err
-		}
-		if !st.Mode().IsRegular() {
-			// What a program finds inside a directory — files with other
-			// names, links out — is not judged here: name its files one by
-			// one (a commit security review of 80fb654).
-			return fmt.Errorf("%s is a directory inside %s; name the files the command uses one by one", path, guarded)
-		}
-		if sys, ok := st.Sys().(*syscall.Stat_t); !ok || sys.Nlink != 1 {
-			return fmt.Errorf("%s has another name elsewhere (a hard link); keep one copy in %s", path, guarded)
-		}
-		return nil
-	}
-	if systemFile(path) {
-		// A system directory may hold what uid can write (a home, a
-		// package manager's tree): its files are named one by one too
-		// (pre-release pass 2, L3).
-		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
-			return fmt.Errorf("%s is a directory or not a regular file; name the files the command uses one by one", path)
-		}
-		return nil
-	}
-	if guarded == "" {
-		return fmt.Errorf("%s is not a system file, and nagent's configuration directory is not known", path)
-	}
-	return fmt.Errorf("%s is neither inside %s (yours, and writable by no one else) nor a system file you cannot write", path, guarded)
-}
-
-// placedDir is where a path not made yet would be made: inside guarded
-// and uid's, or in a system directory uid cannot write.
-func placedDir(dir string, uid int, guarded string) error {
-	if insideGuarded(dir, uid, guarded) || systemFile(dir) {
-		return nil
-	}
-	return fmt.Errorf("%s is neither inside %s (yours, and writable by no one else) nor a system directory you cannot write", dir, guarded)
-}
-
-// insideGuarded walks from path up to guarded: every step uid's and
-// writable by no one else, and guarded reached — judged by what each
-// step is (device and inode), not by its spelling: the disk does not
-// tell case apart, and a link may name a directory another way.
-func insideGuarded(path string, uid int, guarded string) bool {
-	g, ok := statID(guarded)
-	if !ok {
-		return false
-	}
-	for p := path; ; p = filepath.Dir(p) {
-		id, sys, perm, ok := stepOf(p)
-		if !ok || int(sys) != uid || perm&0o022 != 0 {
-			return false
-		}
-		if id == g {
-			return true
-		}
-		if p == filepath.Dir(p) {
-			return false
-		}
-	}
-}
-
-// systemFile says whether path and every directory above it are root's
-// and writable by no one else: a file uid cannot change.
-func systemFile(path string) bool {
-	for p := path; ; p = filepath.Dir(p) {
-		_, owner, perm, ok := stepOf(p)
-		if !ok || owner != 0 || perm&0o022 != 0 {
-			return false
-		}
-		if p == filepath.Dir(p) {
-			return true
-		}
-	}
-}
-
-// stepOf is what p is, its owner and its permission bits; a link at
-// any step is not a step (J2): what a check follows a link to, a writer
-// of the link's directory can point elsewhere after the check.
-func stepOf(p string) (fileID, uint32, os.FileMode, bool) {
-	st, err := os.Lstat(p)
-	if err != nil || st.Mode()&os.ModeSymlink != 0 {
-		return fileID{}, 0, 0, false
-	}
-	sys, ok := st.Sys().(*syscall.Stat_t)
-	if !ok {
-		return fileID{}, 0, 0, false
-	}
-	return fileID{sys.Dev, sys.Ino}, sys.Uid, st.Mode().Perm(), true
-}
-
-type fileID struct {
-	dev int32
-	ino uint64
-}
-
-func statID(p string) (fileID, bool) {
-	if p == "" {
-		return fileID{}, false
-	}
-	st, err := os.Stat(p)
-	if err != nil {
-		return fileID{}, false
-	}
-	sys, ok := st.Sys().(*syscall.Stat_t)
-	if !ok {
-		return fileID{}, false
-	}
-	return fileID{sys.Dev, sys.Ino}, true
-}
-
 // Notes is what the heartbeat says of the notifier.
 func (n *Notifier) Notes() []string {
 	var out []string
-	if len(n.Command) > 0 {
-		if err := n.checkCommand(); err != nil {
-			out = append(out, "the notification command is not used: "+err.Error())
-		}
-	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.unreadable {
@@ -692,13 +472,4 @@ func (n *Notifier) Test(ctx context.Context, text NoticeText) error {
 		run = n.runDelivery
 	}
 	return run(ctx, append(append([]string{osascriptPath}, desktopScript...), text.Title, text.Text), nil)
-}
-
-// CommandProblem says why the notification command would not be used,
-// nil when it would (or there is none).
-func (n *Notifier) CommandProblem() error {
-	if len(n.Command) == 0 {
-		return nil
-	}
-	return n.checkCommand()
 }

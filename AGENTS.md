@@ -170,8 +170,8 @@ internal/worker/{meter,tokens,daycount,breaker,notify,budgetview}.go  Phase 3 st
                    never count from the usage records, which miss zero-usage calls and die with
                    the transcript), the day's counts (fail closed, never run back), the breaker
                    per runbook (only the worker writes breaker.json; resume leaves a request),
-                   the Notifier (deliveries apart from the tick; the command's placement:
-                   ~/.config/nagent or a system file, no link at any step, clean paths)
+                   the Notifier (deliveries apart from the tick; the command's placement is
+                   the operator's, as with hooks and MCP commands — design §17.2)
 cmd/workerbudget.go status's budget and breaker lines (design §16.6)
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)

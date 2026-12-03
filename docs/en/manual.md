@@ -3453,23 +3453,14 @@ and `nagent worker status` says so until the set reloads.
   ```
 
 - The command gets one notice as JSON on its standard input: `version`,
-  `kind`, `at`, `lang`, `text`, `next`, `id`, `runbook`, `reason`, `count`. It
-  runs outside the sandbox with your rights, so it must be where no model can
-  write: the program, and every argument that names a file or directory,
-  must lie in `~/.config/nagent/` (yours, and writable by no one else up to
-  it) or be a system file you cannot write (`/bin/sh`, `/usr/bin/curl`).
-  Write paths plainly: no link at any step, no `..`. A file in
-  `~/.config/nagent/` must have no other name (no hard link), and no
-  directory, there or a system one, can be an argument: name the files one
-  by one. It starts in `~/.config/nagent/`, is stopped after 10 seconds,
-  and is not retried.
-  **A path written inside an argument's text is not checked**:
-  `["/bin/sh", "-c", "~/proj/notify.sh"]` runs whatever is there, and so do
-  `--option=/path`, and `["/usr/bin/env", "notify.sh"]` (env looks for it in
-  `PATH`). Put your script in `~/.config/nagent/` and name it as the command.
-  The hard-link check sees only the names a file has when it is checked: a
-  file written through a second name that was then removed is not told
-  apart.
+  `kind`, `at`, `lang`, `text`, `next`, `id`, `runbook`, `reason`, `count`.
+  The program is named by an absolute path and runs without a shell. It
+  starts in `~/.config/nagent/`, is stopped after 10 seconds, and is not
+  retried. **It runs outside the sandbox with your rights, as hooks and MCP
+  servers do, and where it lives is up to you**: keep your script in
+  `~/.config/nagent/`, which no model can write, and do not point at a file
+  in a place a model can write (a project, say), or through a shell
+  (`["/bin/sh", "-c", "~/proj/notify.sh"]`) at one.
 - Only `~/.config/nagent/config.toml` sets this: a project's `.nagent.toml`
   cannot.
 - A notification only tells. One that cannot be sent stops nothing, and
@@ -3691,7 +3682,7 @@ What is recorded is a **summary** of each event.
 | `budget.usage` | What a child spent when it ended: the run, its kind and runbook, tokens, calls, calls with no usage, grounded searches, the day's total and `daily_tokens`, and the cap it stopped at (`token_cap`, `daily_tokens`, `unmetered`) |
 | `budget.exhausted` | One of the day's limits (`tokens`, `runs`, `intake`) reached for the first time that day, or its count unreadable: used and limit |
 | `breaker.state` | A runbook's failures in a row changed, the breaker tripped, or it was cleared: the runbook, the count and limit, the reason as a code, and whether it tripped |
-| `notify.sent` | A notification to one destination (`desktop`, `command`): its kind, the outcome (`sent`, `failed`, `timeout`, `refused`) and how many it gathered. Never its text |
+| `notify.sent` | A notification to one destination (`desktop`, `command`): its kind, the outcome (`sent`, `failed`, `timeout`) and how many it gathered. Never its text |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the

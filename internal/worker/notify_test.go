@@ -183,21 +183,18 @@ func TestNotifierOutcomes(t *testing.T) {
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	n, rec := newTestNotifier(t, &now)
 	n.Desktop = false
-	guarded := t.TempDir()
-	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, guarded
+	// The command is run where the operator put it: its placement is
+	// not checked (design §17.2).
+	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, t.TempDir()
 	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
-	if len(rec.got) != 0 || rec.outcomes[0] != "failed command refused" {
-		t.Fatalf("%v %v", rec.got, rec.outcomes)
-	}
-	n.Command = []string{writeCommand(t, guarded)}
 	rec.err = errTimeout
 	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
 	rec.err = errors.New("exit status 1")
 	n.deliver(context.Background(), Notice{Kind: NotifyFailed, Count: 1})
-	if strings.Join(rec.outcomes, ",") != "failed command refused,failed command timeout,failed command failed" {
-		t.Fatalf("%v", rec.outcomes)
+	if strings.Join(rec.outcomes, ",") != "failed command sent,failed command timeout,failed command failed" || len(rec.got) != 3 {
+		t.Fatalf("%v %v", rec.outcomes, rec.got)
 	}
-	if !strings.Contains(strings.Join(n.Notes(), "\n"), "3 notification(s) could not be sent") {
+	if !strings.Contains(strings.Join(n.Notes(), "\n"), "2 notification(s) could not be sent") {
 		t.Fatal(n.Notes())
 	}
 }
@@ -206,98 +203,6 @@ func writeCommand(t *testing.T, dir string) string {
 	t.Helper()
 	p := filepath.Join(dir, "tell.sh")
 	if err := os.WriteFile(p, []byte("#!/bin/sh\ncat >/dev/null\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-// The command's placement (J2): inside the guarded directory, or a
-// system file; every argument that names a file or directory too.
-func TestCheckNotifyCommand(t *testing.T) {
-	uid := os.Getuid()
-	g := t.TempDir()
-	ok := writeCommand(t, g)
-	nested := writeCommand(t, mkdir(t, g, "bin"))
-	outside := writeCommand(t, t.TempDir())
-	for name, argv := range map[string][]string{
-		"in the guarded directory":       {ok},
-		"deeper in it":                   {nested, "--x"},
-		"a system file":                  {"/usr/bin/true"},
-		"a system shell and a script":    {"/bin/sh", ok},
-		"an argument that names nothing": {ok, "/nonexistent/log"},
-		"a relative argument":            {ok, "notify.go"},
-		"a relative argument inside":     {ok, "tell.sh"},
-		"to be made inside":              {ok, filepath.Join(g, "log", "today.txt")},
-	} {
-		if err := CheckNotifyCommand(argv, uid, g); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	// The guarded directory named in another case is the same one on a
-	// disk that does not tell case apart.
-	if upper := strings.ToUpper(g); upper != g {
-		if _, err := os.Stat(upper); err == nil {
-			if err := CheckNotifyCommand([]string{ok}, uid, upper); err != nil {
-				t.Errorf("another case: %v", err)
-			}
-		}
-	}
-	link := filepath.Join(g, "link")
-	_ = os.Symlink(ok, link)
-	// A file in the guarded directory with a second name in a project.
-	hard := filepath.Join(g, "hard.sh")
-	_ = os.Link(writeCommand(t, mkdir(t, t.TempDir(), "proj")), hard)
-	// A directory elsewhere that links to the guarded one.
-	linkedDir := filepath.Join(t.TempDir(), "conf")
-	_ = os.Symlink(g, linkedDir)
-	loose := writeCommand(t, mkdir(t, g, "loose"))
-	_ = os.Chmod(loose, 0o720)
-	looseDir := mkdir(t, g, "loosedir")
-	inLooseDir := writeCommand(t, looseDir)
-	_ = os.Chmod(looseDir, 0o777)
-	t.Cleanup(func() { _ = os.Chmod(looseDir, 0o700) })
-	for name, tc := range map[string]struct {
-		argv    []string
-		uid     int
-		guarded string
-	}{
-		"empty":                                 {nil, uid, g},
-		"relative":                              {[]string{"tell.sh"}, uid, g},
-		"relative, and there":                   {[]string{"notify.go"}, uid, g},
-		"missing":                               {[]string{"/nonexistent/tell.sh"}, uid, g},
-		"outside the guarded directory":         {[]string{outside}, uid, g},
-		"a system shell and a script outside":   {[]string{"/bin/sh", outside}, uid, g},
-		"a directory argument outside":          {[]string{ok, filepath.Dir(outside)}, uid, g},
-		"a link":                                {[]string{link}, uid, g},
-		"a link argument":                       {[]string{"/bin/sh", link}, uid, g},
-		"a hard link":                           {[]string{hard}, uid, g},
-		"a hard link argument":                  {[]string{"/bin/sh", hard}, uid, g},
-		"a directory argument inside":           {[]string{ok, mkdir(t, g, "lib")}, uid, g},
-		"a directory":                           {[]string{g}, uid, g},
-		"group-writable":                        {[]string{loose}, uid, g},
-		"in a group-writable directory":         {[]string{inLooseDir}, uid, g},
-		"not yours":                             {[]string{ok}, uid + 1, g},
-		"no guarded directory":                  {[]string{ok}, uid, ""},
-		"a world-writable system directory":     {[]string{"/usr/bin/true", "/private/tmp"}, uid, g},
-		"through a linked directory":            {[]string{filepath.Join(linkedDir, "tell.sh")}, uid, g},
-		"a system path through a link":          {[]string{"/usr/bin/true", "/var/log"}, uid, g},
-		"climbing out of the guarded directory": {[]string{filepath.Join(g, "..") + "/../" + filepath.Base(filepath.Dir(outside)) + "/tell.sh"}, uid, g},
-		"an argument climbing out":              {[]string{ok, g + "/../" + "x/tell.sh"}, uid, g},
-		"a relative argument climbing out":      {[]string{ok, "../x"}, uid, g},
-		"a doubled slash":                       {[]string{g + "//tell.sh"}, uid, g},
-		"to be made outside":                    {[]string{ok, filepath.Join(filepath.Dir(outside), "made-later.sh")}, uid, g},
-		"a relative argument that is a link":    {[]string{ok, "link"}, uid, g},
-	} {
-		if err := CheckNotifyCommand(tc.argv, tc.uid, tc.guarded); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-func mkdir(t *testing.T, base, name string) string {
-	t.Helper()
-	p := filepath.Join(base, name)
-	if err := os.MkdirAll(p, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -402,9 +307,8 @@ func TestNoticeReason(t *testing.T) {
 	}
 }
 
-// The test notification goes to osascript with the constant script, and
-// CommandProblem says why a command would not be used.
-func TestNotifierTestAndCommandProblem(t *testing.T) {
+// The test notification goes to osascript with the constant script.
+func TestNotifierTest(t *testing.T) {
 	now := time.Now()
 	n, rec := newTestNotifier(t, &now)
 	if err := n.Test(context.Background(), NoticeText{Title: "t", Text: "x"}); err != nil {
@@ -413,13 +317,6 @@ func TestNotifierTestAndCommandProblem(t *testing.T) {
 	want := append(append([]string{osascriptPath}, desktopScript...), "t", "x")
 	if len(rec.got) != 1 || strings.Join(rec.got[0].argv, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("%q", rec.got)
-	}
-	if err := n.CommandProblem(); err != nil {
-		t.Fatalf("no command: %v", err)
-	}
-	n.Command, n.Guarded = []string{writeCommand(t, t.TempDir())}, t.TempDir()
-	if err := n.CommandProblem(); err == nil {
-		t.Fatal("a command outside the guarded directory")
 	}
 }
 
@@ -440,38 +337,6 @@ func TestRunDeliveryStartsInTheGuardedDirectory(t *testing.T) {
 	real, _ := filepath.EvalSymlinks(g)
 	if strings.TrimSpace(string(got)) != real {
 		t.Fatalf("started in %q, want %q", got, real)
-	}
-}
-
-// A file of the user's outside the guarded directory is not a system
-// file, even where no one else can write any step up to it (K4).
-func TestAFileOfTheUsersIsNotASystemFile(t *testing.T) {
-	// The test's own directory, its links resolved: steps of the user's
-	// under root's, as a home is — and nothing is left in the real home
-	// when the test is killed (pre-release pass 2, L7).
-	base, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := writeCommand(t, base)
-	if !stepsClean(base) {
-		t.Skip("a step above the test's directory is a link or writable by others")
-	}
-	if err := CheckNotifyCommand([]string{script}, os.Getuid(), t.TempDir()); err == nil {
-		t.Fatal("a file of the user's was taken as a system file")
-	}
-}
-
-// stepsClean says no step from p up is a link or writable by others.
-func stepsClean(p string) bool {
-	for ; ; p = filepath.Dir(p) {
-		st, err := os.Lstat(p)
-		if err != nil || st.Mode()&os.ModeSymlink != 0 || st.Mode().Perm()&0o022 != 0 {
-			return false
-		}
-		if p == filepath.Dir(p) {
-			return true
-		}
 	}
 }
 
@@ -532,36 +397,5 @@ func TestRunDeliveryTermsFirstAndNarrowsTheEnvironment(t *testing.T) {
 	env, _ := os.ReadFile(envOut)
 	if strings.Contains(string(env), "NAGENT_STATE_DIR") {
 		t.Fatal("the runtime's own name reached the command")
-	}
-}
-
-// A system directory may hold what you can write (a home, a package
-// manager's tree): it is refused as an argument too (pre-release pass 2,
-// L3).
-func TestASystemDirectoryArgumentIsRefused(t *testing.T) {
-	g := t.TempDir()
-	ok := writeCommand(t, g)
-	for _, dir := range []string{"/usr", "/Users", "/usr/bin"} {
-		if !systemFile(dir) {
-			t.Fatalf("%s is not a system directory here", dir)
-		}
-		err := CheckNotifyCommand([]string{ok, dir}, os.Getuid(), g)
-		if err == nil || !strings.Contains(err.Error(), "name the files the command uses one by one") {
-			t.Errorf("%s: %v", dir, err)
-		}
-	}
-	if err := CheckNotifyCommand([]string{ok, "/usr/bin/true"}, os.Getuid(), g); err != nil {
-		t.Fatalf("a system file: %v", err)
-	}
-}
-
-// A directory inside the guarded directory is refused as one, whatever
-// its link count says (a commit security review of 80fb654).
-func TestADirectoryArgumentInsideIsRefusedAsOne(t *testing.T) {
-	g := t.TempDir()
-	ok := writeCommand(t, g)
-	err := CheckNotifyCommand([]string{ok, mkdir(t, g, "lib")}, os.Getuid(), g)
-	if err == nil || !strings.Contains(err.Error(), "name the files the command uses one by one") {
-		t.Fatalf("%v", err)
 	}
 }

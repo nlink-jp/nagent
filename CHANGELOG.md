@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The notification command's placement is no longer checked** (design
+  §17.2). `[worker.notify] command` is held to the level of hooks and MCP
+  servers: it is read from `~/.config/nagent/config.toml` only, named by an
+  absolute path, run without a shell, started in `~/.config/nagent/` and
+  stopped after 10 seconds, but where it lives is yours. Keep it in
+  `~/.config/nagent/` and do not point at a file a model can write. The
+  heartbeat's and `preflight`'s "not used" warning and `notify.sent`'s
+  `refused` outcome are gone.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

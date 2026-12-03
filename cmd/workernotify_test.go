@@ -14,8 +14,8 @@ import (
 )
 
 // The worker's notifier reads [worker.notify] and the language from the
-// machine's configuration, and its command may live only in that
-// configuration's directory (design §16.4).
+// machine's configuration, and its command starts in that
+// configuration's directory (design §16.4, §17.2).
 func TestWorkerNotifierReadsTheMachinesConfig(t *testing.T) {
 	home := underHome(t, "home")
 	confDir := filepath.Join(home, ".config", "nagent")
@@ -31,9 +31,6 @@ func TestWorkerNotifierReadsTheMachinesConfig(t *testing.T) {
 	path, _ := config.DefaultPath()
 	if n.Guarded != filepath.Dir(path) {
 		t.Fatalf("guarded %q", n.Guarded)
-	}
-	if err := n.CommandProblem(); err != nil {
-		t.Fatalf("a command in the configuration's directory was refused: %v", err)
 	}
 	if got := n.Text(worker.Notice{Kind: worker.NotifyBreaker, Runbook: "label", Reason: "max_turns"}); !strings.Contains(got.Text, "止めました") {
 		t.Fatalf("%+v", got)
@@ -78,8 +75,8 @@ func TestNoticeText(t *testing.T) {
 	}
 }
 
-// preflight shows a test notification and says whether the command is
-// used (J21).
+// preflight shows a test notification and names the command it uses,
+// with where to keep it (J21, design §17.2).
 func TestPreflightNotify(t *testing.T) {
 	var shown [][]string
 	g := t.TempDir()
@@ -94,13 +91,13 @@ func TestPreflightNotify(t *testing.T) {
 	if len(shown) != 1 || !strings.Contains(strings.Join(shown[0], " "), uitext.For(uitext.EN).NotifyTest) {
 		t.Fatalf("%v", shown)
 	}
-	if !strings.Contains(out.String(), "Script Editor") || !strings.Contains(out.String(), "the command "+tell+" is used") {
+	if !strings.Contains(out.String(), "Script Editor") || !strings.Contains(out.String(), "the command "+tell+" is used; keep it in nagent's configuration directory") {
 		t.Fatal(out.String())
 	}
-	n.Guarded, n.Desktop, shown = t.TempDir(), false, nil
+	n.Desktop, n.Command, shown = false, nil, nil
 	out.Reset()
 	preflightNotify(context.Background(), &out, n)
-	if len(shown) != 0 || !strings.Contains(out.String(), "desktop = false") || !strings.Contains(out.String(), "is not used") {
+	if len(shown) != 0 || !strings.Contains(out.String(), "desktop = false") || strings.Contains(out.String(), "the command") {
 		t.Fatal(out.String())
 	}
 }

@@ -690,8 +690,8 @@ func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
 }
 
 // workerNotifier is the worker's notifier (design §16.4): [worker.notify]
-// from the machine's configuration only, the guarded directory its
-// command must live in, and the operator's language. A configuration
+// from the machine's configuration only, the configuration directory its
+// command starts in, and the operator's language. A configuration
 // that does not load leaves Notification Center on and no command.
 func workerNotifier(dir string, events worker.NotifyEvents) *worker.Notifier {
 	n := &worker.Notifier{Dir: dir, Desktop: true, Events: events}
@@ -758,11 +758,9 @@ func preflightNotify(ctx context.Context, out io.Writer, n *worker.Notifier) {
 	} else {
 		fmt.Fprintln(out, "notification: Notification Center is off ([worker.notify] desktop = false)")
 	}
-	switch err := n.CommandProblem(); {
-	case len(n.Command) == 0:
-	case err != nil:
-		fmt.Fprintf(out, "notification: the command is not used: %v\n", err)
-	default:
-		fmt.Fprintf(out, "notification: the command %s is used\n", n.Command[0])
+	if len(n.Command) > 0 {
+		// Where it lives is the operator's, as with hooks and MCP
+		// commands (design §17.2).
+		fmt.Fprintf(out, "notification: the command %s is used; keep it in nagent's configuration directory, not where a model can write\n", n.Command[0])
 	}
 }
