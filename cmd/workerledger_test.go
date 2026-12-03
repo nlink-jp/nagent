@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 
@@ -354,9 +355,18 @@ func TestTheManualsSampleRunbookLoadsAtTheDefaultLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The sample declares can = ["read_project"] and one MCP tool; what
+	// it resolves to is built from the can list, so the test follows it.
+	want := []string{"mcp__github-write__add_labels"}
+	for _, w := range runbook.CanWords() {
+		if w.Word == runbook.CanReadProject {
+			want = append(want, w.Tools...)
+		}
+	}
+	sort.Strings(want)
 	rb, ok := set.Find("label")
-	if !ok || rb.Disabled || rb.Project != proj || strings.Join(rb.Tools, ",") != "mcp__github-write__add_labels,read_file" {
-		t.Fatalf("%+v", rb)
+	if !ok || rb.Disabled || rb.Project != proj || strings.Join(rb.Tools, ",") != strings.Join(want, ",") {
+		t.Fatalf("%+v\nwant tools %v", rb, want)
 	}
 }
 
