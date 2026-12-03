@@ -75,11 +75,19 @@ func TestNoticeText(t *testing.T) {
 		// /runbook budget does not change daily_intake: its notice says
 		// where it is changed instead.
 		in := noticeText(m, worker.Notice{Kind: worker.NotifyBudget, Budget: "intake"}).Next
-		if strings.Contains(in, "/runbook budget") || !strings.Contains(in, "daily_intake") || !strings.Contains(in, "nagent worker reload") {
+		if strings.Contains(in, "/runbook budget") {
 			t.Errorf("%s: the evaluations' notice says %q", lang, in)
 		}
-		if tok := noticeText(m, worker.Notice{Kind: worker.NotifyBudget, Budget: "tokens"}).Next; !strings.Contains(tok, "/runbook budget") {
-			t.Errorf("%s: the tokens' notice says %q", lang, tok)
+		for _, w := range []string{"[budget].daily_intake", "set.toml", "nagent worker runbooks", "nagent worker reload"} {
+			if !strings.Contains(in, w) {
+				t.Errorf("%s: the evaluations' notice lacks %q: %q", lang, w, in)
+			}
+		}
+		// /runbook budget changes daily_tokens and daily_runs.
+		for _, b := range []string{"tokens", "runs"} {
+			if next := noticeText(m, worker.Notice{Kind: worker.NotifyBudget, Budget: b}).Next; !strings.Contains(next, "/runbook budget") {
+				t.Errorf("%s: the %s notice says %q", lang, b, next)
+			}
 		}
 	}
 }
