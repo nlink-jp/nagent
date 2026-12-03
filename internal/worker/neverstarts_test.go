@@ -145,3 +145,41 @@ func TestNeverStartsIsToldForEachRunbookAndVersion(t *testing.T) {
 		t.Fatalf("told a %d, b %d after a changed", ta, tb)
 	}
 }
+
+// The record outlives a runbook's queued tasks while it still never
+// starts, so a task queued later is not told again; and its forgetting
+// is saved, so a restart between being set right and set wrong again
+// does not bring the old record back (design §17.9).
+func TestNeverStartsRecordIsKeptAndForgottenOnDisk(t *testing.T) {
+	big := rbTask("big", "x")
+	big.Head.Budget.TokensPerRun = 2000
+	h, _ := newFakeHarness(t, 50, big)
+	n := withNotifier(h)
+	e := h.queue("big", "1")
+	h.step(true, false)
+	if c := countKind(pending(n), NotifyNeverStarts); c != 1 {
+		t.Fatalf("told %d times", c)
+	}
+	// Nothing queued for it for a tick, then a new task: not told again.
+	if _, err := h.d.Ledger.Cancel(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.d.Refresh()
+	h.step(true, false)
+	h.queue("big", "2")
+	h.step(true, false)
+	if c := countKind(pending(n), NotifyNeverStarts); c != 1 {
+		t.Fatalf("told %d times after a new task was queued", c)
+	}
+	// Set right, a restart, then set wrong again: told again.
+	h.set.Decl.Budget.DailyTokens = 5000
+	h.d.Reload()
+	h.step(true, false)
+	n = withNotifier(h)
+	h.set.Decl.Budget.DailyTokens = 1000
+	h.d.Reload()
+	h.step(true, false)
+	if c := countKind(pending(n), NotifyNeverStarts); c != 2 {
+		t.Fatalf("told %d times after a restart and set wrong again", c)
+	}
+}
