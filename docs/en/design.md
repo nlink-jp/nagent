@@ -1972,7 +1972,7 @@ The user's policy: a setting known not to work is not left in silence.
 
 How RFP addendum C (decisions C-Q5 to C-Q8) is built.
 
-> Status: draft (after the first independent verification, §18.18). The first version (grouping servers of the same shape) was withdrawn (§18.17).
+> Status: approved (2026-12-04; after the first independent verification, §18.18). The first version (grouping servers of the same shape) was withdrawn (§18.17).
 
 ### 18.1 What is built and what is not
 
@@ -2139,7 +2139,7 @@ None of these runs the tool, and none routes to a default server or tool.
 - **Arguments that did not parse** (row 4): `Route` passes the call through untouched, and today's check in `execCallInner` refuses it.
 - **A call that cannot be called** (the last two rows) has been routed, so it goes through under the real name.
 - **The answer for a withheld tool**: the same text as a tool the server does not have, the difference kept only in the record, so as not to suggest that loading lifts a withholding (today's decision, gem-agent ADR-0083 §1, §6).
-  - RFP addendum C.2 says a `mcp_call` to a withheld or excluded tool answers "load it first with `find_tools` or `mcp_load`". This design departs from that (an excluded tool is not registered, so it gets row 2's text). The departure is put to the user when the design is approved.
+  - RFP addendum C.2 says a `mcp_call` to a withheld or excluded tool answers "load it first with `find_tools` or `mcp_load`". This design departs from that (an excluded tool is not registered, so it gets row 2's text). The user accepted the departure with the design's approval (2026-12-04).
 - `mcp_call`'s `server` and `tool` values are folded to one line and cut at 200 characters before they go into a record or a text to the model, since the model wrote them.
 
 ### 18.9 Records and resume
@@ -2296,7 +2296,7 @@ The findings of the design's first independent verification were checked against
 - `mcp_call`'s server name matches only the exact configured name (§18.3).
 - The tag wrapping the system prompt's forms is named in the lead sentence as untrusted data; `{{DATA_TAG}}` is replaced, and the case where wrapping fails is settled (§18.5).
 - Model-facing texts that would become false (`find_tools`' description and result, the section heading, `mcp_load`'s result heading, `agent_info`) are rewritten (§18.6, §18.10).
-- A withheld call is answered with the same text as a tool that does not exist, a departure from RFP addendum C.2 put to the user at approval (§18.8).
+- A withheld call is answered with the same text as a tool that does not exist, a departure from RFP addendum C.2 the user accepted at approval (§18.8).
 - A `mcp_call` whose arguments did not parse is passed through by `Route` to today's route (§18.7, §18.8).
 - The telemetry attribute name (`outcome`), the declared and callable counts on display, and refusing `mcp_call` in a worker's child (§18.10, §18.11, §11.4, §18.2).
 - The measurement's judgement adds whether the server is right, measures with the texts as implemented, and settles transport failures (§18.12); not measuring an OpenAI-compatible main is recorded as a limit (§18.15).

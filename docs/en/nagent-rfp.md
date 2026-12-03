@@ -480,6 +480,8 @@ The user provided a reference article, and the rewrite is the user's decision.
   - Not taken: add a new value (for example `advertise = "on-demand"`) and keep `on-request` as it is (two forms to maintain and test).
 - **C-Q8 Whether to measure before implementing**: measure, as recommended, with the cost shown before running.
 
+**A departure accepted in the design (2026-12-04)**: C.2 says a `mcp_call` to a withheld or excluded tool answers "load it first with `find_tools` or `mcp_load`". The design (design §18.8) answers with the same text as a tool the server does not have, keeping today's decision not to suggest that loading lifts a withholding (gem-agent ADR-0083 §1, §6). The user accepted this with the design's approval.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
