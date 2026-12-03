@@ -19,3 +19,5 @@ The nine reproduction tests moved during the reconciliation were confirmed faili
 | D9 | Low | The record rows do not exist yet; the nine reproduction tests' location and names are not given | The rows go in with the implementation; the nine are listed by what they check |
 | D10 | Low | What the nine cannot hold (a sibling's skills, the variables' values, `RefuseRoot`, the runbook check, a project inside a sibling's place, item 4 refusing no correct write, D3/D4/D5, the list of mutations) | The tests and the mutations are written into the design |
 | D11 | Info | The English left out that the model plants the link; "six were already in" does not fit 981af58 and 070a042 being in only in part | The English fixed; both say "only in part" |
+
+- The same day's review of the protections (design §17, `review-protections-2026-12-03`) narrowed the addendum. D1, D2, D4 and D7 (the sibling runtimes' places and the variables' values) and D5 fell out of what goes in and are written in §12.7 as accepted remaining holes. D3, part of D6, and D8 to D11 apply to the narrowed addendum as they were.
