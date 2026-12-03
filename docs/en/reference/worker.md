@@ -883,13 +883,19 @@ The reason a child writes into `child.json` is put through the list of known
 codes as it is read; one not known becomes `unspecified` and counts as a
 failure.
 
-An evaluation child's end has reasons of its own and never reaches the
-breaker: `evaluator_no_answer` (a perspective gave no answer; it is evaluated
-again later, as [When an evaluator does not answer](#when-an-evaluator-does-not-answer)
-says), `runbook_changed` (the taking runbook or the perspectives changed while
-it was evaluated; evaluated again, uncounted) and `decided` (you decided or
-cancelled the entry meanwhile). `awake_cap`, `daily_tokens`, `cancelled`,
-`interrupted` and `exit_<n>` mean what they mean above.
+An evaluation child's end never reaches the breaker and uses no attempt. Its
+reasons mean:
+
+| Reason | Meaning |
+|---|---|
+| `evaluator_no_answer` | A perspective gave no answer; evaluated again later, as [When an evaluator does not answer](#when-an-evaluator-does-not-answer) says |
+| `awake_cap` | Past its time (150 seconds a perspective) before every answer was in; a no answer, as above |
+| `exit_<n>` | It ended before calling a model (a configuration or spec it could not read; `exit_0` too). Not counted; evaluation waits for a reload |
+| `cancelled` | You approved, rejected or cancelled the entry while it was evaluated, and the child was stopped |
+| `decided` | The same, when the child ended before it was stopped |
+| `runbook_changed` | The taking runbook or the perspectives changed while it was evaluated; evaluated again, uncounted |
+| `interrupted` | `stop` or a signal to the worker stopped it; evaluated again, uncounted |
+| `daily_tokens` | Stopped at what was left of the day |
 
 ## The ledger
 
