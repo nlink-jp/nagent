@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A reference for autonomous runs, and a manual chapter to run them by.**
+  `docs/{en,ja}/reference/worker` holds the worker's commands, every key of
+  `set.toml` and a runbook's head, triggers, the ledger, the evaluation at
+  intake, budgets, the breaker, notifications, telemetry and where its files
+  live. The manual's new chapter 18, "Running autonomously", walks through
+  installing the worker, a first runbook, confirming it, trying it, the
+  ledger, tuning the evaluation, budgets and notifications, day-to-day use,
+  stopping, upgrading and removing it, each step with what to type and how
+  you know it worked. Sections 15.14 and 15.15 now point there.
+
 ### Fixed
 
 - After a runbook is saved or confirmed while the worker runs another

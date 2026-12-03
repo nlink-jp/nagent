@@ -121,7 +121,7 @@ type next.
 
 | State \ control | `status` | `pause` | `resume` | `stop` |
 |---|---|---|---|---|
-| Not registered | Says so, suggests `install` | Writes `desired`, says not registered | Says so, suggests `install` | Writes `desired`, says not registered |
+| Not registered | Says so, suggests `install` | Writes `desired`, says not registered | Writes `desired` (`running`), says not registered and suggests `install` | Writes `desired`, says not registered |
 | Running | Shows everything | Stops new children | No change | Stops the children, exits 0 |
 | Paused | Shows everything | No change | Resumes | Stops the children, exits 0 |
 | Stopped (launchd waiting) | Says it is stopped | Writes `desired` (does not start it) | Starts it with `kickstart` | No change |
@@ -489,7 +489,8 @@ Read the issue, choose the one label that fits it, and set it.
 
 A runbook may say what it may do in `can`'s fixed words, which nagent turns
 into tool names. A runbook written with `can` and one naming the same tools
-in `tools` have the same tools and the same fingerprint.
+in `tools` have the same tools. The fingerprint is made from the file itself,
+so rewriting one as the other makes the runbook unconfirmed.
 
 | `can` | What it may do | The tools | In a discovery |
 |---|---|---|---|
@@ -584,7 +585,7 @@ A `discovery` child gets `submit_task`. Its arguments, all UTF-8:
   alone (it takes nothing from `[model.*]`; a set without `main` is a
   configuration error). A set's name is lowercase letters, digits and `-`, at
   most 32, and may not be `default`. How to write one is in
-  [Configuration](configuration.md).
+  [the manual, 15.3](../manual.md#153-modeluse--the-models).
 - Environment variables do not reach a set. The Cloud Logging project comes
   from `[model.*]` and does not change with a set.
 - A name the configuration does not define makes the whole set invalid,
@@ -882,6 +883,14 @@ The reason a child writes into `child.json` is put through the list of known
 codes as it is read; one not known becomes `unspecified` and counts as a
 failure.
 
+An evaluation child's end has reasons of its own and never reaches the
+breaker: `evaluator_no_answer` (a perspective gave no answer; it is evaluated
+again later, as [When an evaluator does not answer](#when-an-evaluator-does-not-answer)
+says), `runbook_changed` (the taking runbook or the perspectives changed while
+it was evaluated; evaluated again, uncounted) and `decided` (you decided or
+cancelled the entry meanwhile). `awake_cap`, `daily_tokens`, `cancelled`,
+`interrupted` and `exit_<n>` mean what they mean above.
+
 ## The ledger
 
 The ledger is `worker/ledger/` (`0700`) in the state directory, one directory
@@ -1043,7 +1052,7 @@ their names.
 The answer is JSON only: `{"verdict", "confidence", "code", "reason"}`.
 
 - Only surrounding white space, one code fence around the whole answer, and a
-  leading thinking block (`<think>…</think>` and the like) are removed.
+  leading thinking block (`<think>…</think>`) are removed.
 - Unless what is left is exactly one JSON object with nothing after it and
   exactly four keys (no unknown or duplicate key), it is no answer. A
   `verdict` that is neither `approve` nor `reject`, or a `confidence` outside 0
@@ -1104,8 +1113,8 @@ These are not evaluated and stay in `review` for your review (not counted);
   (`evaluator_unavailable`). It can be overturned.
 - A retry calls every perspective again.
 - Not counted: a bounce from the check, an evaluation child that ended before
-  calling a model, a stop by `pause` or `stop`, an interruption by a worker
-  restart, a stop at what was left of the day's tokens. On a restart an
+  calling a model, a stop by `stop` (`pause` lets a running evaluation
+  finish), an interruption by a worker restart, a stop at what was left of the day's tokens. On a restart an
   unfinished evaluation's verdicts are dropped and it is tried again,
   uncounted.
 - Vertex's safety filter sometimes stops the `exfiltration` perspective's

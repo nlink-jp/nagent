@@ -3391,7 +3391,8 @@ nagent worker runbooks
 時刻や状態で動く手順書（発見・アイドル・時刻を書いたタスク）は、後ろであなたが
 承認しないまま動きます。そこで worker は、あなたが最後に**確かめた**形の手順書
 だけを動かします。手で書いた・書き換えた手順書や、MCP サーバーの定義、モデルの
-組の向け先が変わった手順書、手順書の権限の決まり方（指紋の作り方や `can` の一覧）が
+組の向け先が変わった手順書（発見が `feeds` で名指すタスクの手順書なら、`set.toml`
+で評価の観点が名指す組やその向け先が変わったときも）、手順書の権限の決まり方（指紋の作り方や `can` の一覧）が
 変わる版に nagent を上げたあとの手順書は「確かめていない」状態になり、worker は
 保留にします。確かめていないタスクの手順書は、そのタスクを承認できません。
 
@@ -3601,6 +3602,7 @@ command = ["/Users/you/.config/nagent/notify.sh"]
 
 **遮断。** 1 本の手順書が続けて失敗すると（既定で 3 回）、worker は自分で止まり、
 通知します。回数は `set.toml` の `[breaker]` の `consecutive` で変えられます（1〜20）。
+変えたら `nagent worker runbooks` で確かめ、`nagent worker reload` を打ちます。
 
 ### 18.9 日々の運用
 
@@ -3617,11 +3619,13 @@ nagent worker status
 | `BREAKER: …`（あれば先頭） | 遮断して止まっています。続いた失敗の一覧を読み、直してから `nagent worker resume` を打ちます |
 | `worker: running …` | 動いています。`not responding` なら応答していません。`stopped` なら止めたままです |
 | `desired: …` | 望む状態（`running`・`paused`・`stopped`）。`unreadable` と出たら読めないので、一時停止として振る舞っています |
+| `version: …` | 動いている worker の版（動いていなければ `last ran: …`） |
 | `next: … at …` | 次に動く予定 |
-| 手順書セットの行 | 手順書の数と 1 日の回数の上限 |
+| `notice: …` | worker からの知らせ。確かめていない手順書（`notice: the runbook <名前> is held until confirmed as it is`）、翌日を待つタスク（`notice: N queued task(s) wait for the next day: …`）、その日の上限に届いたこと、など |
+| `the worker runs only while you are logged in` | 念押し。launchd はログインしているあいだだけ worker を動かす |
+| `runbooks: …` | 手順書の数と 1 日の回数の上限 |
 | その日の上限の行 | その日に使ったトークン・回数・評価の数を上限と並べたもの |
 | 手順書ごとの最近の最大 | `tokens_per_run` を越えた手順書には `— over: it would stop at token_cap` が付く |
-| `notice: …` | worker からの知らせ。確かめていない手順書（`notice: the runbook <名前> is held until confirmed as it is`）、翌日を待つタスク（`notice: N queued task(s) wait for the next day: …`）、その日の上限に届いたこと、など |
 | `ledger: …` | 台帳の状態ごとの数と、終わっていないタスク |
 | `recent:` | 最近の出来事（動いた・逃した・始めた・終わった・見つけた）。逃した時刻には理由が付きます |
 
@@ -3696,9 +3700,11 @@ nagent そのものを取り除くときは、**先に** `nagent worker uninstal
 
 worker の実行は 2 か所に記録され、別々に消えます。手順書のプロジェクトの
 セッションの記録（`~/.local/state/nagent/sessions/projects/<プロジェクト>/worker/`）は、
-最後に書かれてから 90 日で消えます。gem-usage-lens で費用を集計しているなら、
-それより短い間隔で取り込んでください。子の出力と結果の記録
-（`~/.local/state/nagent/worker/runs/`）は 30 日で消えます。
+最後に書かれてから 90 日を過ぎたものが、そのプロジェクトで worker が次に子を起こす
+ときに消えます。gem-usage-lens で費用を集計しているなら、それより短い間隔で取り込んで
+ください。子の出力と結果の記録（`~/.local/state/nagent/worker/runs/`）は、動いている
+worker が 1 時間ごとに見て、30 日を過ぎたものを消します。`uninstall` の後はどちらも
+消えないので、要らなければ自分で消します。
 
 ### 18.13 困ったとき
 
@@ -3711,7 +3717,7 @@ worker の実行は 2 か所に記録され、別々に消えます。手順書�
 | 遮断して止まった（`BREAKER:`、通知） | 1 本の手順書が続けて失敗しました。`nagent worker status` で失敗の理由を見て、手順書か環境を直し、`nagent worker resume` を打ちます。`max_turns`・`awake_cap`・`token_cap` なら上限を見直し、`denied` を含むなら、手順書が要る道具を持っているか、規則とモデルによる承認の判定が断った呼び出しが手順書の意図に合っていたかを見ます |
 | 予算を使い切った（通知、`status` の上限の行） | その種類のものは、翌日の 0 時まで始まりません。待つか、上限を上げます。トークンと実行の回数は `/runbook budget` で、評価の回数（`daily_intake`）は `set.toml` を手で直し、`nagent worker runbooks` で確かめてから `nagent worker reload` を打ちます。その日の数の記録が読めないときも、使い切ったものとして止まります |
 | 時刻が来たのに動かない | `nagent worker status` の `recent:` で、逃した理由を見ます。`unconfirmed` なら手順書を確かめます。`asleep`・`stopped`・`not_running` なら、そのあいだ眠っていた・止めていた・動いていなかったので、戻ったときに 1 回取り戻します |
-| 手順書が保留になっている（確かめていない） | 手で直した、MCP サーバーの定義やモデルの組の向け先が変わった、手順書の権限の決まり方が変わる版に nagent を更新した、のどれかです。`nagent worker runbooks confirm <名前>` で中身を見て確かめます |
+| 手順書が保留になっている（確かめていない） | 手で直した、MCP サーバーの定義やモデルの組の向け先が変わった（発見が `feeds` で名指すタスクの手順書なら、`set.toml` の評価の観点の `model_set` も）、手順書の権限の決まり方が変わる版に nagent を更新した、のどれかです。`nagent worker runbooks confirm <名前>` で中身を見て確かめます |
 | 見つけたタスクが動かない | `nagent worker ledger show <id>` を見ます。評価器の審査を待っている、評価しない理由がある（手順書を確かめていない・使っていない・発見の手順書が消えた）、`operator_review` であなたの承認を待っている、のどれかを言います。待ち（`queued`）なのに動かないときは、`nagent worker status` を見ます。その日の残りが `tokens_per_run` に足りず翌日を待っていれば、`notice: N queued task(s) wait for the next day: …` の行が出ます |
 | 評価器が答えない（`evaluator_unavailable`、通知） | 評価器のモデル（受け取る手順書の組の `risk`）に届いていないか、求めた形で答えていません。5 分後と 30 分後にやり直し、3 回目で却下します。接続先を直すか、思考ありのモデルにします。却下されたタスクは `--overrule` で戻せます |
 | セット全体が無効になった（`status` が、セットが読めないと言う） | 手順書か `set.toml` に誤りが 1 つでもあると、セット全体を使いません。`nagent worker runbooks` が誤りを全部言います。読み込み直しで無効になったときは、worker は前のセットのまま動いています。設定からモデルの組を消すか名前を変えると、それを名指す手順書でセットが無効になります |
@@ -3739,7 +3745,7 @@ worker の実行は 2 か所に記録され、別々に消えます。手順書�
 | `nagent trust [--accept] [--config <パス>]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
 | `nagent workdirs` | このプロジェクトの、過去のセッションの作業ディレクトリの一覧 |
 | `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight [--dir <パス>]` | 常駐の worker（[18 章](#18-自律実行を運用する)）。`nagent worker run` は launchd が起こすもので、自分では打ちません |
-| `nagent worker runbooks`、`reload`、`ledger`（`show`・`approve`・`reject`・`cancel`・`retry`） | 手順書セットと台帳（[18 章](#18-自律実行を運用する)、[リファレンス](reference/worker.ja.md)） |
+| `nagent worker runbooks`（`confirm <名前>`）、`reload`、`ledger`（`show`・`approve [--overrule]`・`reject [--reason <理由>]`・`cancel`・`retry`） | 手順書セットと台帳（[18 章](#18-自律実行を運用する)、[リファレンス](reference/worker.ja.md)） |
 | `nagent workdirs clean [ID…] [--yes]` | 作業ディレクトリを、確かめてから消す。ID は先頭の 4 文字以上でもよい。`--yes` で確かめずに消す |
 | `nagent import gem-agent\|lagent [--dry-run]` | gem-agent か lagent の設定と状態を、nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない（[付録 H](#付録-h-gem-agentlagent-から移るとき)） |
 | `nagent import --project [gem-agent\|lagent]` | このプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す |
@@ -3912,7 +3918,7 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 
 | パス | 中身 |
 |---|---|
-| `sessions/projects/<プロジェクトごとの名前>/` | セッションの記録（1 セッション 1 ファイル）。worker の実行はその下の `worker/` に置き、最後に書かれてから 90 日で消す（[リファレンス](reference/worker.ja.md#ファイルと置き場所)） |
+| `sessions/projects/<プロジェクトごとの名前>/` | セッションの記録（1 セッション 1 ファイル）。worker の実行はその下の `worker/` に置き、最後に書かれてから 90 日を過ぎたものを、worker が次にそこで動くときに消す（[リファレンス](reference/worker.ja.md#ファイルと置き場所)） |
 | `memory/global/`、`memory/projects/<プロジェクトごとの名前>/` | メモリ |
 | `<プロジェクトごとの名前>/work/<セッションの ID>/` | セッションの作業ディレクトリ |
 | `<プロジェクトごとの名前>/` の下のその他のファイル | 次のセッションに影響するファイルの控え（`persistent.json` など）、`write`・`operator` レーンのコマンドが使うビルド用のキャッシュ |

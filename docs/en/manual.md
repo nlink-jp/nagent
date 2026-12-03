@@ -3544,7 +3544,9 @@ ran `install`, so settle macOS's access dialogs now: type
 A runbook that runs on the clock or by state (a discovery, an idle runbook, a
 task with times) runs with no approval of yours behind it. So the worker runs
 only a runbook as you last **confirmed** it. One you wrote or edited by hand,
-one whose MCP server definitions or model set destinations changed, and one
+one whose MCP server definitions or model set destinations changed (for a
+task runbook a discovery feeds, also the model set an intake perspective names
+in `set.toml`, or that set's destination), and one
 after an upgrade to a nagent that changes how a runbook's power is worked out
 (how fingerprints are made, or the `can` list) is "unconfirmed", and the worker holds it; a task runbook that is
 unconfirmed cannot have its tasks approved.
@@ -3758,7 +3760,8 @@ restart the worker with `nagent worker stop` and `nagent worker resume`.
 
 **The breaker.** When one runbook fails several times in a row (3 by
 default), the worker stops itself and tells you. Change the number with
-`consecutive` under `[breaker]` in `set.toml` (1 to 20).
+`consecutive` under `[breaker]` in `set.toml` (1 to 20), check it with
+`nagent worker runbooks` and type `nagent worker reload`.
 
 ### 18.9 Day to day
 
@@ -3775,11 +3778,13 @@ Read it from the top:
 | `BREAKER: …` (first, if any) | The breaker stopped it. Read the failures in a row, fix the cause, then type `nagent worker resume` |
 | `worker: running …` | It runs. `not responding`: it does not respond. `stopped`: it is kept stopped |
 | `desired: …` | The desired state (`running`, `paused`, `stopped`). `unreadable` means it cannot be read, and the worker behaves as paused |
+| `version: …` | The version the running worker is (`last ran: …` when it is not running) |
 | `next: … at …` | The next scheduled run |
-| The runbook set's line | How many runbooks, and the daily limit on runs |
+| `notice: …` | Notices from the worker: an unconfirmed runbook (`notice: the runbook <name> is held until confirmed as it is`), tasks waiting for the next day (`notice: N queued task(s) wait for the next day: …`), a day's limit reached, and the like |
+| `the worker runs only while you are logged in` | A reminder: launchd runs it in your login session |
+| `runbooks: …` | How many runbooks, and the daily limit on runs |
 | The day's limits | Tokens, runs and evaluations used today against their limits |
 | Each runbook's largest recent run | `— over: it would stop at token_cap` when past `tokens_per_run` |
-| `notice: …` | Notices from the worker: an unconfirmed runbook (`notice: the runbook <name> is held until confirmed as it is`), tasks waiting for the next day (`notice: N queued task(s) wait for the next day: …`), a day's limit reached, and the like |
 | `ledger: …` | Ledger counts per state, and the tasks not finished |
 | `recent:` | Recent events (fired, missed, started, ended, found); a missed time comes with its reason |
 
@@ -3856,10 +3861,13 @@ To remove nagent itself, type `nagent worker uninstall` **first**, then
 
 A worker run is recorded in two places, removed apart. Its session record
 in the runbook's project
-(`~/.local/state/nagent/sessions/projects/<project>/worker/`) is removed 90
-days after it was last written; if you total costs with gem-usage-lens, ingest
-more often than that. The record of the child's output and result
-(`~/.local/state/nagent/worker/runs/`) is removed after 30 days.
+(`~/.local/state/nagent/sessions/projects/<project>/worker/`) is removed once
+it is 90 days past its last write, when the worker next starts a child in that
+project; if you total costs with gem-usage-lens, ingest more often than that.
+The record of the child's output and result
+(`~/.local/state/nagent/worker/runs/`) is removed by the running worker, which
+looks every hour, once it is 30 days old. Neither is removed after
+`uninstall`: delete them yourself if you do not want them.
 
 ### 18.13 Troubleshooting
 
@@ -3872,7 +3880,7 @@ more often than that. The record of the child's output and result
 | The breaker stopped it (`BREAKER:`, a notification) | One runbook failed several times in a row. See why in `nagent worker status`, fix the runbook or its surroundings, and type `nagent worker resume`. For `max_turns`, `awake_cap` or `token_cap`, review the limits; for `denied`, check that the runbook has the tools it needs and whether the calls refused by the rule-and-model approval judgement were what the runbook meant |
 | The budget is used up (a notification, the day's limits in `status`) | Nothing of that kind starts until midnight. Wait, or raise the limit: tokens and runs with `/runbook budget`, evaluations (`daily_intake`) by editing `set.toml`, checking with `nagent worker runbooks`, then typing `nagent worker reload`. A day's count that cannot be read stops it as if used up, too |
 | Nothing ran at the scheduled time | See why under `recent:` in `nagent worker status`. For `unconfirmed`, confirm the runbook. For `asleep`, `stopped` or `not_running`, the Mac slept, you had stopped the worker, or it was not running; it catches up once when it is back |
-| A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed, or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
+| A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
 | A discovered task does not run | See `nagent worker ledger show <id>`. It says whether it waits for the evaluators, is not evaluated for a reason (its runbook is unconfirmed or turned off, its discovery runbook is gone), or waits for your approval under `operator_review`. For one that is queued (`queued`) and still does not run, see `nagent worker status`: if less than its `tokens_per_run` is left of the day and it waits for the next, a `notice: N queued task(s) wait for the next day: …` line says so |
 | The evaluators do not answer (`evaluator_unavailable`, a notification) | The evaluator's model (the `risk` use of the taking runbook's set) cannot be reached, or does not answer in the form asked for. It is tried again after 5 and 30 minutes and rejected the third time. Fix the connection or use a model with thinking; a rejected task comes back with `--overrule` |
 | The whole set is invalid (`status` says the set does not load) | A single fault in a runbook or `set.toml` keeps the whole set out of use. `nagent worker runbooks` lists every fault. If a reload made it invalid, the worker keeps running the set it had. Removing or renaming a model set in the configuration makes a runbook that names it invalidate the set |
@@ -3900,7 +3908,7 @@ For other symptoms and the finer details, see the
 | `nagent trust [--accept] [--config <path>]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
 | `nagent workdirs` | List this project's work directories of past sessions |
 | `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight [--dir <path>]` | The resident worker ([chapter 18](#18-running-autonomously)). `nagent worker run` is what launchd starts; you do not type it |
-| `nagent worker runbooks`, `reload`, `ledger` (`show`, `approve`, `reject`, `cancel`, `retry`) | The runbook set and the ledger ([chapter 18](#18-running-autonomously), [the reference](reference/worker.md)) |
+| `nagent worker runbooks` (`confirm <name>`), `reload`, `ledger` (`show`, `approve [--overrule]`, `reject [--reason <text>]`, `cancel`, `retry`) | The runbook set and the ledger ([chapter 18](#18-running-autonomously), [the reference](reference/worker.md)) |
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
 | `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
 | `nagent import --project [gem-agent\|lagent]` | Copy this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` |
@@ -4076,7 +4084,7 @@ have them.
 
 | Path | Contents |
 |---|---|
-| `sessions/projects/<per-project name>/` | Session records (one file per session); the worker's runs in its `worker/` subdirectory, removed 90 days after they were last written ([the reference](reference/worker.md#files-and-locations)) |
+| `sessions/projects/<per-project name>/` | Session records (one file per session); the worker's runs in its `worker/` subdirectory, removed once 90 days past their last write, when the worker next runs there ([the reference](reference/worker.md#files-and-locations)) |
 | `memory/global/`, `memory/projects/<per-project name>/` | Memory |
 | `<per-project name>/work/<session ID>/` | The session's work directory |
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
