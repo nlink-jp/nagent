@@ -743,6 +743,8 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	if d.set == nil {
 		return append(notes, "the runbook set is not in use, so nothing starts: "+d.setErr)
 	}
+	// Said whatever else holds the day (design §17.9).
+	notes = append(notes, d.neverStarting()...)
 	for _, name := range sortedNames(d.bounced) {
 		notes = append(notes, "the runbook "+name+" is held: its model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or the runbook, then `nagent worker reload`")
 	}

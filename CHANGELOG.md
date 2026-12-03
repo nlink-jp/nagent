@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A task runbook that can never start is warned of** (design §17.9). When a
+  task runbook's `tokens_per_run` is more than the set's `daily_tokens`, its
+  tasks never start, since a task starts only when its whole run is left of
+  the day. The set still loads, but `nagent worker runbooks`, `install` and
+  `reload` print a `warning:` line, the plans shown when saving, confirming or
+  changing the budget in a session warn of it, `nagent worker status` says so
+  among the worker's notices (no longer among tasks waiting for the next day),
+  and a `never_starts` notification goes once when one of its tasks is queued.
+
 ## [0.7.2] - 2026-12-03
 
 ### Added

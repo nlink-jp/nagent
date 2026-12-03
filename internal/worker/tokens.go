@@ -51,7 +51,7 @@ func (d *RunbookDispatcher) fits(e ledger.Entry) bool {
 func (d *RunbookDispatcher) waitingForTokens() []string {
 	var ids []string
 	for id, e := range d.index {
-		if e.State == ledger.Queued && !d.held(e) && !d.fits(e) {
+		if e.State == ledger.Queued && !d.held(e) && !d.fits(e) && !d.neverStarts(e) {
 			ids = append(ids, id)
 		}
 	}
@@ -60,6 +60,38 @@ func (d *RunbookDispatcher) waitingForTokens() []string {
 	}
 	sort.Strings(ids)
 	return []string{fmt.Sprintf("%d queued task(s) wait for the next day: %d tokens are left today, less than their runbook's tokens_per_run (the first is %s)", len(ids), d.tokensLeft(), ids[0])}
+}
+
+// neverStarts says whether a queued entry's runbook can never start it:
+// a task's tokens_per_run above the day's tokens (design §17.9). It is
+// not waiting for the next day.
+func (d *RunbookDispatcher) neverStarts(e ledger.Entry) bool {
+	rb, ok := d.set.Find(e.Runbook)
+	return ok && d.set.NeverStarts(rb)
+}
+
+// neverStarting says which runbooks can never start their tasks, and
+// tells the operator once for each queued one (design §17.9).
+func (d *RunbookDispatcher) neverStarting() []string {
+	var notes []string
+	for _, rb := range d.set.NeverStarting() {
+		var ids []string
+		for id, e := range d.index {
+			if e.State == ledger.Queued && e.Runbook == rb.Name {
+				ids = append(ids, id)
+			}
+		}
+		sort.Strings(ids)
+		note := fmt.Sprintf("the runbook %s's tasks never start: its tokens_per_run (%d) is more than the set's daily_tokens (%d) — lower its tokens_per_run, or raise daily_tokens (/runbook budget, or [budget] in set.toml)",
+			rb.Name, rb.Head.Budget.TokensPerRun, d.set.Decl.Budget.DailyTokens)
+		if len(ids) > 0 {
+			note += fmt.Sprintf("; %d task(s) are queued for it (the first is %s)", len(ids), ids[0])
+			d.notify(Notice{Kind: NotifyNeverStarts, Runbook: rb.Name, ID: ids[0],
+				Key: fmt.Sprintf("%s/%d", rb.Hash, d.set.Decl.Budget.DailyTokens)})
+		}
+		notes = append(notes, note)
+	}
+	return notes
 }
 
 // countTokens adds a run's usage to the day it was started on, once

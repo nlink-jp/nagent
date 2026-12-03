@@ -556,6 +556,8 @@ type Messages struct {
 	RbRunLimitsFmt       string // %s awake, %d turns, %d attempts, %d tokens
 	RbDailyFmt           string // %d tokens, %d runs
 	RbTaskWaitsForTokens string
+	RbNeverStartsFmt     string // %d tokens_per_run, %d daily_tokens
+	RbNeverStartsNameFmt string // %s runbook, %d tokens_per_run, %d daily_tokens
 	RbFingerprintFmt     string // %s fingerprint head
 	// The model set and where data goes (nagent design §14.7).
 	RbModels              string
@@ -663,6 +665,8 @@ type Messages struct {
 	NotifyIntakeRejectedFmt       string // %s id, %s runbook
 	NotifyEvaluatorUnavailableFmt string // %s id, %s runbook
 	NotifyFailedFmt               string // %s id, %s runbook, %s reason
+	NotifyNeverStartsFmt          string // %s id, %s runbook
+	NotifyNextNeverStartsFmt      string // %s id
 	NotifyMoreFmt                 string // %d how many more
 	NotifyNextBreaker             string
 	NotifyNextBudget              string
@@ -1020,6 +1024,8 @@ keys:
 	RbRunLimitsFmt:              "one run: %s awake, %d turns, %d attempts, %d tokens (a run stops at them)",
 	RbDailyFmt:                  "the set, a day: %d tokens, %d runs (nothing starts past them)",
 	RbTaskWaitsForTokens:        "a task waits for the next day while less than its tokens are left of the day",
+	RbNeverStartsFmt:            "warning: its tasks never start: tokens_per_run (%d) is more than the set's daily_tokens (%d) — lower tokens_per_run, or raise daily_tokens with /runbook budget",
+	RbNeverStartsNameFmt:        "warning: the tasks of %s never start: its tokens_per_run (%d) is more than daily_tokens (%d)",
 	RbFingerprintFmt:            "fingerprint %s",
 	RbModels:                    "Which models it runs on, and where its data goes",
 	RbModelSetFmt:               "model set %s",
@@ -1124,6 +1130,8 @@ keys:
 	NotifyIntakeRejectedFmt:       "The evaluators rejected the task %s for %s.",
 	NotifyEvaluatorUnavailableFmt: "The task %s for %s was rejected: the evaluators did not answer.",
 	NotifyFailedFmt:               "The task %s (%s) failed and has no tries left (%s).",
+	NotifyNeverStartsFmt:          "The task %s for %s never starts: its runbook's tokens_per_run is more than the day's tokens.",
+	NotifyNextNeverStartsFmt:      "Lower the runbook's tokens_per_run, or raise daily_tokens with /runbook budget; nagent worker ledger show %s shows the task.",
 	NotifyMoreFmt:                 "and %d more like it in the last hour",
 	NotifyNextBreaker:             "See nagent worker status, then nagent worker resume.",
 	NotifyNextBudget:              "Wait for tomorrow, or raise it with /runbook budget.",
@@ -1467,6 +1475,8 @@ var ja = Messages{
 	RbRunLimitsFmt:              "1 回の実行：起きている時間 %s・%d ターン・%d 回まで・%d トークン（届けば止まる）",
 	RbDailyFmt:                  "セット全体で 1 日：%d トークン・%d 回（越えては何も起こさない）",
 	RbTaskWaitsForTokens:        "その日の残りが 1 回のトークンより少なければ、タスクは翌日まで待つ",
+	RbNeverStartsFmt:            "警告：この手順書のタスクは始まりません。tokens_per_run（%d）がセットの daily_tokens（%d）より大きいためです。tokens_per_run を下げるか、/runbook budget で daily_tokens を上げてください",
+	RbNeverStartsNameFmt:        "警告：%s のタスクは始まりません。tokens_per_run（%d）が daily_tokens（%d）より大きいためです",
 	RbFingerprintFmt:            "指紋 %s",
 	RbModels:                    "どのモデルで動き、データがどこへ行くか",
 	RbModelSetFmt:               "モデルの組 %s",
@@ -1571,6 +1581,8 @@ var ja = Messages{
 	NotifyIntakeRejectedFmt:       "評価器がタスク %s（%s 向け）を却下しました。",
 	NotifyEvaluatorUnavailableFmt: "タスク %s（%s 向け）を却下しました：評価器が答えませんでした。",
 	NotifyFailedFmt:               "タスク %s（%s）が失敗し、試行が残っていません（%s）。",
+	NotifyNeverStartsFmt:          "タスク %s（%s 向け）は始まりません：手順書の tokens_per_run が 1 日のトークンより大きいためです。",
+	NotifyNextNeverStartsFmt:      "手順書の tokens_per_run を下げるか、/runbook budget で daily_tokens を上げてください。タスクは nagent worker ledger show %s で見られます。",
 	NotifyMoreFmt:                 "この 1 時間に同じものがほかに %d 件",
 	NotifyNextBreaker:             "nagent worker status で確かめてから nagent worker resume。",
 	NotifyNextBudget:              "明日まで待つか、/runbook budget で上げてください。",

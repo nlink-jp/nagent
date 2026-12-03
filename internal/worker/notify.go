@@ -31,6 +31,9 @@ const (
 	NotifyIntakeRejected       = "intake_rejected"
 	NotifyEvaluatorUnavailable = "evaluator_unavailable"
 	NotifyFailed               = "failed"
+	// NotifyNeverStarts: a queued task's runbook can never start it
+	// (design §17.9). Sent at once, once for each Key.
+	NotifyNeverStarts = "never_starts"
 )
 
 const (
@@ -70,6 +73,9 @@ type Notice struct {
 	Day    string `json:"day,omitempty"`
 	// Count is 1, or how many notices one gathered.
 	Count int `json:"count"`
+	// Key is what a once-only notice is sent once for: for never_starts,
+	// the runbook's fingerprint and the day's tokens (design §17.9).
+	Key string `json:"key,omitempty"`
 }
 
 // NoticeText is a notice in the operator's words.
@@ -88,7 +94,10 @@ type notifyState struct {
 	Windows    map[string]time.Time `json:"windows,omitempty"`
 	Held       map[string][]Notice  `json:"held,omitempty"`
 	BudgetSent map[string]string    `json:"budget_sent,omitempty"`
-	NotSent    int                  `json:"not_sent,omitempty"`
+	// NeverSent is the Key each runbook's never_starts notice last went
+	// out for.
+	NeverSent map[string]string `json:"never_sent,omitempty"`
+	NotSent   int               `json:"not_sent,omitempty"`
 }
 
 // Notifier gathers notices and delivers them one at a time, apart from
@@ -165,6 +174,14 @@ func (n *Notifier) Add(x Notice) {
 			return
 		}
 		n.st.BudgetSent[x.Budget] = x.Day
+	case NotifyNeverStarts:
+		if n.st.NeverSent == nil {
+			n.st.NeverSent = map[string]string{}
+		}
+		if n.st.NeverSent[x.Runbook] == x.Key {
+			return
+		}
+		n.st.NeverSent[x.Runbook] = x.Key
 	default:
 		if n.st.Windows == nil {
 			n.st.Windows = map[string]time.Time{}

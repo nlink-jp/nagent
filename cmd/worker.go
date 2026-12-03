@@ -493,6 +493,7 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("the runbook set does not load as the worker will load it, so the worker would start nothing: %w — `nagent worker runbooks` lists the problems; fix them, then run `nagent worker install` again", err)
 	}
 	if set != nil {
+		writeNeverStarting(out, set)
 		if n := len(set.Unconfirmed()); n > 0 {
 			fmt.Fprintf(out, "note: %d runbook(s) are unconfirmed: the worker holds their runs, and their tasks cannot be approved, until each is confirmed — `nagent worker runbooks` names them, and `nagent worker runbooks confirm <name>` confirms one\n", n)
 		}
@@ -733,6 +734,8 @@ func noticeText(m *uitext.Messages, x worker.Notice) worker.NoticeText {
 		t.Text, t.Next = fmt.Sprintf(m.NotifyIntakeRejectedFmt, x.ID, x.Runbook), show
 	case worker.NotifyEvaluatorUnavailable:
 		t.Text, t.Next = fmt.Sprintf(m.NotifyEvaluatorUnavailableFmt, x.ID, x.Runbook), show
+	case worker.NotifyNeverStarts:
+		t.Text, t.Next = fmt.Sprintf(m.NotifyNeverStartsFmt, x.ID, x.Runbook), fmt.Sprintf(m.NotifyNextNeverStartsFmt, x.ID)
 	default:
 		t.Text, t.Next = fmt.Sprintf(m.NotifyFailedFmt, x.ID, x.Runbook, x.Reason), show
 	}

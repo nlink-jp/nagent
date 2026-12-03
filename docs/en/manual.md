@@ -3720,10 +3720,12 @@ the third time the task is rejected.
 | Evaluations a day | `daily_intake` in `set.toml` | No evaluation starts until midnight |
 
 A task starts only while at least its `tokens_per_run` is left of the day, so
-it is never cut off half done. So a runbook whose `tokens_per_run` is larger
-than `daily_tokens` never starts its tasks, which wait for the next day for
-ever (loading does not refuse it): keep `tokens_per_run` below
-`daily_tokens`.
+it is never cut off half done. So a task runbook whose `tokens_per_run` is larger
+than `daily_tokens` never starts its tasks: keep `tokens_per_run` at most
+`daily_tokens`. Loading does not refuse it, but nagent warns of it: a
+`warning:` line in `nagent worker runbooks`, `install` and `reload`, a warning
+when you save or change the budget in a session, a `notice:` line in
+`nagent worker status`, and a notification when one of its tasks is queued.
 
 **Setting the limits.** After a few runs, look at `nagent worker status` or
 `nagent worker runbooks`: each runbook's largest recent run is shown beside its
@@ -3878,6 +3880,7 @@ looks every hour, once it is 30 days old. Neither is removed after
 | `install` or `preflight` stops at a directory | A macOS dialog is waiting for an answer. Answer it, then type `nagent worker preflight` |
 | preflight says a directory is not permitted | The dialog was answered "Don't Allow". Allow nagent in System Settings > Privacy & Security > Files and Folders, then type `nagent worker preflight`. If nagent is not listed there, `tccutil reset SystemPolicyDocumentsFolder` (`…DesktopFolder` for the Desktop, `…DownloadsFolder` for Downloads, `…RemovableVolumes` for an external drive) clears that folder's answers for every app; then type `nagent worker preflight` |
 | The breaker stopped it (`BREAKER:`, a notification) | One runbook failed several times in a row. See why in `nagent worker status`, fix the runbook or its surroundings, and type `nagent worker resume`. For `max_turns`, `awake_cap` or `token_cap`, review the limits; for `denied`, check that the runbook has the tools it needs and whether the calls refused by the rule-and-model approval judgement were what the runbook meant |
+| A task never starts (`warning: … never start`, a `never_starts` notification) | Its runbook's `tokens_per_run` is more than the set's `daily_tokens`, so it never fits in a day. Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`; the queued task then starts |
 | The budget is used up (a notification, the day's limits in `status`) | Nothing of that kind starts until midnight. Wait, or raise the limit: tokens and runs with `/runbook budget`, evaluations (`daily_intake`) by editing `set.toml`, checking with `nagent worker runbooks`, then typing `nagent worker reload`. A day's count that cannot be read stops it as if used up, too |
 | Nothing ran at the scheduled time | See why under `recent:` in `nagent worker status`. For `unconfirmed`, confirm the runbook. For `asleep`, `stopped` or `not_running`, the Mac slept, you had stopped the worker, or it was not running; it catches up once when it is back |
 | A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |

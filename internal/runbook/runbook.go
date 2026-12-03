@@ -264,6 +264,28 @@ func (s *Set) Unconfirmed() []Runbook {
 	return out
 }
 
+// NeverStarts reports whether rb is a task runbook whose tokens_per_run
+// is more than the set's daily_tokens: its tasks start only when that
+// much is left of the day (design §16.2, Q16-5), so they never start.
+// The set stays valid; every place that shows the set warns of it
+// (design §17.9). Discoveries and idle runbooks run cut to the day's
+// remainder (Q16-1) and are never reported.
+func (s *Set) NeverStarts(rb Runbook) bool {
+	return rb.Head.Kind == KindTask && rb.Head.Budget.TokensPerRun > s.Decl.Budget.DailyTokens
+}
+
+// NeverStarting are the set's runbooks NeverStarts reports, disabled
+// ones too: turning one on would not make it start.
+func (s *Set) NeverStarting() []Runbook {
+	var out []Runbook
+	for _, rb := range s.Runbooks {
+		if s.NeverStarts(rb) {
+			out = append(out, rb)
+		}
+	}
+	return out
+}
+
 // Find returns the runbook with this name.
 func (s *Set) Find(name string) (Runbook, bool) {
 	for _, r := range s.Runbooks {

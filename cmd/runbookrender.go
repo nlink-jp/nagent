@@ -160,6 +160,11 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	switch p.Op {
 	case opBudget:
 		fmt.Fprintf(&b, m.RbBudgetFmt+"\n", r.budgetText(p.Before), r.budgetText(p.After))
+		if p.After != nil {
+			for _, rb := range p.After.NeverStarting() {
+				fmt.Fprintf(&b, m.RbNeverStartsNameFmt+"\n", rb.Name, rb.Head.Budget.TokensPerRun, p.After.Decl.Budget.DailyTokens)
+			}
+		}
 		if p.SetRewritten {
 			b.WriteString(m.RbBudgetRewrites + "\n")
 		} else {
@@ -248,6 +253,9 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	fmt.Fprintf(&b, "  "+m.RbDailyFmt+"\n", p.After.Decl.Budget.DailyTokens, p.After.Decl.Budget.DailyRuns)
 	if rb.Head.Kind == runbook.KindTask {
 		b.WriteString("  " + m.RbTaskWaitsForTokens + "\n")
+	}
+	if p.After.NeverStarts(*rb) {
+		fmt.Fprintf(&b, "  "+m.RbNeverStartsFmt+"\n", rb.Head.Budget.TokensPerRun, p.After.Decl.Budget.DailyTokens)
 	}
 	// 8. Completion criteria.
 	if c := strings.TrimSpace(rb.Head.Done.Criteria); c != "" {

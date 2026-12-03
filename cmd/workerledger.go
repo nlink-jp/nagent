@@ -167,6 +167,10 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)
 		}
 		fmt.Fprintf(out, "  limits:  %s awake, %d turns, %d attempts; %d tokens a run\n", r.Awake, r.MaxTurns, r.Attempts, r.Head.Budget.TokensPerRun)
+		if set.NeverStarts(r) {
+			fmt.Fprintf(out, "  warning: its tasks never start: tokens_per_run (%d) is more than the set's daily_tokens (%d) — %s\n",
+				r.Head.Budget.TokensPerRun, set.Decl.Budget.DailyTokens, neverStartsFix)
+		}
 		// Which models it runs on and where its data goes (design §14.9).
 		writeModels(out, r, "  models:  ")
 		// How its tasks are evaluated at intake (design §15.3, I16).
@@ -205,6 +209,19 @@ func triggerText(r runbook.Runbook) string {
 	return "queued work in the ledger"
 }
 
+// neverStartsFix is how a runbook NeverStarts reports is put right.
+const neverStartsFix = "lower its tokens_per_run, or raise daily_tokens (/runbook budget in a session, or [budget] in set.toml)"
+
+// writeNeverStarting warns of the set's task runbooks whose tasks can
+// never start (design §17.9). The set stays valid: it is said, not
+// refused.
+func writeNeverStarting(out io.Writer, set *runbook.Set) {
+	for _, r := range set.NeverStarting() {
+		fmt.Fprintf(out, "warning: the tasks of %s never start: its tokens_per_run (%d) is more than the set's daily_tokens (%d) — %s\n",
+			r.Name, r.Head.Budget.TokensPerRun, set.Decl.Budget.DailyTokens, neverStartsFix)
+	}
+}
+
 func runWorkerReload(cmd *cobra.Command, _ []string) error {
 	return workerReload(cmd.OutOrStdout(), cmd.ErrOrStderr())
 }
@@ -215,8 +232,10 @@ func workerReload(out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := loadRunbookSet(); err != nil {
+	if set, err := loadRunbookSet(); err != nil {
 		fmt.Fprintf(errOut, "note: the set does not load now (%v); the worker keeps the one it has\n", err)
+	} else {
+		writeNeverStarting(errOut, set)
 	}
 	if err := worker.RequestReload(dir); err != nil {
 		return err

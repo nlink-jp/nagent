@@ -3564,9 +3564,12 @@ prompt = "請求・支払い・契約に触れる依頼は拒否する。"
 | 1 日の評価の回数 | `set.toml` の `daily_intake` | 翌日の 0 時まで評価を始めない |
 
 タスクは、その日の残りが `tokens_per_run` 以上あるときだけ始めます。途中で
-切られることはありません。そのため、手順書の `tokens_per_run` を `daily_tokens`
-より大きくすると、そのタスクは決して始まらず、いつまでも翌日を待ちます（読み込みの
-検査はこれを断りません）。`tokens_per_run` は `daily_tokens` より小さくします。
+切られることはありません。そのため、タスクの手順書の `tokens_per_run` を `daily_tokens`
+より大きくすると、そのタスクは決して始まりません。`tokens_per_run` は `daily_tokens`
+以下にします。読み込みの検査はこれを断りませんが、nagent は警告します。
+`nagent worker runbooks`・`install`・`reload` では `warning:` の行、会話で保存したり
+予算を変えたりするときは警告、`nagent worker status` では `notice:` の行、タスクが
+`queued` に入ったときは通知です。
 
 **上限の決め方。** 何回か動かしたあと、`nagent worker status` か
 `nagent worker runbooks` を見ます。手順書ごとに、最近の実行で使った量の最大が
@@ -3715,6 +3718,7 @@ worker が 1 時間ごとに見て、30 日を過ぎたものを消します。`
 | `install` や `preflight` が、あるディレクトリで止まる | macOS の確認に答えていません。確認に答え、`nagent worker preflight` を打ちます |
 | preflight が、あるディレクトリを許されていないと言う | 確認に「許可しない」と答えています。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で nagent を許可し、`nagent worker preflight` を打ちます。そこに nagent が無ければ、`tccutil reset SystemPolicyDocumentsFolder`（デスクトップなら `…DesktopFolder`、ダウンロードなら `…DownloadsFolder`、外付けの装置なら `…RemovableVolumes`）で、そのフォルダについてのすべてのアプリの答えを消してから、`nagent worker preflight` を打ちます |
 | 遮断して止まった（`BREAKER:`、通知） | 1 本の手順書が続けて失敗しました。`nagent worker status` で失敗の理由を見て、手順書か環境を直し、`nagent worker resume` を打ちます。`max_turns`・`awake_cap`・`token_cap` なら上限を見直し、`denied` を含むなら、手順書が要る道具を持っているか、規則とモデルによる承認の判定が断った呼び出しが手順書の意図に合っていたかを見ます |
+| タスクが決して始まらない（`warning: … never start`、`never_starts` の通知） | 手順書の `tokens_per_run` がセットの `daily_tokens` より大きく、1 日に収まりません。手順書の `tokens_per_run` を下げるか、`/runbook budget` で `daily_tokens` を上げます。`queued` のタスクはそれで始まります |
 | 予算を使い切った（通知、`status` の上限の行） | その種類のものは、翌日の 0 時まで始まりません。待つか、上限を上げます。トークンと実行の回数は `/runbook budget` で、評価の回数（`daily_intake`）は `set.toml` を手で直し、`nagent worker runbooks` で確かめてから `nagent worker reload` を打ちます。その日の数の記録が読めないときも、使い切ったものとして止まります |
 | 時刻が来たのに動かない | `nagent worker status` の `recent:` で、逃した理由を見ます。`unconfirmed` なら手順書を確かめます。`asleep`・`stopped`・`not_running` なら、そのあいだ眠っていた・止めていた・動いていなかったので、戻ったときに 1 回取り戻します |
 | 手順書が保留になっている（確かめていない） | 手で直した、MCP サーバーの定義やモデルの組の向け先が変わった（発見が `feeds` で名指すタスクの手順書なら、`set.toml` の評価の観点の `model_set` も）、手順書の権限の決まり方が変わる版に nagent を更新した、のどれかです。`nagent worker runbooks confirm <名前>` で中身を見て確かめます |

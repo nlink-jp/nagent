@@ -1281,10 +1281,14 @@ What was confirmed is kept in the set's `.confirmed` (JSON).
 
 - A task is never cut off half done by the day, so it never repeats half its
   writes.
-- A runbook whose `tokens_per_run` is larger than `daily_tokens` never starts
-  its tasks: they wait for the next day for ever. Loading does not refuse it.
-  `status` says they wait, with a `notice: N queued task(s) wait for the next
-  day: …` line.
+- A task runbook whose `tokens_per_run` is larger than `daily_tokens` never
+  starts its tasks. Loading does not refuse it, but it is warned of wherever
+  the set is shown: a `warning:` line in `nagent worker runbooks`, `install`
+  and `reload`, a warning in the plan when saving, confirming or changing the
+  budget in a session, and a `notice: the runbook <name>'s tasks never start:
+  …` line in `status`. Its tasks are not counted among those waiting for the
+  next day. When one of its tasks is queued, a `never_starts` notification
+  goes once (see [Notifications](#notifications)). Equal is fine.
 - A child that reaches its cap stops and writes into `child.json`
   `token_cap` when the runbook set the cap, `daily_tokens` when what was left
   of the day did.
@@ -1385,10 +1389,11 @@ A notification only tells: it stops nothing and starts nothing.
 | `intake_rejected` | The evaluators rejected a task | `nagent worker ledger show <id>` |
 | `evaluator_unavailable` | A task was rejected for want of answers | `nagent worker ledger show <id>` |
 | `failed` | A task failed with no attempts left | `nagent worker ledger show <id>` |
+| `never_starts` | A task is queued for a runbook whose `tokens_per_run` is more than `daily_tokens`, so it never starts (once for each runbook, again only after the runbook or `daily_tokens` changes, across restarts) | Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`; `nagent worker ledger show <id>` |
 
 - The command that overturns (`--overrule`) and `retry` are never in a
   notification.
-- `breaker` and `budget` go at once. For each of the other three, the first
+- `breaker`, `budget` and `never_starts` go at once. For each of the other three, the first
   goes at once, those of the next hour (wall clock) are held, and when the
   hour is up they go as one, "and N more".
 - Only closed vocabulary goes in: a fixed sentence (in `[tui] language`'s
