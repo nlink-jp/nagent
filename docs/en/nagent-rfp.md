@@ -1,7 +1,7 @@
 # RFP: nagent — gem-agent and lagent as one, and on to an autonomous digital worker
 
 > Generated: 2026-11-30
-> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01)
+> Status: Approved (2026-11-30). Addendum A (creating and managing runbooks from the TUI) approved too (2026-11-30). Addendum B (the model a worker's child uses) approved too (2026-12-01). Addendum C (showing MCP servers of the same shape as one set of declarations) is a draft (2026-12-04)
 > Name: nagent (the operator's decision, 2026-11-29)
 > Predecessor: agentkit (extracting a shared library; withdrawn 2026-11-29. This RFP carries its measurements forward)
 
@@ -368,6 +368,72 @@ Each went to the recommended option. The options not chosen stay in each item.
 - **Decision B-Q4 What binds a run no ledger approval stands behind** (decided after the first pre-release pass, 2026-12-01; design §14.13): a discovery's or idle runbook's run and a timed fire start only when the runbook's fingerprint is the one the operator last confirmed, by saving it or by confirming it as shown; otherwise the runbook is held. A runbook written or edited by hand, and every runbook after the upgrade, runs only once confirmed; approving a task needs its runbook confirmed; a child also compares the MCP definitions with those the worker loaded. This amends A-Q2 and B.4's "run unchanged". Options not chosen: a run after one bounce goes to the new destination unreviewed; counting `nagent worker reload` as a confirmation.
 - **Decision B-Q3 Whether changing a set's contents sends entries back to review**: only the backend kind and destination go into the fingerprint, and only a change of destination sends entries back (B.3 above). It was first decided "not sent back"; scrutinizing the text showed it contradicted B.1 (where data goes is bound to the approval), and the user revised it (2026-12-01). Options not chosen: not sent back (switching a set's backend to the cloud sends tasks approved for a local run to the cloud unreviewed); not sent back but the worker reports the change of destination (not bound to the approval); all the resolved contents in the fingerprint (every change of a model's name or thinking level sends every approved waiting entry back to review).
 
+## Addendum C: showing MCP servers of the same shape as one set of declarations (2026-12-04)
+
+> Status: draft (decisions C-Q1 to C-Q4 await the user)
+> Origin: the field cost measurement (2026-12-04) and the user's observation (2026-12-04)
+
+### C.1 Problem Statement
+
+The field measurement (2026-12-04, from the transcripts of the last 31 days; the models are Neon and Hydrogen):
+
+- There were 11,369 main calls, with about 459k input tokens per call on average. A session's first call already had about 124k input tokens at p10 and about 129k at p50: a fixed part that rides on every call before anything is done. It is about 27% of all input.
+- The largest piece of the fixed part was MCP tool declarations. The same Slack proxy (slack-mcp-extender; one server serves one workspace) is shown from the start three times, once per workspace. One server's declarations are about 66KB (24 tools, about 16k tokens), sent three times on every call. Two of the copies (about 33k tokens, about a quarter of the fixed part) are identical.
+- The same shape exists for Splunk (two servers, shown from the start) and Atlassian (two, shown on request). Their declaration sizes have not been measured.
+
+The duplication comes from servers that each serve one destination. Changing the server to serve several destinations is not taken (C.3). nagent shows the tools of servers of the same shape to the model as one set of declarations, and routes each call to the real server.
+
+### C.2 Functional Specification
+
+- **Groups**: the operator writes, in the configuration, a group's name and the names of the servers it groups (C-Q1). The key names and shape are decided in the design (for example `slack = ["<server>", "<server>", …]` under `[mcp.groups]`). A group's name cannot be the same as any connected server's name.
+- **Declarations**: a group's tools whose name, description and input schema are the same on every server become one declaration, `mcp__<group>__<tool>`. An argument that picks which server to call is added. It is required, and its allowed values are only the servers that show that tool to the model (an excluded, withheld or not-loaded server is not among them). The argument's name is decided in the design (it starts with `nagent_`, like `nagent_purpose`). A tool that already has an argument of that name is not grouped.
+- **Mismatches**: a tool whose description or input schema differs between servers is not grouped; it is declared separately under today's names, and this is shown at startup and in `/mcp` (C-Q2).
+- **Routing**: on a call, before anything else, the picking argument is resolved to the real tool name (`mcp__<server>__<tool>`) and removed. Everything after that runs on the real name: approval rules and `--allow`, the session's "always allow", the risk model's input, the riskbook, hooks, exclusion, telemetry, the result copies' file names, the fault ledger, the approval screen and the TUI display. So per-workspace rules (for example, one workspace is read-only) keep working as they do today.
+- **Wrong picks**: when the argument is missing or not an allowed value, nothing is called, and the allowed values are returned to the model. A call is never routed silently to a default server.
+- **Records**: the transcript keeps the call as the model made it (the group's name and the picking argument), and also the real name it was routed to. Resume and re-sending to the model use the form the model made.
+- **Showing on request** (`advertise = "on-request"`): loading stays per server and per tool, counted by real names, as today. Loading a server adds it to the allowed values of the grouped declarations. The results of `find_tools` and `mcp_load` name what the model calls (the grouped name and the value to pick).
+- **A worker's child** (C-Q3): a runbook's `tools` are written with real names, as today. The fingerprint and the MCP definition check (design §14.13.3) are unchanged. The child groups after narrowing to the declared tools.
+- **Display**: `/mcp` shows the groups, with how many tools were grouped and how many were not. The startup display shows them too.
+
+### C.3 Design Decisions
+
+- **Grouping in nagent** (the user's decision, 2026-12-04). The option not taken is a proxy that serves several workspaces. It is not taken for four reasons.
+  - One process would hold several workspaces' personal tokens.
+  - Which workspace a call goes to would move from the tool name to an argument, so nagent's approval and exclusion rules, written by name, could no longer tell them apart. The limits would have to be rebuilt in the proxy.
+  - It works only for Slack, not for Splunk or Atlassian.
+  - It changes the proxy's principle of relaying the official Slack MCP as it is.
+- **Routing at the entrance**: the resolution to the real name happens in one place only, the call's entrance. Approval, risk evaluation, rules and records see the real name through today's code, so grouping adds no new path through the decisions.
+- **Risk assessment**: who: the model. What it holds: every server of the group (in the same session today, it already holds all of them). What it newly gains: nothing. The set of tools is unchanged; only the way of picking the server moves from the name to an argument. A write to the wrong workspace, for a tool that asks for approval, appears on the approval screen with the real server's name, as today.
+- **Out of scope**:
+  - How old tool results are kept (the build-up that is about 70% of input; considered separately; not needed for this matter).
+  - Grouping servers whose contents differ. When only some tools are the same, only those are grouped (C.2 "Mismatches").
+  - Adding a description per server of a group (the server names tell them apart; reconsider if they turn out not to be enough).
+  - Writing approval rules, runbook `tools` or `--allow` with the group's name (they stay with real names, as today).
+
+### C.4 Development Plan
+
+- The detailed design is extended. After one independent verification and approval, it is implemented. Two independent verifications before release.
+- **Measure before implementing** (C-Q4, ADR-023): measure whether the picking argument chooses the right workspace. Give the real model (Neon) requests with a built set of declarations, and compare whether the chosen server is right in today's form (a name per server) and the grouped form (a picking argument). These are small calls of declarations and a request only, so the estimated cost is a few dollars at most (the estimate is shown before running). If the grouped form is clearly worse, the design is revisited.
+- **Done when**:
+  - Confirmed by tests:
+    - Tools of the same shape become one declaration, whose allowed values are only the servers that show it (excluded, withheld and not-loaded servers are not among them).
+    - Mismatching tools are declared separately and reported.
+    - A configuration whose group name equals a server name is refused.
+    - The picking argument routes to the real server, and approval rules, "always allow", the risk model's input, hooks, telemetry, display and result copies run on the real name. Per-server rules (`always` only for one server's writes) are kept.
+    - A missing or not-allowed value calls nothing and returns the allowed values.
+    - Resuming from a transcript keeps the form re-sent to the model.
+    - In a worker's child, grouping happens after narrowing to the runbook's `tools`, and the fingerprint does not change.
+  - Confirmed on the real machine:
+    - With the field configuration, the first call's input is smaller than before grouping (compare the first call's input at p10 before and after).
+    - Through the grouped Slack tools, two or more workspaces are picked and read.
+
+### C.5 Open decisions (awaiting the user)
+
+- **C-Q1 How groups are decided**: the operator names them in the configuration (recommended), or nagent groups servers whose declarations are exactly the same. Naming lets the operator choose the group's name, and no unintended grouping happens. Automatic grouping needs no configuration, but needs a way to name the group, and the shape of the declarations changes without the operator knowing.
+- **C-Q2 When declarations mismatch**: declare only the mismatching tools separately and report it (recommended); drop that whole group and report it; or stop startup. The recommended option still saves the matching tools when a server of a different version is mixed in.
+- **C-Q3 Whether it applies to a worker's child**: apply it (recommended), or only to interactive sessions. In a child, neither the way `tools` are written nor the fingerprint changes, so applying it does not send runbooks back for checking.
+- **C-Q4 Whether to measure the picking accuracy before implementing**: measure (recommended; a few dollars at most; the estimate is shown before running), or implement without measuring and check on the real machine.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -392,3 +458,4 @@ Each went to the recommended option. The options not chosen stay in each item.
     - A Linux version: declined in gem-agent ADR-0115; not to be proposed again.
 16. **Creating and managing runbooks from the TUI (addendum A, 2026-11-30)**: after step 2 shipped, the user asked whether writing runbooks into the configuration spoils generality, and whether building, defining and managing tasks could be done from a TUI session: making configuration files by hand is hard, and instructing a digital worker in a programming-like way is not a good interface. I recommended keeping the declaration, since it is the only bound on an unattended run, but sparing the operator from writing it by hand, and having the model only draft while only the operator's approval writes. The user asked for this addendum to be written.
 17. **The model a worker's child uses (addendum B, 2026-12-01)**: the real-machine check before the step 2b release showed that a runbook made while talking under a local-model configuration ran unattended on the default configuration's paid model. The user said the specification needs reconsidering. I recommended that a runbook's declaration name a named model set: the choice of model changes where data goes, the cost and the quality of the unattended run's judge, so it belongs in the runbook the operator approves by saving. The user decided to go with the recommended options (B-Q1 to B-Q3). Scrutinizing the text then showed B-Q3 (no return to review on a change of a set's contents) contradicted B.1, and the user revised it to put only the backend kind and destination into the fingerprint; also decided were the reserved name `default`, showing a discovery's targets' sets and destinations, when the set is read, leaving the key's name to the design, and bringing it in before step 3.
+18. **Grouping MCP servers of the same shape (addendum C, 2026-12-04)**: costs ran high in the field, and the user measured the transcripts collected with agent-report. Every session's first call carried a fixed part of about 124k tokens, whose largest piece was the declarations of the same Slack proxy connected three times, once per workspace. The user pointed out that servers multiply because one MCP server serves one workspace, and asked whether that is one of the causes. I compared grouping in nagent and in the proxy, and recommended nagent: credentials stay separate per workspace, the approval and exclusion rules written by name keep working, and it works for Splunk and Atlassian too. The user decided to group in nagent.
