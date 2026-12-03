@@ -444,9 +444,11 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 		return StatusFailed, fmt.Sprintf("exit_%d", a.proc.ExitCode())
 	}
 	if a.reason == ReasonInterrupted || a.reason == ReasonCancelled {
-		// Stopped by stop or a signal to the worker, or cut off by a
-		// restart (pause lets a running child finish): not counted;
-		// evaluated again (design §15.6, §17.8).
+		// Interrupted: stopped by stop or a signal to the worker (pause
+		// lets a running child finish); not counted, evaluated again
+		// (design §15.6, §17.8). Cancelled: the operator decided or
+		// cancelled the entry, so it left review and nothing is
+		// evaluated again.
 		return StatusFailed, a.reason
 	}
 	outcome, combined := combine(a.spec, lines)
