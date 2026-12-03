@@ -23,3 +23,19 @@ The kind of v0.7.0's L7: tests made directories under the real home, and a test 
 | P7 | Info | `preflight` says it uses a command that does not exist | As §17.2 decided; left (a notice that did not get through shows in `status`'s count) |
 | P8 | Info | `internal/mcp`'s `TestCloseDuringAStartKillsIt` flakes under load (a fixed 300ms) | Fixed (4dddafe): the stand-in's answer is held by the test |
 | P9 | Info | The README's "two levels" (English) can be misread | Changed to "more than two levels" |
+
+## Pass 2 (the fixes from 675869b to e86a4d3; one verifier; no high, one medium)
+
+`go vet ./...`, `go test ./...` (twice), `-race` (cmd, sandbox, worker, runbook, mcp) and `make docs-check` passed. With the tests moved out of the home, the checks of the write lane, `RefuseRoot` and the read lane held as strongly as before (mutations allowing the parent or the home failed). Judging `/private/var` and `/dev` in an empty context in `TestRefuseRoot` was found sound.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| Q1 | Medium | With the tests moved, "moving a prepared `.git` into the project" went untested (the preparing step was already refused) | Fixed (32d343d): prepared in the test's TMPDIR, which the write lane writes, with a control case that the preparing succeeds; a mutation allowing a nested `.git` fails |
+| Q2 | Low | The fixtures relied on the original TMPDIR lying outside `/private/tmp` | Fixed (32d343d): they stop with the reason when it does not |
+| Q3 | Low | Nothing bounded in time that Close during a start stops it | Fixed (32d343d): waited for with a 5-second bound; a mutation where Close does not stop the start fails |
+| Q4 | Info | A mutation where `Launch` does not use `openChildOutputs` survives | Recorded only (structurally unlikely) |
+| Q5 | Info | A mutation dropping `$TMPDIR` from the "inside a shared temporary directory" rule survives (from before) | Fixed (32d343d): the test checks a root inside TMPDIR is refused |
+| Q6 | Info | The gitdir-pointer case stopped at the `rm -rf .git` before it and never reached the write (from before) | Fixed (32d343d): it writes into a fresh subdirectory, with a control that the subdirectory is writable |
+| Q7 | Info | Two tests' comments say nothing is made in the real home, while the startup check makes a probe file there for an instant | Made true by a26067c below |
+
+The verifier's list of tests making a probe file in the real home for an instant (about 30 in cmd; the startup check makes its outside probe under the real home) was taken as covered by the user's "fix it in this version", and fixed (a26067c): the cmd package's tests run with a home and a TMPDIR of their own inside the system's temporary directory. The same tests run, and the same single one is skipped, as before. No third pass was made (one needs the user's consent).
