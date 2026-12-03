@@ -11,6 +11,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/tools"
+	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nlk/guard"
 )
 
@@ -522,5 +523,37 @@ func TestSessionPreloadCountsAndHeader(t *testing.T) {
 	cfg.MCP.Advertise = "all"
 	if sess.mcpHeader() != nil {
 		t.Error("under all /mcp has no on-request header")
+	}
+}
+
+// /mcp leads with the on-request header, and /tools marks an MCP tool as
+// called through mcp_call (design §18.10); neither under "all".
+func TestSlashOnRequestHeaderAndMarker(t *testing.T) {
+	msgs := uitext.For(uitext.EN)
+	reg, _ := mcpCallFixture(t, nil, nil, mcpSpec{"slack", "send", "Send."})
+	ag := agent.New(agent.Options{Registry: reg, MaxTurns: 1})
+	reload := slashReloads{
+		mcpStatus: func(string) string { return "not loaded" },
+		mcpHeader: func() []string {
+			return []string{"  declared to the model: 30 tools · callable through mcp_call: 0 MCP tools (0 shown from the start)"}
+		},
+		viaMCPCall: true,
+	}
+	out, _, _ := slashOutput("/mcp", ag, reg, []string{"slack [global] (1 tools)"}, nil, reload, nil, nil, nil, "v", msgs, nil)
+	if i, j := strings.Index(out, "declared to the model: 30 tools"), strings.Index(out, "slack [global]"); i < 0 || j < i {
+		t.Errorf("/mcp header missing or after the list:\n%s", out)
+	}
+	out, _, _ = slashOutput("/tools", ag, reg, nil, nil, reload, nil, nil, nil, "v", msgs, nil)
+	if !strings.Contains(out, "mcp__slack__send") || !strings.Contains(out, "; via mcp_call)") {
+		t.Errorf("/tools lacks the mark:\n%s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "via mcp_call") && !strings.Contains(line, "mcp__") {
+			t.Errorf("a built-in is marked: %q", line)
+		}
+	}
+	out, _, _ = slashOutput("/tools", ag, reg, nil, nil, slashReloads{}, nil, nil, nil, "v", msgs, nil)
+	if strings.Contains(out, "via mcp_call") {
+		t.Errorf("marked under all:\n%s", out)
 	}
 }
