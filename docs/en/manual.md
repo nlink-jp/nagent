@@ -1062,12 +1062,13 @@ Some things that are useful to know:
 - **nagent's own configuration, state and runbooks cannot be written from any
   project.** The configuration directory (`~/.config/nagent`), the state
   directory (`~/.local/state/nagent`, or where `NAGENT_STATE_DIR` puts it),
-  the configuration file in use and the `policy.toml` and `risk-rules.md`
-  beside it, and the runbook sets (`[worker].runbooks` of the default
-  configuration and of `--config`) — the link itself too, when one of them is
-  a link or is reached through one, and an entry directly inside the
-  configuration or state directory or a runbook set that is a link elsewhere
-  (a dotfiles manager's per-file links), with what it leads to — cannot be
+  the configuration file in use and the `policy.toml` (with the temporary
+  file and lock its save writes) and `risk-rules.md` beside it, and the
+  runbook sets (`[worker].runbooks` of the default configuration and of
+  `--config`) — the link itself too, when one of them is a link or is reached
+  through one, and an entry directly inside the configuration or state
+  directory, its `skills`, or a runbook set that is a link elsewhere (a
+  dotfiles manager's per-file or per-skill links), with what it leads to — cannot be
   written from the `read`
   or `write` lane even when the project contains them (nagent run in
   `~/.config`, or in a repository holding the runbook set), and a tool that
@@ -1817,9 +1818,10 @@ When it was given by a flag, startup stops.
   writable directory)
 - As a writable directory, a place inside or containing one of nagent's own
   protected places ([6.4](#64-the-three-lanes-of-a-shell-command)): the
-  worker's runbook set, the `policy.toml` and `risk-rules.md` beside a
-  `--config` file, and what a link directly inside nagent's configuration or
-  state directory leads to (a dotfiles directory holding `config.toml`, say).
+  worker's runbook set, the `policy.toml` (with its temporary file and lock)
+  and `risk-rules.md` beside a `--config` file, and what a link directly
+  inside nagent's configuration directory, its `skills`, or its state
+  directory leads to (a dotfiles directory holding `config.toml`, say).
   Such a place can still be added read-only
 - Anything under `~/Library` as a writable directory (except cloud sync
   folders)
@@ -2466,9 +2468,10 @@ cp -R ~/.claude/skills/meeting-notes ~/.config/nagent/skills/meeting-notes
 - A global skill lives in nagent's configuration directory, which commands
   cannot write ([6.4](#64-the-three-lanes-of-a-shell-command)). A script in it
   that writes into its own directory fails; have it write into the project or
-  into `$NAGENT_WORK_DIR`. A skill kept there as a link elsewhere is not
-  protected this way (only links directly inside the configuration directory
-  are): its scripts, and the model, can write where it leads.
+  into `$NAGENT_WORK_DIR`. A skill kept there as a link elsewhere
+  (`skills/<name>` leading into a dotfiles tree) is protected the same way,
+  with what it leads to. A link deeper inside a skill is not: its scripts,
+  and the model, can write where that leads.
 
 ### 13.2 Use a skill
 

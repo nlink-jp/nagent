@@ -47,14 +47,27 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 		}
 	}
 	add(ctx.ConfigHome, true)
+	if ctx.ConfigHome != "" {
+		// The skills, one directory per skill: a link per skill into a
+		// dotfiles tree leads out of the configuration home, and every
+		// session loads a skill's SKILL.md as instructions — so skills is
+		// read one level further (design §12.7, upstream reconciliation).
+		add(filepath.Join(ctx.ConfigHome, "skills"), true)
+	}
 	add(ctx.StateDir, true)
 	add(ctx.ConfigFile, false)
-	// What nagent loads beside the configuration file in effect, which
-	// --config may put outside the configuration home (pre-release
-	// review, #2): the approval policy and the risk rules.
+	// What nagent loads or writes beside the configuration file in
+	// effect, which --config may put outside the configuration home
+	// (pre-release review, #2): the approval policy, the temporary file
+	// and lock its save writes there (os.WriteFile follows a link planted
+	// at the temporary name; design §12.7, upstream reconciliation), and
+	// the risk rules.
 	if cfgPath != "" {
 		// A relative --config is made absolute by PlaceSpellings.
-		add(config.PolicyPath(cfgPath), false)
+		policy := config.PolicyPath(cfgPath)
+		add(policy, false)
+		add(policy+".tmp", false)
+		add(policy+".lock", false)
 		add(riskbook.BasePath(cfgPath), false)
 	}
 	for _, p := range runbookDirsOf(cfgPath) {

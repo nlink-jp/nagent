@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **More of nagent's own places are protected** (design §12.7, upstream
+  reconciliation). A skill kept as a link in `~/.config/nagent/skills`
+  (`skills/<name>` leading into a dotfiles tree) is protected with what it
+  leads to, as every session loads its `SKILL.md`; and the temporary file and
+  lock that saving `policy.toml` writes beside `--config` are protected,
+  since a link planted at the temporary name made nagent itself overwrite
+  what it led to.
+
 ### Changed
 
 - **The notification command's placement is no longer checked** (design
