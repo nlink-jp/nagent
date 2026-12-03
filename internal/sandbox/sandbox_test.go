@@ -513,17 +513,19 @@ func TestVerifyWriteLane(t *testing.T) {
 	if err := Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
+	// A home of the test's own, links resolved: the outside probe lives
+	// under it, and the write lane refuses it as it refuses the real one.
+	// Nothing is made in the real home, so a test killed before its
+	// cleanup leaves nothing there.
+	base, err := ResolveWriteDir(t.TempDir())
 	if err != nil {
-		t.Skip("no home directory")
+		t.Fatal(err)
 	}
-	proj, err := os.MkdirTemp(home, ".nagent-verify-write-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
+	home := filepath.Join(base, "home")
+	proj := filepath.Join(home, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	defer func() { _ = os.RemoveAll(proj) }()
-	proj, _ = ResolveWriteDir(proj)
-	// Home is the real one here: the outside probe lives under it.
 	spec := Spec{ProjectDir: proj, Home: home}
 	profile, err := LaneProfile(LaneWrite, spec)
 	if err != nil {
@@ -537,6 +539,15 @@ func TestVerifyWriteLane(t *testing.T) {
 	}
 	if _, err := VerifyWriteLane("(version 1)(deny default)", spec); err == nil {
 		t.Error("a deny-everything profile passed verification")
+	}
+	// A lane that writes the whole home is caught by the outside probe,
+	// in the test's home as in the real one.
+	wide, err := LaneProfile(LaneWrite, Spec{ProjectDir: home, Home: home})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyWriteLane(wide, spec); err == nil || !strings.Contains(err.Error(), "outside the project") {
+		t.Errorf("a lane writing all of home passed verification: %v", err)
 	}
 	entries, _ := os.ReadDir(proj)
 	for _, e := range entries {
