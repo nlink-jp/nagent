@@ -34,6 +34,13 @@ type Facts struct {
 	// The session's inventory. Counts, not names: `/mcp`, `/skills` and
 	// `/memory` print the names, one per line, better.
 	Servers, Tools, Skills, Memories int
+	// Under [mcp].advertise = "on-request" (nagent design §18.10): the
+	// MCP tools whose forms the system prompt shows from the start, those
+	// callable through mcp_call, and the tools declared to the model,
+	// built-ins included — the two numbers differ, and a reader of
+	// "412 tools" would otherwise assume the model sees them all.
+	MCPOnRequest                    bool
+	MCPShown, MCPCallable, Declared int
 	// ResumedID and Restored are set when a session was resumed.
 	ResumedID string
 	Restored  int
@@ -96,7 +103,12 @@ func Lines(f Facts) []string {
 func inventory(f Facts) string {
 	var parts, cmds []string
 	if f.Servers > 0 {
-		parts = append(parts, fmt.Sprintf("mcp: %d servers, %d tools", f.Servers, f.Tools))
+		part := fmt.Sprintf("mcp: %d servers, %d tools", f.Servers, f.Tools)
+		if f.MCPOnRequest {
+			part += fmt.Sprintf(" (on request: %d shown from the start, %d callable through mcp_call; %d tools declared)",
+				f.MCPShown, f.MCPCallable, f.Declared)
+		}
+		parts = append(parts, part)
 		cmds = append(cmds, "/mcp")
 	}
 	if f.Skills > 0 {

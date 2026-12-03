@@ -23,6 +23,19 @@ func TestInventoryLineReplacesTheEnumerations(t *testing.T) {
 	}
 }
 
+// Under on-request the row says how many tools are shown from the start,
+// how many are callable through mcp_call and how many are declared
+// (nagent design §18.11); under "all" it says nothing of the kind.
+func TestInventoryLineOnRequestCounts(t *testing.T) {
+	got := inventory(Facts{Servers: 3, Tools: 40, MCPOnRequest: true, MCPShown: 4, MCPCallable: 9, Declared: 31})
+	if !strings.Contains(got, "mcp: 3 servers, 40 tools (on request: 4 shown from the start, 9 callable through mcp_call; 31 tools declared)") {
+		t.Errorf("inventory = %q", got)
+	}
+	if got := inventory(Facts{Servers: 3, Tools: 40, MCPShown: 4, MCPCallable: 9, Declared: 31}); strings.Contains(got, "on request") {
+		t.Errorf("under all: %q", got)
+	}
+}
+
 // A part with nothing in it is not printed, and its command is not
 // offered: an empty list is not a fact the operator can use.
 func TestInventoryLineOmitsWhatIsEmpty(t *testing.T) {

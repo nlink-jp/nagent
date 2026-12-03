@@ -3,6 +3,7 @@ package cmd
 import (
 	"strings"
 
+	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -14,21 +15,30 @@ import (
 // system prompt's server list and trigger, and the librarian's answer
 // language.
 
-// advertisePredicate is Options.Advertise: nil under "all", so an
-// operator who did not opt in has today's declarations exactly.
-func advertisePredicate(cfg *config.Config, adv *mcpAdvertiser) func(name string) bool {
+// declarePredicate is Options.Declare: nil under "all", so an operator
+// who did not opt in has today's declarations exactly.
+func declarePredicate(cfg *config.Config, adv *mcpAdvertiser) func(name string) bool {
 	if !cfg.MCP.OnRequest() {
 		return nil
 	}
-	return adv.Advertise
+	return adv.Declare
 }
 
 // callablePredicate is Options.Callable, on the same condition.
-func callablePredicate(cfg *config.Config, adv *mcpAdvertiser) func(name string) (bool, string) {
+func callablePredicate(cfg *config.Config, registry *tools.Registry, adv *mcpAdvertiser) func(name string) (bool, string) {
 	if !cfg.MCP.OnRequest() {
 		return nil
 	}
-	return adv.Callable
+	return mcpCallable(registry, adv)
+}
+
+// routePredicate is Options.Route, on the same condition: mcp_call is
+// registered only under on-request.
+func routePredicate(cfg *config.Config, registry *tools.Registry, adv *mcpAdvertiser) func(tc llm.ToolCall) (llm.ToolCall, *agent.Unresolved) {
+	if !cfg.MCP.OnRequest() {
+		return nil
+	}
+	return routeMCPCall(registry, adv)
 }
 
 // registeredIn is setInventory's registry predicate: the inventory also
@@ -46,19 +56,24 @@ func afterToolHook(cfg *config.Config, adv *mcpAdvertiser) func(tc llm.ToolCall,
 }
 
 // mcpOnRequestTrigger is the sentence that makes the loading tools
-// fire (gem-agent ADR-0083 §5): the condition, the two tools, and nothing about
-// any other path. Pinned by test.
-const mcpOnRequestTrigger = "When a task needs something one of these servers does and no tool for it is in your tool list, call find_tools with the task in your own words; when you know which server, call mcp_load with its name. Loading runs nothing on a server."
+// fire (gem-agent ADR-0083 §5): the condition, the tools, and nothing about
+// any other path — get the form, then call through mcp_call (nagent
+// design §18.6). Pinned by test.
+const mcpOnRequestTrigger = "When a task needs something one of these servers does, call find_tools with the task in your own words, or mcp_load with the server's name when you know which server; get the tool's form, then call it with mcp_call. Loading runs nothing on a server."
 
-// mcpOnRequestSection is the system prompt's server list under
-// on-request: one line per connected server, then the trigger. Empty
-// under "all" and when no server registered tools.
-func mcpOnRequestSection(lines []string) string {
+// mcpOnRequestSection is the system prompt's MCP section under
+// on-request: the heading, one line per connected server, the forms
+// shown from the start (mcpPreloadForms; "" for none), then the
+// trigger. Empty under "all" and when no server registered tools.
+func mcpOnRequestSection(lines []string, preload string) string {
 	if len(lines) == 0 {
 		return ""
 	}
-	return "\n\nMCP servers connected this session — their tools are not in your tool list until loaded:\n" +
-		strings.Join(lines, "\n") + "\n" + mcpOnRequestTrigger + "\n"
+	s := "\n\n" + mcpSectionHeading + "\n" + strings.Join(lines, "\n") + "\n"
+	if preload != "" {
+		s += preload + "\n"
+	}
+	return s + mcpOnRequestTrigger + "\n"
 }
 
 // librarianLanguage names the language the librarian writes its

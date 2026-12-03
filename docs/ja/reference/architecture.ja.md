@@ -62,9 +62,12 @@ import するのは TUI の入口のファイルと素の入口のストリー�
 コールバック（`OnToolCall` / `OnToolDone` / `OnUsage` / `OnNotice` / `OnAutoDecision` /
 `OnDenied` — フック・天井・門が断った呼び出しのすべて。worker の子が遮断のために数える、
 nagent 設計 §16.3 / `OnAttach` / `OnRoundLimit` / `BeforeOperatorWrite`・`OnOperatorWrite` — 操作者が
-操作者専用として承認した書込の前後の対、gem-agent ADR-0074。`Advertise`・`AfterTool` —
-どの登録ツールを宣言するかと、ツールが仕込んだロードをループ側で適用するフック、
-gem-agent ADR-0083）、注入される 3 つの能力
+操作者専用として承認した書込の前後の対、gem-agent ADR-0074。`Declare`・`Callable`・`Route`・`AfterTool` —
+`advertise = "on-request"` のとき、どの登録ツールを宣言するか（組み込みだけで、
+セッションの間変わらない）、呼び出しがどのツールに届いてよいかと届かないものへの断りの文、
+何かが呼び出しを表示・判定・実行・記録する前に `mcp_call` を本物のツールへ解決すること、
+そしてツールが仕込んだロードをループ側で適用するフック。"all" では nil。
+gem-agent ADR-0083・nagent 設計 §18）、注入される 3 つの能力
 （`PreToolHook` — 操作者の pre-tool フック、gem-agent ADR-0044。`ClipboardImage` と `MediaUpload` —
 クリップボードと GCS メディアの経路、gem-agent ADR-0027/0028）、そして nil で監査が無効になるテレメトリシンクを
 受け取るだけで、

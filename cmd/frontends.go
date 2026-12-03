@@ -112,7 +112,10 @@ func buildBanner(sess *liveSession, cmd *cobra.Command, adm admission, op opened
 	// drawn (gem-agent ADR-0092 §6); a setting that does not load is a warning.
 	picture, fontNotes := diagramPicture(fe.images, sess.cfg.TUI.Diagram, systemFonts)
 	warnLines = append(warnLines, fontNotes...)
+	warnLines = append(warnLines, sess.formsOmittedNotes()...)
+	shown, callable, declared := sess.mcpOnRequestCounts()
 	bannerLines := banner.Lines(banner.Facts{
+		MCPOnRequest: sess.cfg.MCP.OnRequest(), MCPShown: shown, MCPCallable: callable, Declared: declared,
 		Version: cmd.Root().Version, Model: sess.cfg.Uses.Main.Model,
 		Uses:         backend.GroupLines(sess.cfg.Uses),
 		Instructions: sess.contextLabels,

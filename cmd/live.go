@@ -24,6 +24,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/trustpin"
 	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/workdir"
+	"github.com/nlink-jp/nlk/guard"
 )
 
 // The state holders (gem-agent ADR-0124 §1, §2.3): what /clear or a reload
@@ -145,14 +146,21 @@ type liveSession struct {
 	granter        *dirGranter
 	watch          *addedWatch
 	adv            *mcpAdvertiser
-	backend        modelClient
-	sink           *telemetry.Sink
-	surf           *surface
-	hookRunner     *hooks.Runner
-	hookSession    hooks.Session
-	dates          sessionDates
-	ag             *agent.Agent
-	settings       *settingsStore
+	// formsTag wraps the MCP forms the system prompt shows from the
+	// start (nagent design §18.5), one per session; formsShown and
+	// formsOmitted are what the last composition showed and the servers
+	// whose forms could not be wrapped.
+	formsTag     guard.Tag
+	formsShown   int
+	formsOmitted []string
+	backend      modelClient
+	sink         *telemetry.Sink
+	surf         *surface
+	hookRunner   *hooks.Runner
+	hookSession  hooks.Session
+	dates        sessionDates
+	ag           *agent.Agent
+	settings     *settingsStore
 }
 
 func newLiveSession() *liveSession {
@@ -191,7 +199,62 @@ func (sess *liveSession) reportPersistent(reason string, out io.Writer, log func
 }
 
 func (sess *liveSession) composeSystem() string {
-	return systemPromptOn(sess.cfg.Uses.Main.Profile.Kind, sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...) + skills.PromptSection(sess.skillsList) + sess.memorySection + mcpOnRequestSection(sess.adv.PromptLines())
+	return systemPromptOn(sess.cfg.Uses.Main.Profile.Kind, sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...) + skills.PromptSection(sess.skillsList) + sess.memorySection + mcpOnRequestSection(sess.adv.PromptLines(), sess.composePreload())
+}
+
+// formsOmittedNotes phrases each server whose forms could not be shown
+// from the start, for the banner, a one-shot run's stderr and /mcp.
+func (sess *liveSession) formsOmittedNotes() []string {
+	var out []string
+	for _, s := range sess.formsOmitted {
+		out = append(out, fmt.Sprintf("MCP server %q: its tool text contains this session's prompt tag, so its forms are not shown from the start; the model can still load them with mcp_load", s))
+	}
+	return out
+}
+
+// mcpOnRequestCounts is what startup and /mcp say under on-request
+// (nagent design §18.10): the forms shown from the start, the MCP tools
+// callable through mcp_call (shown from the start and loaded), and the
+// tools declared to the model, built-ins included.
+func (sess *liveSession) mcpOnRequestCounts() (shown, callable, declared int) {
+	_, callable, _ = sess.adv.Counts()
+	for _, t := range sess.registry.List() {
+		if sess.adv.Declare(t.Name) {
+			declared++
+		}
+	}
+	return sess.formsShown, callable, declared
+}
+
+// mcpHeader is /mcp's leading lines under on-request; nil under "all".
+func (sess *liveSession) mcpHeader() func() []string {
+	if !sess.cfg.MCP.OnRequest() {
+		return nil
+	}
+	return func() []string {
+		shown, callable, declared := sess.mcpOnRequestCounts()
+		lines := []string{fmt.Sprintf("  declared to the model: %d tools · callable through mcp_call: %d MCP tools (%d shown from the start)", declared, callable, shown)}
+		for _, n := range sess.formsOmittedNotes() {
+			lines = append(lines, "  "+n)
+		}
+		return lines
+	}
+}
+
+// preloadedForms counts the forms the system prompt shows from the
+// start, as composePreload would render them now (telemetry's
+// mcp_preloaded_tools, design §18.11).
+func (sess *liveSession) preloadedForms() int {
+	_, n, _ := mcpPreloadForms(sess.registry, sess.adv.ShownFromStart(), sess.formsTag)
+	return n
+}
+
+// composePreload renders the forms shown from the start and keeps what
+// it showed and left out, for the banner, /mcp and telemetry.
+func (sess *liveSession) composePreload() string {
+	block, n, omitted := mcpPreloadForms(sess.registry, sess.adv.ShownFromStart(), sess.formsTag)
+	sess.formsShown, sess.formsOmitted = n, omitted
+	return block
 }
 
 // syncAdvertised follows an inventory change (a reconnect, from
@@ -589,7 +652,7 @@ func (sess *liveSession) clear() string {
 	if sess.cfg.MCP.Enabled {
 		extra.WriteString(sess.reconnectMCP(false))
 	}
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients), 0, telemetryUses(sess.cfg.Uses))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients), sess.preloadedForms(), telemetryUses(sess.cfg.Uses))
 	sess.sessionStartHooks("clear")
 	return render()
 }

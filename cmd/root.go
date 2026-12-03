@@ -1024,6 +1024,12 @@ type slashReloads struct {
 	mcpLoad     func(server string) string
 	mcpStatus   func(server string) string
 	mcpWithheld func() []WithheldTool
+	// mcpHeader leads /mcp's listing under on-request with what is
+	// declared and what is callable through mcp_call (nagent design
+	// §18.10); viaMCPCall marks MCP tools in /tools as called through
+	// mcp_call. Both are unset under "all".
+	mcpHeader  func() []string
+	viaMCPCall bool
 	// show draws an image the OPERATOR named (/show <path>, gem-agent ADR-0091
 	// §3). It is here rather than in the tools because the operator
 	// typed the path: that is the trust line gem-agent ADR-0012 already draws for
@@ -1113,6 +1119,9 @@ func slashOutput(input string, ag *agent.Agent, registry *tools.Registry, mcpSum
 				if t.Mutating {
 					marker = "never asks (policy; blocked commands and credential reads still ask)"
 				}
+			}
+			if reload.viaMCPCall && t.MCP != nil {
+				marker += "; via mcp_call"
 			}
 			fmt.Fprintf(&b, "  %-12s %s (%s)\n", t.Name, firstSentence(t.Description), marker)
 		}
@@ -1258,6 +1267,11 @@ func slashOutput(input string, ag *agent.Agent, registry *tools.Registry, mcpSum
 		if len(mcpSummary) == 0 {
 			b.WriteString(msgs.MCPNone)
 		} else {
+			if reload.mcpHeader != nil {
+				for _, l := range reload.mcpHeader() {
+					b.WriteString(l + "\n")
+				}
+			}
 			for _, s := range mcpSummary {
 				// What the model can see of the server, under
 				// on-request (gem-agent ADR-0083); nothing to add under "all".

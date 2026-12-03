@@ -30,7 +30,7 @@ func TestRunbookToolsAllowed(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
-	for _, n := range []string{RunbookOptionsName, ProposeRunbookName, SaveRunbookName} {
+	for _, n := range []string{RunbookOptionsName, ProposeRunbookName, SaveRunbookName, FindToolsName, MCPLoadName, MCPCallName} {
 		found := false
 		for _, r := range workerRefused {
 			found = found || r == n

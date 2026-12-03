@@ -74,8 +74,13 @@ interface, a set of callbacks (`OnToolCall`, `OnToolDone`, `OnUsage`, `OnNotice`
 `OnAutoDecision`, `OnDenied` — every call a hook, the ceiling or the gate denied, which a
 worker's child counts for the breaker, nagent design §16.3 —, `OnAttach`, `OnRoundLimit`, `BeforeOperatorWrite`/`OnOperatorWrite`
 — the pair around a write the operator approved as operator-only, gem-agent ADR-0074;
-`Advertise`/`AfterTool` — which registered tools are declared, and the
-loop-side hook that applies a load a tool staged, gem-agent ADR-0083),
+`Declare`/`Callable`/`Route`/`AfterTool` — under `advertise = "on-request"`,
+which registered tools are declared (the built-ins only, fixed for the
+session), which tools a call may reach and the refusal text for the
+rest, the resolution of `mcp_call` to the real tool before anything
+shows, judges, runs or records the call, and the loop-side hook that
+applies a load a tool staged; nil under "all", gem-agent ADR-0083 and
+nagent design §18),
 three injected capabilities (`PreToolHook` — the operator's pre-tool hooks,
 gem-agent ADR-0044; `ClipboardImage` and `MediaUpload` — the clipboard and GCS
 media paths, gem-agent ADR-0027/0028), and a telemetry sink whose nil value

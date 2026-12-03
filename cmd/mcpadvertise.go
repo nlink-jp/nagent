@@ -205,30 +205,96 @@ func (a *mcpAdvertiser) setInventory(inv mcpInventory, registered func(name stri
 	a.resolvePreload()
 }
 
-// Advertise is the agent's predicate (gem-agent ADR-0083 §1): a built-in is always
-// shown; a withheld MCP tool never; otherwise an MCP tool when
-// everything is advertised, or its server or itself is loaded.
-func (a *mcpAdvertiser) Advertise(name string) bool {
+// Declare is the agent's declaration predicate under on-request
+// (nagent design §18.2): the built-ins only — find_tools, mcp_load and
+// mcp_call among them — and no MCP tool, whatever is loaded, so the
+// declarations do not change by a byte during a session.
+func (a *mcpAdvertiser) Declare(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, isMCP := a.owner[name]; isMCP {
+		return false
+	}
+	return !strings.HasPrefix(name, "mcp__")
+}
+
+// mcpCallState is what dispatch makes of a call to a registered tool.
+type mcpCallState int
+
+const (
+	mcpCallOK        mcpCallState = iota
+	mcpCallWithheld               // the librarian withheld it
+	mcpCallNotLoaded              // neither loaded nor shown from the start
+)
+
+// CallState is today's Advertise, as the dispatch side of it: a
+// built-in is callable; a withheld MCP tool never; otherwise an MCP
+// tool when everything is advertised, or its server or itself is
+// loaded (preload and --allow included).
+func (a *mcpAdvertiser) CallState(name string) mcpCallState {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	server, isMCP := a.owner[name]
 	if !isMCP {
-		// Not a registered MCP tool: a built-in, or a name the
-		// registry will refuse on its own.
-		return !strings.HasPrefix(name, "mcp__") || !a.onRequest
+		if strings.HasPrefix(name, "mcp__") && a.onRequest {
+			return mcpCallNotLoaded
+		}
+		return mcpCallOK
 	}
 	if _, held := a.withheld[name]; held {
-		return false
+		return mcpCallWithheld
 	}
-	if !a.onRequest {
-		return true
+	if !a.onRequest || a.loadedServers[server] || a.loadedTools[name] {
+		return mcpCallOK
 	}
-	return a.loadedServers[server] || a.loadedTools[name]
+	return mcpCallNotLoaded
 }
 
-// Callable is the agent's dispatch predicate.
-func (a *mcpAdvertiser) Callable(name string) (bool, string) {
-	return a.Advertise(name), ""
+// Present reports whether a server registered tools this session, by
+// its exact configured name.
+func (a *mcpAdvertiser) Present(server string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.present[server]
+}
+
+// IsWithheld reports whether the librarian withheld a tool.
+func (a *mcpAdvertiser) IsWithheld(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, held := a.withheld[name]
+	return held
+}
+
+// ShownFromStart lists, sorted, the registered names whose forms the
+// system prompt shows from the start under on-request (design §18.5):
+// every tool of a server [mcp].preload or a --allow grant names, under
+// either spelling, and every tool a --allow grant names — withheld
+// tools left out. A load by the model or the operator is not among
+// them. Nil under "all".
+func (a *mcpAdvertiser) ShownFromStart() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.onRequest {
+		return nil
+	}
+	var out []string
+	for name, server := range a.owner {
+		if _, held := a.withheld[name]; held {
+			continue
+		}
+		if a.preloaded(server) || a.preloadTools[name] {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// preloaded reports whether a preload or a --allow grant names server.
+// Caller holds mu.
+func (a *mcpAdvertiser) preloaded(server string) bool {
+	return a.preload[server] || a.preload[sanitizeToolName(server)]
 }
 
 // Stage records a tool call's effect under its id, to be applied by
@@ -279,7 +345,9 @@ func (a *mcpAdvertiser) apply(p *pendingLoad, record bool) bool {
 
 // AfterTool is the agent's hook (gem-agent ADR-0083 §3): the call's staged effect
 // is committed when the loop accepted the result and discarded when the
-// call was abandoned. Returns whether the declarations changed.
+// call was abandoned. Returns whether the declarations changed — never
+// under on-request, where a load makes tools callable through mcp_call
+// and declares nothing (nagent design §18.2).
 func (a *mcpAdvertiser) AfterTool(tc llm.ToolCall, abandoned bool) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -292,7 +360,7 @@ func (a *mcpAdvertiser) AfterTool(tc llm.ToolCall, abandoned bool) bool {
 	if !ok {
 		return false
 	}
-	return a.apply(p, true)
+	return a.apply(p, true) && !a.onRequest
 }
 
 // remember adds an abandoned call id to the bounded ring. Caller holds mu.
@@ -428,6 +496,11 @@ func (a *mcpAdvertiser) Status(server string) string {
 		}
 	}
 	var parts []string
+	if a.preloaded(server) {
+		parts = append(parts, "shown from the start")
+	} else if n := a.preloadedToolCount(server); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d shown from the start", n))
+	}
 	switch {
 	case loaded == 0:
 		parts = append(parts, "not loaded")
@@ -440,6 +513,18 @@ func (a *mcpAdvertiser) Status(server string) string {
 		parts = append(parts, fmt.Sprintf("%d withheld", held))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// preloadedToolCount counts the tools of server a --allow grant names
+// singly. Caller holds mu.
+func (a *mcpAdvertiser) preloadedToolCount(server string) int {
+	n := 0
+	for name := range a.preloadTools {
+		if a.owner[name] == server {
+			n++
+		}
+	}
+	return n
 }
 
 func (a *mcpAdvertiser) withheldCount(server string) int {
@@ -510,33 +595,58 @@ func (a *mcpAdvertiser) PromptLines() []string {
 	return out
 }
 
-// toolLine renders one tool for a load result: its registered name and
-// the first sentence of its description.
-func toolLine(registry *tools.Registry, server, name string) string {
+// toolLine renders one tool for a load list (design §18.6): its shown
+// name and the first sentence of its description as the server wrote
+// it, folded to one line first, so a description with a newline cannot
+// add lines of its own to the list, such as a tool the server does not
+// have (gem-agent 09d0ee3; lagent#3).
+func toolLine(t *tools.Tool) string {
 	desc := ""
-	if t, ok := registry.Get(name); ok {
-		// Folded to one line first, so a description with a newline
-		// cannot add lines of its own to the list, such as a tool the
-		// server does not have (gem-agent 09d0ee3; lagent#3).
-		desc = firstSentence(tools.OneLine(strings.TrimPrefix(t.Description, "[MCP:"+server+"] ")))
+	if t.MCP != nil {
+		desc = firstSentence(tools.OneLine(t.MCP.RawDescription))
 	}
-	return fmt.Sprintf("  - %s: %s", name, clipRunes(desc, catalogSentenceCap))
+	return fmt.Sprintf("  - %s: %s", t.MCPShownName(), clipRunes(desc, catalogSentenceCap))
 }
 
-// registerMCPLoadTool registers mcp_load (gem-agent ADR-0083 §4). The load is
-// staged under the call id and applied by the loop. Withheld tools are
-// neither listed nor described: the flag exists to keep their text out
-// of the model's context, and the model cannot call them anyway.
+// mcpLoadNames reads mcp_load's tools: trimmed, empty ones dropped,
+// each name once.
+func mcpLoadNames(v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	raw, ok := v.([]any)
+	if !ok {
+		return nil, errors.New("tools must be an array of tool names")
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range raw {
+		s, _ := x.(string)
+		if s = strings.TrimSpace(s); s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// registerMCPLoadTool registers mcp_load (gem-agent ADR-0083 §4; nagent
+// design §18.6), in two steps. With a server only, it loads the server
+// and lists its tools one line each; with tools, it returns those tools'
+// forms and loads only them when the server is not loaded. Either load
+// is staged under the call id and applied by the loop. Withheld tools
+// are neither listed nor formed, only counted: the flag exists to keep
+// their text out of the model's context, and they cannot be called.
 func registerMCPLoadTool(registry *tools.Registry, adv *mcpAdvertiser) error {
 	return registry.Register(&tools.Tool{
-		Name: MCPLoadName,
-		Description: "Load one MCP server named in the system prompt's server list: its tools join your tool " +
-			"list for the rest of the session and are listed in the result. Call it before using any tool " +
-			"of a server whose tools are not in your list. Loading runs nothing on the server.",
+		Name:        MCPLoadName,
+		Description: mcpLoadDescription,
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"server": map[string]any{"type": "string", "description": "the server name exactly as the system prompt lists it"},
+				"tools": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
+					"description": fmt.Sprintf("tool names from the server's list, at most %d, to get their full forms", mcpLoadMaxTools)},
 			},
 			"required": []string{"server"},
 		},
@@ -547,19 +657,25 @@ func registerMCPLoadTool(registry *tools.Registry, adv *mcpAdvertiser) error {
 			if server == "" {
 				return "", errors.New("server is required")
 			}
+			names, err := mcpLoadNames(args["tools"])
+			if err != nil {
+				return "", err
+			}
+			if len(names) > mcpLoadMaxTools {
+				return "", fmt.Errorf("at most %d tools at a time; nothing was loaded", mcpLoadMaxTools)
+			}
 			adv.mu.Lock()
 			present := adv.present[server]
 			already := !adv.onRequest || adv.loadedServers[server]
-			var names []string
+			var listed []string
 			held := 0
 			for _, n := range adv.serverTools(server) {
 				if _, h := adv.withheld[n]; h {
 					held++
 					continue
 				}
-				names = append(names, n)
+				listed = append(listed, n)
 			}
-			var err error
 			if !present {
 				err = adv.unknownServer(server)
 			}
@@ -567,15 +683,25 @@ func registerMCPLoadTool(registry *tools.Registry, adv *mcpAdvertiser) error {
 			if err != nil {
 				return "", err
 			}
+			if len(names) > 0 {
+				return mcpLoadForms(ctx, registry, adv, server, names, already), nil
+			}
 			adv.Stage(tools.CallID(ctx), []string{server}, nil, nil)
+			var lines []*tools.Tool
+			for _, n := range listed {
+				if t, ok := registry.Get(n); ok && t.MCP != nil {
+					lines = append(lines, t)
+				}
+			}
+			mcpToolsByShownName(lines)
 			var b strings.Builder
 			if already {
-				fmt.Fprintf(&b, "%s is already loaded. Its tools:\n", server)
+				fmt.Fprintf(&b, "%s is already loaded; call its tools with mcp_call. Its tools:\n", server)
 			} else {
-				fmt.Fprintf(&b, "%s loaded. Its tools are in your tool list now:\n", server)
+				fmt.Fprintf(&b, "%s loaded; call its tools with mcp_call. Before calling a tool the first time, get its form with mcp_load and tools. Its tools:\n", server)
 			}
-			for _, n := range names {
-				b.WriteString(toolLine(registry, server, n) + "\n")
+			for _, t := range lines {
+				b.WriteString(toolLine(t) + "\n")
 			}
 			if held > 0 {
 				fmt.Fprintf(&b, "%d tool(s) of this server are withheld this session; the operator can see them with /mcp.\n", held)
@@ -583,6 +709,44 @@ func registerMCPLoadTool(registry *tools.Registry, adv *mcpAdvertiser) error {
 			return b.String(), nil
 		},
 	})
+}
+
+// mcpLoadForms is mcp_load with tools: the named tools' forms, those
+// the server does not have, and how many it named are withheld. When
+// the server is not loaded, only the tools formed are loaded.
+func mcpLoadForms(ctx context.Context, registry *tools.Registry, adv *mcpAdvertiser, server string, names []string, already bool) string {
+	var found []*tools.Tool
+	var missing, load []string
+	held := 0
+	for _, n := range names {
+		t, ok := registry.FindMCP(server, n)
+		switch {
+		case !ok:
+			missing = append(missing, mcpCallValue(n))
+		case adv.IsWithheld(t.Name):
+			held++
+		default:
+			found = append(found, t)
+			load = append(load, t.Name)
+		}
+	}
+	if !already && len(load) > 0 {
+		adv.Stage(tools.CallID(ctx), nil, load, nil)
+	}
+	var b strings.Builder
+	if len(found) > 0 {
+		fmt.Fprintf(&b, "Forms of %s's tools; call them with mcp_call:\n", server)
+		for _, t := range found {
+			b.WriteString(mcpForm(t) + "\n")
+		}
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(&b, "Not tools of %s: %s\n", server, strings.Join(missing, ", "))
+	}
+	if held > 0 {
+		fmt.Fprintf(&b, "%d tool(s) you named are withheld this session; the operator can see them with /mcp.\n", held)
+	}
+	return b.String()
 }
 
 // replayAdvertised re-advertises what a restored transcript loaded

@@ -41,7 +41,7 @@ var workerBuiltins = []string{
 // workerRefused are tools a worker's child cannot use even if declared:
 // they wait for a person or a screen, or add tools on request (§11.4).
 var workerRefused = []string{
-	"ask_user", requestDirectoryName, FindToolsName, MCPLoadName, tools.ShowImageName,
+	"ask_user", requestDirectoryName, FindToolsName, MCPLoadName, MCPCallName, tools.ShowImageName,
 	// Memory writes always rise to the operator (B5).
 	"save_memory", "delete_memory",
 	// The runbook set is changed from a session at a terminal only, never

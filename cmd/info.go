@@ -118,7 +118,7 @@ func renderInfo(s infoSnapshot) string {
 	}
 	b.WriteString("\n")
 	if s.MCPOnRequest {
-		fmt.Fprintf(&b, "mcp tools: %d registered · %d in your tool list · %d withheld — find_tools or mcp_load loads more\n",
+		fmt.Fprintf(&b, "mcp tools: %d registered · %d callable through mcp_call · %d withheld — find_tools or mcp_load loads more\n",
 			s.MCPRegistered, s.MCPAdvertised, s.MCPWithheld)
 	}
 

@@ -9,10 +9,12 @@ import (
 	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
-// gem-agent ADR-0083 §5: the trigger names the condition and the two tools, says
-// nothing about any other path, and forbids nothing.
+// gem-agent ADR-0083 §5: the trigger names the condition and the tools, says
+// nothing about any other path, and forbids nothing. Under mcp_call it
+// says to get the form, then call (nagent design §18.6); nothing says a
+// tool joins a tool list, which would be false.
 func TestOnRequestTriggerWording(t *testing.T) {
-	for _, want := range []string{"find_tools", "mcp_load", "no tool for it is in your tool list", "in your own words"} {
+	for _, want := range []string{"find_tools", "mcp_load", "mcp_call", "get the tool's form", "in your own words"} {
 		if !strings.Contains(mcpOnRequestTrigger, want) {
 			t.Errorf("trigger lacks %q", want)
 		}
@@ -22,12 +24,22 @@ func TestOnRequestTriggerWording(t *testing.T) {
 			t.Errorf("trigger names a competing path or forbids: %q", banned)
 		}
 	}
-	if mcpOnRequestSection(nil) != "" {
+	if mcpOnRequestSection(nil, "forms") != "" {
 		t.Error("no servers, no section")
 	}
-	sec := mcpOnRequestSection([]string{"- whois-lookup (1 tools)", "- slack (24 tools)"})
-	if !strings.Contains(sec, "- slack (24 tools)") || !strings.Contains(sec, mcpOnRequestTrigger) {
+	sec := mcpOnRequestSection([]string{"- whois-lookup (1 tools)", "- slack (24 tools)"}, "")
+	if !strings.Contains(sec, "- slack (24 tools)") || !strings.Contains(sec, mcpOnRequestTrigger) || !strings.Contains(sec, mcpSectionHeading) {
 		t.Errorf("section = %q", sec)
+	}
+	for _, text := range []string{mcpOnRequestTrigger, mcpSectionHeading, mcpLoadDescription, findToolsDescription, mcpCallDescription} {
+		if strings.Contains(text, "tool list") {
+			t.Errorf("a model-facing text speaks of a tool list: %q", text)
+		}
+	}
+	// The forms go between the list and the trigger.
+	sec = mcpOnRequestSection([]string{"- slack (24 tools)"}, "LEAD\n<t>forms</t>")
+	if i, j, k := strings.Index(sec, "- slack"), strings.Index(sec, "LEAD"), strings.Index(sec, mcpOnRequestTrigger); i >= j || j >= k {
+		t.Errorf("order: %q", sec)
 	}
 }
 
@@ -36,12 +48,12 @@ func TestOnRequestTriggerWording(t *testing.T) {
 func TestOptInLeavesTheAgentUntouched(t *testing.T) {
 	adv := newMCPAdvertiser(false, nil, nil, nil)
 	all := &config.Config{MCP: config.MCPConfig{Advertise: "all"}}
-	if advertisePredicate(all, adv) != nil || afterToolHook(all, adv) != nil {
-		t.Error("under all, the agent must get nil for both")
+	if declarePredicate(all, adv) != nil || callablePredicate(all, nil, adv) != nil || routePredicate(all, nil, adv) != nil || afterToolHook(all, adv) != nil {
+		t.Error("under all, the agent must get nil for all four")
 	}
 	on := &config.Config{MCP: config.MCPConfig{Advertise: "on-request"}}
-	if advertisePredicate(on, adv) == nil || afterToolHook(on, adv) == nil {
-		t.Error("under on-request, the agent must get both")
+	if declarePredicate(on, adv) == nil || callablePredicate(on, nil, adv) == nil || routePredicate(on, nil, adv) == nil || afterToolHook(on, adv) == nil {
+		t.Error("under on-request, the agent must get all four")
 	}
 }
 
@@ -108,7 +120,7 @@ func TestRenderInfoMCPCounts(t *testing.T) {
 		t.Error("under all, no mcp tools line")
 	}
 	s.MCPOnRequest, s.MCPRegistered, s.MCPAdvertised, s.MCPWithheld = true, 243, 12, 2
-	if out := renderInfo(s); !strings.Contains(out, "mcp tools: 243 registered · 12 in your tool list · 2 withheld") {
+	if out := renderInfo(s); !strings.Contains(out, "mcp tools: 243 registered · 12 callable through mcp_call · 2 withheld") {
 		t.Errorf("info lacks the counts:\n%s", out)
 	}
 }

@@ -156,16 +156,17 @@ func askLibrarian(ctx context.Context, backend llm.Backend, registry *tools.Regi
 }
 
 // registerFindToolsTool registers find_tools (gem-agent ADR-0083 §3). The load
-// and the flags are staged under the call id and applied by the loop;
-// the result tells the model what it will have from the next round.
+// and the flags are staged under the call id and applied by the loop.
+// The result gives the forms of the tools the librarian picked, with
+// its reason, so the model can call them through mcp_call (nagent
+// design §18.6) — at most 16 forms, the rest by name. A pick the
+// librarian withheld in an earlier call gets no form and is not loaded:
+// its description is the very text the withholding keeps out.
 func registerFindToolsTool(registry *tools.Registry, adv *mcpAdvertiser, backend llm.Backend, modelName string, log sessionLogger, tally *usageTally, language string) error {
 	tag := guard.NewTagWithPrefix("catalogue") // one per session: the cache-stable prefix
 	return registry.Register(&tools.Tool{
-		Name: FindToolsName,
-		Description: "Ask the tool librarian which MCP tools to load for a task. Describe the task in your own " +
-			"words; the tools it names join your tool list for the rest of the session and are listed in the " +
-			"result. Use it when a task needs something one of the MCP servers in the system prompt does and " +
-			"no tool for it is in your list. Loading runs nothing on any server.",
+		Name:        FindToolsName,
+		Description: findToolsDescription,
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -195,8 +196,26 @@ func registerFindToolsTool(registry *tools.Registry, adv *mcpAdvertiser, backend
 				// one line per withheld tool (gem-agent bbe0af7).
 				withheld[f.Name] = tools.OneLine(f.Why)
 			}
+			type pick struct {
+				t   *tools.Tool
+				why string
+			}
+			var picks []pick
 			var names []string
+			// A pick withheld earlier gets no form: the flag exists to keep
+			// that tool's text out of the model's context. One flagged in
+			// this answer is not among the picks (askLibrarian).
+			heldPicks := 0
 			for _, p := range ans.Tools {
+				t, ok := registry.Get(p.Name)
+				if !ok || t.MCP == nil {
+					continue
+				}
+				if adv.IsWithheld(p.Name) {
+					heldPicks++
+					continue
+				}
+				picks = append(picks, pick{t, p.Why})
 				names = append(names, p.Name)
 			}
 			adv.Stage(tools.CallID(ctx), nil, names, withheld)
@@ -206,16 +225,28 @@ func registerFindToolsTool(registry *tools.Registry, adv *mcpAdvertiser, backend
 				})
 			}
 			var b strings.Builder
-			if len(ans.Tools) == 0 {
-				b.WriteString("The librarian recommends no MCP tool for this task; the built-in tools should cover it.\n")
-			} else {
-				b.WriteString("Loaded — these tools are in your tool list now:\n")
-				for _, p := range ans.Tools {
+			switch {
+			case len(picks) > 0:
+				b.WriteString("Loaded; call these tools with mcp_call. Their forms, each with the librarian's reason:\n")
+				var rest []string
+				for i, p := range picks {
+					if i >= mcpLoadMaxTools {
+						rest = append(rest, p.t.MCP.Server+" / "+p.t.MCPShownName())
+						continue
+					}
 					// The librarian's words are folded (gem-agent ee154fb): it
 					// reads server descriptions, and a newline echoed into Why
 					// or Note would add a line of its own to this list.
-					fmt.Fprintf(&b, "  - %s: %s\n", p.Name, tools.OneLine(p.Why))
+					fmt.Fprintf(&b, "%s\n  why: %s\n", mcpForm(p.t), tools.OneLine(p.why))
 				}
+				if len(rest) > 0 {
+					fmt.Fprintf(&b, "Also loaded, without forms here; get a form with mcp_load (server and tools) before calling: %s\n", strings.Join(rest, ", "))
+				}
+			case heldPicks == 0:
+				b.WriteString("The librarian recommends no MCP tool for this task; the built-in tools should cover it.\n")
+			}
+			if heldPicks > 0 {
+				fmt.Fprintf(&b, "%d tool(s) the librarian picked are withheld this session; the operator can see them with /mcp.\n", heldPicks)
 			}
 			if len(ans.Flagged) > 0 {
 				fmt.Fprintf(&b, "%d tool(s) were withheld because their descriptions address the assistant rather than describe a tool; the operator can see them with /mcp.\n", len(ans.Flagged))

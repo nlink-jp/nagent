@@ -37,6 +37,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/workdir"
+	"github.com/nlink-jp/nlk/guard"
 )
 
 // The startup phases (gem-agent ADR-0124 §2.2). Each takes what it needs from the
@@ -633,6 +634,7 @@ func loadProject(sess *liveSession, cmd *cobra.Command, cl *cleanups, fl runFlag
 	// everything under [mcp].advertise = "all", loaded tools only under
 	// "on-request". It records committed loads to the transcript in use.
 	sess.adv = newMCPAdvertiser(sess.cfg.MCP.OnRequest(), sess.cfg.MCP.Preload, fl.allow, liveLog{get: func() agent.SessionLog { return sess.sessionLog }})
+	sess.formsTag = guard.NewTagWithPrefix("mcp_forms")
 	// screen is the route to the operator's screen, late-bound because
 	// the program does not exist yet (gem-agent ADR-0090 §1's plumbing, which
 	// gem-agent ADR-0091 keeps while withdrawing the intake as its source). What
@@ -719,7 +721,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// The effective auto state, not the raw config field: one-shot mode
 	// disarms auto-approve, and an audit event claiming it was armed in
 	// a run where it never could be is a false record (gem-agent ADR-0053 §4).
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), 0, telemetryUses(sess.cfg.Uses))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), sess.preloadedForms(), telemetryUses(sess.cfg.Uses))
 	cl.push("end the telemetry session", sess.sink.SessionEnd) // last-first: runs before Shutdown's flush
 
 	// --- LLM backend ---
@@ -856,6 +858,9 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	}
 	if sess.cfg.MCP.OnRequest() {
 		if err := registerMCPLoadTool(sess.registry, sess.adv); err != nil {
+			return models{}, err
+		}
+		if err := registerMCPCallTool(sess.registry); err != nil {
 			return models{}, err
 		}
 		if err := registerFindToolsTool(sess.registry, sess.adv, librarianBackend, librarianModel, sideLog, tally, librarianLanguage(rs.uiLang)); err != nil {
@@ -1141,8 +1146,9 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		RiskModel:   md.riskModel,
 		// Registered is not advertised under on-request (gem-agent ADR-0083);
 		// nil for both keeps today's behaviour.
-		Declare:   advertisePredicate(sess.cfg, sess.adv),
-		Callable:  callablePredicate(sess.cfg, sess.adv),
+		Declare:   declarePredicate(sess.cfg, sess.adv),
+		Callable:  callablePredicate(sess.cfg, sess.registry, sess.adv),
+		Route:     routePredicate(sess.cfg, sess.registry, sess.adv),
 		AfterTool: afterToolHook(sess.cfg, sess.adv),
 		// A one-shot run has nobody to ask (gem-agent ADR-0065); its denials name
 		// the route instead (gem-agent ADR-0084 §2).
@@ -1240,6 +1246,14 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 			sess.surf.autoApproved(tc.Name, d.Reason, d.Tier.String())
 		},
 	})
+	// A server whose forms could not be wrapped is not shown from the
+	// start (nagent design §18.5). The banner says so to a person at a
+	// terminal; a one-shot run has no banner, so it is said here.
+	if rs.oneShot {
+		for _, n := range sess.formsOmittedNotes() {
+			fmt.Fprintf(sess.stderr, "warning: %s\n", n)
+		}
+	}
 	if len(op.restored) > 0 {
 		sess.ag.SetHistory(op.restored)
 		// The resume fact where the work resumes, not only in the system
@@ -1346,7 +1360,7 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 		}
 		return note + "\n", false
 	}
-	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing,
+	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, mcpHeader: sess.mcpHeader(), viaMCPCall: sess.cfg.MCP.OnRequest(), show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing,
 		remember: func(input string) (string, bool) {
 			out, isErr, _ := memorySlash(input, sess.memBase, sess.projectDir)
 			return out, isErr
