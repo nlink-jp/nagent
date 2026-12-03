@@ -14,22 +14,16 @@ import (
 )
 
 // lanesFixture is a project and a directory beside it that no lane may
-// write, under home, with the state tree beside them.
+// write, outside the shared temporary directory, with the state tree
+// beside them.
 func lanesFixture(t *testing.T) (proj, target string) {
 	t.Helper()
 	if err := sandbox.Available(); err != nil {
 		t.Skipf("sandbox-exec cannot apply a profile here: %v", err)
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip("no home directory")
-	}
-	base, err := os.MkdirTemp(home, ".nagent-kept-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
-	base, _ = sandbox.ResolveWriteDir(base)
+	// Beside the test's TMPDIR, which goes elsewhere for the test: no
+	// lane writes there, and nothing is made in the real home.
+	base := outsideScratch(t)
 	proj, target = filepath.Join(base, "proj"), filepath.Join(base, "target")
 	for _, d := range []string{proj, target} {
 		if err := os.Mkdir(d, 0o700); err != nil {

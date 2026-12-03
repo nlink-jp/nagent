@@ -13,24 +13,24 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/pathid"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/tools"
 )
 
-// underHome makes a directory under the real home for the duration of
-// the test: an added root may not sit in a shared temporary directory,
-// which is where t.TempDir puts everything.
+// underHome makes a directory outside the shared temporary directory
+// for the duration of the test: an added root may not sit in one
+// (RefuseRoot refuses roots inside $TMPDIR). It used to be the real home,
+// where a test killed before its cleanup left the directory; now TMPDIR
+// is pointed at a fresh directory for the test and the one returned is
+// its sibling, both inside the system's own temporary directory, so
+// nothing is made in the real home.
 func underHome(t *testing.T, name string) string {
 	t.Helper()
-	home, err := os.UserHomeDir()
+	base, err := os.MkdirTemp(outsideScratch(t), "added-")
 	if err != nil {
-		t.Skip("no home directory")
+		t.Fatal(err)
 	}
-	base, err := os.MkdirTemp(home, ".nagent-added-test-")
-	if err != nil {
-		t.Skip("cannot create a directory under home")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	dir := filepath.Join(base, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -38,6 +38,45 @@ func underHome(t *testing.T, name string) string {
 	real, _ := sandbox.ResolveWriteDir(dir)
 	return real
 }
+
+// outsideScratch returns a directory the sandbox does not count as shared
+// scratch, made the first time a test asks: TMPDIR goes to a fresh
+// subdirectory of the test's temporary directory, and the base returned
+// is beside it. Each later call in the same test returns the same base.
+func outsideScratch(t *testing.T) string {
+	t.Helper()
+	if b, ok := scratchBases[t.Name()]; ok {
+		return b
+	}
+	base, err := sandbox.ResolveWriteDir(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := filepath.Join(base, "tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", tmp)
+	roots := filepath.Join(base, "roots")
+	if err := os.Mkdir(roots, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	scratchBases[t.Name()] = roots
+	t.Cleanup(func() {
+		delete(scratchBases, t.Name())
+		// The read lane's fallback scratch is made once per process
+		// under TMPDIR; one made under this test's TMPDIR goes with it,
+		// so it is forgotten rather than handed to a later test.
+		fallbackScratchMu.Lock()
+		if fallbackScratch != "" && pathid.Within(base, fallbackScratch) {
+			fallbackScratch = ""
+		}
+		fallbackScratchMu.Unlock()
+	})
+	return roots
+}
+
+var scratchBases = map[string]string{}
 
 func withDirFlags(t *testing.T, write, read []string) {
 	t.Helper()

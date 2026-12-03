@@ -72,17 +72,12 @@ func TestSandboxWithoutAWorkDirectoryIsUnchanged(t *testing.T) {
 
 // outsideEveryRoot returns a path in none of the sandbox's writable
 // roots — not the project, not the work dir, and not TMPDIR, which the
-// profile allows wholesale. The home directory is the one place always
-// present and always denied. Nothing should ever be created there; the
-// cleanup exists so a regression does not leave litter behind.
+// profile allows wholesale and which goes elsewhere for the test.
 func outsideEveryRoot(t *testing.T) string {
 	t.Helper()
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skipf("no home directory to test denial against: %v", err)
-	}
-	dir := filepath.Join(home, ".nagent-sandbox-denial-test")
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	// Beside the test's TMPDIR, which goes elsewhere for the test: no
+	// lane writes there, and nothing is made in the real home.
+	dir := filepath.Join(outsideScratch(t), "denial")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Skipf("cannot prepare a denial target: %v", err)
 	}

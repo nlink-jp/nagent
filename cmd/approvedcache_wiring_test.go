@@ -18,18 +18,14 @@ func TestApprovedCacheWiredThroughBuildLanes(t *testing.T) {
 	if err := sandbox.Available(); err != nil {
 		t.Skip(err)
 	}
-	// The state root is where the default one is, under home: outside
-	// every root the lanes write, so the assertion on another session
-	// below does not depend on a temporary root being dropped.
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Skip(err)
+	// The state root is outside every root the lanes write (TMPDIR goes
+	// elsewhere for the test), so the assertion on another session below
+	// does not depend on a temporary root being dropped; nothing is made
+	// in the real home.
+	state := filepath.Join(outsideScratch(t), "state")
+	if err := os.Mkdir(state, 0o700); err != nil {
+		t.Fatal(err)
 	}
-	state, err := os.MkdirTemp(home, ".nagent-test-state-")
-	if err != nil {
-		t.Skip(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(state) })
 	t.Setenv("NAGENT_STATE_DIR", state)
 	project, _ := sandbox.ResolveWriteDir(t.TempDir())
 	work, err := workdir.Ensure(project, "sid")

@@ -40,17 +40,12 @@ func TestSystemPromptAppendsProjectContext(t *testing.T) {
 // directory: the names and the ancestor walk are covered in
 // internal/instructions, this checks the cmd-level seam.
 func TestLoadInstructionsReadsVendorFiles(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		t.Skip("no home directory")
-	}
-	// Build the project under the real home so the ancestor walk (which
-	// stops at home) reaches it.
-	base, err := os.MkdirTemp(home, "nagent-test-")
-	if err != nil {
-		t.Skip("cannot create a temp dir under home")
-	}
-	defer func() { _ = os.RemoveAll(base) }()
+	// Build the project under a home of the test's own so the ancestor
+	// walk (which stops at home) reaches it; nothing is made in the real
+	// home.
+	home := outsideScratch(t)
+	t.Setenv("HOME", home)
+	base := filepath.Join(home, "ws")
 	proj := filepath.Join(base, "proj")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		t.Fatal(err)
