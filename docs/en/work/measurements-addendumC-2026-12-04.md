@@ -27,4 +27,44 @@ What it showed:
 - **Input size**: the input per call was about 57k tokens for A and about 21k for B (23 calls, the failure excluded). The difference, about 36k tokens, is the duplicated declarations.
 - **Cost**: at $3 input, $0.15 cached and $15 output (thoughts included) per million tokens, A was about $3.78 and B about $1.33, about $5.1 in all. Usage was logged to the session record, so gem-usage-lens sees it.
 
-This measurement looks only at which server and tool the first call picks. Whether the model builds `mcp_call`'s arguments correctly by reading a form placed in the conversation (addendum C's C-Q8) is not measured yet. The new form is added to the tool and measured after the cost estimate is shown.
+This measurement looks only at which server and tool the first call picks. Whether the model builds `mcp_call`'s arguments correctly by reading a form placed in the conversation (addendum C's C-Q8) is not measured here. §2 measures it.
+
+## 2. Forms shown as text and called through `mcp_call` (2026-12-04)
+
+The pre-implementation measurement of design §18.12. Design §18's forms were added to `tools/work/mcpgroup-pick` and compared with today's form on the same declarations and the same 24 requests as §1. The texts are the ones the implementation is to use. The cost estimate (about $12–13, at most 150 model calls) was shown, and the run was made after the user consented.
+
+- Form A (today's form): the same 72 declarations as §1. The first call is looked at.
+- Form C1 (shown from the start): three declarations, `find_tools`, `mcp_load` and `mcp_call`. Every tool's form for the three servers (72) is placed in the system prompt, inside a delimiter marked as untrusted data.
+- Form C2 (shown on request): the same three declarations as C1. The system prompt holds only the server list. `mcp_load` is answered with §18.6's texts, and up to 4 round trips are allowed until a `mcp_call` comes. `find_tools` is not run in this measurement; it is answered with a pointer to `mcp_load` (it was never called).
+- Each request is judged in pairs of A and a C form, on the server and on the arguments (whether they fit the picked tool's input form: the required arguments, arguments outside the form, types, enums). C fails if the pairs in which only C is wrong exceed those in which only A is wrong by 2 or more. Calls whose `arguments` is not an object must be 0.
+
+### 2.1 The first checks
+
+Before the main run, three calls checked (about 59k input tokens, about $0.19):
+
+- Vertex accepted `mcp_call`'s declaration (with `arguments` declared as an object with no properties). The first call was `mcp_load`.
+- A real call made under today's form (`mcp__slack-acme-dev__slack_search_channels`, with its thought signature) was put in the history and resent under the new declarations only. Vertex accepted it and answered with one call. An old conversation holding a call to a name no longer declared can be continued as it is.
+
+### 2.2 The main run
+
+| Form | Requests | Server right | Tool right | Arguments right | Not an object | Round trips | `mcp_load` | Refusals | Input (total) | Of which cached | Output | Thoughts |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| A | 24 | 24 | 21 | 24 | 0 | 24 | 0 | 0 | 1,379,183 | 461,142 | 1,829 | 19,168 |
+| C1 | 24 | 24 | 21 | 24 | 0 | 24 | 0 | 0 | 1,232,711 | 270,492 | 2,113 | 11,346 |
+| C2 | 24 | 24 | 22 | 24 | 0 | 72 | 48 | 0 | 139,461 | 0 | 3,868 | 14,220 |
+
+| Pair | Server (only A wrong / only C wrong) | Arguments (only A wrong / only C wrong) |
+|---|---|---|
+| A / C1 | 0 / 0 | 0 / 0 |
+| A / C2 | 0 / 0 | 0 / 0 |
+
+What it showed:
+
+- **Verdict**: C1 and C2 both pass. Every form got the server and the arguments right in all 24 requests, and the pairs differ by 0. No call had `arguments` that was not an object. Reading a form as text, the model builds arguments as correctly as from typed declarations.
+- **C2's steps**: in all 24 requests the model took three round trips: get the list, get the forms of the tools it uses, call (48 `mcp_load` calls, 0 refusals, 0 requests that ran out of round trips). It never called without loading and got refused.
+- **Tool differences**: as in §1, these were look-arounds before the intended tool. `dev-1` (searching for the channel by name before reading it) and `dev-5` (listing the channels joined before posting) appear in all three forms, and `rec-5` (the same) in A and C1. They are not differences between forms. The difference in how many IDs and timestamps written in the requests the calls carried (11 of 13 for A and C1, 12 for C2) is from these look-arounds too.
+- **Input size**: the input per request was about 57k tokens for A, about 51k for C1 and about 5,800 for C2 (about 1,900 per round trip). C1 placed every tool's form for every server from the start, so it is little smaller than A. The real C1 shows from the start only the tools the configuration names, so it is smaller than this.
+- **Time**: the median time per request was 17 seconds for A and C1, and 55 seconds for C2 (three round trips). In all, A took 12 minutes, C1 8 and C2 22.
+- **Cost**: at the same prices as §1, A was about $3.14, C1 about $3.13 and C2 about $0.69, about $7.2 in all with the first checks (120 calls). This is under the estimate (about $12–13). Usage was logged to the session record, so gem-usage-lens sees it.
+
+What this measurement does not look at: it runs only up to the first intended call of each request. It does not look at what follows a tool's result, at forms loaded again and again in a long conversation, or at a server whose forms change mid-conversation.
