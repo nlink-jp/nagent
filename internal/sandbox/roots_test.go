@@ -194,6 +194,16 @@ func TestRefuseRoot(t *testing.T) {
 	if got, _ := RefuseRoot(filepath.Join(home, "vault-link"), true, c); got != filepath.Join(home, "vault") {
 		t.Errorf("a link resolves to %q, want the real path", got)
 	}
+	// A root inside TMPDIR is refused too (pre-release pass 2 of v0.7.1,
+	// Q5: only /private/tmp was tried).
+	// TMPDIR is the test's own here (outsideScratchDir).
+	inTmp := filepath.Join(os.Getenv("TMPDIR"), "root")
+	if err := os.MkdirAll(inTmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RefuseRoot(inTmp, false, c); err == nil || !strings.Contains(err.Error(), "shared temporary") {
+		t.Errorf("a root inside TMPDIR: %v", err)
+	}
 	// A shared temporary directory is refused (the root could be swapped).
 	tmp, err := os.MkdirTemp("/private/tmp", "nagent-root-test-")
 	if err != nil {

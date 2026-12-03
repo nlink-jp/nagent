@@ -53,8 +53,16 @@ func TestCloseDuringAStartKillsIt(t *testing.T) {
 	}()
 	eventually(t, "the start beginning", func() bool { return f.spawnCount() == 1 })
 	c.Close()
-	if err := <-done; err == nil {
-		t.Error("a start closed while opening must fail")
+	// The start cannot finish by itself while the gate is shut, so it
+	// must end because Close stopped it, well before the gate's own
+	// 10-second limit (pre-release pass 2 of v0.7.1, Q3).
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a start closed while opening must fail")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not stop the start")
 	}
 	if !f.wasKilled(1) {
 		t.Error("the process of the start that was closed was not killed")

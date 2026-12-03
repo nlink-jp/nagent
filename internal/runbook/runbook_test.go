@@ -408,6 +408,11 @@ func TestRunbookRootsKeepOffTheProtectedPlaces(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, shared := range []string{"/private/tmp", "/private/var/tmp"} {
+		if base == shared || strings.HasPrefix(base, shared+"/") {
+			t.Fatalf("the test's temporary directory %s lies in the shared %s, which the sandbox treats as scratch: run the tests with TMPDIR set to a per-user directory", base, shared)
+		}
+	}
 	if err := os.Mkdir(filepath.Join(base, "tmp"), 0o700); err != nil {
 		t.Fatal(err)
 	}

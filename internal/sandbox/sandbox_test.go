@@ -252,6 +252,14 @@ func TestLaneEnforcement(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	scratch, _ := ResolveWriteDir(t.TempDir())
+	// Where a write-lane command may prepare things: the test's TMPDIR,
+	// a scratch root the lane writes (pre-release pass 2 of v0.7.1, Q1:
+	// prepared outside it, the first step was already refused and the
+	// move went untested).
+	prep, err := ResolveWriteDir(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	spec := Spec{ProjectDir: proj, Home: fakeHome, DenyExec: DefaultDenyExec, ReadScratch: scratch}
 	run := func(lane Lane, command string) error {
 		profile, err := LaneProfile(lane, spec)
@@ -326,8 +334,10 @@ func TestLaneEnforcement(t *testing.T) {
 		{LaneWrite, "cat " + filepath.Join(fakeHome, ".ssh/id_rsa"), false, "write lane denies a credential read"},
 		{LaneWrite, "cd " + shellQuote(proj) + " && git init -q .", false, "write lane denies git init (it writes .git/config and hooks) — agent-board review"},
 		{LaneWrite, "cd " + shellQuote(proj) + " && mv .git .git-old", false, "write lane denies renaming .git away (review F-02)"},
-		{LaneWrite, "cd " + shellQuote(proj) + " && mkdir -p sub " + shellQuote(filepath.Join(scratch, "evil/hooks")) + " && mv " + shellQuote(filepath.Join(scratch, "evil")) + " sub/.git", false, "write lane denies moving a prepared .git into the project (review F-02)"},
-		{LaneWrite, "cd " + shellQuote(proj) + " && rm -rf .git && echo 'gitdir: /tmp/evil' > .git", false, "write lane denies a gitdir pointer file (review F-02)"},
+		{LaneWrite, "mkdir -p " + shellQuote(filepath.Join(prep, "control/hooks")) + " && cd " + shellQuote(proj) + " && mkdir -p sub", true, "control: write lane prepares in its scratch and makes a subdirectory"},
+		{LaneWrite, "cd " + shellQuote(proj) + " && mkdir -p sub " + shellQuote(filepath.Join(prep, "evil/hooks")) + " && mv " + shellQuote(filepath.Join(prep, "evil")) + " sub/.git", false, "write lane denies moving a prepared .git into the project (review F-02)"},
+		{LaneWrite, "cd " + shellQuote(proj) + " && mkdir -p sub2 && echo x > sub2/plain", true, "control: write lane writes a fresh subdirectory"},
+		{LaneWrite, "cd " + shellQuote(proj) + " && mkdir -p sub2 && echo 'gitdir: /tmp/evil' > sub2/.git", false, "write lane denies a gitdir pointer file (review F-02)"},
 		{LaneRead, "exec 3</dev/tty", false, "read lane denies opening the terminal (review F-01)"},
 		{LaneWrite, "exec 3</dev/tty", false, "write lane denies opening the terminal (review F-01)"},
 		{LaneOperator, "exec 3</dev/tty", false, "operator lane denies opening the terminal (review F-01)"},
