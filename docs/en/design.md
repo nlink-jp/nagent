@@ -1972,6 +1972,8 @@ The user's policy: a setting known not to work is not left in silence.
 
 The design of how RFP addendum C (decisions C-Q1 to C-Q4) is built.
 
+> Status: withdrawn (2026-12-04). RFP addendum C was rewritten as showing on request without changing declarations (addendum C.5). This section is replaced by that design. The rule of §18.5 (resolve to the real name at the call's entrance) and the handling of the findings in §18.17 carry over to the replacement.
+
 ### 18.1 What is built and what is not
 
 - **Built**:
