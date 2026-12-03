@@ -589,7 +589,7 @@ func (sess *liveSession) clear() string {
 	if sess.cfg.MCP.Enabled {
 		extra.WriteString(sess.reconnectMCP(false))
 	}
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients), telemetryUses(sess.cfg.Uses))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, sess.ag.AutoApprove(), len(sess.mcpClients), 0, telemetryUses(sess.cfg.Uses))
 	sess.sessionStartHooks("clear")
 	return render()
 }

@@ -1303,7 +1303,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 				a.logRecord("tool_skipped", map[string]any{"name": tc.Name, "detail": clip(callDetail, 200), "purpose": callPurpose})
 				// Shown as proposed, never executed: the audit trail says
 				// so instead of going silent (review round 3).
-				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "skipped", a.laneOf(tc))
+				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "skipped", a.laneOf(tc), tc.Via != "")
 			} else {
 				result, denied, ran, remote = a.execCall(tools.WithSaveRecorder(ctx, saves), tc)
 			}
@@ -1685,7 +1685,7 @@ func (a *Agent) execCall(ctx context.Context, tc llm.ToolCall) (result string, d
 		outcome = "error"
 	}
 	detail, purpose := a.Describe(tc)
-	a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, detail, purpose, time.Since(start), outcome, a.laneOf(tc))
+	a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, detail, purpose, time.Since(start), outcome, a.laneOf(tc), tc.Via != "")
 	return result, denied, floor == floorRan && !denied && !hookDenied, remote
 }
 

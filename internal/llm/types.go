@@ -38,6 +38,11 @@ type ToolCall struct {
 	// the kind=openai backend sets it: Gemini sends arguments already
 	// parsed.
 	ArgsError string `json:"args_error,omitempty"`
+	// Via is the name the model called when routing replaced Name with
+	// the tool it reaches (mcp_call, nagent design §18.7); "" otherwise.
+	// Set by the executor's loop, after the assistant message was
+	// recorded, so it is never persisted or sent.
+	Via string `json:"-"`
 }
 
 // ArgsNotBegun is the ArgsError of a last call that a response cut by
@@ -85,6 +90,13 @@ type Message struct {
 	// Tool-role fields.
 	ToolName   string `json:"tool_name,omitempty"`
 	ToolCallID string `json:"tool_call_id,omitempty"`
+	// RoutedTo is the registered name a call through mcp_call was routed
+	// to (nagent design §18.7). ToolName stays the name the model called,
+	// since Vertex needs a function's answer under its call's name; this
+	// is the record of what actually ran. Never sent to a model.
+	// Additive: an old build resuming a transcript that carries it
+	// ignores it.
+	RoutedTo string `json:"routed_to,omitempty"`
 	// Denial marks a gate-denial result (gem-agent ADR-0060): content authored by
 	// nagent and the operator, no one else — so the send-time wrap
 	// treats it as trusted. Set in exactly one place, the executor's

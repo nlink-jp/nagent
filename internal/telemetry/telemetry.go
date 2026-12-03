@@ -420,12 +420,17 @@ type Use struct {
 // SessionStart opens the session's events. model stays main's model, as
 // gem-agent wrote it; each use adds <purpose>.backend, .backend_kind,
 // .model and .thinking.
-func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers int, uses []Use) {
+//
+// mcpPreloadedTools is the number of MCP tools whose forms the system
+// prompt shows from the start under advertise = "on-request" (nagent
+// design §18.11); 0 otherwise.
+func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers, mcpPreloadedTools int, uses []Use) {
 	attrs := []attribute.KeyValue{
 		attribute.String("model", model),
 		attribute.Bool("sandbox", sandbox),
 		attribute.Bool("auto_approve", autoApprove),
 		attribute.Int("mcp_servers", mcpServers),
+		attribute.Int("mcp_preloaded_tools", mcpPreloadedTools),
 	}
 	for _, u := range uses {
 		attrs = append(attrs,
@@ -606,7 +611,10 @@ func (s *Sink) TurnEnd(rounds int, dur time.Duration, errClass string) {
 // (gem-agent ADR-0047), recorded so the log can answer "why did it try that?"
 // long after the thought stream that carried the motivation is gone.
 // Empty when the model omitted it — the absence is part of the record.
-func (s *Sink) ToolCall(name string, mutating bool, detail, purpose string, dur time.Duration, outcome, lane string) {
+//
+// viaMCPCall marks a call the model made through mcp_call and the
+// runtime routed to name, the real tool (nagent design §18.11).
+func (s *Sink) ToolCall(name string, mutating bool, detail, purpose string, dur time.Duration, outcome, lane string, viaMCPCall bool) {
 	attrs := []attribute.KeyValue{
 		attribute.String("tool", name),
 		attribute.Bool("mutating", mutating),
@@ -620,6 +628,9 @@ func (s *Sink) ToolCall(name string, mutating bool, detail, purpose string, dur 
 		// applied it (gem-agent ADR-0073 §5: the approved lane and the applied
 		// profile are recorded together — "unconfined:write" says both).
 		attrs = append(attrs, attribute.String("lane", lane))
+	}
+	if viaMCPCall {
+		attrs = append(attrs, attribute.Bool("via_mcp_call", true))
 	}
 	s.emit("tool.call", attrs...)
 }

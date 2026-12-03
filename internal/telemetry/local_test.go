@@ -47,8 +47,8 @@ func readLines(t *testing.T, path string) []localRecord {
 // §6.3).
 func TestLocalLogWritesEveryEventAsALine(t *testing.T) {
 	s, dir := localSink(t, 1<<20)
-	s.SessionStart("m", true, false, 2, []Use{{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Model: "m", Thinking: "high"}})
-	s.ToolCall("shell_exec", true, "ls -la", "look", 5*time.Millisecond, "ok", "read")
+	s.SessionStart("m", true, false, 2, 0, []Use{{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Model: "m", Thinking: "high"}})
+	s.ToolCall("shell_exec", true, "ls -la", "look", 5*time.Millisecond, "ok", "read", false)
 	s.SessionEnd()
 	s.Shutdown()
 
@@ -92,7 +92,7 @@ func TestLocalLogFollowsARestart(t *testing.T) {
 	if err := s.Restart(context.Background(), "sess-2"); err != nil {
 		t.Fatal(err)
 	}
-	s.SessionStart("m", true, false, 0, nil)
+	s.SessionStart("m", true, false, 0, 0, nil)
 	s.Shutdown()
 	lines := readLines(t, filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl"))
 	if last := lines[len(lines)-1]; last.Event != "session.start" || last.SessionID != "sess-2" {
@@ -253,7 +253,7 @@ func TestABrokenDestinationLeavesTheLocalLog(t *testing.T) {
 	if err := s.Restart(context.Background(), "s2"); err != nil {
 		t.Fatal(err)
 	}
-	s.SessionStart("m", true, false, 0, nil)
+	s.SessionStart("m", true, false, 0, 0, nil)
 	s.Shutdown()
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "OTLP collector is off") {
 		t.Errorf("warnings = %q, want one naming the collector", warnings)

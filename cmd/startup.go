@@ -719,7 +719,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// The effective auto state, not the raw config field: one-shot mode
 	// disarms auto-approve, and an audit event claiming it was armed in
 	// a run where it never could be is a false record (gem-agent ADR-0053 §4).
-	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), telemetryUses(sess.cfg.Uses))
+	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), 0, telemetryUses(sess.cfg.Uses))
 	cl.push("end the telemetry session", sess.sink.SessionEnd) // last-first: runs before Shutdown's flush
 
 	// --- LLM backend ---

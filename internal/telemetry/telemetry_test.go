@@ -56,10 +56,10 @@ func attrsOf(rec sdklog.Record) map[string]string {
 // call sites never branch (gem-agent ADR-0035 §4).
 func TestNopSinkIsSafe(t *testing.T) {
 	var s *Sink
-	s.SessionStart("m", true, false, 0, nil)
+	s.SessionStart("m", true, false, 0, 0, nil)
 	s.SessionEnd()
 	s.TurnEnd(1, time.Second, "ok")
-	s.ToolCall("t", true, "d", "why", time.Second, "ok", "")
+	s.ToolCall("t", true, "d", "why", time.Second, "ok", "", false)
 	s.Approval("t", "approved", "gate", false, "", "")
 	s.Usage("main", "gemini", "vertex", 1, 2, 3, 4, 0, 10)
 	s.Compaction(1, 2)
@@ -71,7 +71,7 @@ func TestNopSinkIsSafe(t *testing.T) {
 // Every event lands with its name and audit attributes.
 func TestEventsCarryAuditAttributes(t *testing.T) {
 	s, rec := recordingSink(t)
-	s.ToolCall("shell_exec", true, "command=make build", "why", 1500*time.Millisecond, "ok", "")
+	s.ToolCall("shell_exec", true, "command=make build", "why", 1500*time.Millisecond, "ok", "", false)
 	s.Approval("write_file", "denied", "gate", true, "blocked by rule", "")
 	s.TurnEnd(3, 2*time.Second, "interrupted")
 
@@ -100,7 +100,7 @@ func TestEventsCarryAuditAttributes(t *testing.T) {
 // Metadata, not payloads (gem-agent ADR-0035 §3): long details are clipped.
 func TestDetailIsClipped(t *testing.T) {
 	s, rec := recordingSink(t)
-	s.ToolCall("shell_exec", true, strings.Repeat("x", 1000), "why", time.Second, "ok", "")
+	s.ToolCall("shell_exec", true, strings.Repeat("x", 1000), "why", time.Second, "ok", "", false)
 	a := attrsOf(rec.recs[0])
 	if len([]rune(a["detail"])) > 301 {
 		t.Errorf("detail not clipped: %d runes", len([]rune(a["detail"])))
@@ -132,7 +132,7 @@ func TestOTLPHTTPWireFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink.SessionStart("gemini-test", true, false, 2, nil)
+	sink.SessionStart("gemini-test", true, false, 2, 0, nil)
 	sink.Shutdown()
 
 	select {
@@ -165,7 +165,7 @@ func TestOTLPHTTPWireFormat(t *testing.T) {
 // as a structured payload.
 func TestEntryFromRecord(t *testing.T) {
 	sink, capture := recordingSink(t)
-	sink.ToolCall("shell_exec", true, "make build", "why", 1200*time.Millisecond, "ok", "")
+	sink.ToolCall("shell_exec", true, "make build", "why", 1200*time.Millisecond, "ok", "", false)
 	entries := capture.recs
 	if len(entries) != 1 {
 		t.Fatalf("records = %d", len(entries))
@@ -232,7 +232,7 @@ func TestHeadersRideTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sink.SessionStart("m", true, false, 0, nil)
+	sink.SessionStart("m", true, false, 0, 0, nil)
 	sink.Shutdown()
 	select {
 	case auth := <-gotAuth:
@@ -283,7 +283,7 @@ func TestWarnOnceHandlerHandsTheFirstFailureToWarn(t *testing.T) {
 // gem-agent wrote it; import.done carries counts and nothing else.
 func TestSessionStartNamesEachUseAndImportDoneCounts(t *testing.T) {
 	s, rec := recordingSink(t)
-	s.SessionStart("m", true, false, 0, []Use{
+	s.SessionStart("m", true, false, 0, 0, []Use{
 		{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Model: "m", Thinking: "high"},
 		{Purpose: "risk", Backend: "local", BackendKind: "openai", Model: "j", Thinking: "none"},
 	})
@@ -375,5 +375,27 @@ func TestRunbookEvents(t *testing.T) {
 				t.Errorf("%s.%s = %q, want %q", want.name, k, got[k], v)
 			}
 		}
+	}
+}
+
+// A call routed from mcp_call says so, and session.start counts the
+// tools shown from the start (nagent design §18.11). A direct call
+// carries no via_mcp_call at all.
+func TestMCPCallAttributes(t *testing.T) {
+	s, rec := recordingSink(t)
+	s.ToolCall("mcp__slack__read", true, "channel=C1", "why", time.Second, "ok", "", true)
+	s.ToolCall("mcp__slack__read", true, "channel=C1", "why", time.Second, "ok", "", false)
+	s.SessionStart("m", true, false, 2, 31, nil)
+	if len(rec.recs) != 3 {
+		t.Fatalf("records = %d", len(rec.recs))
+	}
+	if a := attrsOf(rec.recs[0]); a["via_mcp_call"] != "true" || a["tool"] != "mcp__slack__read" {
+		t.Errorf("routed: %v", a)
+	}
+	if _, ok := attrsOf(rec.recs[1])["via_mcp_call"]; ok {
+		t.Error("a direct call carries via_mcp_call")
+	}
+	if a := attrsOf(rec.recs[2]); a["mcp_preloaded_tools"] != "31" || a["mcp_servers"] != "2" {
+		t.Errorf("session.start: %v", a)
 	}
 }
