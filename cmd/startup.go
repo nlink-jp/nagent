@@ -1219,14 +1219,10 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 			}
 			sess.surf.attached(lines, notes)
 		},
-		OnNotice:    notice,
-		PreToolHook: preToolHook,
-		PromptHook:  promptHook,
-		OnUsage: func(u session.UsageRecord) {
-			u.Backend, u.BackendKind = sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind)
-			sess.sink.Usage(u)
-			sess.surf.usage(llm.Usage{Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total})
-		},
+		OnNotice:     notice,
+		PreToolHook:  preToolHook,
+		PromptHook:   promptHook,
+		OnUsage:      sess.mainUsage,
 		AutoCompact:  sess.cfg.Agent.AutoCompact,
 		CompactAtPct: sess.cfg.Agent.CompactAtPct,
 		// The round limit is an intervention ladder on the main loop

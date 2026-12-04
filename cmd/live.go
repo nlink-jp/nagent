@@ -15,6 +15,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/hooks"
+	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
 	"github.com/nlink-jp/nagent/internal/memory"
@@ -726,6 +727,15 @@ func (sess *liveSession) slash(input string, ld loaded, md models, as assembled)
 		},
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)
+}
+
+// mainUsage carries a main call's usage record, with its words and times
+// (design §19.4, §19.5), to model.usage under the main profile's name and
+// kind, and its tokens to the status line.
+func (sess *liveSession) mainUsage(u session.UsageRecord) {
+	u.Backend, u.BackendKind = sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind)
+	sess.sink.Usage(u)
+	sess.surf.usage(llm.Usage{Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total})
 }
 
 // usageEvent is model.usage for a call the transcript records and the

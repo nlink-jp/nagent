@@ -5,16 +5,20 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/telemetry"
+	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nlk/guard"
 )
@@ -197,6 +201,56 @@ func TestModelLoadKeepsThePrefix(t *testing.T) {
 	}
 }
 
+// The operator's /mcp load under on-request writes a composition naming
+// mcp_load, and the prefix stays the same: the forms join the
+// conversation, not the system prompt or the declarations (design §19.10,
+// §18).
+func TestOperatorLoadRecordsTheSamePrefix(t *testing.T) {
+	reg, adv := mcpCallFixture(t, nil, nil, mcpSpec{"slack", "send", "Send."})
+	if err := registerMCPLoadTool(reg, adv); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerMCPCallTool(reg); err != nil {
+		t.Fatal(err)
+	}
+	backendModel := &scriptBackend{responses: []*llm.Response{
+		{Content: "one", PromptTokens: 10, OutputTokens: 1},
+		{Content: "two", PromptTokens: 12, OutputTokens: 1},
+	}}
+	log := &kindLog{}
+	ag := agent.New(agent.Options{Backend: backendModel, Registry: reg, Gate: &recordingApprover{}, Log: log,
+		SystemParts: []agent.PromptPart{{Name: agent.PartBase, Text: "s"}}, MaxTurns: 4,
+		Declare: adv.Declare, Callable: mcpCallable(reg, adv), Route: routeMCPCall(reg, adv), AfterTool: adv.AfterTool})
+	cfg := &config.Config{}
+	cfg.MCP.Advertise = "on-request"
+	sess := &liveSession{cfg: cfg, adv: adv, ag: ag, msgs: uitext.For(uitext.EN)}
+	if _, err := ag.Run(context.Background(), "one", nil); err != nil {
+		t.Fatal(err)
+	}
+	if out := sess.loadMCP("slack"); strings.HasPrefix(out, "error") {
+		t.Fatalf("/mcp load: %s", out)
+	}
+	if _, err := ag.Run(context.Background(), "two", nil); err != nil {
+		t.Fatal(err)
+	}
+	var comps []session.PromptComposition
+	var usages []session.UsageRecord
+	for i, k := range log.kinds {
+		switch k {
+		case session.KindPromptComposition:
+			comps = append(comps, log.data[i].(session.PromptComposition))
+		case session.KindUsage:
+			usages = append(usages, log.data[i].(session.UsageRecord))
+		}
+	}
+	if len(comps) != 2 || !slices.Equal(comps[1].Causes, []string{agent.CauseMCPLoad}) || comps[1].Prefix != agent.PrefixSame {
+		t.Errorf("compositions = %+v, want the second mcp_load/same", comps)
+	}
+	if len(usages) != 2 || usages[1].Prefix != agent.PrefixSame {
+		t.Errorf("usages = %+v, want the second call's prefix same", usages)
+	}
+}
+
 // /mcp's sizes equal what the prompt holds for each server, under
 // on-request, and each server's declarations under "all" (design §19.7).
 func TestMCPSizes(t *testing.T) {
@@ -246,6 +300,52 @@ func TestMCPSizes(t *testing.T) {
 	out, _, _ := slashOutput("/mcp", sess.ag, reg, []string{"slack [global] (1 tools)"}, nil, reload, nil, nil, nil, "v", uitext.For(uitext.EN), nil)
 	if i, j := strings.Index(out, "slack [global]"), strings.Index(out, "size of slack: SIZE"); i < 0 || j < i {
 		t.Errorf("/mcp sizes missing or before the list:\n%s", out)
+	}
+}
+
+// A main call reaches model.usage through OnUsage with the record's
+// words, times and the main profile (design §19.6); the agent is wired to
+// it, not to a closure of its own.
+func TestMainUsageCarriesTheWords(t *testing.T) {
+	sink, rec := telemetry.NewRecording()
+	cfg := &config.Config{}
+	cfg.Uses.Main = backend.Use{Purpose: backend.Main, Profile: backend.Profile{Name: "local", Kind: backend.OpenAI}}
+	sess := &liveSession{cfg: cfg, sink: sink, surf: &surface{}}
+	backendModel := &scriptBackend{responses: []*llm.Response{
+		{Content: "one", PromptTokens: 10, OutputTokens: 1, Timing: llm.Timing{Call: 30 * time.Millisecond}},
+		{Content: "two", PromptTokens: 12, OutputTokens: 1, Timing: llm.Timing{Call: 40 * time.Millisecond}},
+	}}
+	reg, err := tools.New(t.TempDir(), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := agent.New(agent.Options{Backend: backendModel, Registry: reg, Gate: &recordingApprover{},
+		SystemParts: []agent.PromptPart{{Name: agent.PartBase, Text: "s"}}, MaxTurns: 2, OnUsage: sess.mainUsage})
+	for _, p := range []string{"a", "b"} {
+		if _, err := ag.Run(context.Background(), p, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var evs []telemetry.RecordedEvent
+	for _, ev := range rec.Events() {
+		if ev.Name == "model.usage" {
+			evs = append(evs, ev)
+		}
+	}
+	if len(evs) != 2 {
+		t.Fatalf("%d model.usage events, want 2", len(evs))
+	}
+	first, second := evs[0].Attrs, evs[1].Attrs
+	if first["prefix"] != "first" || first["history"] != "first" || first["history_cause"] != "start" ||
+		first["backend"] != "local" || first["backend_kind"] != string(backend.OpenAI) || first["call_ms"] != "30" {
+		t.Errorf("first = %v", first)
+	}
+	if second["prefix"] != "same" || second["history"] != "kept" || second["since_prev_ms"] == "" || second["call_ms"] != "40" {
+		t.Errorf("second = %v", second)
+	}
+	_, src := cmdSources(t)
+	if !regexp.MustCompile(`\bOnUsage:\s+sess\.mainUsage,`).MatchString(src["startup.go"]) {
+		t.Error("the agent's OnUsage is no longer sess.mainUsage")
 	}
 }
 
