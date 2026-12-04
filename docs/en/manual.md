@@ -2423,7 +2423,8 @@ them with `mcp_load`.
 `/mcp` ends with each server's size: under on-request, the bytes of its line in
 the system prompt's server list and of its forms shown from the start; under
 `"all"`, how many tools it declares and their bytes. These sizes are shown on
-your screen only; the records and the audit log hold no server names.
+your screen only: they are written to neither the session record nor the audit
+log.
 
 **With a local model as main** (`kind = "openai"`): whether a local model
 writes the arguments correctly from a form it reads as text has not been
@@ -3148,8 +3149,8 @@ What is recorded is a **summary** of each event.
 | `tool.late_return` | A call that was given up on came back later (the tool, the outcome, the time taken, the original session ID) |
 | `approval.decision` | The outcome of the approval and where it was decided (rule, review, you) |
 | `mode.change` | Auto-approve or read-only was switched |
-| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on. For a main call, also whether the system prompt and declarations (`prefix`) and the conversation (`history`) changed since the previous main call, why the conversation changed (`history_cause`), and the milliseconds since that call (`since_prev_ms`). For every call, its time in milliseconds: the whole call with its retries (`call_ms`), its last attempt (`attempt_ms`) and, for a streamed answer, that attempt's first chunk (`first_chunk_ms`). The file-search agent's summed record has no times; each of its calls has its own |
-| `prompt.composition` | Before the first main call of a session and the first after a rebuild of the system prompt: why it was rebuilt (`causes`), whether it changed, its size in bytes per part (the defensive paragraph, the rest of the fixed prompt, project instructions, skills, memory, the MCP server list, the forms shown from the start, the how-to-call sentence), and the count and bytes of the declarations, built-in and MCP apart. Sizes only, never the text |
+| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on. For a call of the main conversation, also whether the system prompt and declarations changed since the previous main call (`prefix`), whether the earlier conversation was sent unchanged or rewritten (`history`), why it was rewritten (`history_cause`), and the milliseconds since that call ended (`since_prev_ms`, absent on the first). For every call, its time in milliseconds: the whole call with its retries (`call_ms`), its last attempt (`attempt_ms`) and, for a streamed answer, that attempt's first chunk (`first_chunk_ms`). The file-search agent's calls each appear with their times |
+| `prompt.composition` | Before the first main call of a session, and the first after the system prompt or the tool declarations are rebuilt (`/clear` and resuming included): why (`causes`), whether the system prompt and declarations changed since the previous main call (`prefix`: `first`, `same`, `system`, `tools`, `both`), the system prompt's bytes (`system_bytes`) and its bytes per part (the defensive paragraph, the rest of the fixed prompt, project instructions, skills, memory, the MCP server list, the forms shown from the start, the sentence telling the model to use `find_tools` and `mcp_load`, and `other`, what no part names, normally 0), and the count and bytes of the declarations, built-in and MCP apart. Sizes only, never the text |
 | `compaction`, `media.upload`, `integration.reload` | Compaction, a file upload, a reload of MCP or skills |
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
@@ -3171,7 +3172,9 @@ session record on your machine.
 
 The session record keeps the same facts for developing nagent: a
 `prompt_composition` record, the same fields on each main call's `usage`
-record, and the times on every call's `usage` record (design §19). They hold numbers and fixed words only.
+record, and the times on each call's `usage` record (design §19). They hold numbers and fixed words only.
+The file-search agent's summed `usage` record has no times; its calls, with
+theirs, are in the audit log only.
 
 However, `tool.call` includes the beginning of the call's arguments (120
 characters per value, up to 300 characters in all) and the purpose the model

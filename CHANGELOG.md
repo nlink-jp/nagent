@@ -10,20 +10,23 @@ All notable changes to this project are documented here. The format follows
 
 - **Development telemetry: what the prefix holds and why the cache missed**
   (RFP addendum D, design §19). Before the first main call of a session and
-  the first after the system prompt is rebuilt, a `prompt_composition`
+  the first after the system prompt or the tool declarations are rebuilt
+  (`/clear` and resuming included), a `prompt_composition`
   record and `prompt.composition` event give the bytes of each part of the
   system prompt and the count and bytes of the declarations, built-in and
   MCP apart, with why it was rebuilt. Each main call's `usage` record and
   `model.usage` event gain `prefix`, `history`, `history_cause` and
-  `since_prev_ms`: whether the prefix and the conversation changed since the
-  previous main call, why, and the gap. Numbers and fixed words only.
+  `since_prev_ms`: whether the prefix changed since the previous main call,
+  whether the earlier conversation was sent unchanged or rewritten and why,
+  and the time since that call ended. Numbers and fixed words only.
 - `/mcp` ends with each server's size in the prefix (shown on screen only).
 - **Development telemetry: how long each model call took** (design §19.5).
-  Every call's `usage` record and `model.usage` event carry `call_ms` (the
+  Each call's `usage` record and `model.usage` event carry `call_ms` (the
   whole call with its retries), `attempt_ms` (its last attempt) and, for a
   streamed answer, `first_chunk_ms` (that attempt's first chunk), on both
-  backends. Web calls are not streamed and have no first chunk; the
-  file-search agent's summed record has no times, its calls each have theirs.
+  backends. Web calls are not streamed and have no first chunk. The
+  file-search agent's summed `usage` record has no times; its calls each
+  appear, with theirs, as `model.usage` events in the audit log only.
 - `tools/work/telemetry-bench` (`make telemetry-bench`) runs two nagent
   binaries on the same fixed read-only prompts and compares them with
   `agent-report --by-version` and its own tally of these records. It prints
