@@ -141,7 +141,7 @@ func (r *riskbookRunner) draft(ctx context.Context, rep riskbook.Report) (string
 	// by the gem-agent ADR-0066 review). The transcript is the accounting
 	// document — the tally above leaves with the process.
 	if r.record != nil {
-		logUsage(recordFunc(r.record), session.UsageRiskbookLearn, purposeSummary, r.modelName, resp.Usage())
+		logUsage(recordFunc(r.record), session.UsageRiskbookLearn, purposeSummary, r.modelName, resp.Usage(), resp.Timing)
 	}
 	text := strings.TrimSpace(resp.Content)
 	if text == "" {

@@ -77,7 +77,7 @@ func registerSummarizeTool(registry *tools.Registry, backend llm.Backend, modelN
 				// main conversation, and a side call's prompt tokens would
 				// misstate occupancy (gem-agent ADR-0014 §7). The spend itself rides
 				// the one accounting record kind (gem-agent ADR-0057).
-				logUsage(log, session.UsageSummarizeFile, purposeSummary, modelName, resp.Usage())
+				logUsage(log, session.UsageSummarizeFile, purposeSummary, modelName, resp.Usage(), resp.Timing)
 				_ = log.Log("summary_usage", map[string]any{"path": p, "model": modelName})
 			}
 			summary := strings.TrimSpace(resp.Content)

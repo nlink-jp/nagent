@@ -70,6 +70,8 @@ type librarianAnswer struct {
 	Unknown []string
 	Note    string
 	Usage   llm.Usage
+	// Timing is the call's times, for its usage record (design §19.5).
+	Timing llm.Timing
 }
 
 // librarianCatalogue renders every registered MCP tool as one line:
@@ -131,9 +133,9 @@ func askLibrarian(ctx context.Context, backend llm.Backend, registry *tools.Regi
 	}
 	var v librarianVerdict
 	if err := jsonfix.ExtractTo(resp.Content, &v); err != nil {
-		return librarianAnswer{Usage: resp.Usage()}, errors.New("unparseable answer")
+		return librarianAnswer{Usage: resp.Usage(), Timing: resp.Timing}, errors.New("unparseable answer")
 	}
-	ans := librarianAnswer{Note: strings.TrimSpace(v.Note), Usage: resp.Usage()}
+	ans := librarianAnswer{Note: strings.TrimSpace(v.Note), Usage: resp.Usage(), Timing: resp.Timing}
 	seen := map[string]bool{}
 	keep := func(list []librarianPick, into *[]librarianPick) {
 		for _, p := range list {
@@ -185,7 +187,7 @@ func registerFindToolsTool(registry *tools.Registry, adv *mcpAdvertiser, backend
 				tally.add(FindToolsName, modelName, ans.Usage.Prompt, ans.Usage.Output, ans.Usage.ToolPrompt)
 			}
 			if log != nil && !ans.Usage.Empty() {
-				logUsage(log, session.UsageLibrarian, purposeLibrarian, modelName, ans.Usage)
+				logUsage(log, session.UsageLibrarian, purposeLibrarian, modelName, ans.Usage, ans.Timing)
 			}
 			if err != nil {
 				return "", fmt.Errorf("librarian (%s): %w — nothing was loaded", modelName, err)

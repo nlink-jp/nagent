@@ -35,11 +35,11 @@ type webOnly struct {
 	fakeFetcher
 }
 
-func (w webOnly) SearchWeb(ctx context.Context, q string) (string, []llm.WebSource, llm.Usage, error) {
+func (w webOnly) SearchWeb(ctx context.Context, q string) (string, []llm.WebSource, llm.Usage, llm.Timing, error) {
 	return w.fakeSearcher.SearchWeb(ctx, q)
 }
 
-func (w webOnly) FetchURL(ctx context.Context, p string) (string, string, llm.Usage, error) {
+func (w webOnly) FetchURL(ctx context.Context, p string) (string, string, llm.Usage, llm.Timing, error) {
 	return w.fakeFetcher.FetchURL(ctx, p)
 }
 

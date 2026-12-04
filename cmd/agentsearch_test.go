@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
@@ -111,9 +112,9 @@ func TestSearchAgentAllowlistIsReadOnly(t *testing.T) {
 func TestSearchAgentRunsChildLoop(t *testing.T) {
 	sb := &scriptBackend{responses: []*llm.Response{
 		{ToolCalls: []llm.ToolCall{{ID: "1", Name: "search_files", Args: map[string]any{"pattern": "heron"}}},
-			PromptTokens: 100, OutputTokens: 10},
+			PromptTokens: 100, OutputTokens: 10, Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond}},
 		{Content: "pond.txt:1 に heron がいます。見つからなかったもの: なし。",
-			PromptTokens: 120, OutputTokens: 30},
+			PromptTokens: 120, OutputTokens: 30, Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond}},
 	}}
 	reg, tally, rec, seen := searchSetup(t, sb)
 
@@ -166,7 +167,9 @@ func TestSearchAgentRunsChildLoop(t *testing.T) {
 		case "tool.call":
 			labeledTool = ev.Attrs["tool"] == "search_files"
 		case "model.usage":
-			labeledUsage = true
+			// Each child round's own record, with its times
+			// (design §19.5).
+			labeledUsage = ev.Attrs["call_ms"] == "9" && ev.Attrs["attempt_ms"] == "8"
 		case "turn.end":
 			labeledTurn = true
 		}
@@ -245,8 +248,10 @@ func TestAgenticSearchDescriptionCarriesTheTrustContract(t *testing.T) {
 func TestSearchAgentSumsEveryBucketIntoOneRecord(t *testing.T) {
 	sb := &scriptBackend{responses: []*llm.Response{
 		{ToolCalls: []llm.ToolCall{{ID: "1", Name: "search_files", Args: map[string]any{"pattern": "heron"}}},
-			PromptTokens: 100, OutputTokens: 10, ThoughtTokens: 4, CachedTokens: 50, ToolPromptTokens: 5, TotalTokens: 119},
-		{Content: "pond.txt:1", PromptTokens: 120, OutputTokens: 30, ThoughtTokens: 6, CachedTokens: 60, ToolPromptTokens: 7, TotalTokens: 163},
+			PromptTokens: 100, OutputTokens: 10, ThoughtTokens: 4, CachedTokens: 50, ToolPromptTokens: 5, TotalTokens: 119,
+			Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}},
+		{Content: "pond.txt:1", PromptTokens: 120, OutputTokens: 30, ThoughtTokens: 6, CachedTokens: 60, ToolPromptTokens: 7, TotalTokens: 163,
+			Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}},
 	}}
 	reg, err := tools.New(t.TempDir(), nil, 0)
 	if err != nil {
@@ -272,6 +277,8 @@ func TestSearchAgentSumsEveryBucketIntoOneRecord(t *testing.T) {
 	if len(recs) != 1 {
 		t.Fatalf("want one summed record, got %d: %+v", len(recs), recs)
 	}
+	// The record is a sum of rounds, and a sum of times is no call's
+	// time: it carries none, though every round was timed (design §19.5).
 	want := session.UsageRecord{Source: session.UsageFileSearch, Purpose: "main", Model: "main-model",
 		Prompt: 220, Output: 40, Thoughts: 10, Cached: 110, ToolPrompt: 12, Total: 282}
 	if recs[0] != want {

@@ -294,7 +294,7 @@ func (a *Agent) summarize(ctx context.Context, text string) (string, error) {
 	a.stats.CompactPrompt += resp.PromptTokens
 	a.stats.CompactOutput += resp.OutputTokens
 	a.mu.Unlock()
-	a.logUsage(session.UsageCompact, resp.Usage())
+	a.logUsage(session.UsageCompact, resp.Usage(), resp.Timing)
 	summary := strings.TrimSpace(resp.Content)
 	if summary == "" {
 		// A blocked or empty summary must not become the conversation.

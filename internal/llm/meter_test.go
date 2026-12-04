@@ -136,10 +136,10 @@ func TestVertexCallsReachTheMeter(t *testing.T) {
 	if _, err := slot.ChatStream(ctx, "", []Message{{Role: RoleUser, Content: "hi"}}, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := v.SearchWeb(ctx, "q"); err != nil {
+	if _, _, _, _, err := v.SearchWeb(ctx, "q"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := v.FetchURL(ctx, "read https://example.com"); err != nil {
+	if _, _, _, _, err := v.FetchURL(ctx, "read https://example.com"); err != nil {
 		t.Fatal(err)
 	}
 	got := log.all()

@@ -58,7 +58,7 @@ func readIntakeLines(t *testing.T, runDir string) []worker.IntakeLine {
 // §15.7, I8).
 func TestIntakeChildEvaluates(t *testing.T) {
 	e := newCharEnvWith(t, "")
-	turns := []scriptTurn{{Text: approveJSON, Usage: 10}, {Text: approveJSON, Usage: 10}, {Text: approveJSON, Usage: 10}, {Text: approveJSON, Usage: 10}, {Text: approveJSON, Usage: 10}}
+	turns := []scriptTurn{{Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}}
 	r, runDir := runWorkerChildProc(t, e, turns, intakeSpec(t, e, "20261130T100000Z-0000ee01"), "Login fails with HTTP 500. SECRET-BODY-MARK")
 	if r.status != 0 {
 		t.Fatalf("status %d\n%s", r.status, r.stderr)
@@ -84,6 +84,10 @@ func TestIntakeChildEvaluates(t *testing.T) {
 	if !strings.Contains(r.transcripts, `"source":"intake"`) || !strings.Contains(r.transcripts, `"kind":"intake"`) || !strings.Contains(r.transcripts, `"perspective":"provenance"`) ||
 		!strings.Contains(r.transcripts, `"entry_id":"20261130T100000Z-0000eeee"`) || strings.Contains(r.transcripts, "SECRET-BODY-MARK") || strings.Contains(r.transcripts, "ordinary") {
 		t.Fatalf("%s", r.transcripts)
+	}
+	// Each evaluation's record carries its call's times (design §19.5).
+	if n := strings.Count(r.transcripts, `"call_ms":9,"attempt_ms":8}`); n != 5 {
+		t.Fatalf("%d records with times, want 5:\n%s", n, r.transcripts)
 	}
 }
 

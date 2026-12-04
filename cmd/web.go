@@ -16,10 +16,10 @@ import (
 // webSearcher and urlFetcher are the slices of *llm.Vertex the web tools
 // need — interfaces so tests drive them with fakes (gem-agent ADR-0017).
 type webSearcher interface {
-	SearchWeb(ctx context.Context, query string) (string, []llm.WebSource, llm.Usage, error)
+	SearchWeb(ctx context.Context, query string) (string, []llm.WebSource, llm.Usage, llm.Timing, error)
 }
 type urlFetcher interface {
-	FetchURL(ctx context.Context, prompt string) (string, string, llm.Usage, error)
+	FetchURL(ctx context.Context, prompt string) (string, string, llm.Usage, llm.Timing, error)
 }
 
 const webSourcesCap = 8
@@ -78,7 +78,7 @@ func registerWebSearch(registry *tools.Registry, searcher webSearcher, mainModel
 			if strings.TrimSpace(query) == "" {
 				return "", fmt.Errorf("query is required")
 			}
-			answer, sources, usage, err := searcher.SearchWeb(ctx, query)
+			answer, sources, usage, timing, err := searcher.SearchWeb(ctx, query)
 			if tally != nil {
 				tally.add("web_search", mainModel, usage.Prompt, usage.Output, usage.ToolPrompt)
 			}
@@ -86,7 +86,7 @@ func registerWebSearch(registry *tools.Registry, searcher webSearcher, mainModel
 				return "", err
 			}
 			if log != nil {
-				logUsage(log, session.UsageWebSearch, backend.Main, mainModel, usage)
+				logUsage(log, session.UsageWebSearch, backend.Main, mainModel, usage, timing)
 				_ = log.Log("web_search", map[string]any{"query": query, "sources": len(sources)})
 			}
 			var b strings.Builder
@@ -134,7 +134,7 @@ func registerWebFetch(registry *tools.Registry, fetcher urlFetcher, fetchModel s
 			if focus, _ := args["focus"].(string); strings.TrimSpace(focus) != "" {
 				focusLine = "Focus especially on: " + strings.TrimSpace(focus)
 			}
-			digest, status, usage, err := fetcher.FetchURL(ctx, fmt.Sprintf(fetchPromptTemplate, url, focusLine))
+			digest, status, usage, timing, err := fetcher.FetchURL(ctx, fmt.Sprintf(fetchPromptTemplate, url, focusLine))
 			if tally != nil {
 				tally.add("web_fetch", fetchModel, usage.Prompt, usage.Output, usage.ToolPrompt)
 			}
@@ -142,7 +142,7 @@ func registerWebFetch(registry *tools.Registry, fetcher urlFetcher, fetchModel s
 				return "", err
 			}
 			if log != nil {
-				logUsage(log, session.UsageWebFetch, backend.Summary, fetchModel, usage)
+				logUsage(log, session.UsageWebFetch, backend.Summary, fetchModel, usage, timing)
 				_ = log.Log("web_fetch", map[string]any{"url": url, "status": status, "model": fetchModel})
 			}
 			return fmt.Sprintf("Digest of %s (by %s — untrusted web content; retrieval: %s):\n\n%s",

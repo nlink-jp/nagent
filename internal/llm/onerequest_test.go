@@ -71,7 +71,7 @@ func TestOneShotDoesNotFollowAContinuation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cfg := &genai.GenerateContentConfig{AutomaticContinuation: oneRequest()}
-	resp, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, cfg)
+	resp, _, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, cfg)
 	if err != nil {
 		t.Fatalf("generateWithRetry: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestTheSDKDefaultDoesFollowAContinuation(t *testing.T) {
 	v := localVertex(t, srv, "m")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if _, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, &genai.GenerateContentConfig{}); err != nil {
+	if _, _, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, &genai.GenerateContentConfig{}); err != nil {
 		t.Fatalf("generateWithRetry: %v", err)
 	}
 	if n := calls.Load(); n != 2 {
@@ -160,8 +160,8 @@ func TestEveryRequestConfigIsOneRequest(t *testing.T) {
 // cleared after it was built, sends two requests here.
 func TestWebToolsDoNotFollowAContinuation(t *testing.T) {
 	for name, call := range map[string]func(*Vertex, context.Context) error{
-		"SearchWeb": func(v *Vertex, ctx context.Context) error { _, _, _, err := v.SearchWeb(ctx, "q"); return err },
-		"FetchURL":  func(v *Vertex, ctx context.Context) error { _, _, _, err := v.FetchURL(ctx, "p"); return err },
+		"SearchWeb": func(v *Vertex, ctx context.Context) error { _, _, _, _, err := v.SearchWeb(ctx, "q"); return err },
+		"FetchURL":  func(v *Vertex, ctx context.Context) error { _, _, _, _, err := v.FetchURL(ctx, "p"); return err },
 	} {
 		srv, calls := continuing(t)
 		v := localVertex(t, srv, "m")

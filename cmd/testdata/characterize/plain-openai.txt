@@ -1283,7 +1283,7 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi"}}
 {"ts":"<TIME>","kind":"prompt_composition","data":{"causes":["start"],"prefix":"first","system_bytes":<BYTES>,"parts":{"base":<BYTES>,"mcp_forms":0,"mcp_servers":0,"mcp_trigger":0,"memory":1041,"other":0,"project_instructions":225,"security":777,"skills":407},"decl":{"builtin":20,"builtin_bytes":20754,"mcp":0,"mcp_bytes":0}}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"start"}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"call_ms":<MS>,"attempt_ms":<MS>,"first_chunk_ms":<MS>,"prefix":"first","history":"first","history_cause":"start"}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello."}}
 --- transcript 2
 {"ts":"<TIME>","kind":"session","data":{"schema":2,"version":"v0.0.0-characterize","model":"scripted-main","project":"<PROJECT>","uses":[{"purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"risk","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"summary","backend":"local","backend_kind":"openai","model":"scripted-main"},{"purpose":"librarian","backend":"local","backend_kind":"openai","model":"scripted-main"}]}}
@@ -1291,5 +1291,5 @@ session <ID1> — resume: nagent -c (or --resume <ID1>)
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi again"}}
 {"ts":"<TIME>","kind":"prompt_composition","data":{"causes":["clear","mcp_reload"],"prefix":"first","system_bytes":<BYTES>,"parts":{"base":<BYTES>,"mcp_forms":0,"mcp_servers":0,"mcp_trigger":0,"memory":1041,"other":0,"project_instructions":225,"security":777,"skills":407},"decl":{"builtin":20,"builtin_bytes":20754,"mcp":0,"mcp_bytes":0}}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"clear"}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"local","backend_kind":"openai","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"call_ms":<MS>,"attempt_ms":<MS>,"first_chunk_ms":<MS>,"prefix":"first","history":"first","history_cause":"clear"}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello again."}}

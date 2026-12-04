@@ -123,7 +123,7 @@ func TestZeroSpendWritesNoRecord(t *testing.T) {
 	_, reg := newAgent(t, mb, &approveAll{}, 5)
 	log := &capturingLog{}
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, Log: log, Model: "gemini-test"})
-	a.logUsage(session.UsageMain, llm.Usage{})
+	a.logUsage(session.UsageMain, llm.Usage{}, llm.Timing{})
 	if len(usageRecords(t, log)) != 0 {
 		t.Error("a zero-token call wrote an accounting record")
 	}

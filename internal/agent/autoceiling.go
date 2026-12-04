@@ -88,7 +88,7 @@ func (a *Agent) evaluateCeiling(ctx context.Context, input string) (ceilingVerdi
 	a.stats.RiskPrompt += resp.PromptTokens
 	a.stats.RiskOutput += resp.OutputTokens
 	a.mu.Unlock()
-	a.logUsageAs(session.UsageRisk, backend.Risk, a.tierModel(), resp.Usage())
+	a.logUsageAs(session.UsageRisk, backend.Risk, a.tierModel(), resp.Usage(), resp.Timing)
 
 	var v ceilingVerdict
 	if err := jsonfix.ExtractTo(resp.Content, &v); err != nil {

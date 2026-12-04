@@ -3,7 +3,10 @@
 // tests can drive it with a scripted mock.
 package llm
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Role identifies who produced a message.
 type Role string
@@ -187,6 +190,52 @@ type Response struct {
 	// TotalTokens is the API's own totalTokenCount — the checksum for
 	// the buckets above (gem-agent ADR-0057, gem-agent ADR-0066).
 	TotalTokens int
+	// Timing is how long the call took (design §19.5). Not part of
+	// Usage: the accounting shape stays tokens only.
+	Timing Timing
+}
+
+// Timing is one model call's times (design §19.5).
+type Timing struct {
+	// Call runs from the start of the call to its return, retries and
+	// their waits included.
+	Call time.Duration
+	// Attempt runs from the start of the last attempt to the return.
+	Attempt time.Duration
+	// FirstChunk runs from the start of the last attempt to its first
+	// chunk of any kind — when the server began to answer. 0 when no
+	// chunk arrived, and for a call that does not stream.
+	FirstChunk time.Duration
+}
+
+// callClock takes a call's times as it runs.
+type callClock struct {
+	start, attempt, first time.Time
+}
+
+func startCall() *callClock { return &callClock{start: time.Now()} }
+
+// newAttempt marks an attempt's start, forgetting the previous one's
+// first chunk.
+func (c *callClock) newAttempt() {
+	c.attempt = time.Now()
+	c.first = time.Time{}
+}
+
+// chunk marks a chunk; only the attempt's first counts.
+func (c *callClock) chunk() {
+	if c.first.IsZero() {
+		c.first = time.Now()
+	}
+}
+
+func (c *callClock) timing() Timing {
+	now := time.Now()
+	t := Timing{Call: now.Sub(c.start), Attempt: now.Sub(c.attempt)}
+	if !c.first.IsZero() {
+		t.FirstChunk = c.first.Sub(c.attempt)
+	}
+	return t
 }
 
 // Usage returns the call's spend as the accounting record shape.

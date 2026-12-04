@@ -209,6 +209,11 @@ type scriptTurn struct {
 	Usage int            `json:"usage,omitempty"`
 	// NoUsage answers without saying what it spent (design §16.2).
 	NoUsage bool `json:"no_usage,omitempty"`
+	// CallMS answers with these times, in milliseconds: the call,
+	// one less for the attempt and none for a first chunk (design
+	// §19.5). Unset, the answer carries no times, as the recorded
+	// references expect.
+	CallMS int `json:"call_ms,omitempty"`
 }
 
 type script struct {
@@ -306,18 +311,21 @@ func (m *scriptedModel) ChatStream(ctx context.Context, system string, messages 
 	if t.NoUsage {
 		resp.PromptTokens, resp.OutputTokens, resp.TotalTokens = 0, 0, 0
 	}
+	if t.CallMS > 0 {
+		resp.Timing = llm.Timing{Call: time.Duration(t.CallMS) * time.Millisecond, Attempt: time.Duration(t.CallMS-1) * time.Millisecond}
+	}
 	if fn := m.meter.Load(); fn != nil {
 		(*fn)(llm.Spend{Usage: resp.Usage()})
 	}
 	return resp, nil
 }
 
-func (m *scriptedModel) SearchWeb(context.Context, string) (string, []llm.WebSource, llm.Usage, error) {
-	return "", nil, llm.Usage{}, errors.New("web search is not scripted")
+func (m *scriptedModel) SearchWeb(context.Context, string) (string, []llm.WebSource, llm.Usage, llm.Timing, error) {
+	return "", nil, llm.Usage{}, llm.Timing{}, errors.New("web search is not scripted")
 }
 
-func (m *scriptedModel) FetchURL(context.Context, string) (string, string, llm.Usage, error) {
-	return "", "", llm.Usage{}, errors.New("fetch is not scripted")
+func (m *scriptedModel) FetchURL(context.Context, string) (string, string, llm.Usage, llm.Timing, error) {
+	return "", "", llm.Usage{}, llm.Timing{}, errors.New("fetch is not scripted")
 }
 
 func (m *scriptedModel) Thinking() string         { return m.thinking }

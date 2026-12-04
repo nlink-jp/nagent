@@ -88,13 +88,15 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 			if log != nil {
 				_ = log.Log(session.KindIntake, session.IntakeRecord{EntryID: spec.EntryID, RunID: spec.RunID, Perspective: ev.p.Name})
 			}
-			j, usage := callEvaluator(ctx, ev, m)
+			j, usage, timing := callEvaluator(ctx, ev, m)
 			line.Verdict, line.Confidence, line.Code, line.Reason, line.Problem = string(j.Verdict), j.Confidence, j.Code, j.Reason, j.Problem
 			rejected = j.Verdict == intake.Rejected
 			if log != nil && !usage.Empty() {
-				_ = log.Log(session.KindUsage, session.UsageRecord{Source: session.UsageIntake, Purpose: string(backend.Risk),
+				rec := session.UsageRecord{Source: session.UsageIntake, Purpose: string(backend.Risk),
 					Backend: ev.use.Profile.Name, BackendKind: string(ev.use.Profile.Kind), Model: ev.model,
-					Prompt: usage.Prompt, Output: usage.Output, Thoughts: usage.Thoughts, Cached: usage.Cached, ToolPrompt: usage.ToolPrompt, Total: usage.Total})
+					Prompt: usage.Prompt, Output: usage.Output, Thoughts: usage.Thoughts, Cached: usage.Cached, ToolPrompt: usage.ToolPrompt, Total: usage.Total}
+				rec.SetTiming(timing)
+				_ = log.Log(session.KindUsage, rec)
 			}
 		}
 		if err := worker.AppendIntake(runDir, line); err != nil {
@@ -154,19 +156,20 @@ func intakeEvaluators(cfg *config.Config, spec worker.Spec, record *worker.Child
 }
 
 // callEvaluator makes one evaluator call, bounded in time, and reads the
-// answer strictly (design §15.3). A failed call is no answer.
-func callEvaluator(ctx context.Context, ev intakeEvaluator, m intake.Material) (intake.Judgment, llm.Usage) {
+// answer strictly (design §15.3). A failed call is no answer. The
+// Timing is the call's, for its usage record (design §19.5).
+func callEvaluator(ctx context.Context, ev intakeEvaluator, m intake.Material) (intake.Judgment, llm.Usage, llm.Timing) {
 	p := ev.p.Perspective()
 	none := func(problem string) intake.Judgment {
 		return intake.Judgment{Perspective: p.Name, Verdict: intake.None, Problem: problem}
 	}
 	system, user, err := intake.Prompt(p, m)
 	if err != nil {
-		return none(err.Error()), llm.Usage{}
+		return none(err.Error()), llm.Usage{}, llm.Timing{}
 	}
 	client, err := newMeteredClient(ctx, ev.use, false)
 	if err != nil {
-		return none("the model: " + err.Error()), llm.Usage{}
+		return none("the model: " + err.Error()), llm.Usage{}, llm.Timing{}
 	}
 	client = client.WithModel(ev.use.Model).WithThinking(ev.use.Thinking, "intake")
 	callCtx, cancel := context.WithTimeout(ctx, worker.IntakeCallCap)
@@ -174,7 +177,7 @@ func callEvaluator(ctx context.Context, ev intakeEvaluator, m intake.Material) (
 	resp, err := client.ChatStream(llm.WithSource(callCtx, session.UsageIntake), system,
 		[]llm.Message{{Role: llm.RoleUser, Content: user}}, nil, nil)
 	if err != nil {
-		return none("the call: " + err.Error()), llm.Usage{}
+		return none("the call: " + err.Error()), llm.Usage{}, llm.Timing{}
 	}
-	return intake.WhyNone(intake.Read(p, resp.Content), resp.FinishReason, resp.BlockReason), resp.Usage()
+	return intake.WhyNone(intake.Read(p, resp.Content), resp.FinishReason, resp.BlockReason), resp.Usage(), resp.Timing
 }

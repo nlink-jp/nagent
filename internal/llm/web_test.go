@@ -64,7 +64,7 @@ func TestOneShotRetryReadsTheStatusNotTheText(t *testing.T) {
 	v := localVertex(t, srv, "m")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	_, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, &genai.GenerateContentConfig{})
+	_, _, err := v.generateWithRetry(ctx, []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}, &genai.GenerateContentConfig{})
 	if err == nil {
 		t.Fatal("a 400 came back as success")
 	}

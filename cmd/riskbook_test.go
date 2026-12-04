@@ -208,7 +208,8 @@ func TestRiskbookLearnLeavesAnAccountingRecord(t *testing.T) {
 	r, _, _, _ := riskbookFixture(t, &draftBackend{draft: "- prefer the narrow rule"},
 		func() (bool, error) { return true, nil })
 	r.backend = &fakeBackend{resp: &llm.Response{Content: "- prefer the narrow rule",
-		PromptTokens: 500, OutputTokens: 40, ThoughtTokens: 3, TotalTokens: 543}}
+		PromptTokens: 500, OutputTokens: 40, ThoughtTokens: 3, TotalTokens: 543,
+		Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}}}
 	var got []session.UsageRecord
 	r.record = func(kind string, data any) {
 		if u, ok := data.(session.UsageRecord); ok && kind == session.KindUsage {
@@ -220,7 +221,7 @@ func TestRiskbookLearnLeavesAnAccountingRecord(t *testing.T) {
 		t.Fatalf("want 1 usage record for the draft call, got %d", len(got))
 	}
 	want := session.UsageRecord{Source: session.UsageRiskbookLearn, Purpose: "summary", Model: "test-lite",
-		Prompt: 500, Output: 40, Thoughts: 3, Total: 543}
+		Prompt: 500, Output: 40, Thoughts: 3, Total: 543, CallMS: 9, AttemptMS: 8, FirstChunkMS: 2}
 	if got[0] != want {
 		t.Errorf("record = %+v, want %+v", got[0], want)
 	}

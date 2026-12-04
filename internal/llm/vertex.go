@@ -317,6 +317,7 @@ func (v *Vertex) ChatStream(ctx context.Context, system string, messages []Messa
 	// function call would duplicate the call.
 	bo := retryBackoff()
 	var lastErr error
+	clock := startCall()
 	for attempt := 0; attempt < maxStreamAttempts; attempt++ {
 		if attempt > 0 {
 			delay := bo.Duration(attempt - 1)
@@ -331,6 +332,7 @@ func (v *Vertex) ChatStream(ctx context.Context, system string, messages []Messa
 				return nil, ctx.Err()
 			}
 		}
+		clock.newAttempt()
 		resp := &Response{}
 		var text strings.Builder
 		chunks := 0
@@ -353,6 +355,7 @@ func (v *Vertex) ChatStream(ctx context.Context, system string, messages []Messa
 				// and metadata-only chunks prove liveness even though
 				// they display nothing.
 				v.observe(StreamEvent{Kind: "chunk"})
+				clock.chunk()
 				// Only content-bearing chunks disarm the retry: a chunk
 				// carrying nothing but usage metadata consumed nothing
 				// the operator saw, and refusing to retry after one
@@ -365,6 +368,7 @@ func (v *Vertex) ChatStream(ctx context.Context, system string, messages []Messa
 		}()
 		if streamErr == nil {
 			resp.Content = text.String()
+			resp.Timing = clock.timing()
 			meterOf(v.meter, Spend{Usage: resp.Usage()})
 			return resp, nil
 		}

@@ -196,7 +196,7 @@ func TestOneShotRetryReachesTheRecorder(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	contents := []*genai.Content{genai.NewContentFromText("hi", genai.RoleUser)}
-	if _, err := v.generateWithRetry(WithSource(ctx, SourceWebFetch), contents, &genai.GenerateContentConfig{}); err != nil {
+	if _, _, err := v.generateWithRetry(WithSource(ctx, SourceWebFetch), contents, &genai.GenerateContentConfig{}); err != nil {
 		t.Fatalf("generateWithRetry: %v", err)
 	}
 	if n := calls.Load(); n != 2 {

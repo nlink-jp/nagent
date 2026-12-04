@@ -155,6 +155,12 @@ type UsageRecord struct {
 	SincePrevMS  int    `json:"since_prev_ms,omitempty"`
 }
 
+// SetTiming puts a call's times on the record (design §19.5). A call
+// that does not stream leaves FirstChunk 0, which is written as absent.
+func (u *UsageRecord) SetTiming(t llm.Timing) {
+	u.CallMS, u.AttemptMS, u.FirstChunkMS = CeilMS(t.Call), CeilMS(t.Attempt), CeilMS(t.FirstChunk)
+}
+
 // CeilMS is d in milliseconds, rounded up: a positive duration is at
 // least 1, so 0 keeps meaning "not measured" (design §19.5).
 func CeilMS(d time.Duration) int {

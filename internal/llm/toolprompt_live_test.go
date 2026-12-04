@@ -29,7 +29,7 @@ func TestToolPromptBucketLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest, status, u, err := backend.FetchURL(ctx,
+	digest, status, u, _, err := backend.FetchURL(ctx,
 		"Summarize https://www.rfc-editor.org/rfc/rfc2119.txt in two sentences.")
 	if err != nil {
 		t.Fatalf("fetch: %v (retrieval: %s)", err, status)

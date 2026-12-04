@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   `since_prev_ms`: whether the prefix and the conversation changed since the
   previous main call, why, and the gap. Numbers and fixed words only.
 - `/mcp` ends with each server's size in the prefix (shown on screen only).
+- **Development telemetry: how long each model call took** (design §19.5).
+  Every call's `usage` record and `model.usage` event carry `call_ms` (the
+  whole call with its retries), `attempt_ms` (its last attempt) and, for a
+  streamed answer, `first_chunk_ms` (that attempt's first chunk), on both
+  backends. Web calls are not streamed and have no first chunk; the
+  file-search agent's summed record has no times, its calls each have theirs.
 
 ## [0.8.0] - 2026-12-04
 

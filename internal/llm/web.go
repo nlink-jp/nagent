@@ -45,47 +45,50 @@ type WebSource struct {
 // SearchWeb answers a query with Grounding with Google Search and
 // returns the sources the answer rests on, so a claim can be checked
 // rather than believed.
-func (v *Vertex) SearchWeb(ctx context.Context, query string) (string, []WebSource, Usage, error) {
+//
+// The Timing is the call's (design §19.5); a call that does not stream
+// has no first chunk.
+func (v *Vertex) SearchWeb(ctx context.Context, query string) (string, []WebSource, Usage, Timing, error) {
 	cfg := &genai.GenerateContentConfig{
 		Tools:                 []*genai.Tool{{GoogleSearch: &genai.GoogleSearch{}}},
 		SafetySettings:        v.safety,
 		AutomaticContinuation: oneRequest(),
 	}
-	resp, err := v.generateWithRetry(WithSource(ctx, SourceWebSearch),
+	resp, tm, err := v.generateWithRetry(WithSource(ctx, SourceWebSearch),
 		[]*genai.Content{genai.NewContentFromText(query, genai.RoleUser)}, cfg)
 	if err != nil {
-		return "", nil, Usage{}, fmt.Errorf("grounded search: %w", err)
+		return "", nil, Usage{}, Timing{}, fmt.Errorf("grounded search: %w", err)
 	}
 	meterOf(v.meter, Spend{Usage: sideUsage(resp), WebSearch: true})
 	text := resp.Text()
 	if text == "" {
-		return "", nil, sideUsage(resp), fmt.Errorf("grounded search returned nothing (%s)", emptyReason(resp))
+		return "", nil, sideUsage(resp), tm, fmt.Errorf("grounded search returned nothing (%s)", emptyReason(resp))
 	}
-	return text, groundingSources(resp), sideUsage(resp), nil
+	return text, groundingSources(resp), sideUsage(resp), tm, nil
 }
 
 // FetchURL reads a URL through the URL Context tool — fetched by
 // Google's infrastructure, never from this machine, which is what makes
 // the SSRF class structurally unreachable (gem-agent ADR-0017 §5) — and returns
 // the model's digest plus the retrieval status.
-func (v *Vertex) FetchURL(ctx context.Context, prompt string) (string, string, Usage, error) {
+func (v *Vertex) FetchURL(ctx context.Context, prompt string) (string, string, Usage, Timing, error) {
 	cfg := &genai.GenerateContentConfig{
 		Tools:                 []*genai.Tool{{URLContext: &genai.URLContext{}}},
 		SafetySettings:        v.safety,
 		AutomaticContinuation: oneRequest(),
 	}
-	resp, err := v.generateWithRetry(WithSource(ctx, SourceWebFetch),
+	resp, tm, err := v.generateWithRetry(WithSource(ctx, SourceWebFetch),
 		[]*genai.Content{genai.NewContentFromText(prompt, genai.RoleUser)}, cfg)
 	if err != nil {
-		return "", "", Usage{}, fmt.Errorf("url fetch: %w", err)
+		return "", "", Usage{}, Timing{}, fmt.Errorf("url fetch: %w", err)
 	}
 	meterOf(v.meter, Spend{Usage: sideUsage(resp)})
 	status := retrievalStatus(resp)
 	text := resp.Text()
 	if text == "" {
-		return "", status, sideUsage(resp), fmt.Errorf("fetch returned nothing (%s; retrieval: %s)", emptyReason(resp), status)
+		return "", status, sideUsage(resp), tm, fmt.Errorf("fetch returned nothing (%s; retrieval: %s)", emptyReason(resp), status)
 	}
-	return text, status, sideUsage(resp), nil
+	return text, status, sideUsage(resp), tm, nil
 }
 
 // groundingSources extracts the web citations from a grounded response.
@@ -151,9 +154,10 @@ func emptyReason(resp *genai.GenerateContentResponse) string {
 // context ends the wait). A single-shot side call has nothing
 // consumed to duplicate, so every attempt is safe to repeat (review
 // after v0.68.2: the web tools failed on the first rate limit).
-func (v *Vertex) generateWithRetry(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (*genai.GenerateContentResponse, error) {
+func (v *Vertex) generateWithRetry(ctx context.Context, contents []*genai.Content, cfg *genai.GenerateContentConfig) (*genai.GenerateContentResponse, Timing, error) {
 	bo := retryBackoff()
 	var lastErr error
+	clock := startCall()
 	for attempt := 0; attempt < maxStreamAttempts; attempt++ {
 		if attempt > 0 {
 			delay := bo.Duration(attempt - 1)
@@ -161,17 +165,18 @@ func (v *Vertex) generateWithRetry(ctx context.Context, contents []*genai.Conten
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, Timing{}, ctx.Err()
 			}
 		}
+		clock.newAttempt()
 		resp, err := v.client.Models.GenerateContent(ctx, v.model, contents, cfg)
 		if err == nil {
-			return resp, nil
+			return resp, clock.timing(), nil
 		}
 		lastErr = err
 		if transientStatus(err) == 0 {
-			return nil, err // not transient
+			return nil, Timing{}, err // not transient
 		}
 	}
-	return nil, lastErr
+	return nil, Timing{}, lastErr
 }

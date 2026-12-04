@@ -75,6 +75,13 @@ func TestWebToolsLeaveAccountingRecords(t *testing.T) {
 	if recs[1].Source != session.UsageWebFetch || recs[1].Model != "light-model" || recs[1].Prompt != 200 {
 		t.Errorf("web_fetch record = %+v", recs[1])
 	}
+	// A web call is not streamed: its times are the call and the
+	// attempt, and there is no first chunk (design §19.5).
+	for _, r := range recs {
+		if r.CallMS != 7 || r.AttemptMS != 5 || r.FirstChunkMS != 0 {
+			t.Errorf("%s times = %d/%d/%d, want 7/5/0", r.Source, r.CallMS, r.AttemptMS, r.FirstChunkMS)
+		}
+	}
 
 	// The descriptive records keep their diagnostics and lose their
 	// token fields: two places to count is a double-counting bug.
@@ -98,18 +105,19 @@ func TestWebToolsLeaveAccountingRecords(t *testing.T) {
 func TestUsageRecordShapeIsShared(t *testing.T) {
 	log := &capturingLog{}
 	logUsage(log, session.UsageSummarizeFile, purposeSummary, "light-model",
-		llm.Usage{Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20})
+		llm.Usage{Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20},
+		llm.Timing{Call: 3 * time.Millisecond, Attempt: 2 * time.Millisecond, FirstChunk: time.Millisecond})
 	recs := log.usage(t)
 	if len(recs) != 1 {
 		t.Fatalf("got %d records", len(recs))
 	}
 	want := session.UsageRecord{Source: session.UsageSummarizeFile, Purpose: "summary", Model: "light-model",
-		Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20}
+		Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20, CallMS: 3, AttemptMS: 2, FirstChunkMS: 1}
 	if recs[0] != want {
 		t.Errorf("record = %+v, want %+v", recs[0], want)
 	}
 	// A call that spent nothing is not an accounting event.
-	logUsage(log, session.UsageWebSearch, backend.Main, "main-model", llm.Usage{})
+	logUsage(log, session.UsageWebSearch, backend.Main, "main-model", llm.Usage{}, llm.Timing{})
 	if len(log.usage(t)) != 1 {
 		t.Error("a zero-token call wrote a record")
 	}

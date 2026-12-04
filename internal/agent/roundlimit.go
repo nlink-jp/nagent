@@ -129,7 +129,7 @@ func (a *Agent) evaluateProgress(ctx context.Context) (progressVerdict, error) {
 	a.stats.RiskPrompt += resp.PromptTokens
 	a.stats.RiskOutput += resp.OutputTokens
 	a.mu.Unlock()
-	a.logUsageAs(session.UsageProgress, backend.Risk, a.tierModel(), resp.Usage())
+	a.logUsageAs(session.UsageProgress, backend.Risk, a.tierModel(), resp.Usage(), resp.Timing)
 
 	var v progressVerdict
 	if err := jsonfix.ExtractTo(resp.Content, &v); err != nil {

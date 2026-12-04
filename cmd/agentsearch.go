@@ -201,7 +201,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				// main conversation (gem-agent ADR-0019), and the child never touches it.
 				// The child has no transcript of its own, so its rounds are
 				// accounted here, summed (gem-agent ADR-0057).
-				logUsage(opts.log, session.UsageFileSearch, backend.Main, opts.modelName, childUsage)
+				logUsage(opts.log, session.UsageFileSearch, backend.Main, opts.modelName, childUsage, llm.Timing{})
 				_ = opts.log.Log("agentic_search_usage", map[string]any{
 					"question": clipRunes(question, 200), "model": opts.modelName,
 					"rounds": rounds,

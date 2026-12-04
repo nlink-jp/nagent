@@ -19,9 +19,13 @@ type fakeSearcher struct {
 	query   string
 }
 
-func (f *fakeSearcher) SearchWeb(ctx context.Context, q string) (string, []llm.WebSource, llm.Usage, error) {
+// fakeWebTiming is what the fakes report as a web call's times: a call
+// and its last attempt, and no first chunk (design §19.5).
+var fakeWebTiming = llm.Timing{Call: 7 * time.Millisecond, Attempt: 5 * time.Millisecond}
+
+func (f *fakeSearcher) SearchWeb(ctx context.Context, q string) (string, []llm.WebSource, llm.Usage, llm.Timing, error) {
 	f.query = q
-	return f.answer, f.sources, llm.Usage{Prompt: 100, Output: 10}, f.err
+	return f.answer, f.sources, llm.Usage{Prompt: 100, Output: 10}, fakeWebTiming, f.err
 }
 
 type fakeFetcher struct {
@@ -30,9 +34,9 @@ type fakeFetcher struct {
 	prompt         string
 }
 
-func (f *fakeFetcher) FetchURL(ctx context.Context, prompt string) (string, string, llm.Usage, error) {
+func (f *fakeFetcher) FetchURL(ctx context.Context, prompt string) (string, string, llm.Usage, llm.Timing, error) {
 	f.prompt = prompt
-	return f.digest, f.status, llm.Usage{Prompt: 200, Output: 20}, f.err
+	return f.digest, f.status, llm.Usage{Prompt: 200, Output: 20}, fakeWebTiming, f.err
 }
 
 func webSetup(t *testing.T, s *fakeSearcher, f *fakeFetcher) *tools.Registry {

@@ -1224,6 +1224,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			a.stats.LastPrompt = resp.PromptTokens
 			a.mu.Unlock()
 			rec := a.usageRecord(session.UsageMain, backend.Main, a.model, resp.Usage())
+			rec.SetTiming(resp.Timing)
 			if a.track.on {
 				rec.Prefix, rec.History, rec.HistoryCause = facts.prefix, facts.history, facts.historyCause
 				rec.SincePrevMS = session.CeilMS(facts.sincePrev)
@@ -2533,8 +2534,8 @@ func (a *Agent) notify(msg string) {
 // EVERY call goes through here — main loop, risk evaluation, progress
 // review, compaction — because a tally that lives only in memory is
 // gone when the process exits, and the API never reports cost.
-func (a *Agent) logUsage(source string, u llm.Usage) {
-	a.logUsageAs(source, backend.Main, a.model, u)
+func (a *Agent) logUsage(source string, u llm.Usage, t llm.Timing) {
+	a.logUsageAs(source, backend.Main, a.model, u, t)
 }
 
 // tierBackend is the backend the model tier runs on (gem-agent ADR-0082 §1-2):
@@ -2559,8 +2560,10 @@ func (a *Agent) tierModel() string {
 //
 // purpose is the use the call ran on (design §6.3); the transcript's
 // logger adds that use's profile.
-func (a *Agent) logUsageAs(source string, purpose backend.Purpose, model string, u llm.Usage) {
-	a.logUsageRecord(a.usageRecord(source, purpose, model, u))
+func (a *Agent) logUsageAs(source string, purpose backend.Purpose, model string, u llm.Usage, t llm.Timing) {
+	rec := a.usageRecord(source, purpose, model, u)
+	rec.SetTiming(t)
+	a.logUsageRecord(rec)
 }
 
 // usageRecord is the accounting record of one call, before the facts

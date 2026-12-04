@@ -79,15 +79,20 @@ const (
 //
 // purpose is the use the call ran on (design §6.3): the transcript's
 // logger adds that use's profile.
-func logUsage(log sessionLogger, source string, purpose backend.Purpose, model string, u llm.Usage) {
+//
+// t is the call's times (design §19.5); a zero Timing writes none, as
+// for agentic_file_search, whose record is the sum of the child's calls.
+func logUsage(log sessionLogger, source string, purpose backend.Purpose, model string, u llm.Usage, t llm.Timing) {
 	if log == nil || u.Empty() {
 		return
 	}
-	_ = log.Log(session.KindUsage, session.UsageRecord{
+	rec := session.UsageRecord{
 		Source: source, Purpose: string(purpose), Model: model,
 		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
 		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
-	})
+	}
+	rec.SetTiming(t)
+	_ = log.Log(session.KindUsage, rec)
 }
 
 // usageReport renders the /usage statement. dropped is what the local

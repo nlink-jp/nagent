@@ -428,6 +428,12 @@ a new hook) is an architecture change and takes the same rows as a
   0. Recompose only through `sess.recompose(cause)` / `RefreshTools(cause)`
   with a cause word from `agent.CauseWords` (`TestRecomposeCausesAreWired`
   reads the call sites).
+- A model call's times are taken in the backend (`llm.Response.Timing`, the
+  one-shot web calls return a `llm.Timing`), never around the call by its
+  caller: the backend alone sees its retries and its first chunk. A new usage
+  writer passes the call's `Timing` to `logUsage` / `logUsageAs` /
+  `UsageRecord.SetTiming`; only a record that sums several calls passes
+  `llm.Timing{}` (design §19.5).
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

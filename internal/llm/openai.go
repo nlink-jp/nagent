@@ -534,6 +534,7 @@ func (o *OpenAI) ChatStream(ctx context.Context, system string, messages []Messa
 
 	bo := retryBackoff()
 	var lastErr error
+	clock := startCall()
 	for attempt := 0; attempt < maxStreamAttempts; attempt++ {
 		if attempt > 0 {
 			delay := bo.Duration(attempt - 1)
@@ -548,8 +549,10 @@ func (o *OpenAI) ChatStream(ctx context.Context, system string, messages []Messa
 				return nil, ctx.Err()
 			}
 		}
-		resp, consumed, streamErr := o.stream(ctx, body, onText)
+		clock.newAttempt()
+		resp, consumed, streamErr := o.stream(ctx, body, onText, clock)
 		if streamErr == nil {
+			resp.Timing = clock.timing()
 			meterOf(o.meter, Spend{Usage: resp.Usage(), Local: o.local})
 			return resp, nil
 		}
@@ -563,7 +566,7 @@ func (o *OpenAI) ChatStream(ctx context.Context, system string, messages []Messa
 
 // stream performs one attempt. consumed reports whether any
 // content-bearing chunk reached the caller — the retry disarm.
-func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string)) (resp *Response, consumed bool, err error) {
+func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string), clock *callClock) (resp *Response, consumed bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.baseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, false, err
@@ -633,6 +636,7 @@ func (o *OpenAI) stream(ctx context.Context, body []byte, onText func(string)) (
 		// Every chunk is a heartbeat: a usage-only or empty chunk
 		// proves liveness even though it displays nothing.
 		o.observe(StreamEvent{Kind: "chunk"})
+		clock.chunk()
 		var ch streamChunk
 		if err := json.Unmarshal([]byte(payload), &ch); err != nil {
 			return nil, consumed, fmt.Errorf("stream chunk: %w", err)

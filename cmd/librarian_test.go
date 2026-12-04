@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
@@ -24,7 +25,8 @@ func (s *scriptedBackend) ChatStream(ctx context.Context, system string, msgs []
 	if s.err != nil {
 		return nil, s.err
 	}
-	return &llm.Response{Content: s.content, PromptTokens: 1200, OutputTokens: 40, TotalTokens: 1240}, nil
+	return &llm.Response{Content: s.content, PromptTokens: 1200, OutputTokens: 40, TotalTokens: 1240,
+		Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}}, nil
 }
 
 func librarianRegistry(t *testing.T) (*tools.Registry, *mcpAdvertiser) {
@@ -116,7 +118,8 @@ func TestFindToolsStagesValidatedAnswer(t *testing.T) {
 		switch k {
 		case session.KindUsage:
 			usage++
-			if r := log.data[i].(session.UsageRecord); r.Source != session.UsageLibrarian || r.Model != "judge-model" {
+			if r := log.data[i].(session.UsageRecord); r.Source != session.UsageLibrarian || r.Model != "judge-model" ||
+				r.CallMS != 9 || r.AttemptMS != 8 || r.FirstChunkMS != 2 {
 				t.Errorf("usage record = %+v", r)
 			}
 		case "librarian":
