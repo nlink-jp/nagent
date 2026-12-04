@@ -119,3 +119,24 @@ find ~/.local/state/nagent/sessions/projects -name '*.jsonl' -mtime -31 -exec aw
 - 最初の呼び出しは、発端の測定（p10 約 12.4 万）と同じく、どのセッションも約 12.9 万トークンで始まっていた。
 - `mcp_load` の次の呼び出しは 40 回すべてキャッシュに当たっていなかった。開発の機械の v0.7.2 と同じで、ロードのたびに会話全体を読み直していた。
 - 後の値は、v0.8.0 で使ったセッションがたまってから同じ 1 行で取る。
+
+### 3.3 サーバーごとの規則が `mcp_call` でもそのサーバーにだけ効くか（開発の機械、2026-12-04）
+
+設計 §18.16 の 3 つ目（あるワークスペースにだけかけた `always` が、そこにだけ効くこと）は、現場の Slack に限らず、同じ名前のツールを持つ 2 つのサーバーで確かめられる。開発の機械の v0.8.0（Homebrew で入れたリリース版）で確かめた。運用者の設定は変えていない。
+
+- 対象：`whois-lookup` と `asn-lookup` の両方が持つ `get_usage`（手元で動き、外へ何も送らない）。
+- 規則：スクラッチのフォルダーの `.nagent.toml` だけに `"mcp__whois-lookup__get_usage" = "always"`。プロジェクトの `always` は信頼が無くても効く。
+- 依頼：1 回の `-p` で、`mcp_call` で whois の `get_usage`、次に asn の `get_usage` を呼ぶ。
+
+| 実行 | whois（規則あり） | asn（規則なし） |
+|---|---|---|
+| `--writable -p` | `gate_decision`：`must_prompt:true`、`denied`、`unattended` | `gate_decision`：`must_prompt:false`、`denied`、`unattended` |
+| `--auto -p`（読み取り専用の上限が入る） | `auto_decision` なし。`gate_decision`：`must_prompt:true` | `auto_decision` あり（429 で評価に失敗し差し戻し）。`gate_decision`：`must_prompt:true` |
+
+分かったこと：
+
+- `mcp_call` で呼んだ呼び出しは、どちらも本当の名前（`routed_to`）で記録され、規則は whois にだけ効いた。`--writable` の実行では、whois だけが「必ず人に聞く」（`must_prompt:true`）になり、asn は通常の承認（`must_prompt:false`）だった。`--auto` の実行では、whois だけが自動承認の評価を飛ばした（`always` のツールは評価にかけない）。
+- 両方とも実行はされなかった。1 回きりの実行は人に聞けないので、承認の要る呼び出しはどれも断る。MCP のツールは、読み取り専用と宣言していなければ承認が要る。`-p` の既定は読み取り専用で、その上限は MCP の呼び出しをすべて人に聞く側に回すため、規則の差を見るには `--writable` が要った。
+- 試したのは同じ仕組みで、現場の Slack そのものではない。規則は本当の名前で引くので、サーバーの種類によらない。
+- 1 回目（`--auto`）のリスク評価と 2 回目のメインの呼び出しは、Vertex の 429（割り当ての枯渇）で失敗した。90 秒置いた 3 回目（`--writable`）は通った。
+- 費用：§1 と同じ単価で約 $0.23（記録に残った呼び出し 7 回）。セッションの記録は、数を取った後に消した。

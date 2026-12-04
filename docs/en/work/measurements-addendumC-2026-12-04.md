@@ -119,3 +119,24 @@ find ~/.local/state/nagent/sessions/projects -name '*.jsonl' -mtime -31 -exec aw
 - As in the first measurement (p10 about 124k), every session started at about 129k tokens.
 - None of the 40 calls after `mcp_load` hit the cache. As with v0.7.2 on the development machine, each load re-read the whole conversation.
 - The after values are taken with the same line once sessions under v0.8.0 have built up.
+
+### 3.3 Whether a per-server rule meets only that server through `mcp_call` (development machine, 2026-12-04)
+
+The third check of design §18.16 (an `always` set on one workspace only applies to that workspace only) does not need the field's Slack: two servers with a tool of the same name show the same thing. It was checked with v0.8.0 on the development machine (the release installed with Homebrew). The operator's configuration was not changed.
+
+- Target: `get_usage`, which both `whois-lookup` and `asn-lookup` have (runs locally, sends nothing out).
+- Rule: `"mcp__whois-lookup__get_usage" = "always"` in a scratch folder's `.nagent.toml` only. A project's `always` applies without trust.
+- Request: in one `-p` run, call whois's `get_usage` and then asn's through `mcp_call`.
+
+| Run | whois (rule) | asn (no rule) |
+|---|---|---|
+| `--writable -p` | `gate_decision`: `must_prompt:true`, `denied`, `unattended` | `gate_decision`: `must_prompt:false`, `denied`, `unattended` |
+| `--auto -p` (the read-only ceiling is on) | no `auto_decision`; `gate_decision`: `must_prompt:true` | `auto_decision` (evaluation failed on a 429 and escalated); `gate_decision`: `must_prompt:true` |
+
+What it showed:
+
+- Both calls made through `mcp_call` were recorded under the real name (`routed_to`), and the rule met whois only. In the `--writable` run only whois became "always ask" (`must_prompt:true`); asn met the ordinary approval (`must_prompt:false`). In the `--auto` run only whois skipped the auto-approval evaluation (an `always` tool is not evaluated).
+- Neither ran. A one-shot run has no one to ask, so it refuses every call that needs approval; an MCP tool needs approval unless it is declared read-only. `-p` is read-only by default, and that ceiling sends every MCP call to the operator, so `--writable` was needed to see the rule's difference.
+- This is the same mechanism, not the field's Slack itself. The rule is looked up by the real name, whatever the server is.
+- The first run's (`--auto`) risk evaluation and the second run's main call failed on Vertex's 429 (quota exhausted). The third run (`--writable`), 90 seconds later, went through.
+- Cost: about $0.23 at §1's prices (7 calls recorded). The session records were removed after the numbers were taken.
