@@ -2478,7 +2478,7 @@ telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -
 - **比べる**：
   - 実行が終わるたびに、その実行の状態の置き場の `sessions` を、台のディレクトリの `report/<実行の番号>/` に移す。状態の置き場には、ローカルのテレメトリのログ（`telemetry/` の `.jsonl`）も置かれうる。agent-report は下のディレクトリの `.jsonl` をすべて transcript として読むので、transcript だけを集めた木を渡す。
   - `agent-report --runtime nagent --sessions-dir <台のディレクトリ>/report --by-version` を走らせ、その出力を示す。中断したあとも、終わった回について、1 分を上限に走らせる。
-  - 新しい記録は台が自分で集計して示す：版ごとの `prompt_composition` の部分ごとのバイト数（中央値）、`prefix`・`history` の語ごとの数、用途ごとの `call_ms`・`first_chunk_ms` の p50・p90。数と決まった語だけである。古い版はこれらを書かないので、「記録なし」と示す。
+  - 新しい記録は台が自分で集計して示す：バイナリごと（A と B。二つのビルドが同じ版の文字列を持つことがあるので、版は横に示す）の `prompt_composition` の部分ごとのバイト数（中央値）、`prefix`・`history` の語ごとの数、呼び出し元（`source`：main・risk・compact など）ごとの `call_ms`・`first_chunk_ms` の p50・p90。数と決まった語だけである。古い版はこれらを書かないので、「記録なし」と示す。
 - **残すもの・残さないもの**：
   - 終わったら（途中で止めても）、台のディレクトリを消す。消すのは台が `os.MkdirTemp` で作ったディレクトリだけである。
   - 費用は gem-usage-lens に見えるようにする：子の transcript の `usage` の記録を、本物の状態の置き場の使用量だけのファイルに写す。`intakemeasure` と同じく、`session.DefaultDir()` が返す置き場で、台の作業のディレクトリに `telemetry-bench` をつないだプロジェクトのパスで `session.Open` する。台の自分の環境の置き場を使う（`NAGENT_STATE_DIR` は子にだけ渡す）。ファイルは写す記録が初めて出たときに開くので、何も使わなかった台はファイルを作らない。写した記録の時刻は写した時刻で、その回が終わった直後である：呼び出しそのものから最大 `-timeout` 遅れる。
