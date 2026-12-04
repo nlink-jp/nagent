@@ -2322,3 +2322,282 @@ After the pre-release independent verification (2026-12-04):
 - **The server list's sentence** (the first sentence of a server's `instructions`) has `{{DATA_TAG}}` defused like the forms; it sits outside any wrap. A tool is filed under a server only when the registered tool is that server's own (two servers whose names sanitise alike).
 - **`nagent import lagent` keeps `deferred` → `on-request`** (§4.2), decided by the operator after on-request came to mean `mcp_call` (2026-12-04). The import's notice says that on-request is not measured with a local model as main and that `"all"` is the choice there.
 - **Settled as implemented**: `mcp_call`'s `server` and `tool` are trimmed of surrounding spaces before they are matched (the match is otherwise exact); `mcp_load`'s limit of 16 counts the distinct names given.
+
+## 19. Design of RFP addendum D: development telemetry that traces cost and waiting to their causes (2026-12-04)
+
+How RFP addendum D (decisions D-Q1 to D-Q4) is built.
+
+> Status: draft (awaiting approval; revised after the first independent verification, §19.16).
+
+### 19.1 What is built and what is not
+
+- **Built**:
+  - The prefix composition record `prompt_composition`: the bytes of each part of the system prompt, and the count and bytes of the declarations (§19.3).
+  - On the main call's usage record: whether the prefix and the conversation changed since the previous call, why, and the gap since it (§19.4).
+  - On every model call's usage record: its duration and its time to the first response (§19.5).
+  - The same values in telemetry (§19.6).
+  - Per-server sizes in `/mcp` (§19.7).
+  - The experiment harness `tools/work/telemetry-bench` (§19.8).
+- **Not built** (out of scope in RFP addendum D.3):
+  - A new sending mechanism. How OTLP and Cloud Logging are used does not change.
+  - Changes to gem-agent and lagent.
+  - Recording prompt text or tool arguments. Per-server sizes in records or telemetry.
+  - Computing cost in money.
+  - Extra model calls to count tokens.
+
+### 19.2 The records as a whole
+
+Two things are added to the transcript. Both hold numbers and fixed words only (§19.9).
+
+| Record | Written when | Contents |
+|--------|--------------|----------|
+| New kind `prompt_composition` | Just before a main call is sent: the session's first call, and a call after a recomposition since the previous one (§19.3) | The recomposition's cause words, whether the prefix changed, bytes per part, declarations' count and bytes |
+| Fields added to today's `usage` | As today (when the call ends) | Times on every call (§19.5). On main calls only, the change of prefix and conversation and the gap (§19.4) |
+
+- **Older readers**: the added fields are written only when measured (`omitempty`). The meaning of today's `usage` fields does not change. Go readers (gem-usage-lens, agent-report) skip unknown JSON fields.
+- **Resume**: `session.Load` skips record kinds it does not know (its `switch` has no `default`; `Load` in session.go). `prompt_composition` takes no part in resume.
+- **agent-report**: its current version counts `prompt_composition` under unknown record kinds. Whether it reads the record is agent-report's decision (§19.15).
+
+### 19.3 Prefix composition (the cost breakdown)
+
+#### Parts
+
+The system prompt is split into parts with fixed words, in the order they appear in it.
+
+| Word | Contents | Code today |
+|------|----------|------------|
+| `security` | The defensive paragraph at the top | `systemPromptOn`'s first paragraph |
+| `base` | Identity, project directory, work directory, added directories, the date line, working style | The rest of `systemPromptOn` (up to `projectContext`) |
+| `project_instructions` | The project's instructions | `projectContext` |
+| `skills` | The skill catalogue | `skills.PromptSection` |
+| `memory` | Memory | `memorySection` |
+| `mcp_servers` | The blank line before the MCP section, its heading, the server list | `mcpOnRequestSection` from its start to the newline after the list |
+| `mcp_forms` | The forms shown from the start (`preload`) and the newline after them | The `preload` passed to `mcpOnRequestSection` |
+| `mcp_trigger` | The how-to-call sentence and the newline after it | `mcpOnRequestTrigger` |
+| `other` | Whatever no part above holds | The total less the sum of the parts above |
+
+- **How**: `systemPromptOn` and `mcpOnRequestSection` are split so they return parts. `mcpOnRequestSection` emits the list, the forms and the how-to-call sentence in that order, so it becomes three parts (the forms sit between the list and the sentence). `composeSystem` returns the ordered parts (name and text), and the text is their concatenation. The system prompt does not change by a single byte (held by a test, §19.10).
+- **Counting**:
+  - Bytes are counted after tag expansion, as sent: `a.tag.Expand` is applied to each part. `{{DATA_TAG}}` never straddles a part boundary, so the parts sum to the bytes of the expanded system prompt.
+  - `other` is the total less the sum of the named parts, so the parts always sum to the total. With today's composition `other` is 0. If a later, unnamed section is added, it stops being 0 and shows (the test holds 0, so whoever adds a section adds its word).
+- **Declarations**:
+  - The declarations sent (`a.toolDefs`) are counted split into built-in and MCP. MCP is a tool whose registry entry has an MCP origin (design §18.3). `find_tools`, `mcp_load` and `mcp_call` count as built-in.
+  - Bytes are the sum of each declaration's `json.Marshal` length. That is not the shape a backend actually sends (after the Vertex conversion, for example). The same count is used across versions, which is enough for comparing them (§19.12).
+
+#### When it is written, and the cause words
+
+- **When**: `prompt_composition` is written not when the prompt is recomposed but just before the first main call after it is sent: one record. Two recompositions since the previous call make one record with two cause words.
+  - Why: the record breaks down the prefix that was sent. Recomposed twice before sending, only the last one was sent. A recomposition never sent costs nothing.
+  - RFP addendum D.2 says "one each time the system prompt is recomposed". In this design every recomposition path always reaches the record as a cause word, but recompositions in a row become one record. This is a point for the maintainer's decision at approval.
+- **Cause words** (`causes`, a fixed set; the place that recomposes passes its word):
+
+| Word | Path (code today) |
+|------|-------------------|
+| `start` | The session's first call (after `agent.New`, nothing sent yet) |
+| `resume` | Resume (`SetHistory`, startup.go) |
+| `clear` | `/clear` (`Restart`, the fallback `Reset`, the work directory rotation) |
+| `mcp_reload` | `/mcp reload` (`syncAdvertised` from `reconnectMCP`) |
+| `mcp_settings` | A server reconnected from the settings panel (`syncAdvertised`) |
+| `skills_reload` | Skills reloaded (`reloadSkills`) |
+| `grant` | The recomposition after a directory grant (`promptStale` in `turn`) |
+| `mcp_load` | The operator's `/mcp load` (under on-request; `RefreshTools` in `loadMCP`, live.go) |
+
+  - `/clear` also calls `reconnectMCP`, so it gives the two words `clear` and `mcp_reload`.
+  - The model's `mcp_load` and `find_tools` recompose nothing. The agent's own `RefreshTools` (after a tool, when `AfterTool` returns true) is never reached in today's wiring (`afterToolHook` is nil under `"all"`, and under on-request `AfterTool` always returns false). It is given `mcp_load` too.
+  - The agent's API: `SetSystem(s)` becomes `SetSystemParts(parts, cause)`, and `RefreshTools()` takes a cause: `RefreshTools(cause)`. The agent keeps the causes received since the previous call in order (each word once), writes them at the next send and empties them. `Options.SystemParts` is added beside `Options.System` to pass the parts.
+  - The composition record and event, and §19.4's fields, are made only by an agent built with `Options.SystemParts` (the session's main agent). The agentic_file_search child keeps `Options.System` and makes none of them (the child has no transcript). The child makes only §19.5's times.
+- **Contents**:
+
+```json
+{"kind":"prompt_composition","data":{
+  "causes":["mcp_reload"],
+  "prefix":"system",
+  "system_bytes":41230,
+  "parts":{"security":1024,"base":5120,"project_instructions":8000,"skills":3000,"memory":2000,"mcp_servers":1300,"mcp_forms":20586,"mcp_trigger":200,"other":0},
+  "decl":{"builtin":24,"builtin_bytes":30000,"mcp":0,"mcp_bytes":0}}}
+```
+
+  - `prefix` uses §19.4's words: how the prefix differs from the one sent before. A recomposition that changed nothing gives `same`, so "recomposed, prefix unchanged" can be counted.
+  - `parts` always carries all nine keys of the table above (0 included).
+
+### 19.4 Whether the prefix and the conversation changed (why the cache missed)
+
+The main call's `usage` record gains these fields.
+
+| Field | Values | Meaning |
+|-------|--------|---------|
+| `prefix` | `first`, `same`, `system`, `tools`, `both` | What part of the sent prefix changed since the previous main call. `first` when there is nothing to compare with (session start, resume, after `/clear`) |
+| `history` | `first`, `kept`, `rewritten` | Whether the conversation sent by the previous call is still the head of the conversation sent now |
+| `history_cause` | `start`, `resume`, `clear`, `compaction`, `unknown` | Only when `history` is `first` or `rewritten`: why |
+| `since_prev_ms` | milliseconds | From the end of the previous main call to sending this one. Not written on `first` |
+
+- **Comparing the prefix**: just before sending, the SHA-256 of the expanded system prompt (`a.tag.Expand(a.system)`) and of the declarations (`a.toolDefs` as JSON) are taken and compared with the previous call's. The hashes stay in the agent's memory and are written nowhere.
+- **Comparing the conversation**:
+  - The conversation sent (the result of `wrapToolMessages`, less the transient nudge `emptyNudge` added after an empty answer) is taken as a list of per-message SHA-256 values. If the previous call's list is the head of this one, it is `kept`; otherwise `rewritten`.
+  - The nudge is left out because it never stays in the conversation. On the call after a nudged one, the comparison covers what came before the nudge.
+- **Causes**: the agent keeps a cause where it rewrites the conversation: `SetHistory` is `resume`, `Reset` and `Restart` are `clear`, a compaction is `compaction`. The compaction cause is kept in `applyCompaction` (compact.go), where the conversation is rewritten; both `/compact`'s `Compact` and the automatic `maybeAutoCompact` go through it. `rewritten` with no kept cause is written `unknown`: a path today's code should never take, and if it does, the record shows it.
+- **When it is `first`**: `Reset`, `Restart` and `SetHistory` drop the remembered previous values. They also make a new tag, so the prefix and the conversation would always differ anyway.
+- **Times**: the previous call's end is when `ChatStream` returned (a failed call included). This call's start is just before `ChatStream` is called.
+- **Reading**: a call with `prefix` `same` and `history` `kept` that still missed the cache can be split by `since_prev_ms` into "the gap was long" and "something else" (RFP addendum D.2).
+- **Where the cause words live**: RFP addendum D.2 adds a fixed-word reason to each main call, with "recomposition" among its examples. In this design the conversation's reason is on the `usage` record as `history_cause`, and the prefix's reason (which recomposition) is in `causes` of the `prompt_composition` written just before the same call. The two records are tied by their order in the transcript (the main `usage` after a `prompt_composition` is that call). When `usage`'s `prefix` is anything but `same`, a `prompt_composition` always precedes it. This is a point for the maintainer's decision at approval.
+
+### 19.5 Call times
+
+- **Where measured**: `internal/llm` measures. `Response` gains `Timing`.
+
+```go
+type Timing struct {
+    Call       time.Duration // from the start of ChatStream to its return (retries and waits included)
+    Attempt    time.Duration // from the start of the last attempt to the return
+    FirstChunk time.Duration // from the start of the last attempt to its first chunk; 0 if none arrived
+}
+```
+
+  - Both the Vertex and the OpenAI-compatible `ChatStream` emit `StreamEvent{Kind: "chunk"}` for every chunk inside the attempt loop. The attempt's first chunk time is taken there. Chunks with no content (usage only, thought summary only) count: that is when the server began to answer.
+  - `SearchWeb` and `FetchURL` (non-streaming calls, `generateWithRetry` in web.go) return `Call` and `Attempt` only. `Timing` is added to their return values.
+- **Record fields** (on the `usage` record): `call_ms`, `attempt_ms`, `first_chunk_ms`.
+  - Rounded up to milliseconds. A measured value is at least 1, so `omitempty` tells "not measured" apart.
+  - Retry counts and waits stay in `model_retry`, as today. `call_ms` − `attempt_ms` is the time spent on retries.
+- **Where written**: the times are passed to every place that writes a usage record. The agent's `logUsage` and `logUsageAs` (agent.go) and cmd's `logUsage` (cmd/usage.go) gain a parameter for them. The places that do not hold the `Response` are changed to return the times: `SearchWeb` and `FetchURL` (above), the librarian's `librarianAnswer`, and intake's `callEvaluator` (workerintake.go, which writes its usage record directly with `log.Log`; that record gains the times).
+  - main (agent.go), compact (compact.go), progress (roundlimit.go), risk (autoapprove.go and autoceiling.go), summarize_file, librarian (`librarianAnswer` gains the times), riskbook_learn, intake (workerintake.go): all three.
+  - web_search and web_fetch: `call_ms` and `attempt_ms` only.
+  - agentic_file_search: none, because its record is the sum of the child's calls. Each child call's times go into the child's telemetry `model.usage`, one per call (§19.6).
+  - RFP addendum D.2 says new facts are written to the transcript and times are written per model call. The child's per-call times reach telemetry only, not the transcript: the child has no transcript and its calls are recorded as one summed record. This is a point for the maintainer's decision at approval.
+- **Failed calls**: no usage record is written for them today, so no times either. The waits remain in `model_retry`.
+
+### 19.6 Telemetry
+
+The same shape on all three destinations (local log, OTLP, Cloud Logging; design §6). Attribute names join words with underscores, as today.
+
+- **`model.usage`**: `Sink.Usage` changes to take a struct of the usage record's shape (instead of today's nine positional parameters). The attributes added are only what the record holds:
+  - `call_ms`, `attempt_ms`, `first_chunk_ms`
+  - `prefix`, `history`, `history_cause`, `since_prev_ms` (main calls only)
+  - There are two paths today. Main calls and the agentic_file_search child's calls are sent from the agent's `Options.OnUsage` (`OnUsage` in startup.go and in agentsearch.go; both receive `llm.Usage` only). Everything else is sent by `usageEvent` in live.go, from the record `Logger`'s `onUsage` (it skips the main and file_search records).
+  - `Options.OnUsage`'s parameter changes from `llm.Usage` to a struct holding the usage and §19.4's and §19.5's values. Both callers pass what they receive on to `Sink.Usage`. `usageEvent` passes the record's new fields. So every call reaches `model.usage` with the same attributes.
+- **`prompt.composition`** (a new event): emitted by the agent with the `prompt_composition` record, with the same contents. `causes` is one string of the words joined by `,`. Parts become one attribute each, such as `part_security_bytes`. Declarations: `decl_builtin`, `decl_builtin_bytes`, `decl_mcp`, `decl_mcp_bytes`.
+- All of it is metadata only, under the rule of §6.
+
+### 19.7 `/mcp`
+
+RFP addendum D.3 left to the design whether `/mcp` shows per-server sizes. It does.
+
+- Under on-request: for each connected server, the bytes of its line in the system prompt's list and of its forms shown from the start.
+- Under `"all"`: for each server, the count and bytes of its declarations.
+- Shown on the local screen only, never in records or telemetry (it needs server names; RFP addendum D.3).
+
+### 19.8 The experiment harness `telemetry-bench`
+
+It lives in `tools/work/telemetry-bench`. `make telemetry-bench` builds `dist/telemetry-bench`.
+
+- **Usage**:
+
+```
+telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
+```
+
+  - Without `-yes`, it prints the estimate (see "Estimate") and what it would run, and exits. The operator reads it and, on agreeing, runs again with `-yes`.
+  - `-mcp` defaults to `off`. With `on`, it says beside the estimate that MCP servers may keep state of their own, which the harness did not create.
+  - The operator chooses `-config`. The model set (paid or local) follows from the config. The harness reads the config and shows the models used and whether a remote telemetry destination is on.
+- **The fixed prompt set**: in `tools/work/telemetry-bench/prompts/`. A small synthetic project (`fixture/`) is copied into a temporary directory for each run, and the run happens there. The prompts are read-only questions (one likely to use `agentic_file_search`, one that reads files, one answered at once).
+- **One bench run**:
+  1. `os.MkdirTemp` makes the bench directory. Under it, each run gets its own state root (`NAGENT_STATE_DIR`) and its own copy of the project.
+  2. The child runs as `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>`, with the harness's environment plus `NAGENT_STATE_DIR`. A time limit applies; past it the child is stopped.
+  3. A and B alternate (per prompt and per repetition), so a time-of-day skew does not fall on one side.
+  4. After each run, its main calls are counted. When the total reaches `-max-calls`, the remaining runs are not started.
+- **Comparing**:
+  - After each run, that run's state root `sessions` is moved to `report/<run number>/` in the bench directory. A state root may also hold the local telemetry log (`.jsonl` files in `telemetry/`), and agent-report reads every `.jsonl` below its root as a transcript, so it is given a tree holding transcripts only.
+  - It runs `agent-report --runtime nagent --sessions-dir <bench directory>/report --by-version` and shows the output.
+  - It tallies the new records itself: per version, the bytes of each `prompt_composition` part (median), counts of each `prefix` and `history` word, and per purpose the p50 and p90 of `call_ms` and `first_chunk_ms`. Numbers and fixed words only. An older version writes none of these, shown as "not recorded".
+- **What is left and what is not**:
+  - At the end (also when stopped part-way), the bench directory is removed: only the directory the harness made with `os.MkdirTemp`.
+  - The cost stays visible to gem-usage-lens: the `usage` records of the children's transcripts are copied into a usage-only file in the real state root, opened as `intakemeasure` opens its own: `session.Open` in the root `session.DefaultDir()` returns, for the project path of the harness's working directory joined with `telemetry-bench`. The harness's own environment decides that root (`NAGENT_STATE_DIR` is given to the children only).
+  - The real launchd and worker state are never touched. The harness never runs `nagent worker`.
+- **Estimate**: it shows the number of runs (prompts × 2 × `-runs`), the bound on main calls (`-max-calls`), the per-run bound from the config's `max_turns`, and the models used. The token estimate is `-max-calls` × the expected input per call (`-call-tokens`, given by the operator). No money is shown (gem-usage-lens's domain; out of scope in RFP addendum D.3). RFP addendum D.2's "cost estimate" is met by this token estimate and the models shown.
+- **Measured before implementing** (ADR-023): that a `-p` run with `NAGENT_STATE_DIR` set to a temporary directory writes nothing outside that state root. One run, comparing the real state root, the config directory and the parent of the project copy before and after. Measured with a local model set, it costs nothing. If something is written, whether the harness separates it or the limits name it is put to the maintainer.
+
+### 19.9 Content rules and the leak test
+
+- The new records and events hold numbers and the words in this chapter's tables only. They hold no prompt text, tool arguments, file names or paths, or server or profile names.
+- **Leak test**: synthetic marker strings are placed in the project instructions, memory, skill descriptions, server names and list sentences, tool names, descriptions and arguments, and file paths, and a session is run. No marker may appear in `prompt_composition`, the new `usage` fields, the local log line, or the OTLP attributes (a test receiver).
+
+### 19.10 Test design
+
+- **Composition**:
+  - The parts concatenated equal today's `composeSystem` result byte for byte (several combinations: with and without skills, with and without memory, on-request and `"all"`, with and without `preload`).
+  - The parts' bytes sum to the expanded system prompt's bytes, and `other` is 0.
+  - Declarations' count and bytes split correctly into built-in and MCP (a fake MCP server).
+- **When written, and causes**: after each path in §19.3's table, one main call writes one `prompt_composition` whose `causes` is that word. One call after two paths writes one record with two words. A call with no recomposition before it writes none.
+- **Prefix and conversation**:
+  - Paths that change it (reconnect, skills reload, grant) give `prefix` `system` (`both` if the declarations change too).
+  - Paths that do not: after the model's `mcp_load` and `find_tools` (on-request), the call's `usage` has `prefix` `same` and no `prompt_composition` is written. After the operator's `/mcp load` (on-request), a `prompt_composition` is written with `mcp_load` in `causes` and `prefix` `same` (design §18's promise, checked from the record's side).
+  - Compaction (both `/compact` and automatic), `/clear` and resume give the right `history` and `history_cause`. An ordinary continuation is `kept`. The call after a nudged one is `kept` too.
+  - `since_prev_ms` equals a gap set with a fake clock.
+  - The words fall in the fixed sets (after running every path, the recorded values are checked against the sets).
+- **Times**:
+  - With both backends (a test HTTP server), `first_chunk_ms` ≤ `attempt_ms` ≤ `call_ms`.
+  - A call that gets 429 first and succeeds on the second attempt: `call_ms` − `attempt_ms` includes the wait.
+  - With a server that delays its chunks, `first_chunk_ms` is at least that delay.
+  - The fields are on each purpose's record as §19.5 says (main, compact, progress, risk, summarize_file, librarian, riskbook_learn, intake, web_search, web_fetch), and absent from agentic_file_search's.
+- **Telemetry**: attribute names and values are the same on all three destinations (in the form of today's telemetry tests). Main calls (the `Options.OnUsage` path), the others (the `usageEvent` path) and the agentic_file_search child's calls each reach `model.usage` with §19.6's attributes.
+- **`/mcp`**: under on-request and under `"all"`, each server's bytes and counts equal the values counted from that server's line, forms and declarations.
+- **Leaks**: §19.9. A server-name marker appears in `/mcp` and in no record or telemetry.
+- **The harness**: run against a fake nagent (a small program that writes a fixed transcript and a local telemetry log), check that the tree given to agent-report holds transcripts only, that no bench directory is left, that the usage-only file appears in the real root (a temporary root in the test), that nothing runs without `-yes`, and that `-max-calls` stops it.
+- **Mutation checks**: the part split, the `other` computation, the prefix and conversation comparisons, leaving the nudge out, keeping causes, taking the first chunk's time, and the `-max-calls` stop each have a test that fails when broken, confirmed by mutation.
+
+### 19.11 Documents
+
+- The manual: the telemetry chapter names the new record, fields and events, and the sizes in `/mcp`. How to use the harness goes in `AGENTS.md` and the tool's head comment (it is not a user-facing tool).
+- `AGENTS.md`: the harness, `make telemetry-bench`, and the gotcha (a new section in the system prompt needs its part word; a non-zero `other` fails the test).
+- README.md and README.ja.md: the telemetry row of the feature list.
+- CHANGELOG: an entry for the version released.
+
+### 19.12 Remaining gaps and limits
+
+- **Bytes and tokens**: parts are counted in bytes. Tokens per byte depend on language and content: a memory mostly in Japanese has a different ratio from English. What compares is the same part across versions; the cost ratio between parts is a guide.
+- **Declaration bytes**: counted in nagent's own shape, not the shape sent (after a backend's conversion).
+- **Comparing the conversation**: done on nagent's own messages. Since a backend's conversion is deterministic, it matches whether the sent shape is the same.
+- **First chunk**: when thought summaries are received, the first chunk is usually a thought summary. The time to the first text is not separated.
+- **Failed calls**: no times are written (§19.5).
+- **Recompositions merged**: recompositions in a row become one record (§19.3).
+- **A session that never sent**: writes no `prompt_composition`. Nothing was sent, so nothing was spent.
+- **Comparing with the harness**: even with fixed prompts the model answers differently each time; the number of calls and the input vary. Read with more `-runs`.
+
+### 19.13 Checks on a real machine (RFP addendum D.4)
+
+- On the development machine, run the harness once and get the comparison of two versions (the current one and one with this addendum). Before running, the harness's token estimate and the models used are shown and agreed (for paid models, the expected amount is added in the conversation).
+- On the development machine, a transcript of an ordinary session carries `prompt_composition` and the new fields, and the parts sum to the system prompt's bytes.
+
+### 19.14 Plan
+
+Built in RFP addendum D.4's stage order. Every stage brings its tests and documents with it.
+
+1. **Stage 1: composition records and why the cache missed** (§19.3, §19.4, the relevant part of §19.6, §19.7). Done when §19.10's composition, when-written-and-causes, prefix-and-conversation, leak and telemetry tests pass, confirmed by mutation.
+2. **Stage 2: call times** (§19.5, the relevant part of §19.6). Done when §19.10's time tests pass, confirmed by mutation. It may ship in the same release as stage 1.
+3. **Stage 3: the harness** (§19.8). §19.8's measurement comes before implementing. Done when §19.10's harness tests pass and §19.13's checks on a real machine are made.
+
+One independent verification before release (RFP addendum D.4).
+
+### 19.15 Dependencies (other repositories' decisions; not stages of this plan)
+
+- Whether agent-report reads `prompt_composition` and the new fields is agent-report's decision. Until it does, agent-report counts `prompt_composition` under unknown record kinds. nagent does not change its record shape for that reason.
+- gem-usage-lens reads the usage-only file as it does today. This is not a new dependency.
+
+### 19.16 What the first independent verification changed (2026-12-04)
+
+The 11 findings of the design's first independent verification (conformance with RFP addendum D and correctness against the code) were checked against the code and triaged. All were taken, and the following changed.
+
+- The `model.usage` of main calls and of the agentic_file_search child's calls is sent from `Options.OnUsage`, not from the record's `onUsage` (`usageEvent` skips the main and file_search records). `Options.OnUsage`'s parameter becomes a struct holding the new values (§19.6).
+- Automatic compaction does not go through `Compact`; it calls `applyCompaction` directly. The compaction cause is kept in `applyCompaction` (§19.4).
+- The model's `mcp_load` and `find_tools` recompose nothing (the agent's own `RefreshTools` is not reached in today's wiring). The cause word `mcp_load` is the operator's `/mcp load` only, and the tests were corrected (§19.3, §19.10).
+- The MCP section runs list, forms, how-to-call sentence, so its parts became three: `mcp_servers`, `mcp_forms`, `mcp_trigger` (§19.3).
+- The harness gives agent-report a tree of transcripts only, since a state root may also hold the local telemetry log (`.jsonl`) (§19.8).
+- Intake's `callEvaluator` returns no `Response` and writes its record directly with `log.Log`. It returns the times, and that record gains them (§19.5).
+- How `intakemeasure` opens its file is stated correctly (§19.8).
+- The sizes in `/mcp` gained a test (§19.10).
+- Departures from the RFP are stated as such: the child's per-call times reach telemetry only (§19.5), and the cause words sit in two records (§19.4). Showing the cost estimate as tokens and models is stated as how RFP addendum D.2 is met (§19.8, §19.13).
+
+Three points are put to the maintainer at approval.
+
+1. Recompositions in a row become one `prompt_composition` (§19.3).
+2. The prefix's cause sits in `prompt_composition`, the conversation's in `usage` (§19.4).
+3. The agentic_file_search child's per-call times go to telemetry only (§19.5).
