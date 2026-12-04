@@ -453,7 +453,7 @@ func (s *settingsStore) approvalRows(d *tui.SettingsData) {
 		group := "approval:" + server
 		d.Rows = append(d.Rows, tui.SettingRow{
 			Section: "approval policy", Label: server,
-			Value: fmt.Sprintf("%d tools", len(names)), Group: group, Collapsible: true,
+			Value: toolCount(len(names)), Group: group, Collapsible: true,
 			Source: config.FromDefault,
 			Detail: "a group heading — open it to set a policy per tool",
 		})

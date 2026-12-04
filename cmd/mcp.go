@@ -342,15 +342,15 @@ func attachListedMCPServer(listed mcpListing, registry *tools.Registry, stderr i
 		// Every function excluded is a choice, not a fault: the server
 		// keeps running for nothing, which is what §1 says an empty
 		// function list means.
-		inv.summary[name] = fmt.Sprintf("%s [%s] (0 of %d tools — all excluded)", name, scope, len(toolList))
+		inv.summary[name] = fmt.Sprintf("%s [%s] (0 of %s — all excluded)", name, scope, toolCount(len(toolList)))
 	case len(added) == 0:
 		fmt.Fprintf(stderr, "warning: MCP server %s advertises no usable tools\n", name)
 		client.Close()
 		return false
 	case removed > 0:
-		inv.summary[name] = fmt.Sprintf("%s [%s] (%d of %d tools)", name, scope, len(added), len(toolList))
+		inv.summary[name] = fmt.Sprintf("%s [%s] (%d of %s)", name, scope, len(added), toolCount(len(toolList)))
 	default:
-		inv.summary[name] = fmt.Sprintf("%s [%s] (%d tools)", name, scope, len(added))
+		inv.summary[name] = fmt.Sprintf("%s [%s] (%s)", name, scope, toolCount(len(added)))
 	}
 	return true
 }

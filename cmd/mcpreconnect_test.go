@@ -142,7 +142,7 @@ func TestReconnectServerOffClosesItAndOnStartsIt(t *testing.T) {
 	if _, ok := inv.Offered["a"]; ok {
 		t.Error("a server that is not running still offers functions to the panel")
 	}
-	if got := inv.summaryLines(); len(got) != 2 || !strings.Contains(got[0], "not started — excluded") || !strings.HasPrefix(got[1], "b [global] (1 tools)") {
+	if got := inv.summaryLines(); len(got) != 2 || !strings.Contains(got[0], "not started — excluded") || !strings.HasPrefix(got[1], "b [global] (1 tool)") {
 		t.Errorf("summary lines = %q", got)
 	}
 

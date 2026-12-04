@@ -295,7 +295,11 @@ func TestMCPSizes(t *testing.T) {
 		t.Errorf("sizes under all =\n%q\nwant\n%q", got, want)
 	}
 
-	// One tool is "tool", more are "tools".
+	// One tool is "tool", more are "tools"; the system prompt's server
+	// line is left as it is (prefix text).
+	if toolCount(1) != "1 tool" || toolCount(0) != "0 tools" || toolCount(24) != "24 tools" {
+		t.Errorf("toolCount = %q %q %q", toolCount(1), toolCount(0), toolCount(24))
+	}
 	if got := mcpSizeLines(false, []mcpServerSize{{Server: "a", Declared: 2, DeclBytes: 9}}); !slices.Equal(got, []string{"  a declared to the model: 2 tools · 9 bytes"}) {
 		t.Errorf("two tools = %q", got)
 	}

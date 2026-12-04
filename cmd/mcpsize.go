@@ -28,14 +28,20 @@ func mcpSizeLines(onRequest bool, sizes []mcpServerSize) []string {
 		if onRequest {
 			out = append(out, fmt.Sprintf("  %s in the system prompt: server-list line %d bytes · forms shown from the start %d bytes", s.Server, s.LineBytes, s.FormsBytes))
 		} else {
-			tools := "tools"
-			if s.Declared == 1 {
-				tools = "tool"
-			}
-			out = append(out, fmt.Sprintf("  %s declared to the model: %d %s · %d bytes", s.Server, s.Declared, tools, s.DeclBytes))
+			out = append(out, fmt.Sprintf("  %s declared to the model: %s · %d bytes", s.Server, toolCount(s.Declared), s.DeclBytes))
 		}
 	}
 	return out
+}
+
+// toolCount is a count of tools for the operator's screen: "1 tool",
+// "2 tools". The system prompt's server line keeps its own wording: it is
+// prefix text, and changing it changes what is sent.
+func toolCount(n int) string {
+	if n == 1 {
+		return "1 tool"
+	}
+	return fmt.Sprintf("%d tools", n)
 }
 
 // mcpFormsBytes is each server's forms as composePreload puts them in
