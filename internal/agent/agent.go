@@ -1125,7 +1125,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 	// limit grows by intervention grants; the cap is the ceiling no
 	// verdict can lift (gem-agent ADR-0040 §3).
 	limit := a.maxTurns
-	roundCap := a.maxTurns * roundCapMultiplier
+	roundCap := a.maxTurns * RoundCapMultiplier
 
 	for round := 0; ; round++ {
 		if round >= limit {

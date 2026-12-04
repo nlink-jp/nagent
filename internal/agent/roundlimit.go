@@ -25,10 +25,11 @@ const (
 	// args) before the intervention fires. Legitimate repetition
 	// exists (polling), so detection escalates — it never kills.
 	loopThreshold = 3
-	// roundCapMultiplier × max_turns is the absolute ceiling: the
+	// RoundCapMultiplier × max_turns is the absolute ceiling: the
 	// Block-floor principle applied to rounds — a fooled reviewer
-	// bounds the damage at a known spend.
-	roundCapMultiplier = 3
+	// bounds the damage at a known spend. Exported for the estimate
+	// telemetry-bench shows before a run (design §19.8).
+	RoundCapMultiplier = 3
 	// turnCallsKept bounds the activity trace kept for the reviewer.
 	turnCallsKept = 40
 	// reviewTraceCalls is how much of that trace the reviewer sees.

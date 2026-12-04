@@ -157,7 +157,7 @@ func TestTheRoundCapHoldsAgainstAnOperatorWhoAlwaysContinues(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "round cap") {
 		t.Fatalf("err = %v", err)
 	}
-	if cap := 2 * roundCapMultiplier; b.calls != cap {
+	if cap := 2 * RoundCapMultiplier; b.calls != cap {
 		t.Errorf("backend tool rounds = %d, want the cap %d", b.calls, cap)
 	}
 }
