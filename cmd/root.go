@@ -1028,7 +1028,10 @@ type slashReloads struct {
 	// declared and what is callable through mcp_call (nagent design
 	// §18.10); viaMCPCall marks MCP tools in /tools as called through
 	// mcp_call. Both are unset under "all".
-	mcpHeader  func() []string
+	mcpHeader func() []string
+	// mcpSizes closes /mcp's listing with each server's share of the
+	// prefix (design §19.7); nil leaves it out.
+	mcpSizes   func() []string
 	viaMCPCall bool
 	// show draws an image the OPERATOR named (/show <path>, gem-agent ADR-0091
 	// §3). It is here rather than in the tools because the operator
@@ -1285,6 +1288,11 @@ func slashOutput(input string, ag *agent.Agent, registry *tools.Registry, mcpSum
 			if reload.mcpWithheld != nil {
 				for _, w := range reload.mcpWithheld() {
 					fmt.Fprintf(&b, msgs.MCPWithheldFmt, w.Name, w.Why)
+				}
+			}
+			if reload.mcpSizes != nil {
+				for _, l := range reload.mcpSizes() {
+					b.WriteString(l + "\n")
 				}
 			}
 		}

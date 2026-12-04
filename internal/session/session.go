@@ -54,6 +54,34 @@ const (
 // made it (gem-agent ADR-0057). Diagnostic — Load skips it like the rest.
 const KindUsage = "usage"
 
+// KindPromptComposition is the breakdown of the prefix a main call sent
+// (design §19.3): written just before the session's first main call and
+// before the first main call after a recomposition. Numbers and fixed
+// words only. Diagnostic — Load skips it like the rest.
+const KindPromptComposition = "prompt_composition"
+
+// PromptComposition is a KindPromptComposition record's data.
+type PromptComposition struct {
+	// Causes are the recompositions since the previous main call, in
+	// the order they came, each word once (design §19.3's table).
+	Causes []string `json:"causes"`
+	// Prefix is how the prefix differs from the one sent before, in
+	// UsageRecord.Prefix's words.
+	Prefix string `json:"prefix"`
+	// SystemBytes is the expanded system prompt's size; Parts sum to it.
+	SystemBytes int            `json:"system_bytes"`
+	Parts       map[string]int `json:"parts"`
+	Decl        DeclSize       `json:"decl"`
+}
+
+// DeclSize counts the declarations sent, built-in and MCP apart.
+type DeclSize struct {
+	Builtin      int `json:"builtin"`
+	BuiltinBytes int `json:"builtin_bytes"`
+	MCP          int `json:"mcp"`
+	MCPBytes     int `json:"mcp_bytes"`
+}
+
 // KindIntake names an evaluator call at intake (design §15.7, I9): which
 // entry and perspective the usage record after it was spent on. Never the
 // task's text or the answer.
@@ -110,6 +138,30 @@ type UsageRecord struct {
 	Cached      int    `json:"cached"`
 	ToolPrompt  int    `json:"tool_prompt"`
 	Total       int    `json:"total"`
+	// The call's times in milliseconds, rounded up, so a measured value
+	// is at least 1 and 0 means not measured (design §19.5): the whole
+	// call with its retries, the last attempt, and the last attempt's
+	// first chunk.
+	CallMS       int `json:"call_ms,omitempty"`
+	AttemptMS    int `json:"attempt_ms,omitempty"`
+	FirstChunkMS int `json:"first_chunk_ms,omitempty"`
+	// On main calls only (design §19.4): what part of the sent prefix
+	// changed since the previous main call, whether that call's
+	// conversation is still the head of this one, why not, and the gap
+	// since it ended.
+	Prefix       string `json:"prefix,omitempty"`
+	History      string `json:"history,omitempty"`
+	HistoryCause string `json:"history_cause,omitempty"`
+	SincePrevMS  int    `json:"since_prev_ms,omitempty"`
+}
+
+// CeilMS is d in milliseconds, rounded up: a positive duration is at
+// least 1, so 0 keeps meaning "not measured" (design §19.5).
+func CeilMS(d time.Duration) int {
+	if d <= 0 {
+		return 0
+	}
+	return int((d + time.Millisecond - 1) / time.Millisecond)
 }
 
 // ShellContextPrefix opens the user-role message the agent injects when

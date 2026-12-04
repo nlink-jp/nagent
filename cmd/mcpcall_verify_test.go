@@ -136,7 +136,7 @@ func TestSystemPromptCarriesTheFormsShownFromTheStart(t *testing.T) {
 	ag := agent.New(agent.Options{Backend: backend, Registry: reg, MaxTurns: 2, Declare: adv.Declare})
 	sess := &liveSession{cfg: cfg, registry: reg, adv: adv, formsTag: tag, projectContent: &projectContent{}, mcpSet: &mcpSet{mcpInv: inv}, workArea: &workArea{}, ag: ag}
 
-	sess.syncAdvertised()
+	sess.syncAdvertised(agent.CauseMCPReload)
 	before := sess.composeSystem()
 	run := func() string {
 		if _, err := ag.Run(context.Background(), "hi", nil); err != nil {
@@ -173,7 +173,7 @@ func TestSystemPromptCarriesTheFormsShownFromTheStart(t *testing.T) {
 	}
 
 	// A reconnect clears the flags (gem-agent ADR-0083 §8) and recomposes.
-	sess.syncAdvertised()
+	sess.syncAdvertised(agent.CauseMCPReload)
 	if sent := run(); !strings.Contains(sent, "tool lookup") {
 		t.Error("a reconnect did not recompose the system prompt")
 	}

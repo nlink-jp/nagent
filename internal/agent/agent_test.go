@@ -472,7 +472,7 @@ func TestOnUsageReportsEachRound(t *testing.T) {
 	a := New(Options{
 		Backend: mb, Registry: reg, Gate: &approveAll{},
 		System: "s", MaxTurns: 5,
-		OnUsage: func(u llm.Usage) { got = append(got, [2]int{u.Prompt, u.Output}) },
+		OnUsage: func(u session.UsageRecord) { got = append(got, [2]int{u.Prompt, u.Output}) },
 	})
 	if _, err := a.Run(context.Background(), "go", nil); err != nil {
 		t.Fatal(err)
@@ -607,7 +607,7 @@ func TestUsageCarriesCachedTokens(t *testing.T) {
 	var gotCached int
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, Log: log,
 		System: "s", MaxTurns: 5,
-		OnUsage: func(u llm.Usage) { gotCached = u.Cached }})
+		OnUsage: func(u session.UsageRecord) { gotCached = u.Cached }})
 	if _, err := a.Run(context.Background(), "q", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +656,7 @@ func TestSideCallUsageStaysOutOfTheFooter(t *testing.T) {
 	var footerCalls []int
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, System: "s",
 		MaxTurns: 5, AutoApprove: true,
-		OnUsage: func(u llm.Usage) { footerCalls = append(footerCalls, u.Prompt) }})
+		OnUsage: func(u session.UsageRecord) { footerCalls = append(footerCalls, u.Prompt) }})
 	if _, err := a.Run(context.Background(), "write", nil); err != nil {
 		t.Fatal(err)
 	}

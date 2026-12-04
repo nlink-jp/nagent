@@ -200,7 +200,7 @@ func TestEveryTurnGoesThroughTheGrantCheck(t *testing.T) {
 			if strings.Contains(l, "ag.Run(") && !strings.Contains(l, "sub.Run(") {
 				runs++
 				before := strings.Join(lines[max(0, i-4):i], "\n")
-				if name != "live.go" || !strings.Contains(before, "promptStale.Swap(false)") || !strings.Contains(before, "SetSystem(sess.composeSystem())") {
+				if name != "live.go" || !strings.Contains(before, "promptStale.Swap(false)") || !strings.Contains(before, "sess.recompose(agent.CauseGrant)") {
 					t.Errorf("%s:%d: the agent runs without the grant check first", name, i+1)
 				}
 			}

@@ -74,14 +74,25 @@ const mcpOnRequestTrigger = "When a task needs something one of these servers do
 // shown from the start (mcpPreloadForms; "" for none), then the
 // trigger. Empty under "all" and when no server registered tools.
 func mcpOnRequestSection(lines []string, preload string) string {
+	return agent.JoinParts(mcpOnRequestParts(lines, preload))
+}
+
+// mcpOnRequestParts is mcpOnRequestSection as its named parts (design
+// §19.3): the list, the forms and the trigger, in that order — the
+// forms sit between the other two. nil when there is no section.
+func mcpOnRequestParts(lines []string, preload string) []agent.PromptPart {
 	if len(lines) == 0 {
-		return ""
+		return nil
 	}
-	s := "\n\n" + mcpSectionHeading + "\n" + strings.Join(lines, "\n") + "\n"
+	forms := ""
 	if preload != "" {
-		s += preload + "\n"
+		forms = preload + "\n"
 	}
-	return s + mcpOnRequestTrigger + "\n"
+	return []agent.PromptPart{
+		{Name: agent.PartMCPServers, Text: "\n\n" + mcpSectionHeading + "\n" + strings.Join(lines, "\n") + "\n"},
+		{Name: agent.PartMCPForms, Text: forms},
+		{Name: agent.PartMCPTrigger, Text: mcpOnRequestTrigger + "\n"},
+	}
 }
 
 // librarianLanguage names the language the librarian writes its

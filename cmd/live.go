@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -199,7 +200,22 @@ func (sess *liveSession) reportPersistent(reason string, out io.Writer, log func
 }
 
 func (sess *liveSession) composeSystem() string {
-	return systemPromptOn(sess.cfg.Uses.Main.Profile.Kind, sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...) + skills.PromptSection(sess.skillsList) + sess.memorySection + mcpOnRequestSection(sess.adv.PromptLines(), sess.composePreload())
+	return agent.JoinParts(sess.composeParts())
+}
+
+// composeParts is the system prompt as its named parts (design §19.3),
+// in the order the prompt holds them.
+func (sess *liveSession) composeParts() []agent.PromptPart {
+	parts := systemPromptPartsOn(sess.cfg.Uses.Main.Profile.Kind, sess.projectDir, sess.workDir, sess.projectContext, sess.dates, sess.registry.AddedDirs()...)
+	parts = append(parts,
+		agent.PromptPart{Name: agent.PartSkills, Text: skills.PromptSection(sess.skillsList)},
+		agent.PromptPart{Name: agent.PartMemory, Text: sess.memorySection})
+	return append(parts, mcpOnRequestParts(sess.adv.PromptLines(), sess.composePreload())...)
+}
+
+// recompose rebuilds the system prompt; cause is why (design §19.3).
+func (sess *liveSession) recompose(cause string) {
+	sess.ag.SetSystemParts(sess.composeParts(), cause)
 }
 
 // formsOmittedNotes phrases each server whose forms could not be shown
@@ -224,6 +240,28 @@ func (sess *liveSession) mcpOnRequestCounts() (shown, callable, declared int) {
 		}
 	}
 	return sess.formsShown, callable, declared
+}
+
+// mcpSizes is /mcp's sizes for this session, servers sorted.
+func (sess *liveSession) mcpSizes() []string {
+	onRequest := sess.cfg.MCP.OnRequest()
+	var sizes []mcpServerSize
+	if onRequest {
+		forms := mcpFormsBytes(sess.registry, sess.adv.ShownFromStart(), sess.formsOmitted)
+		for _, s := range sess.adv.Servers() {
+			line := sess.adv.PromptLineOf(s)
+			if line == "" {
+				continue
+			}
+			sizes = append(sizes, mcpServerSize{Server: s, LineBytes: len(line) + 1, FormsBytes: forms[s]})
+		}
+	} else {
+		for s, v := range mcpDeclSizes(sess.registry, sess.ag.DeclaredSizes()) {
+			sizes = append(sizes, mcpServerSize{Server: s, Declared: v[0], DeclBytes: v[1]})
+		}
+		sort.Slice(sizes, func(i, j int) bool { return sizes[i].Server < sizes[j].Server })
+	}
+	return mcpSizeLines(onRequest, sizes)
 }
 
 // mcpHeader is /mcp's leading lines under on-request; nil under "all".
@@ -268,10 +306,10 @@ func (sess *liveSession) composePreload() string {
 // its sets, the declarations are rebuilt, and the system prompt's
 // server list is recomposed (gem-agent ADR-0083 §5, §8). ag is set below and
 // every caller runs after that.
-func (sess *liveSession) syncAdvertised() {
+func (sess *liveSession) syncAdvertised(cause string) {
 	sess.adv.setInventory(sess.mcpInv, registeredIn(sess.registry))
-	sess.ag.RefreshTools()
-	sess.ag.SetSystem(sess.composeSystem())
+	sess.ag.RefreshTools(cause)
+	sess.recompose(cause)
 }
 
 // --- in-session integration reload (gem-agent ADR-0039) ---
@@ -307,7 +345,7 @@ func (sess *liveSession) reconnectMCP(recheck bool) string {
 	// not (gem-agent ADR-0083 §8). The server list in the system prompt
 	// follows the inventory, as the skills section follows a
 	// skills reload.
-	sess.syncAdvertised()
+	sess.syncAdvertised(agent.CauseMCPReload)
 	mcpTools := 0
 	for _, t := range sess.registry.List() {
 		if strings.HasPrefix(t.Name, "mcp__") {
@@ -343,7 +381,7 @@ func (sess *liveSession) loadMCP(server string) string {
 	if err := sess.adv.LoadServerNow(server); err != nil {
 		return "error: " + err.Error() + "\n"
 	}
-	sess.ag.RefreshTools()
+	sess.ag.RefreshTools(agent.CauseMCPLoad)
 	return fmt.Sprintf(sess.msgs.MCPLoadedFmt, server)
 }
 
@@ -400,7 +438,7 @@ func (sess *liveSession) reconnectServer(server string) (mcpfilter.Filter, mcpIn
 	// /mcp reload does; the advertiser must follow, or the tools it
 	// re-registered are undeclarable for the rest of the session
 	// (implementation review).
-	sess.syncAdvertised()
+	sess.syncAdvertised(agent.CauseMCPSettings)
 	sess.settings.inv = sess.mcpInv
 	mcpTools := mcpToolCount(sess.registry)
 	sess.sink.Reload("mcp", len(sess.mcpClients), mcpTools)
@@ -420,7 +458,7 @@ func (sess *liveSession) reloadSkills() string {
 	// The skill descriptions ride the system prompt; rebuild it so
 	// the model sees the new set (the implicit-cache prefix re-warms
 	// — the deliberate cost of a reload).
-	sess.ag.SetSystem(sess.composeSystem())
+	sess.recompose(agent.CauseSkillsReload)
 	sess.sink.Reload("skills", 0, len(sess.skillsList))
 	_ = sess.log("skills_reload", map[string]any{"count": len(sess.skillsList)})
 	var b strings.Builder
@@ -550,7 +588,7 @@ func (sess *liveSession) clear() string {
 		// The history is gone, so "the conversation above began on"
 		// would name nothing: the dates start over (gem-agent ADR-0097).
 		sess.dates = sessionDates{Start: time.Now()}
-		sess.ag.SetSystem(sess.composeSystem())
+		sess.recompose(agent.CauseClear)
 		note("history cleared; a new session could not be started (%v) — the conversation continues in this session", sess.sessionDirErr)
 		sess.sessionStartHooks("clear")
 		return render()
@@ -561,7 +599,7 @@ func (sess *liveSession) clear() string {
 	if err != nil {
 		sess.ag.Reset()
 		sess.dates = sessionDates{Start: time.Now()}
-		sess.ag.SetSystem(sess.composeSystem())
+		sess.recompose(agent.CauseClear)
 		note("history cleared; a new session could not be started (%v) — the conversation continues in this session", err)
 		sess.sessionStartHooks("clear")
 		return render()
@@ -640,10 +678,10 @@ func (sess *liveSession) clear() string {
 	// A cleared session starts unloaded, preloads aside (gem-agent ADR-0083
 	// §8); the rebuilt system prompt below carries the same list.
 	sess.adv.Reset()
-	sess.ag.RefreshTools()
+	sess.ag.RefreshTools(agent.CauseClear)
 	// Still under the grant lock taken above: a late grant cannot
 	// swap in a runner built against the old work directory.
-	notes = append(notes, rotateWorkDir(sess.registry, sess.shellExec, sess.sandboxOn, sess.projectDir, sess.workDir, sess.cfg.Sandbox.ReadLaneDenyExec, sess.cfg.Sandbox.Caches(), sess.cfg.Sandbox.ReadLanePrompts, trustpin.Parents(sess.projectDir, sess.persistentSnap), sess.registry.AddedDirs(), func() { sess.ag.SetSystem(sess.composeSystem()) }, sess.granter.forget)...)
+	notes = append(notes, rotateWorkDir(sess.registry, sess.shellExec, sess.sandboxOn, sess.projectDir, sess.workDir, sess.cfg.Sandbox.ReadLaneDenyExec, sess.cfg.Sandbox.Caches(), sess.cfg.Sandbox.ReadLanePrompts, trustpin.Parents(sess.projectDir, sess.persistentSnap), sess.registry.AddedDirs(), func() { sess.recompose(agent.CauseClear) }, sess.granter.forget)...)
 	sess.granter.endClear()
 	// A cleared session restarts what carries its identity (gem-agent ADR-0071
 	// addendum): telemetry is re-resourced with the new id, and the
@@ -670,7 +708,7 @@ func (sess *liveSession) clear() string {
 func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {
 	sess.operatorMessages.Add(1)
 	if sess.granter.promptStale.Swap(false) {
-		sess.ag.SetSystem(sess.composeSystem())
+		sess.recompose(agent.CauseGrant)
 	}
 	_, err := sess.ag.Run(ctx, input, out)
 	return err
@@ -700,5 +738,5 @@ func (sess *liveSession) usageEvent(u session.UsageRecord) {
 	case session.UsageMain, session.UsageFileSearch:
 		return
 	}
-	sess.sink.Usage(u.Purpose, u.Backend, u.BackendKind, u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
+	sess.sink.Usage(u)
 }

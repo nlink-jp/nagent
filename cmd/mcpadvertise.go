@@ -603,18 +603,34 @@ func (a *mcpAdvertiser) PromptLines() []string {
 	}
 	var out []string
 	for _, s := range a.servers() {
-		line := fmt.Sprintf("- %s (%d tools)", s, len(a.serverTools(s)))
-		// What the server said about itself, its first sentence (design
-		// B-cmd-06, from lagent 8c9ad65 cmd/mcp.go:232): the name alone
-		// often does not say what a server is for.
-		if about := a.about[s]; about != "" {
-			// Quoted and attributed: it is the server's own words, and
-			// a line of the system prompt (security review of ebc9b79).
-			line += fmt.Sprintf(" — the server says: %q", about)
-		}
-		out = append(out, line)
+		out = append(out, a.promptLine(s))
 	}
 	return out
+}
+
+// PromptLineOf is server's line of PromptLines, "" when it has none
+// (/mcp's sizes, design §19.7).
+func (a *mcpAdvertiser) PromptLineOf(server string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.onRequest || !a.present[server] {
+		return ""
+	}
+	return a.promptLine(server)
+}
+
+// promptLine is one server's line of the system prompt's list. a.mu is held.
+func (a *mcpAdvertiser) promptLine(s string) string {
+	line := fmt.Sprintf("- %s (%d tools)", s, len(a.serverTools(s)))
+	// What the server said about itself, its first sentence (design
+	// B-cmd-06, from lagent 8c9ad65 cmd/mcp.go:232): the name alone
+	// often does not say what a server is for.
+	if about := a.about[s]; about != "" {
+		// Quoted and attributed: it is the server's own words, and
+		// a line of the system prompt (security review of ebc9b79).
+		line += fmt.Sprintf(" — the server says: %q", about)
+	}
+	return line
 }
 
 // toolLine renders one tool for a load list (design §18.6): its shown

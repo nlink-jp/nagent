@@ -178,7 +178,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				// absolute/~ path) exist because an @ is operator-typed,
 				// and must not reach the child (review round 3).
 				NoMentions: true,
-				OnUsage: func(u llm.Usage) {
+				OnUsage: func(u session.UsageRecord) {
 					rounds++
 					childUsage.Prompt += u.Prompt
 					childUsage.Output += u.Output
@@ -186,7 +186,8 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 					childUsage.Cached += u.Cached
 					childUsage.ToolPrompt += u.ToolPrompt
 					childUsage.Total += u.Total
-					subSink.Usage(string(backend.Main), opts.mainUse.Profile.Name, string(opts.mainUse.Profile.Kind), u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
+					u.Backend, u.BackendKind = opts.mainUse.Profile.Name, string(opts.mainUse.Profile.Kind)
+					subSink.Usage(u)
 				},
 			})
 			report, runErr := sub.Run(llm.WithSource(ctx, session.UsageFileSearch), question, nil)

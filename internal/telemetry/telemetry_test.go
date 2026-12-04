@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"github.com/nlink-jp/nagent/internal/session"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -61,7 +62,7 @@ func TestNopSinkIsSafe(t *testing.T) {
 	s.TurnEnd(1, time.Second, "ok")
 	s.ToolCall("t", true, "d", "why", time.Second, "ok", "", false)
 	s.Approval("t", "approved", "gate", false, "", "")
-	s.Usage("main", "gemini", "vertex", 1, 2, 3, 4, 0, 10)
+	s.Usage(session.UsageRecord{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Prompt: 1, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 0, Total: 10})
 	s.Compaction(1, 2)
 	s.MediaUpload(1, "gs://x")
 	s.Shutdown()
@@ -263,7 +264,7 @@ func TestHeadersRideTheWire(t *testing.T) {
 // Cloud Logging uses the same four-term arithmetic as a local one.
 func TestUsageEventCarriesEveryBucket(t *testing.T) {
 	s, rec := recordingSink(t)
-	s.Usage("risk", "local", "openai", 1200, 900, 40, 0, 7000, 9140)
+	s.Usage(session.UsageRecord{Purpose: "risk", Backend: "local", BackendKind: "openai", Prompt: 1200, Output: 900, Thoughts: 40, Cached: 0, ToolPrompt: 7000, Total: 9140})
 	if len(rec.recs) != 1 {
 		t.Fatalf("records = %d, want 1", len(rec.recs))
 	}
@@ -411,5 +412,44 @@ func TestMCPCallAttributes(t *testing.T) {
 	}
 	if a := attrsOf(rec.recs[2]); a["mcp_preloaded_tools"] != "31" || a["mcp_servers"] != "2" {
 		t.Errorf("session.start: %v", a)
+	}
+}
+
+// model.usage carries the record's times and main-call words only when
+// the record holds them, and prompt.composition carries one attribute
+// per part (design §19.6).
+func TestUsageAndCompositionAttributes(t *testing.T) {
+	s, rec := NewRecording()
+	s.Usage(session.UsageRecord{Purpose: "risk", Backend: "b", BackendKind: "vertex", Prompt: 1, Total: 1})
+	s.Usage(session.UsageRecord{Purpose: "main", Backend: "b", BackendKind: "vertex", Prompt: 1, Total: 1,
+		CallMS: 30, AttemptMS: 20, FirstChunkMS: 5, Prefix: "same", History: "rewritten", HistoryCause: "compaction", SincePrevMS: 7})
+	s.PromptComposition(session.PromptComposition{Causes: []string{"clear", "mcp_reload"}, Prefix: "first", SystemBytes: 9,
+		Parts: map[string]int{"base": 4, "other": 0}, Decl: session.DeclSize{Builtin: 2, BuiltinBytes: 30, MCP: 1, MCPBytes: 12}})
+	evs := rec.Events()
+	if len(evs) != 3 {
+		t.Fatalf("%d events", len(evs))
+	}
+	for _, k := range []string{"call_ms", "attempt_ms", "first_chunk_ms", "prefix", "history", "history_cause", "since_prev_ms"} {
+		if _, ok := evs[0].Attrs[k]; ok {
+			t.Errorf("unmeasured %s written", k)
+		}
+	}
+	want := map[string]string{"purpose": "main", "call_ms": "30", "attempt_ms": "20", "first_chunk_ms": "5",
+		"prefix": "same", "history": "rewritten", "history_cause": "compaction", "since_prev_ms": "7", "total_tokens": "1"}
+	for k, v := range want {
+		if evs[1].Attrs[k] != v {
+			t.Errorf("model.usage %s = %q, want %q", k, evs[1].Attrs[k], v)
+		}
+	}
+	c := evs[2]
+	wantC := map[string]string{"causes": "clear,mcp_reload", "prefix": "first", "system_bytes": "9", "part_base_bytes": "4",
+		"part_other_bytes": "0", "decl_builtin": "2", "decl_builtin_bytes": "30", "decl_mcp": "1", "decl_mcp_bytes": "12"}
+	if c.Name != "prompt.composition" {
+		t.Fatalf("event = %s", c.Name)
+	}
+	for k, v := range wantC {
+		if c.Attrs[k] != v {
+			t.Errorf("prompt.composition %s = %q, want %q", k, c.Attrs[k], v)
+		}
 	}
 }

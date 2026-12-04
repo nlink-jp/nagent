@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Development telemetry: what the prefix holds and why the cache missed**
+  (RFP addendum D, design §19). Before the first main call of a session and
+  the first after the system prompt is rebuilt, a `prompt_composition`
+  record and `prompt.composition` event give the bytes of each part of the
+  system prompt and the count and bytes of the declarations, built-in and
+  MCP apart, with why it was rebuilt. Each main call's `usage` record and
+  `model.usage` event gain `prefix`, `history`, `history_cause` and
+  `since_prev_ms`: whether the prefix and the conversation changed since the
+  previous main call, why, and the gap. Numbers and fixed words only.
+- `/mcp` ends with each server's size in the prefix (shown on screen only).
+
 ## [0.8.0] - 2026-12-04
 
 ### Changed

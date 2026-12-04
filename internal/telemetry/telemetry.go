@@ -9,6 +9,7 @@ package telemetry
 
 import (
 	"github.com/nlink-jp/nagent/internal/bounded"
+	"github.com/nlink-jp/nagent/internal/session"
 
 	"context"
 	"encoding/json"
@@ -695,19 +696,62 @@ func (s *Sink) ModeChange(setting, to, by string) {
 // (prompt + output + thoughts + tool_prompt == total). Counts only —
 // gem-agent ADR-0035's metadata-only rule is untouched.
 //
-// purpose is the use the call ran on (main, risk, summary, librarian),
-// backend its profile and kind the profile's kind (design §6.3).
-func (s *Sink) Usage(purpose, backend, kind string, promptTok, outputTok, thoughtTok, cachedTok, toolPromptTok, totalTok int) {
-	s.emit("model.usage",
-		attribute.String("purpose", purpose),
-		attribute.String("backend", backend),
-		attribute.String("backend_kind", kind),
-		attribute.Int("prompt_tokens", promptTok),
-		attribute.Int("output_tokens", outputTok),
-		attribute.Int("thought_tokens", thoughtTok),
-		attribute.Int("cached_tokens", cachedTok),
-		attribute.Int("tool_prompt_tokens", toolPromptTok),
-		attribute.Int("total_tokens", totalTok))
+// The event is the usage record itself (design §19.6): purpose is the use
+// the call ran on (main, risk, summary, librarian), backend its profile
+// and backend_kind the profile's kind (design §6.3). The times (§19.5)
+// and, on main calls, the prefix and conversation words (§19.4) are
+// added only when the record holds them.
+func (s *Sink) Usage(u session.UsageRecord) {
+	attrs := []attribute.KeyValue{
+		attribute.String("purpose", u.Purpose),
+		attribute.String("backend", u.Backend),
+		attribute.String("backend_kind", u.BackendKind),
+		attribute.Int("prompt_tokens", u.Prompt),
+		attribute.Int("output_tokens", u.Output),
+		attribute.Int("thought_tokens", u.Thoughts),
+		attribute.Int("cached_tokens", u.Cached),
+		attribute.Int("tool_prompt_tokens", u.ToolPrompt),
+		attribute.Int("total_tokens", u.Total),
+	}
+	for _, kv := range []struct {
+		key string
+		v   int
+	}{{"call_ms", u.CallMS}, {"attempt_ms", u.AttemptMS}, {"first_chunk_ms", u.FirstChunkMS}, {"since_prev_ms", u.SincePrevMS}} {
+		if kv.v > 0 {
+			attrs = append(attrs, attribute.Int(kv.key, kv.v))
+		}
+	}
+	for _, kv := range []struct{ key, v string }{{"prefix", u.Prefix}, {"history", u.History}, {"history_cause", u.HistoryCause}} {
+		if kv.v != "" {
+			attrs = append(attrs, attribute.String(kv.key, kv.v))
+		}
+	}
+	s.emit("model.usage", attrs...)
+}
+
+// PromptComposition carries the prompt_composition record (design §19.3,
+// §19.6): the causes joined by ",", one attribute per part, and the
+// declarations' counts and bytes. Numbers and fixed words only.
+func (s *Sink) PromptComposition(c session.PromptComposition) {
+	attrs := []attribute.KeyValue{
+		attribute.String("causes", strings.Join(c.Causes, ",")),
+		attribute.String("prefix", c.Prefix),
+		attribute.Int("system_bytes", c.SystemBytes),
+	}
+	names := make([]string, 0, len(c.Parts))
+	for n := range c.Parts {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		attrs = append(attrs, attribute.Int("part_"+n+"_bytes", c.Parts[n]))
+	}
+	attrs = append(attrs,
+		attribute.Int("decl_builtin", c.Decl.Builtin),
+		attribute.Int("decl_builtin_bytes", c.Decl.BuiltinBytes),
+		attribute.Int("decl_mcp", c.Decl.MCP),
+		attribute.Int("decl_mcp_bytes", c.Decl.MCPBytes))
+	s.emit("prompt.composition", attrs...)
 }
 
 // Reload records an in-session integration reload (gem-agent ADR-0039): a

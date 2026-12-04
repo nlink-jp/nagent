@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"github.com/nlink-jp/nagent/internal/session"
 	"testing"
 	"time"
 )
@@ -14,7 +15,7 @@ func TestSubLabelsEvents(t *testing.T) {
 
 	sink.ToolCall("read_file", false, "path=a", "why", time.Second, "ok", "", false)
 	sub.ToolCall("search_files", false, "pattern=x", "why", time.Second, "ok", "", false)
-	sub.Usage("main", "g", "vertex", 10, 5, 2, 0, 0, 17)
+	sub.Usage(session.UsageRecord{Purpose: "main", Backend: "g", BackendKind: "vertex", Prompt: 10, Output: 5, Thoughts: 2, Cached: 0, ToolPrompt: 0, Total: 17})
 
 	events := rec.Events()
 	if len(events) != 3 {
@@ -35,5 +36,5 @@ func TestSubLabelsEvents(t *testing.T) {
 func TestSubNilSafe(t *testing.T) {
 	var nilSink *Sink
 	nilSink.Sub("x").ToolCall("t", false, "", "why", 0, "ok", "", false)
-	Nop().Sub("x").Usage("main", "g", "vertex", 1, 1, 0, 0, 0, 2)
+	Nop().Sub("x").Usage(session.UsageRecord{Purpose: "main", Backend: "g", BackendKind: "vertex", Prompt: 1, Output: 1, Thoughts: 0, Cached: 0, ToolPrompt: 0, Total: 2})
 }

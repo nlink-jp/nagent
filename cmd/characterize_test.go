@@ -715,8 +715,17 @@ func normalize(e charEnv, s string) string {
 	})
 	s = nonceRe.ReplaceAllString(s, "${1}<HEX>")
 	s = durationRe.ReplaceAllString(s, "<DUR>")
+	// A record's measured times, and the sizes of the prompt parts that
+	// hold the date and the temporary root (design §19.3, §19.4).
+	s = recordMSRe.ReplaceAllString(s, `"$1":<MS>`)
+	s = datedBytesRe.ReplaceAllString(s, `"$1":<BYTES>`)
 	return s
 }
+
+var (
+	recordMSRe   = regexp.MustCompile(`"(call_ms|attempt_ms|first_chunk_ms|since_prev_ms)":\d+`)
+	datedBytesRe = regexp.MustCompile(`"(system_bytes|base)":\d+`)
+)
 
 // cageNoteRe is the startup note for a file-read cage that could not be
 // proven here. Whether the probe passes, and the exit status it reports

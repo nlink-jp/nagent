@@ -421,6 +421,13 @@ a new hook) is an architecture change and takes the same rows as a
   so `Registry.tools`/`order` are behind `toolsMu`: keep every access to them
   under it (`TestWriteJudgeRacesNoRegistryChange` catches it under `-race`
   only — `make test` does not run `-race`).
+- The system prompt is built as named parts (`agent.PromptPart`, design
+  §19.3): `composeParts` in cmd, joined by `agent.JoinParts`. A new section of
+  the prompt needs its own part word in `agent.PartNames`; left unnamed it is
+  counted as `other`, which `prompt_composition` records and the tests hold at
+  0. Recompose only through `sess.recompose(cause)` / `RefreshTools(cause)`
+  with a cause word from `agent.CauseWords` (`TestRecomposeCausesAreWired`
+  reads the call sites).
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

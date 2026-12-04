@@ -2420,6 +2420,11 @@ contains the tag this session wraps the forms in, that server's forms are not
 shown from the start, and startup and `/mcp` say so; the model can still load
 them with `mcp_load`.
 
+`/mcp` ends with each server's size: under on-request, the bytes of its line in
+the system prompt's server list and of its forms shown from the start; under
+`"all"`, how many tools it declares and their bytes. These sizes are shown on
+your screen only; the records and the audit log hold no server names.
+
 **With a local model as main** (`kind = "openai"`): whether a local model
 writes the arguments correctly from a form it reads as text has not been
 measured. There, use `advertise = "all"`.
@@ -3143,7 +3148,8 @@ What is recorded is a **summary** of each event.
 | `tool.late_return` | A call that was given up on came back later (the tool, the outcome, the time taken, the original session ID) |
 | `approval.decision` | The outcome of the approval and where it was decided (rule, review, you) |
 | `mode.change` | Auto-approve or read-only was switched |
-| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on |
+| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on. For a main call, also whether the system prompt and declarations (`prefix`) and the conversation (`history`) changed since the previous main call, why the conversation changed (`history_cause`), and the milliseconds since that call (`since_prev_ms`) |
+| `prompt.composition` | Before the first main call of a session and the first after a rebuild of the system prompt: why it was rebuilt (`causes`), whether it changed, its size in bytes per part (the defensive paragraph, the rest of the fixed prompt, project instructions, skills, memory, the MCP server list, the forms shown from the start, the how-to-call sentence), and the count and bytes of the declarations, built-in and MCP apart. Sizes only, never the text |
 | `compaction`, `media.upload`, `integration.reload` | Compaction, a file upload, a reload of MCP or skills |
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
@@ -3162,6 +3168,10 @@ What is recorded is a **summary** of each event.
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the
 session record on your machine.
+
+The session record keeps the same facts for developing nagent: a
+`prompt_composition` record, and the same fields on each main call's `usage`
+record (design §19). They hold numbers and fixed words only.
 
 However, `tool.call` includes the beginning of the call's arguments (120
 characters per value, up to 300 characters in all) and the purpose the model

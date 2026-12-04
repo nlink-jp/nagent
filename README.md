@@ -20,7 +20,7 @@ With many MCP servers, `[mcp].advertise = "on-request"` keeps their tools out of
 
 ## Audit log
 
-nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
+nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. For developing nagent it also records, as sizes and fixed words only, what each part of the system prompt weighs and whether the prompt and the conversation changed since the previous model call. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
 
 ## The resident worker
 

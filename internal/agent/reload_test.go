@@ -37,8 +37,8 @@ func TestRefreshToolsAndSetSystem(t *testing.T) {
 		Run: func(context.Context, map[string]any) (string, error) { return "", nil }}); err != nil {
 		t.Fatal(err)
 	}
-	a.RefreshTools()
-	a.SetSystem("sys-new")
+	a.RefreshTools(CauseMCPReload)
+	a.SetSystemParts([]PromptPart{{Name: PartBase, Text: "sys-new"}}, CauseSkillsReload)
 
 	if _, err := a.Run(context.Background(), "again", nil); err != nil {
 		t.Fatal(err)

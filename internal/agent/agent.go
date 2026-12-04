@@ -134,9 +134,12 @@ type Agent struct {
 	modeStartLogged bool
 	system          string
 	maxTurns        int
+	// track follows the prefix and conversation the main calls sent
+	// (design §19.3, §19.4); on only when the system prompt came as parts.
+	track prefixTrack
 
 	onToolCall    func(tc llm.ToolCall)
-	onUsage       func(u llm.Usage)
+	onUsage       func(u session.UsageRecord)
 	telemetry     *telemetry.Sink
 	onAuto        func(tc llm.ToolCall, d AutoDecision)
 	onDenied      func(source string)
@@ -290,7 +293,12 @@ type Options struct {
 	Gate     Approver
 	Log      SessionLog // optional
 	System   string
-	MaxTurns int
+	// SystemParts, when set, is the system prompt as named parts (design
+	// §19.3) and wins over System: the agent then records what each main
+	// call's prefix held and whether it changed (§19.4). The session's
+	// main agent sets it; the agentic_file_search child does not.
+	SystemParts []PromptPart
+	MaxTurns    int
 	// OnToolCall, when set, observes every tool call before it is gated
 	// and executed — the REPL uses it to show activity for read-only
 	// calls that never hit the approval prompt (a silent pause reads as
@@ -354,7 +362,11 @@ type Options struct {
 	// approximate the current context size; output tokens the round's
 	// generation; cached tokens the share of the prompt served from the
 	// implicit cache, gem-agent ADR-0018) — the TUI footer consumes it.
-	OnUsage func(u llm.Usage)
+	// It is the main call's usage record (design §19.6): the same
+	// numbers, times and words the transcript gets, so telemetry sent
+	// from here carries what the record does. Purpose is main; the
+	// caller adds the profile.
+	OnUsage func(u session.UsageRecord)
 	// Telemetry receives audit events (gem-agent ADR-0035); nil disables.
 	Telemetry *telemetry.Sink
 	// AutoApprove starts the session in auto-approve mode (gem-agent ADR-0004).
@@ -468,7 +480,7 @@ func New(opts Options) *Agent {
 		// gets sentences rather than empty format strings.
 		opts.Msgs = uitext.For(uitext.EN)
 	}
-	return &Agent{
+	a := &Agent{
 		backend:       opts.Backend,
 		registry:      opts.Registry,
 		gate:          opts.Gate,
@@ -519,6 +531,12 @@ func New(opts Options) *Agent {
 		onToolDone:        opts.OnToolDone,
 		tag:               guard.NewTagWithPrefix("tool_output"),
 	}
+	if opts.SystemParts != nil {
+		a.system = JoinParts(opts.SystemParts)
+		a.track.on = true
+		a.track.parts = opts.SystemParts
+	}
+	return a
 }
 
 func toSet(names []string) map[string]bool {
@@ -553,6 +571,7 @@ func (a *Agent) Reset() {
 	a.warnedNoCut = false
 	a.restoreAutoCompact()
 	a.tag = guard.NewTagWithPrefix("tool_output")
+	a.track.forget(CauseClear)
 	a.mu.Lock()
 	a.epoch++
 	a.mu.Unlock()
@@ -576,6 +595,7 @@ func (a *Agent) Restart(log SessionLog) {
 	a.compactedAt = 0
 	a.lastPrompt = 0
 	a.tag = guard.NewTagWithPrefix("tool_output")
+	a.track.forget(CauseClear)
 	a.pendingAtts = nil
 	a.compactFailures = 0
 	a.warnedNoCut = false
@@ -622,6 +642,7 @@ func (a *Agent) SetHistory(history []llm.Message) {
 	// The measurements described the history just replaced (lagent).
 	a.measuredPrompt, a.estAtMeasure = 0, 0
 	a.tag = guard.NewTagWithPrefix("tool_output")
+	a.track.forget(CauseResume)
 }
 
 // estimateTokens roughly sizes a restored history: text bytes / 4, the
@@ -979,9 +1000,10 @@ func (a *Agent) AttachData(ref, kind, content string) {
 // (gem-agent ADR-0039: an MCP reload changed what the registry holds). Called
 // only between turns — a slash command structurally cannot run while
 // a turn is in flight — so it shares AddContext's single-writer
-// discipline.
-func (a *Agent) RefreshTools() {
+// discipline. cause is the recomposition's word (design §19.3).
+func (a *Agent) RefreshTools(cause string) {
 	a.toolDefs, a.purposeTools = toolDefs(a.registry, a.declare)
+	a.track.addCause(cause)
 }
 
 // SetSystem replaces the system prompt (gem-agent ADR-0039: a skills reload
@@ -989,7 +1011,16 @@ func (a *Agent) RefreshTools() {
 // changes with it, so the implicit cache (gem-agent ADR-0018) re-warms on the
 // next round — the deliberate cost of an operator-initiated reload.
 // Same between-turns discipline as AddContext.
-func (a *Agent) SetSystem(s string) { a.system = s }
+//
+// The prompt comes as its named parts and cause is the recomposition's
+// word (design §19.3): the next main call records the parts and the
+// cause before it is sent.
+func (a *Agent) SetSystemParts(parts []PromptPart, cause string) {
+	a.system = JoinParts(parts)
+	a.track.on = true
+	a.track.parts = parts
+	a.track.addCause(cause)
+}
 
 // HistoryLen reports the number of history messages (REPL status display).
 func (a *Agent) HistoryLen() int { return len(a.history) }
@@ -1128,6 +1159,19 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			sentEst = a.estimateRequest()
 		}
 		msgs := wrapToolMessages(a.history, a.tag, a.instructionTools)
+		sys := a.tag.Expand(a.system)
+		// What this call sends, compared with the previous main call's
+		// before the transient nudge joins it: the nudge never stays in
+		// the conversation (design §19.4).
+		var facts mainCallFacts
+		if a.track.on {
+			var comp *session.PromptComposition
+			comp, facts = a.track.before(sys, a.toolDefs, msgs, a.tag, a.registry)
+			if comp != nil {
+				a.logRecord(session.KindPromptComposition, *comp)
+				a.telemetry.PromptComposition(*comp)
+			}
+		}
 		if nudgeNext {
 			nudgeNext = false
 			// A re-send after an empty completion carries a transient
@@ -1137,7 +1181,10 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			// this line appended 0/10. Sent, never stored.
 			msgs = append(msgs, llm.Message{Role: llm.RoleUser, Content: emptyNudge})
 		}
-		resp, err := a.backend.ChatStream(llm.WithSource(ctx, session.UsageMain), a.tag.Expand(a.system), msgs, a.toolDefs, onText)
+		resp, err := a.backend.ChatStream(llm.WithSource(ctx, session.UsageMain), sys, msgs, a.toolDefs, onText)
+		if a.track.on {
+			a.track.after()
+		}
 		if err == nil {
 			turnRounds++
 		}
@@ -1176,10 +1223,15 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			a.stats.Cached += resp.CachedTokens
 			a.stats.LastPrompt = resp.PromptTokens
 			a.mu.Unlock()
-			if a.onUsage != nil {
-				a.onUsage(resp.Usage())
+			rec := a.usageRecord(session.UsageMain, backend.Main, a.model, resp.Usage())
+			if a.track.on {
+				rec.Prefix, rec.History, rec.HistoryCause = facts.prefix, facts.history, facts.historyCause
+				rec.SincePrevMS = session.CeilMS(facts.sincePrev)
 			}
-			a.logUsage(session.UsageMain, resp.Usage())
+			if a.onUsage != nil {
+				a.onUsage(rec)
+			}
+			a.logUsageRecord(rec)
 		}
 
 		// A response with neither text nor tool calls carries nothing to
@@ -2114,7 +2166,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		return out, true, false, state, nil
 	}
 	if a.afterTool != nil && a.afterTool(tc, state == floorAbandoned) {
-		a.RefreshTools()
+		a.RefreshTools(CauseMCPLoad)
 	}
 	if state == floorAbandoned {
 		return abandonedResult, false, false, state, nil
@@ -2508,14 +2560,25 @@ func (a *Agent) tierModel() string {
 // purpose is the use the call ran on (design §6.3); the transcript's
 // logger adds that use's profile.
 func (a *Agent) logUsageAs(source string, purpose backend.Purpose, model string, u llm.Usage) {
-	if u.Empty() {
-		return
-	}
-	a.logRecord(session.KindUsage, session.UsageRecord{
+	a.logUsageRecord(a.usageRecord(source, purpose, model, u))
+}
+
+// usageRecord is the accounting record of one call, before the facts
+// only some calls carry (design §19.4, §19.5) are added.
+func (a *Agent) usageRecord(source string, purpose backend.Purpose, model string, u llm.Usage) session.UsageRecord {
+	return session.UsageRecord{
 		Source: source, Purpose: string(purpose), Model: model,
 		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
 		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
-	})
+	}
+}
+
+// logUsageRecord writes rec unless the call spent nothing.
+func (a *Agent) logUsageRecord(rec session.UsageRecord) {
+	if rec.Prompt == 0 && rec.Output == 0 && rec.Thoughts == 0 {
+		return
+	}
+	a.logRecord(session.KindUsage, rec)
 }
 
 func (a *Agent) logRecord(kind string, data any) {

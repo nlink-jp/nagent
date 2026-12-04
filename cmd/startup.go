@@ -1152,13 +1152,13 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		AfterTool: afterToolHook(sess.cfg, sess.adv),
 		// A one-shot run has nobody to ask (gem-agent ADR-0065); its denials name
 		// the route instead (gem-agent ADR-0084 §2).
-		Unattended: rs.oneShot,
-		Registry:   sess.registry,
-		Gate:       fe.gate,
-		Log:        sess.sessionLog,
-		System:     sess.composeSystem(),
-		MaxTurns:   sess.cfg.Agent.MaxTurns,
-		Policy:     adm.approvalPolicy,
+		Unattended:  rs.oneShot,
+		Registry:    sess.registry,
+		Gate:        fe.gate,
+		Log:         sess.sessionLog,
+		SystemParts: sess.composeParts(),
+		MaxTurns:    sess.cfg.Agent.MaxTurns,
+		Policy:      adm.approvalPolicy,
 		// load_skill results are operator-authored instructions, not
 		// data; its reads are confined to skill directories (gem-agent ADR-0010).
 		InstructionTools: []string{skills.ToolName},
@@ -1222,9 +1222,10 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		OnNotice:    notice,
 		PreToolHook: preToolHook,
 		PromptHook:  promptHook,
-		OnUsage: func(u llm.Usage) {
-			sess.sink.Usage(string(backend.Main), sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind), u.Prompt, u.Output, u.Thoughts, u.Cached, u.ToolPrompt, u.Total)
-			sess.surf.usage(u)
+		OnUsage: func(u session.UsageRecord) {
+			u.Backend, u.BackendKind = sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind)
+			sess.sink.Usage(u)
+			sess.surf.usage(llm.Usage{Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total})
 		},
 		AutoCompact:  sess.cfg.Agent.AutoCompact,
 		CompactAtPct: sess.cfg.Agent.CompactAtPct,
@@ -1360,7 +1361,7 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 		}
 		return note + "\n", false
 	}
-	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, mcpHeader: sess.mcpHeader(), viaMCPCall: sess.cfg.MCP.OnRequest(), show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing,
+	reloads := slashReloads{mcp: reloadMCP, skills: sess.reloadSkills, mcpLoad: sess.loadMCP, mcpStatus: sess.adv.Status, mcpWithheld: sess.adv.Withheld, mcpHeader: sess.mcpHeader(), mcpSizes: sess.mcpSizes, viaMCPCall: sess.cfg.MCP.OnRequest(), show: showPath, thinking: thinkingSlash, addDir: addDirSlash, dirs: sess.granter.listing,
 		remember: func(input string) (string, bool) {
 			out, isErr, _ := memorySlash(input, sess.memBase, sess.projectDir)
 			return out, isErr
