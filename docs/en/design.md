@@ -2327,7 +2327,7 @@ After the pre-release independent verification (2026-12-04):
 
 How RFP addendum D (decisions D-Q1 to D-Q4) is built.
 
-> Status: draft (awaiting approval; revised after the first independent verification, §19.16).
+> Status: approved (2026-12-04, after the first independent verification, §19.16). The three points put to the maintainer were approved as written.
 
 ### 19.1 What is built and what is not
 
@@ -2601,3 +2601,5 @@ Three points are put to the maintainer at approval.
 1. Recompositions in a row become one `prompt_composition` (§19.3).
 2. The prefix's cause sits in `prompt_composition`, the conversation's in `usage` (§19.4).
 3. The agentic_file_search child's per-call times go to telemetry only (§19.5).
+
+The maintainer approved the design as written, the three points included (2026-12-04).
