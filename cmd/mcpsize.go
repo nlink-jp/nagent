@@ -26,9 +26,13 @@ func mcpSizeLines(onRequest bool, sizes []mcpServerSize) []string {
 	var out []string
 	for _, s := range sizes {
 		if onRequest {
-			out = append(out, fmt.Sprintf("  size of %s: list line %d bytes · forms shown from the start %d bytes", s.Server, s.LineBytes, s.FormsBytes))
+			out = append(out, fmt.Sprintf("  %s in the system prompt: server-list line %d bytes · forms shown from the start %d bytes", s.Server, s.LineBytes, s.FormsBytes))
 		} else {
-			out = append(out, fmt.Sprintf("  size of %s: %d tools declared · %d bytes", s.Server, s.Declared, s.DeclBytes))
+			tools := "tools"
+			if s.Declared == 1 {
+				tools = "tool"
+			}
+			out = append(out, fmt.Sprintf("  %s declared to the model: %d %s · %d bytes", s.Server, s.Declared, tools, s.DeclBytes))
 		}
 	}
 	return out

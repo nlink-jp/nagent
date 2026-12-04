@@ -268,8 +268,8 @@ func TestMCPSizes(t *testing.T) {
 	t1, _ := reg.Get("mcp__whois__lookup")
 	formBytes := len(mcpForm(t1)) + 1
 	want := []string{
-		"  size of slack: list line " + strconv.Itoa(len(slackLine)+1) + " bytes · forms shown from the start 0 bytes",
-		"  size of whois: list line " + strconv.Itoa(len(whoisLine)+1) + " bytes · forms shown from the start " + strconv.Itoa(formBytes) + " bytes",
+		"  slack in the system prompt: server-list line " + strconv.Itoa(len(slackLine)+1) + " bytes · forms shown from the start 0 bytes",
+		"  whois in the system prompt: server-list line " + strconv.Itoa(len(whoisLine)+1) + " bytes · forms shown from the start " + strconv.Itoa(formBytes) + " bytes",
 	}
 	if !slices.Equal(lines, want) {
 		t.Errorf("sizes =\n%q\nwant\n%q", lines, want)
@@ -288,11 +288,16 @@ func TestMCPSizes(t *testing.T) {
 	sess.ag = agent.New(agent.Options{Registry: reg, MaxTurns: 1})
 	sizes := sess.ag.DeclaredSizes()
 	want = []string{
-		"  size of slack: 1 tools declared · " + strconv.Itoa(sizes["mcp__slack__send"]) + " bytes",
-		"  size of whois: 1 tools declared · " + strconv.Itoa(sizes["mcp__whois__lookup"]) + " bytes",
+		"  slack declared to the model: 1 tool · " + strconv.Itoa(sizes["mcp__slack__send"]) + " bytes",
+		"  whois declared to the model: 1 tool · " + strconv.Itoa(sizes["mcp__whois__lookup"]) + " bytes",
 	}
 	if got := sess.mcpSizes(); !slices.Equal(got, want) {
 		t.Errorf("sizes under all =\n%q\nwant\n%q", got, want)
+	}
+
+	// One tool is "tool", more are "tools".
+	if got := mcpSizeLines(false, []mcpServerSize{{Server: "a", Declared: 2, DeclBytes: 9}}); !slices.Equal(got, []string{"  a declared to the model: 2 tools · 9 bytes"}) {
+		t.Errorf("two tools = %q", got)
 	}
 
 	// /mcp closes its listing with them.
