@@ -130,6 +130,22 @@ type fixture struct {
 	o    options
 	log  string
 	real string // the bench's own state root
+	tmp  string // the bench's TMPDIR, where its own directory is made
+}
+
+// leftovers is what the bench left in its TMPDIR: nothing, after any
+// run that got as far as making its directory.
+func (f fixture) leftovers(t *testing.T) []string {
+	t.Helper()
+	es, err := os.ReadDir(f.tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range es {
+		out = append(out, e.Name())
+	}
+	return out
 }
 
 func setup(t *testing.T, mainPerRun int) fixture {
@@ -150,6 +166,15 @@ func setup(t *testing.T, mainPerRun int) fixture {
 	}
 	real := filepath.Join(tmp, "real-state")
 	logPath := filepath.Join(tmp, "fake.log")
+	// The bench's directory is made here, inside the test's own: a run
+	// whose clean-up fails leaves nothing in the machine's temporary
+	// directory (a mutation run that disabled it once did), and the
+	// tests can see that nothing is left.
+	benchTmp := filepath.Join(tmp, "tmp")
+	if err := os.Mkdir(benchTmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", benchTmp)
 	t.Setenv("BENCH_FAKE", "1")
 	t.Setenv("BENCH_FAKE_LOG", logPath)
 	t.Setenv("BENCH_FAKE_MAIN", strconv.Itoa(mainPerRun))
@@ -161,7 +186,7 @@ func setup(t *testing.T, mainPerRun int) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture{o: o, log: logPath, real: real}
+	return fixture{o: o, log: logPath, real: real, tmp: benchTmp}
 }
 
 func (f fixture) lines(t *testing.T) []string {
@@ -261,6 +286,9 @@ func TestARunComparesCopiesAndLeavesNothing(t *testing.T) {
 	if !strings.Contains(out.String(), "The bench directory was removed.") {
 		t.Error("the removal was not said")
 	}
+	if left := f.leftovers(t); len(left) != 0 {
+		t.Errorf("left in TMPDIR: %v", left)
+	}
 	// The spend is where gem-usage-lens reads it: every child's usage
 	// record, in the bench's own state root, under the bench's project.
 	if got := copiedUsage(t, f.real); len(got) != 18 {
@@ -318,6 +346,9 @@ func TestMaxCallsStopsTheRuns(t *testing.T) {
 	if !strings.Contains(out.String(), "stopped before run 3: -max-calls 3 reached") {
 		t.Errorf("the stop was not said:\n%s", out.String())
 	}
+	if left := f.leftovers(t); len(left) != 0 {
+		t.Errorf("left in TMPDIR: %v", left)
+	}
 }
 
 // An interrupt stops the runs and still removes the bench's directory.
@@ -338,6 +369,9 @@ func TestAnInterruptStillCleansUp(t *testing.T) {
 	s := out.String()
 	if !strings.Contains(s, "stopped before run 1: interrupted") || !strings.Contains(s, "The bench directory was removed.") {
 		t.Errorf("output:\n%s", s)
+	}
+	if left := f.leftovers(t); len(left) != 0 {
+		t.Errorf("left in TMPDIR: %v", left)
 	}
 }
 
