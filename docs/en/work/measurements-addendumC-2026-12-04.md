@@ -93,3 +93,15 @@ What it showed:
 - **Cost**: at the prices of §1, about $0.65 (8 main calls). Usage was logged to the session record.
 
 What this does not look at: one run each, so the implicit cache's chance is not measured. The field's first-call p10 before and after, and the per-workspace Slack rule through `mcp_call` (§18.16), need the build on the field machine, and are checked after release. The session records this run wrote on the development machine were removed after the numbers were taken.
+
+### 3.1 The line to collect in the field
+
+Run it on the field machine some time after it moves to v0.8.0. It is the first measurement's line, changed to split sessions by the version in their session record: before (older than v0.8.0) and after (v0.8.0 or later). A session with no version goes to `other`. It prints a few lines and no project paths.
+
+```bash
+find ~/.local/state/nagent/sessions/projects -name '*.jsonl' -mtime -31 -exec awk 'function out(){for(i=1;i<=r;i++)print substr(R[i],1,2) (g==""?"other":g) substr(R[i],2)} FNR==1{out(); g="";f=0;l=0;r=0} /"kind":"session"/ && g=="" {g="other"; if(match($0,/"version":"v[0-9]+\.[0-9]+/)){split(substr($0,RSTART+12,RLENGTH-12),v,"."); g=(v[1]>0||v[2]>=8)?"after":"before"}} /"kind":"message"/ && /"name":"mcp_load","args"/ {l=1} /"kind":"usage"/ && /"source":"main"/ {match($0,/"prompt":[0-9]+/); p=substr($0,RSTART+9,RLENGTH-9)+0; match($0,/"cached":[0-9]+/); c=substr($0,RSTART+9,RLENGTH-9)+0; if(!f){f=1; R[++r]="F " p} R[++r]="C " p " " c; if(l){l=0; R[++r]="L " p " " c}} END{out()}' {} + 2>/dev/null | sort -k1,1 -k2,2 -k3,3n | awk '$1=="F"{n[$2]++; v[$2,n[$2]]=$3} $1=="C"{cc[$2]++; cp[$2]+=$3; ch[$2]+=$4} $1=="L"{ln[$2]++; lp[$2]+=$3; lh[$2]+=$4} END{for(g in n){k=n[g]; printf "%s first_prompt n=%d p10=%d p50=%d p90=%d\n",g,k,v[g,int(k*.1)+1],v[g,int(k*.5)+1],v[g,int(k*.9)+1]} for(g in cc)printf "%s main_calls=%d prompt=%d cached=%.0f%%\n",g,cc[g],cp[g],100*ch[g]/cp[g]; for(g in ln)printf "%s after_mcp_load calls=%d cached=%.0f%%\n",g,ln[g],100*lh[g]/lp[g]}' | sort
+```
+
+- Compare `first_prompt`'s p10 before and after (the first check of §18.16).
+- `after_mcp_load` is how much of the input of the main call after an `mcp_load` call hit the cache (the second check of §18.16, in the field).
+- Tried on the development machine's records. On a copy of §3's four runs with the new build's version read as v0.8.0, `after_mcp_load` was 0% before and 91% after.

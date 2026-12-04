@@ -93,3 +93,15 @@
 - **費用**：§1 と同じ単価で約 $0.65（メインの呼び出し 8 回）。使用量はセッションの記録に残した。
 
 この確認で見ていないこと：それぞれ 1 回なので、暗黙のキャッシュが当たる確率は測っていない。現場の最初の呼び出しの p10 の前後と、`mcp_call` 経由のワークスペースごとの Slack の規則（§18.16）は、新しい版を現場の機械に入れる必要があり、リリースの後に確かめる。この実行が開発の機械に書いたセッションの記録は、数を取った後に消した。
+
+### 3.1 現場で集める 1 行
+
+現場の機械を v0.8.0 にした後、しばらく使ってから流す。発端の測定の 1 行を、セッションの記録の版で前（v0.8.0 より前）と後（v0.8.0 以降）に分けるように変えた。版の無いセッションは `other` に入る。出力は数行で、プロジェクトのパスは出さない。
+
+```bash
+find ~/.local/state/nagent/sessions/projects -name '*.jsonl' -mtime -31 -exec awk 'function out(){for(i=1;i<=r;i++)print substr(R[i],1,2) (g==""?"other":g) substr(R[i],2)} FNR==1{out(); g="";f=0;l=0;r=0} /"kind":"session"/ && g=="" {g="other"; if(match($0,/"version":"v[0-9]+\.[0-9]+/)){split(substr($0,RSTART+12,RLENGTH-12),v,"."); g=(v[1]>0||v[2]>=8)?"after":"before"}} /"kind":"message"/ && /"name":"mcp_load","args"/ {l=1} /"kind":"usage"/ && /"source":"main"/ {match($0,/"prompt":[0-9]+/); p=substr($0,RSTART+9,RLENGTH-9)+0; match($0,/"cached":[0-9]+/); c=substr($0,RSTART+9,RLENGTH-9)+0; if(!f){f=1; R[++r]="F " p} R[++r]="C " p " " c; if(l){l=0; R[++r]="L " p " " c}} END{out()}' {} + 2>/dev/null | sort -k1,1 -k2,2 -k3,3n | awk '$1=="F"{n[$2]++; v[$2,n[$2]]=$3} $1=="C"{cc[$2]++; cp[$2]+=$3; ch[$2]+=$4} $1=="L"{ln[$2]++; lp[$2]+=$3; lh[$2]+=$4} END{for(g in n){k=n[g]; printf "%s first_prompt n=%d p10=%d p50=%d p90=%d\n",g,k,v[g,int(k*.1)+1],v[g,int(k*.5)+1],v[g,int(k*.9)+1]} for(g in cc)printf "%s main_calls=%d prompt=%d cached=%.0f%%\n",g,cc[g],cp[g],100*ch[g]/cp[g]; for(g in ln)printf "%s after_mcp_load calls=%d cached=%.0f%%\n",g,ln[g],100*lh[g]/lp[g]}' | sort
+```
+
+- `first_prompt` の p10 を前と後で比べる（§18.16 の 1 つ目）。
+- `after_mcp_load` は、`mcp_load` を呼んだ次のメインの呼び出しが、入力のうちどれだけキャッシュに当たったか（§18.16 の 2 つ目を現場で）。
+- 開発の機械の記録で試した。§3 の 4 回の実行の版を v0.8.0 と読み替えた写しでは、`after_mcp_load` は前が 0%、後が 91% になった。
