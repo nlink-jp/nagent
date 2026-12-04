@@ -3,11 +3,20 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	collogpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
@@ -196,25 +205,23 @@ func TestFirstAndFollowingMainCalls(t *testing.T) {
 	if us[1].Prefix != PrefixSame || us[1].History != HistoryKept || us[1].HistoryCause != "" || us[1].SincePrevMS != 1500 {
 		t.Errorf("second = %+v", us[1])
 	}
-	// The same words reach telemetry, from the composition and from
-	// OnUsage's path (the agent emits the composition itself).
-	var comp, usage int
+	// The agent emits the composition to telemetry itself; the main
+	// call's model.usage goes through OnUsage, which the caller carries
+	// (TestOnUsageCarriesTheMainCallWords, TestCompositionAndUsageCarryNoText).
+	var comp int
 	for _, ev := range rec.Events() {
-		switch ev.Name {
-		case "prompt.composition":
-			comp++
-			if ev.Attrs["causes"] != "start" || ev.Attrs["prefix"] != "first" || ev.Attrs["part_other_bytes"] != "0" ||
-				ev.Attrs["system_bytes"] != strconv.Itoa(comps[0].SystemBytes) {
-				t.Errorf("prompt.composition = %v", ev.Attrs)
-			}
-		case "model.usage":
-			usage++
+		if ev.Name != "prompt.composition" {
+			continue
+		}
+		comp++
+		if ev.Attrs["causes"] != "start" || ev.Attrs["prefix"] != "first" || ev.Attrs["part_other_bytes"] != "0" ||
+			ev.Attrs["system_bytes"] != strconv.Itoa(comps[0].SystemBytes) {
+			t.Errorf("prompt.composition = %v", ev.Attrs)
 		}
 	}
 	if comp != 1 {
 		t.Errorf("%d prompt.composition events, want 1", comp)
 	}
-	_ = usage
 }
 
 // OnUsage gets the main call's record with the new words (design §19.6).
@@ -480,7 +487,7 @@ func TestCompositionAndUsageCarryNoText(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := &capturingLog{}
-	sink, rec := telemetry.NewRecording()
+	sink, localDir, received := leakSink(t)
 	parts := []PromptPart{
 		{Name: PartSecurity, Text: "S " + marker + "\n\n"},
 		{Name: PartBase, Text: "project dir /" + marker + "/x"},
@@ -491,11 +498,23 @@ func TestCompositionAndUsageCarryNoText(t *testing.T) {
 		{Name: PartMCPForms, Text: marker + "\n"},
 		{Name: PartMCPTrigger, Text: marker + "\n"},
 	}
+	// OnUsage carries the main calls to telemetry as cmd/startup.go does.
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, Log: log, SystemParts: parts,
-		MaxTurns: 5, Telemetry: sink})
+		MaxTurns: 5, Telemetry: sink, OnUsage: func(u session.UsageRecord) {
+			u.Backend, u.BackendKind = "profile", "vertex"
+			sink.Usage(u)
+		}})
 	run(t, a, "please read "+marker)
 	a.SetSystemParts(parts, CauseMCPReload)
 	run(t, a, marker+" again")
+	sink.Shutdown()
+
+	// The markers were in what the records measure: the system prompt
+	// and the declarations sent.
+	defs, _ := json.Marshal(mb.toolDefs[0])
+	if !strings.Contains(mb.systems[0], marker) || !strings.Contains(string(defs), marker) {
+		t.Fatal("the markers never reached the request: the test would prove nothing")
+	}
 	for i, k := range log.kinds {
 		if k != session.KindPromptComposition && k != session.KindUsage {
 			continue
@@ -505,17 +524,95 @@ func TestCompositionAndUsageCarryNoText(t *testing.T) {
 			t.Errorf("%s record holds text: %s", k, j)
 		}
 	}
-	for _, ev := range rec.Events() {
-		if ev.Name != "prompt.composition" && ev.Name != "model.usage" {
+	if len(compositions(log)) != 2 || len(mainUsages(log)) != 3 {
+		t.Errorf("%d compositions and %d main usage records, want 2 and 3 (the leak test must see them)",
+			len(compositions(log)), len(mainUsages(log)))
+	}
+	seen := map[string]int{}
+	for _, l := range localLines(t, localDir) {
+		if l.Event != "prompt.composition" && l.Event != "model.usage" {
 			continue
 		}
-		for k, v := range ev.Attrs {
-			if strings.Contains(k, marker) || strings.Contains(v, marker) {
-				t.Errorf("%s attribute %s=%s holds text", ev.Name, k, v)
+		seen["local "+l.Event]++
+		if j, _ := json.Marshal(l.Attributes); strings.Contains(string(j), marker) {
+			t.Errorf("local %s line holds text: %s", l.Event, j)
+		}
+	}
+	for _, req := range received() {
+		for _, rl := range req.ResourceLogs {
+			for _, sl := range rl.ScopeLogs {
+				for _, lr := range sl.LogRecords {
+					if lr.EventName != "prompt.composition" && lr.EventName != "model.usage" {
+						continue
+					}
+					seen["otlp "+lr.EventName]++
+					for _, kv := range lr.Attributes {
+						if strings.Contains(kv.Key, marker) || strings.Contains(kv.Value.String(), marker) {
+							t.Errorf("OTLP %s attribute %s=%s holds text", lr.EventName, kv.Key, kv.Value.String())
+						}
+					}
+				}
 			}
 		}
 	}
-	if len(compositions(log)) != 2 {
-		t.Errorf("%d compositions, want 2 (the leak test must see them)", len(compositions(log)))
+	for _, dest := range []string{"local", "otlp"} {
+		if seen[dest+" prompt.composition"] != 2 || seen[dest+" model.usage"] != 3 {
+			t.Errorf("%s saw %v, want 2 prompt.composition and 3 model.usage", dest, seen)
+		}
 	}
+}
+
+// leakSink is a telemetry sink writing to both a local log and an OTLP
+// test receiver, as a session configured for both does.
+func leakSink(t *testing.T) (*telemetry.Sink, string, func() []*collogpb.ExportLogsServiceRequest) {
+	t.Helper()
+	var mu sync.Mutex
+	var got []*collogpb.ExportLogsServiceRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req collogpb.ExportLogsServiceRequest
+		if err := proto.Unmarshal(body, &req); err != nil {
+			t.Errorf("unmarshal: %v", err)
+		}
+		mu.Lock()
+		got = append(got, &req)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	dir := filepath.Join(t.TempDir(), "telemetry")
+	sink, err := telemetry.New(context.Background(), telemetry.Config{
+		Local: telemetry.LocalConfig{Enabled: true, Dir: dir, MaxFileBytes: 1 << 20, RetainDays: 1},
+		OTLP:  telemetry.OTLPConfig{Enabled: true, Protocol: "http", Endpoint: strings.TrimPrefix(srv.URL, "http://"), Insecure: true},
+	}, telemetry.Resource{Version: "v-test", ProjectDir: "/proj"}, "sess-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sink, dir, func() []*collogpb.ExportLogsServiceRequest {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]*collogpb.ExportLogsServiceRequest(nil), got...)
+	}
+}
+
+type localLine struct {
+	Event      string         `json:"event"`
+	Attributes map[string]any `json:"attributes"`
+}
+
+func localLines(t *testing.T, dir string) []localLine {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []localLine
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var l localLine
+		if err := json.Unmarshal([]byte(line), &l); err != nil {
+			t.Fatalf("not a JSON line: %q", line)
+		}
+		out = append(out, l)
+	}
+	return out
 }
