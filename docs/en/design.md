@@ -2318,4 +2318,5 @@ After the pre-release independent verification (2026-12-04):
 - **`mcp_preloaded_tools`** is written to `session.start` under on-request only, so a session under `"all"` records what it did before.
 - **`mcp_load` on a loaded server** keeps the sentence telling the model to get a form before calling a tool: a server loaded by `/mcp load` or a resume has shown the model no forms.
 - **The server list's sentence** (the first sentence of a server's `instructions`) has `{{DATA_TAG}}` defused like the forms; it sits outside any wrap. A tool is filed under a server only when the registered tool is that server's own (two servers whose names sanitise alike).
+- **`nagent import lagent` keeps `deferred` → `on-request`** (§4.2), decided by the operator after on-request came to mean `mcp_call` (2026-12-04). The import's notice says that on-request is not measured with a local model as main and that `"all"` is the choice there.
 - **Settled as implemented**: `mcp_call`'s `server` and `tool` are trimmed of surrounding spaces before they are matched (the match is otherwise exact); `mcp_load`'s limit of 16 counts the distinct names given.
