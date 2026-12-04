@@ -244,8 +244,8 @@ func TestWithoutYesNothingRuns(t *testing.T) {
 		t.Errorf("the state root was touched: %v", err)
 	}
 	s := out.String()
-	for _, want := range []string{"Nothing was run", "-yes", "main: local (openai) bench-model", "3 prompts × 2 binaries × 1 = 6",
-		"at most 249", "100 main calls × 20000 input tokens", "remote      none", "not in -max-calls"} {
+	for _, want := range []string{"Nothing was run", "-yes", "main: local (openai) bench-model", "3 prompts × 2 binaries × 1 runs each = 6",
+		"at most 249", "100 main calls × 20000 input tokens", "at most 249 × 20000 = 4980000", "spent on top of these figures", "remote      none", "not in -max-calls"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("the estimate lacks %q:\n%s", want, s)
 		}

@@ -205,15 +205,17 @@ func writePlan(w io.Writer, o options, info planInfo, prompts []prompt, runs []r
 	} else {
 		fmt.Fprintln(w, "  mcp         off")
 	}
-	fmt.Fprintf(w, "  runs        %d prompts × 2 binaries × %d = %d, each read-only (-p), A and B taking turns\n", len(prompts), o.runs, len(runs))
+	fmt.Fprintf(w, "  runs        %d prompts × 2 binaries × %d runs each = %d, each read-only (-p), A and B taking turns\n", len(prompts), o.runs, len(runs))
 	for _, p := range prompts {
 		fmt.Fprintf(w, "                %s: %s\n", p.name, p.text)
 	}
 	fmt.Fprintf(w, "  main calls  no run starts once %d are made; one run can make up to %d × max_turns %d = %d, so at most %d\n",
 		o.maxCalls, agent.RoundCapMultiplier, info.maxTurns, perRun, o.maxCalls-1+perRun)
 	fmt.Fprintln(w, "  not counted the risk evaluations, the summaries and the file-search agent's own calls are not in -max-calls")
-	fmt.Fprintf(w, "  tokens      about %d main calls × %d input tokens (your -call-tokens) = %d input tokens\n",
-		o.maxCalls, o.callTokens, o.maxCalls*o.callTokens)
+	worst := o.maxCalls - 1 + perRun
+	fmt.Fprintf(w, "  tokens      about %d main calls × %d input tokens (your -call-tokens) = %d input tokens; at most %d × %d = %d\n",
+		o.maxCalls, o.callTokens, o.maxCalls*o.callTokens, worst, o.callTokens, worst*o.callTokens)
+	fmt.Fprintln(w, "              the calls not counted above are spent on top of these figures")
 	fmt.Fprintf(w, "  records     the children's usage records are copied to %s for gem-usage-lens\n", records)
 }
 
