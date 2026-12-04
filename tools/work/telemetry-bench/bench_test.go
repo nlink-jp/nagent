@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -60,6 +61,12 @@ func argAfter(flag string) string {
 // fakeNagent is nagent -p as the bench sees it: it refuses a call the
 // bench must never make, then writes what a session writes.
 func fakeNagent() int {
+	// Ready for SIGINT before anything else, so a stop that comes early
+	// is not taken for Go's default (pre-release review).
+	stop := make(chan os.Signal, 1)
+	if os.Getenv("BENCH_FAKE_HANG") == "1" {
+		signal.Notify(stop, os.Interrupt)
+	}
 	label := strings.TrimPrefix(filepath.Base(os.Args[0]), "nagent-")
 	state := os.Getenv(statedir.EnvRoot)
 	cwd, _ := os.Getwd()
@@ -75,11 +82,10 @@ func fakeNagent() int {
 		return 3
 	}
 	fakeLog("run %s %s", label, state)
+	fakeLog("pgrp %s %v", label, syscall.Getpgrp() == syscall.Getpid())
 	// A child that runs until it is asked to stop, then closes its
 	// session as nagent does on Ctrl-C.
 	if os.Getenv("BENCH_FAKE_HANG") == "1" {
-		stop := make(chan os.Signal, 1)
-		signal.Notify(stop, os.Interrupt)
 		select {
 		case <-stop:
 			fakeLog("interrupted %s", label)
@@ -270,6 +276,11 @@ func TestARunComparesCopiesAndLeavesNothing(t *testing.T) {
 			files = append(files, fields[1])
 		case "report-args":
 			reportArgs = l
+		case "pgrp":
+			// Each child leads a process group of its own.
+			if fields[2] != "true" {
+				t.Errorf("child %s shares the bench's process group", fields[1])
+			}
 		default:
 			t.Fatalf("the fake refused a call: %s", l)
 		}
@@ -401,18 +412,23 @@ func TestAnInterruptStillCleansUp(t *testing.T) {
 // session, and the calls it made are counted and copied.
 func TestATimedOutChildIsAskedToStop(t *testing.T) {
 	f := setup(t, 1)
-	f.o.yes, f.o.maxCalls, f.o.timeout = true, 1, 300*time.Millisecond
+	f.o.yes, f.o.maxCalls, f.o.timeout = true, 1, time.Second
 	t.Setenv("BENCH_FAKE_HANG", "1")
 	var out bytes.Buffer
 	if err := bench(context.Background(), f.o, &out); err != nil {
 		t.Fatal(err)
 	}
 	s := out.String()
-	if !strings.Contains(s, "main calls 1 (total 1 of 1)  over -timeout 300ms") {
+	if !strings.Contains(s, "main calls 1 (total 1 of 1)  over -timeout 1s") {
 		t.Errorf("the timed-out run was not counted:\n%s", s)
 	}
 	if !slices.Contains(f.lines(t), "interrupted a") {
 		t.Errorf("the child was not asked to stop: %v", f.lines(t))
+	}
+	// It leads a process group of its own: a terminal's Ctrl-C reaches
+	// the bench, not the child.
+	if !slices.Contains(f.lines(t), "pgrp a true") {
+		t.Errorf("the child shares the bench's process group: %v", f.lines(t))
 	}
 	if n := len(copiedUsage(t, f.real)); n != 2 {
 		t.Errorf("%d usage records copied, want 2 (one main, one side call)", n)

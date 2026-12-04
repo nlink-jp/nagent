@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
@@ -444,6 +445,11 @@ func runOne(ctx context.Context, o options, dir, reportDir string, r runSpec) ru
 	// Over -timeout or on an interrupt the child is asked to stop as the
 	// operator's Ctrl-C asks it, so it closes its session and its
 	// transcript holds the calls it made; WaitDelay later it is killed.
+	// It runs in a process group of its own, so the bench's SIGINT is the
+	// only one it gets: a terminal's Ctrl-C also reaching it would take
+	// two steps of nagent's interrupt ladder at once, and a second press
+	// would end it without closing its session.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = childGrace
 	if err := cmd.Run(); err != nil {

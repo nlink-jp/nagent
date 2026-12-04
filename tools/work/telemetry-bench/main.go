@@ -18,7 +18,10 @@
 // A and B taking turns. A run's main calls are counted when it ends; once
 // -max-calls is reached no further run starts. A child over -timeout, or
 // running when the bench is interrupted, is sent SIGINT and killed if it
-// has not ended five seconds later.
+// has not ended five seconds later; it runs in a process group of its own,
+// so a terminal's Ctrl-C reaches the bench, not the child. A second
+// interrupt or SIGTERM is not acted on while the bench waits for the
+// children (five seconds) and agent-report (one minute).
 //
 // What it leaves: everything it makes is under one directory from
 // os.MkdirTemp, removed at the end, also after an interrupt. The children's
