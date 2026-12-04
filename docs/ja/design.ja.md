@@ -2472,16 +2472,16 @@ telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -
 - **決まったプロンプトの組**：`tools/work/telemetry-bench/prompts/` に置く。合成した小さなプロジェクト（`fixture/`）を実行ごとに一時のディレクトリに写し、そこで走らせる。プロンプトは読み取りだけの問い（`agentic_file_search` を使いそうなもの、ファイルを読むもの、すぐ答えられるもの）にする。
 - **1 回の実行**：
   1. `os.MkdirTemp` で台のディレクトリを作る。実行ごとに、その下に状態の置き場（`NAGENT_STATE_DIR`）とプロジェクトの写しを作る。
-  2. 子を `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>` で走らせる。環境は、台の環境に子の環境の規則（`sandbox.ChildEnv`。ランタイム自身の `NAGENT_*` の変数を渡さない）を当て、`NAGENT_STATE_DIR` を足したもの。worker が子の nagent に渡す環境と同じく（§14.3）、子は `-config` だけで決まる。台の環境にランタイム自身の変数（`NAGENT_STATE_DIR` を除く）があれば、台は走らせずに断る。見積もりはその環境で設定を読むので、子が走る設定と食い違うからである。時間の上限を置き、超えたら止める。
+  2. 子を `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>` で走らせる。環境は、台の環境に子の環境の規則（`sandbox.ChildEnv`。ランタイム自身の `NAGENT_*` の変数を渡さない）を当て、`NAGENT_STATE_DIR` を足したもの。worker が子の nagent に渡す環境と同じく（§14.3）、子は `-config` だけで決まる。台の環境にランタイム自身の変数（`NAGENT_STATE_DIR` を除く）があれば、台は走らせずに断る。見積もりはその環境で設定を読むので、子が走る設定と食い違うからである。時間の上限を置く。超えたとき、または中断したときは、利用者の Ctrl-C と同じく子に SIGINT を送り、子は自分のセッションを閉じる。5 秒たってもまだ動いている子は強制終了する。
   3. 順番は A・B を交互にする（プロンプトごと・繰り返しごと）。時間帯の偏りを片方に寄せないためである。
   4. 実行が終わるたびに、その実行のメインの呼び出しの数を数える。合計が `-max-calls` に達したら、残りを走らせずに止める。
 - **比べる**：
   - 実行が終わるたびに、その実行の状態の置き場の `sessions` を、台のディレクトリの `report/<実行の番号>/` に移す。状態の置き場には、ローカルのテレメトリのログ（`telemetry/` の `.jsonl`）も置かれうる。agent-report は下のディレクトリの `.jsonl` をすべて transcript として読むので、transcript だけを集めた木を渡す。
-  - `agent-report --runtime nagent --sessions-dir <台のディレクトリ>/report --by-version` を走らせ、その出力を示す。
+  - `agent-report --runtime nagent --sessions-dir <台のディレクトリ>/report --by-version` を走らせ、その出力を示す。中断したあとも、終わった回について、1 分を上限に走らせる。
   - 新しい記録は台が自分で集計して示す：版ごとの `prompt_composition` の部分ごとのバイト数（中央値）、`prefix`・`history` の語ごとの数、用途ごとの `call_ms`・`first_chunk_ms` の p50・p90。数と決まった語だけである。古い版はこれらを書かないので、「記録なし」と示す。
 - **残すもの・残さないもの**：
   - 終わったら（途中で止めても）、台のディレクトリを消す。消すのは台が `os.MkdirTemp` で作ったディレクトリだけである。
-  - 費用は gem-usage-lens に見えるようにする：子の transcript の `usage` の記録を、本物の状態の置き場の使用量だけのファイルに写す。`intakemeasure` と同じく、`session.DefaultDir()` が返す置き場で、台の作業のディレクトリに `telemetry-bench` をつないだプロジェクトのパスで `session.Open` する。台の自分の環境の置き場を使う（`NAGENT_STATE_DIR` は子にだけ渡す）。
+  - 費用は gem-usage-lens に見えるようにする：子の transcript の `usage` の記録を、本物の状態の置き場の使用量だけのファイルに写す。`intakemeasure` と同じく、`session.DefaultDir()` が返す置き場で、台の作業のディレクトリに `telemetry-bench` をつないだプロジェクトのパスで `session.Open` する。台の自分の環境の置き場を使う（`NAGENT_STATE_DIR` は子にだけ渡す）。ファイルは写す記録が初めて出たときに開くので、何も使わなかった台はファイルを作らない。写した記録の時刻は写した時刻で、その回が終わった直後である：呼び出しそのものから最大 `-timeout` 遅れる。
   - 本物の launchd と worker の状態には触れない。台は `nagent worker` を走らせない。
 - **見積もり**：走らせる回数（プロンプトの数 × 2 × `-runs`）、メインの呼び出しの上限（`-max-calls`）、設定の `max_turns` から決まる 1 回あたりの上限、使うモデルを示す。トークンの見込みは、`-max-calls` × 1 回あたりの入力の見込み（`-call-tokens`、走らせる人が与える）で示す。金額は出さない（gem-usage-lens の領分。RFP 追補 D.3 の範囲外）。RFP 追補 D.2 の「費用の見積もり」は、このトークンの見積もりと、使うモデルを示すことで満たす。
 - **実装の前に測ること**（ADR-023）：`NAGENT_STATE_DIR` を一時のディレクトリにした `-p` の実行が、状態の置き場の外に何も書かないこと。1 回走らせ、本物の状態の置き場・設定の置き場・プロジェクトの写しの親を、前と後で比べる。ローカルのモデルの組で測れば費用はかからない。書くものが見つかったら、台が分けるか、限界に書くかを諮る。

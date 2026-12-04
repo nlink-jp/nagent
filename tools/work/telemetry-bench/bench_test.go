@@ -11,7 +11,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,6 +75,18 @@ func fakeNagent() int {
 		return 3
 	}
 	fakeLog("run %s %s", label, state)
+	// A child that runs until it is asked to stop, then closes its
+	// session as nagent does on Ctrl-C.
+	if os.Getenv("BENCH_FAKE_HANG") == "1" {
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, os.Interrupt)
+		select {
+		case <-stop:
+			fakeLog("interrupted %s", label)
+		case <-time.After(30 * time.Second):
+			return 5
+		}
+	}
 	dir := filepath.Join(state, "sessions", "projects", "-fake")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 4
@@ -369,6 +383,39 @@ func TestAnInterruptStillCleansUp(t *testing.T) {
 	s := out.String()
 	if !strings.Contains(s, "stopped before run 1: interrupted") || !strings.Contains(s, "The bench directory was removed.") {
 		t.Errorf("output:\n%s", s)
+	}
+	// The report still runs, on what finished (here nothing).
+	if !strings.Contains(s, "FAKE REPORT") {
+		t.Errorf("agent-report did not run after the interrupt:\n%s", s)
+	}
+	// Nothing was spent, so no usage file was made in the real root.
+	if _, err := os.Stat(filepath.Join(f.real, "sessions")); !os.IsNotExist(err) {
+		t.Errorf("a usage file was made with nothing to copy: %v", err)
+	}
+	if left := f.leftovers(t); len(left) != 0 {
+		t.Errorf("left in TMPDIR: %v", left)
+	}
+}
+
+// A child over -timeout is asked to stop, not killed: it closes its
+// session, and the calls it made are counted and copied.
+func TestATimedOutChildIsAskedToStop(t *testing.T) {
+	f := setup(t, 1)
+	f.o.yes, f.o.maxCalls, f.o.timeout = true, 1, 300*time.Millisecond
+	t.Setenv("BENCH_FAKE_HANG", "1")
+	var out bytes.Buffer
+	if err := bench(context.Background(), f.o, &out); err != nil {
+		t.Fatal(err)
+	}
+	s := out.String()
+	if !strings.Contains(s, "main calls 1 (total 1 of 1)  over -timeout 300ms") {
+		t.Errorf("the timed-out run was not counted:\n%s", s)
+	}
+	if !slices.Contains(f.lines(t), "interrupted a") {
+		t.Errorf("the child was not asked to stop: %v", f.lines(t))
+	}
+	if n := len(copiedUsage(t, f.real)); n != 2 {
+		t.Errorf("%d usage records copied, want 2 (one main, one side call)", n)
 	}
 	if left := f.leftovers(t); len(left) != 0 {
 		t.Errorf("left in TMPDIR: %v", left)

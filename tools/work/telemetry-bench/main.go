@@ -16,7 +16,9 @@
 // the child a state root of its own (NAGENT_STATE_DIR) and runs
 // `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>` there,
 // A and B taking turns. A run's main calls are counted when it ends; once
-// -max-calls is reached no further run starts.
+// -max-calls is reached no further run starts. A child over -timeout, or
+// running when the bench is interrupted, is sent SIGINT and killed if it
+// has not ended five seconds later.
 //
 // What it leaves: everything it makes is under one directory from
 // os.MkdirTemp, removed at the end, also after an interrupt. The children's

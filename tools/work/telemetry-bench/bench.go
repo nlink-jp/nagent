@@ -308,14 +308,30 @@ func bench(ctx context.Context, o options, out io.Writer) error {
 			fmt.Fprintln(out, "\nThe bench directory was removed.")
 		}
 	}()
-	log, err := session.Open(realDir, filepath.Join(wd, projectName))
-	if err != nil {
-		// The spend would leave gem-usage-lens's watch: said, not silent.
-		fmt.Fprintf(out, "warning: no usage record could be opened (%v); this run's spend is not recorded\n", err)
-		log = nil
-	} else {
-		defer func() { _ = log.Close() }()
+	// The usage file is opened at the first record to copy: a bench that
+	// spent nothing leaves no empty session file in the real root.
+	var log *session.Logger
+	logFailed := false
+	copyUsage := func(u session.UsageRecord) {
+		if log == nil && !logFailed {
+			l, err := session.Open(realDir, filepath.Join(wd, projectName))
+			if err != nil {
+				// The spend would leave gem-usage-lens's watch: said, not silent.
+				fmt.Fprintf(out, "warning: no usage record could be opened (%v); this run's spend is not recorded\n", err)
+				logFailed = true
+				return
+			}
+			log = l
+		}
+		if log != nil {
+			_ = log.Log(session.KindUsage, u)
+		}
 	}
+	defer func() {
+		if log != nil {
+			_ = log.Close()
+		}
+	}()
 	reportDir := filepath.Join(dir, "report")
 	if err := os.MkdirAll(reportDir, 0o700); err != nil {
 		return err
@@ -336,9 +352,7 @@ func bench(ctx context.Context, o options, out io.Writer) error {
 		res := runOne(ctx, o, dir, reportDir, r)
 		for _, t := range res.ts {
 			for _, u := range t.usage {
-				if log != nil {
-					_ = log.Log(session.KindUsage, u)
-				}
+				copyUsage(u)
 			}
 		}
 		total += res.main
@@ -355,7 +369,11 @@ func bench(ctx context.Context, o options, out io.Writer) error {
 	}
 
 	fmt.Fprintln(out, "\n== agent-report --by-version ==")
-	cmd := exec.CommandContext(ctx, o.agentReport, "--runtime", "nagent", "--sessions-dir", reportDir, "--by-version")
+	// After an interrupt the runs that finished are still reported: the
+	// report gets a bound of its own, not the interrupted context.
+	rctx, rcancel := context.WithTimeout(context.WithoutCancel(ctx), reportTimeout)
+	defer rcancel()
+	cmd := exec.CommandContext(rctx, o.agentReport, "--runtime", "nagent", "--sessions-dir", reportDir, "--by-version")
 	cmd.Env = sandbox.ChildEnv(os.Environ())
 	cmd.Stdout = out
 	var stderr strings.Builder
@@ -376,6 +394,13 @@ func bench(ctx context.Context, o options, out io.Writer) error {
 // does not give them to its children (design §14.3), so a child runs
 // from -config alone; with one set, the estimate, which reads the
 // configuration in this environment, would not be what the children run.
+// childGrace is how long a child asked to stop may take before it is
+// killed; reportTimeout bounds agent-report.
+const (
+	childGrace    = 5 * time.Second
+	reportTimeout = time.Minute
+)
+
 func ownEnvSet(getenv func(string) string) []string {
 	var out []string
 	for _, n := range sandbox.OwnEnvNames() {
@@ -414,7 +439,11 @@ func runOne(ctx context.Context, o options, dir, reportDir string, r runSpec) ru
 	cmd.Dir = project
 	cmd.Env = append(sandbox.ChildEnv(os.Environ()), statedir.EnvRoot+"="+state)
 	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = 5 * time.Second
+	// Over -timeout or on an interrupt the child is asked to stop as the
+	// operator's Ctrl-C asks it, so it closes its session and its
+	// transcript holds the calls it made; WaitDelay later it is killed.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = childGrace
 	if err := cmd.Run(); err != nil {
 		res.err = err
 		if cctx.Err() == context.DeadlineExceeded {
