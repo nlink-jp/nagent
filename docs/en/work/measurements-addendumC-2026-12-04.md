@@ -157,3 +157,20 @@ What it shows:
 - **The cache after a load**: from 0% (40 calls) to 81% (6 calls). A load no longer changes the declarations, so the prefix up to it is reused. It is lower than on the development machine (about 91%), but the line gives a share of the summed input, not a count of calls, so whether one of the six missed or all were a little lower is not known.
 - **The cache over all main calls**: 88% to 89%, nearly unchanged. Even before, the calls after a load were only 2% of the main calls (40 of 2,102) and barely move the overall share. The gain shows as the smaller first call and as no longer re-reading the whole conversation after a load. The average input per call depends on how long sessions run and is not compared.
 - The after numbers are still few (6 sessions, 128 calls). Taking them again with the same line after more use would show their spread.
+
+### 3.5 Field: taken again after more use (2026-12-04)
+
+After §3.4, the same line was run on the field machine again after more use (the last 31 days, §3.4's 6 sessions included; the line counts v0.8.0 and later together as `after`, so any v0.9.0 session is in it too, and v0.9.0 does not change what the prompt holds).
+
+| Item | Before v0.8.0 (§3.2) | After v0.8.0 (§3.4) | After v0.8.0 (taken again) |
+|---|---|---|---|
+| A session's first-call input | n=35, p10 128,791, p50 129,581, p90 130,082 | n=6, p10 98,362, p50 106,435, p90 106,492 | n=11, p10 106,410, p50 106,447, p90 106,492 |
+| Main calls | 2,102, input 937,919,966, 88% cached | 128, input 44,316,783, 89% cached | 290, input 104,895,198, 92% cached |
+| The call after `mcp_load` | 40, 0% cached | 6, 81% cached | 9, 83% cached |
+
+What it shows:
+
+- **The first call**: the 11 sessions' p10, p50 and p90 are 106,410, 106,447 and 106,492, nearly one value. Against before (p10 128,791), the p10 is about 22k tokens (17%) smaller. The first check of §18.16 (the field's p10) is met. The line's p10 is the second smallest of 11, so §3.4's 98,362, if still within the 31 days, does not show as the p10. What the smallest value is, and why, these numbers do not say.
+- **The cache after a load**: 83% over 9 calls. They include §3.4's 6 (81%), so the share of the 3 new calls alone cannot be taken from these numbers. Nothing points back to the 0% of before (40 calls).
+- **The cache over all main calls**: 92% (88% before). The 162 new calls' input is 60,578,415; worked back from the rounded shares, their cached share lies between 93% and 95%. The overall share moves with how long sessions run and how they are used, so it is not claimed as v0.8.0's effect; as §3.4 says, the effect shows in the first call and after a load.
+- The field check is complete with this; it does not need to be taken again.
