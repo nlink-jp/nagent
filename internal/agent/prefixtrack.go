@@ -146,12 +146,14 @@ func (t *prefixTrack) rewrote(cause string) {
 }
 
 // forget drops the previous call: after a clear or a resume there is
-// nothing to compare with (a new tag changes everything anyway).
+// nothing to compare with (a new tag changes everything anyway). Its
+// cause replaces any held before it: a compaction followed by a clear
+// starts the next conversation from the clear.
 func (t *prefixTrack) forget(cause string) {
 	t.have = false
 	t.msgSums = nil
 	t.addCause(cause)
-	t.rewrote(cause)
+	t.histCause = cause
 }
 
 // mainCallFacts is what a main call's usage record adds (design §19.4).

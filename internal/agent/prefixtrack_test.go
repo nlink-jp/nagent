@@ -323,6 +323,17 @@ func TestHistoryCauses(t *testing.T) {
 	// Rewritten behind the agent's back: nothing kept a cause.
 	a.history = a.history[1:]
 	run(t, a, "after a silent rewrite")
+	// A compaction, then a clear before anything is sent: the next
+	// conversation starts from the clear (pre-release review).
+	for range 4 {
+		a.history = append(a.history, user("more"), assistant("reply"))
+	}
+	mb.responses = append([]*llm.Response{{Content: "SUMMARY"}}, mb.responses...)
+	if _, err := a.Compact(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	a.Restart(log)
+	run(t, a, "after compact then clear")
 
 	us := mainUsages(log)
 	want := []struct{ history, cause, prefix string }{
@@ -332,6 +343,7 @@ func TestHistoryCauses(t *testing.T) {
 		{HistoryFirst, HistoryCauseResume, PrefixFirst},
 		{HistoryRewritten, HistoryCauseCompaction, PrefixSame},
 		{HistoryRewritten, HistoryCauseUnknown, PrefixSame},
+		{HistoryFirst, HistoryCauseClear, PrefixFirst},
 	}
 	if len(us) != len(want) {
 		t.Fatalf("%d main usage records, want %d", len(us), len(want))
@@ -345,7 +357,7 @@ func TestHistoryCauses(t *testing.T) {
 		}
 	}
 	comps := compositions(log)
-	wantCauses := [][]string{{CauseStart}, {CauseClear}, {CauseClear}, {CauseResume}}
+	wantCauses := [][]string{{CauseStart}, {CauseClear}, {CauseClear}, {CauseResume}, {CauseClear}}
 	if len(comps) != len(wantCauses) {
 		t.Fatalf("%d compositions, want %d", len(comps), len(wantCauses))
 	}
