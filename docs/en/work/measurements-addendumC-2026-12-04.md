@@ -68,3 +68,28 @@ What it showed:
 - **Cost**: at the same prices as §1, A was about $3.14, C1 about $3.13 and C2 about $0.69, about $7.2 in all with the first checks (120 calls). This is under the estimate (about $12–13). Usage was logged to the session record, so gem-usage-lens sees it.
 
 What this measurement does not look at: it runs only up to the first intended call of each request. It does not look at what follows a tool's result, at forms loaded again and again in a long conversation, or at a server whose forms change mid-conversation.
+
+## 3. On the real machine, before release (design §18.16, 2026-12-04)
+
+The checks of design §18.16 that the development machine can make. Its configuration is under `advertise = "on-request"` with 18 servers in `preload` and 30 configured. The released v0.7.2 and the build of §18 (`0bf648e`) were run with the same configuration and the same requests, one-shot (`-p`), with Neon as main. The cost estimate (about $2, at most $3) was shown, and the run was made after the user consented.
+
+| Run | Version | Main call | Input | Of which cached |
+|---|---|---|---|---|
+| `hi` | v0.7.2 | 1 | 37,038 | 0 |
+| `hi` | §18 | 1 | 26,876 | 0 |
+| two loads | v0.7.2 | 1 (calls `mcp_load`) | 37,099 | 0 |
+| | | 2 (after the first load) | 38,918 | 0 |
+| | | 3 (after the second load) | 41,780 | 0 |
+| two loads | §18 | 1 (calls `mcp_load`) | 26,937 | 0 |
+| | | 2 (after the first load) | 27,308 | 24,888 |
+| | | 3 (after the second load) | 27,626 | 25,259 |
+
+The two-load request: call `mcp_load` for one server not in `preload`, then for another, then answer one word. Both versions did exactly that.
+
+What it showed:
+
+- **First call**: with the same `preload`, the first call's input is about 27% smaller (37,038 → 26,876). The forms written as text are smaller than the same tools as declarations. How much smaller the field's first call becomes also depends on how far its `preload` is shrunk, now that a load no longer breaks the cache (RFP addendum C.3), which is the operator's call.
+- **Cache after a load**: under v0.7.2 each load changed the declarations, and the next call hit nothing (cached 0 twice). Under §18 the calls after each load hit about 91% of their input (24,888 of 27,308; 25,259 of 27,626). The declarations stayed the same, so the prefix up to the load was reused.
+- **Cost**: at the prices of §1, about $0.65 (8 main calls). Usage was logged to the session record.
+
+What this does not look at: one run each, so the implicit cache's chance is not measured. The field's first-call p10 before and after, and the per-workspace Slack rule through `mcp_call` (§18.16), need the build on the field machine, and are checked after release. The session records this run wrote on the development machine were removed after the numbers were taken.

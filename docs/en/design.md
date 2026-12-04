@@ -2267,6 +2267,8 @@ Whether the model builds `mcp_call`'s arguments correctly by reading a form in t
 - After a mid-session load, the next call hits the cache (`cached` in the usage record).
 - Reading three workspaces' Slack through `mcp_call`, the operator's rule (`always` for writes to one workspace only) applies to that workspace only.
 
+On the development machine (2026-12-04, `docs/{ja,en}/work/measurements-addendumC-2026-12-04` §3): the first call's input with the same `preload` went from 37,038 to 26,876 tokens, and the calls after a mid-session load hit about 91% of their input in the cache, where v0.7.2 hit none. The field's p10 and the Slack rule are checked on the field machine after release.
+
 ### 18.17 History: what was carried over from the first version
 
 The first version (grouping servers of the same shape in the configuration and showing them as one set of declarations with a choosing argument `nagent_server`; f8504ef, and c634b6c after its independent verification) was withdrawn, because RFP addendum C was rewritten (addendum C.5).
