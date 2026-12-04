@@ -1,0 +1,3 @@
+module example.invalid/pond
+
+go 1.24

@@ -1,0 +1,16 @@
+// Command pondctl lists the herons of the pond.
+package main
+
+import (
+	"fmt"
+
+	"example.invalid/pond/pond"
+)
+
+func main() {
+	var p pond.Pond
+	p.Stock()
+	for _, h := range p.Herons {
+		fmt.Println(h.Name)
+	}
+}

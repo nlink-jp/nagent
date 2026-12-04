@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure mcpgroup-pick vuln clean
+.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure mcpgroup-pick telemetry-bench vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -140,6 +140,15 @@ workerprobe:
 intakemeasure:
 	@mkdir -p $(DIST_DIR)
 	go build -o $(DIST_DIR)/intakemeasure ./tools/work/intakemeasure
+
+## telemetry-bench: two nagent binaries on the same fixed read-only prompts,
+## compared by agent-report --by-version and by the records of design §19
+## (§19.8). Without -yes it prints the estimate and runs nothing; with a
+## paid model in the configuration, estimate the cost and get consent
+## before -yes. dist/telemetry-bench.
+telemetry-bench:
+	@mkdir -p $(DIST_DIR)
+	go build -o $(DIST_DIR)/telemetry-bench ./tools/work/telemetry-bench
 
 ## mcpgroup-pick: whether the model calls the right MCP server and tool, with
 ## arguments that fit the form, when forms are shown as text and called

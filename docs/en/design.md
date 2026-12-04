@@ -2501,7 +2501,7 @@ telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -
 - **The fixed prompt set**: in `tools/work/telemetry-bench/prompts/`. A small synthetic project (`fixture/`) is copied into a temporary directory for each run, and the run happens there. The prompts are read-only questions (one likely to use `agentic_file_search`, one that reads files, one answered at once).
 - **One bench run**:
   1. `os.MkdirTemp` makes the bench directory. Under it, each run gets its own state root (`NAGENT_STATE_DIR`) and its own copy of the project.
-  2. The child runs as `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>`, with the harness's environment plus `NAGENT_STATE_DIR`. A time limit applies; past it the child is stopped.
+  2. The child runs as `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>`, with the harness's environment under the child-environment rule (`sandbox.ChildEnv`: none of the runtime's own `NAGENT_*` variables) plus `NAGENT_STATE_DIR`. As with the environment the worker gives its nagent children (§14.3), the child is decided by `-config` alone. If the harness's environment holds one of the runtime's own variables (`NAGENT_STATE_DIR` aside), the harness refuses to run: the estimate reads the configuration in that environment, and would not match what the children run with. A time limit applies; past it the child is stopped.
   3. A and B alternate (per prompt and per repetition), so a time-of-day skew does not fall on one side.
   4. After each run, its main calls are counted. When the total reaches `-max-calls`, the remaining runs are not started.
 - **Comparing**:

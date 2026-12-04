@@ -2472,7 +2472,7 @@ telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -
 - **決まったプロンプトの組**：`tools/work/telemetry-bench/prompts/` に置く。合成した小さなプロジェクト（`fixture/`）を実行ごとに一時のディレクトリに写し、そこで走らせる。プロンプトは読み取りだけの問い（`agentic_file_search` を使いそうなもの、ファイルを読むもの、すぐ答えられるもの）にする。
 - **1 回の実行**：
   1. `os.MkdirTemp` で台のディレクトリを作る。実行ごとに、その下に状態の置き場（`NAGENT_STATE_DIR`）とプロジェクトの写しを作る。
-  2. 子を `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>` で走らせる。環境は台の環境に `NAGENT_STATE_DIR` を足したもの。時間の上限を置き、超えたら止める。
+  2. 子を `<binary> --config <file> --read-only --mcp <off|on> -p <prompt>` で走らせる。環境は、台の環境に子の環境の規則（`sandbox.ChildEnv`。ランタイム自身の `NAGENT_*` の変数を渡さない）を当て、`NAGENT_STATE_DIR` を足したもの。worker が子の nagent に渡す環境と同じく（§14.3）、子は `-config` だけで決まる。台の環境にランタイム自身の変数（`NAGENT_STATE_DIR` を除く）があれば、台は走らせずに断る。見積もりはその環境で設定を読むので、子が走る設定と食い違うからである。時間の上限を置き、超えたら止める。
   3. 順番は A・B を交互にする（プロンプトごと・繰り返しごと）。時間帯の偏りを片方に寄せないためである。
   4. 実行が終わるたびに、その実行のメインの呼び出しの数を数える。合計が `-max-calls` に達したら、残りを走らせずに止める。
 - **比べる**：

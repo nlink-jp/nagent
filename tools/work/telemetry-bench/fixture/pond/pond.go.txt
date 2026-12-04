@@ -1,0 +1,13 @@
+package pond
+
+// Pond holds the birds that live by it.
+type Pond struct {
+	Herons []*Heron
+}
+
+// Stock fills the pond with the herons of the morning count.
+func (p *Pond) Stock() {
+	for _, n := range []string{"Aoi", "Hayate"} {
+		p.Herons = append(p.Herons, NewHeron(n))
+	}
+}

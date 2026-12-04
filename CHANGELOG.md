@@ -24,6 +24,10 @@ All notable changes to this project are documented here. The format follows
   streamed answer, `first_chunk_ms` (that attempt's first chunk), on both
   backends. Web calls are not streamed and have no first chunk; the
   file-search agent's summed record has no times, its calls each have theirs.
+- `tools/work/telemetry-bench` (`make telemetry-bench`) runs two nagent
+  binaries on the same fixed read-only prompts and compares them with
+  `agent-report --by-version` and its own tally of these records. It prints
+  its estimate and runs nothing until `-yes`.
 
 ## [0.8.0] - 2026-12-04
 

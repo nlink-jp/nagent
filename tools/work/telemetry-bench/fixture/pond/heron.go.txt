@@ -1,0 +1,15 @@
+package pond
+
+// Heron is a grey heron that fishes at the edge of the pond.
+type Heron struct {
+	Name  string
+	Catch int
+}
+
+// NewHeron names a heron. Every heron in the pond is made here.
+func NewHeron(name string) *Heron {
+	return &Heron{Name: name}
+}
+
+// Fish records one catch.
+func (h *Heron) Fish() { h.Catch++ }
