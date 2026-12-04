@@ -105,3 +105,17 @@ find ~/.local/state/nagent/sessions/projects -name '*.jsonl' -mtime -31 -exec aw
 - Compare `first_prompt`'s p10 before and after (the first check of §18.16).
 - `after_mcp_load` is how much of the input of the main call after an `mcp_load` call hit the cache (the second check of §18.16, in the field).
 - Tried on the development machine's records. On a copy of §3's four runs with the new build's version read as v0.8.0, `after_mcp_load` was 0% before and 91% after.
+
+### 3.2 Field: just before v0.8.0 went in (2026-12-04)
+
+§3.1's line was run on the field machine just before v0.8.0 was installed (the last 31 days, all `before`).
+
+| Item | Value |
+|---|---|
+| A session's first-call input | n=35, p10 128,791, p50 129,581, p90 130,082 |
+| Main calls | 2,102, input 937,919,966, 88% cached |
+| The call after `mcp_load` | 40, 0% cached |
+
+- As in the first measurement (p10 about 124k), every session started at about 129k tokens.
+- None of the 40 calls after `mcp_load` hit the cache. As with v0.7.2 on the development machine, each load re-read the whole conversation.
+- The after values are taken with the same line once sessions under v0.8.0 have built up.
