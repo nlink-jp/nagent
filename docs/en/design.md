@@ -2267,7 +2267,7 @@ Whether the model builds `mcp_call`'s arguments correctly by reading a form in t
 - After a mid-session load, the next call hits the cache (`cached` in the usage record).
 - Reading three workspaces' Slack through `mcp_call`, the operator's rule (`always` for writes to one workspace only) applies to that workspace only.
 
-On the development machine (2026-12-04, `docs/{ja,en}/work/measurements-addendumC-2026-12-04` §3): the first call's input with the same `preload` went from 37,038 to 26,876 tokens, and the calls after a mid-session load hit about 91% of their input in the cache, where v0.7.2 hit none. The field's p10 is checked on the field machine after release. The per-server rule was checked on the development machine with two servers sharing a tool name (§3.3 of the same record): through `mcp_call`, an `always` on one server's tool made only that server's call must-ask.
+On the development machine (2026-12-04, `docs/{ja,en}/work/measurements-addendumC-2026-12-04` §3): the first call's input with the same `preload` went from 37,038 to 26,876 tokens, and the calls after a mid-session load hit about 91% of their input in the cache, where v0.7.2 hit none. In the field, after v0.8.0 went in and was used a little (§3.4 of the same record, 6 sessions), the median first-call input went from 129,581 to 106,435 tokens, and the calls after a load hit 81% of their input in the cache (none of 40 before). The per-server rule was checked on the development machine with two servers sharing a tool name (§3.3 of the same record): through `mcp_call`, an `always` on one server's tool made only that server's call must-ask.
 
 ### 18.17 History: what was carried over from the first version
 

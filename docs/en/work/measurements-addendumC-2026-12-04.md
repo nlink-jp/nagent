@@ -140,3 +140,20 @@ What it showed:
 - This is the same mechanism, not the field's Slack itself. The rule is looked up by the real name, whatever the server is.
 - The first run's (`--auto`) risk evaluation and the second run's main call failed on Vertex's 429 (quota exhausted). The third run (`--writable`), 90 seconds later, went through.
 - Cost: about $0.23 at §1's prices (7 calls recorded). The session records were removed after the numbers were taken.
+
+### 3.4 Field: after v0.8.0 went in and was used a little (2026-12-04)
+
+§3.1's line was run on the field machine after v0.8.0 was installed and used a little (the last 31 days; the `before` values are §3.2's).
+
+| Item | Before v0.8.0 (§3.2) | After v0.8.0 |
+|---|---|---|
+| A session's first-call input | n=35, p10 128,791, p50 129,581, p90 130,082 | n=6, p10 98,362, p50 106,435, p90 106,492 |
+| Main calls | 2,102, input 937,919,966, 88% cached | 128, input 44,316,783, 89% cached |
+| The call after `mcp_load` | 40, 0% cached | 6, 81% cached |
+
+What it shows:
+
+- **The first call**: the median went from 129,581 to 106,435, about 23k tokens (18%) smaller. There are only 6 sessions after, so the line's p10 is the smallest value, its p50 the fourth and its p90 the largest. Five of the six started at about 106k and one at 98,362; why that one is smaller, these numbers do not say. The drop is smaller in share than on the development machine (27% with the same `preload`, §3), and these numbers cannot say why either.
+- **The cache after a load**: from 0% (40 calls) to 81% (6 calls). A load no longer changes the declarations, so the prefix up to it is reused. It is lower than on the development machine (about 91%), but the line gives a share of the summed input, not a count of calls, so whether one of the six missed or all were a little lower is not known.
+- **The cache over all main calls**: 88% to 89%, nearly unchanged. Even before, the calls after a load were only 2% of the main calls (40 of 2,102) and barely move the overall share. The gain shows as the smaller first call and as no longer re-reading the whole conversation after a load. The average input per call depends on how long sessions run and is not compared.
+- The after numbers are still few (6 sessions, 128 calls). Taking them again with the same line after more use would show their spread.
