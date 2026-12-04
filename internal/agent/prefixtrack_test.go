@@ -498,7 +498,7 @@ func TestCompositionAndUsageCarryNoText(t *testing.T) {
 		{Name: PartMCPForms, Text: marker + "\n"},
 		{Name: PartMCPTrigger, Text: marker + "\n"},
 	}
-	// OnUsage carries the main calls to telemetry as cmd/startup.go does.
+	// OnUsage carries the main calls to telemetry as cmd's mainUsage does.
 	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, Log: log, SystemParts: parts,
 		MaxTurns: 5, Telemetry: sink, OnUsage: func(u session.UsageRecord) {
 			u.Backend, u.BackendKind = "profile", "vertex"
