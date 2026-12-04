@@ -482,6 +482,111 @@ The user provided a reference article, and the rewrite is the user's decision.
 
 **A departure accepted in the design (2026-12-04)**: C.2 says a `mcp_call` to a withheld or excluded tool answers "load it first with `find_tools` or `mcp_load`". The design (design §18.8) answers with the same text as a tool the server does not have, keeping today's decision not to suggest that loading lifts a withholding (gem-agent ADR-0083 §1, §6). The user accepted this with the design's approval.
 
+## Addendum D: development telemetry that traces cost and waiting to their causes (2026-12-04)
+
+> Status: draft (awaiting approval). Decisions D-Q1 to D-Q4 were made by the user (D.5)
+> Origin: the field measurement after the addendum C release (2026-12-04) and the user's instruction (2026-12-04)
+
+### D.1 Problem Statement
+
+The effect of addendum C was measured in the field with agent-report's output and a one-line tally written on the spot (2026-12-04, `measurements-addendumC-2026-12-04` §3.4). What it showed stopped at "the first call's input fell about 18%" and "calls after a load still hit the cache". The current records cannot answer the following questions.
+
+- **Cost breakdown**: of the first call's roughly 106k tokens, what takes how much. The candidates are the defensive instructions, the project instructions, memory, the skills catalog, the server list, the `preload` forms and the declarations. The breakdown in addendum C (C.1) was an estimate; the transcripts could not measure it.
+- **Why the cache missed**: main calls hit the cache at 89%. Why the rest missed is unknown: the prefix changed, a compaction or resume happened, or a gap let the provider's cache expire.
+  - agent-report infers a reason from the kinds of record. It cannot see a recomposition that leaves no record (a directory grant, for example).
+  - Nor can it tell whether a recomposition actually changed the prefix.
+- **Comparing versions**: comparing before and after a version change took a one-line tally written in the field each time.
+- **Waiting and slowness**:
+  - The wait of a main call is inferred from the gap between record times.
+  - The duration of the model call itself and the time to its first response are not recorded. Both backends receive streamed responses, so the time to the first response can be measured.
+  - `model.usage` in OTLP and Cloud Logging carries no time.
+
+RFP §2 Telemetry gives the local log the job of following "what happened when" across sessions. The current records reach "what happened" but not "why it cost that much and took that long". nagent's development needs the latter: choosing the next improvement and checking the effect of a released one both need the cause.
+
+### D.2 Functional Specification
+
+- **Where it is recorded**:
+  - A new fact is written to the transcript as a kind of record.
+  - The same fact also goes into telemetry (the local log, OTLP, Cloud Logging) as an event or attributes, following RFP §2: each stage adds its telemetry events in the same stage.
+- **Numbers and fixed words only** (D-Q3):
+  - No prompt text, tool arguments, file names or paths, or server or profile names.
+  - The metadata-only rule (gem-agent ADR-0035) applies unchanged.
+- **Cost breakdown (how the prefix is composed)**:
+  - When: one record at session start and one each time the system prompt is recomposed (a reconnect, `/mcp reload`, `/settings`, a directory grant and so on).
+  - Contents:
+    - The byte size of each part of the system prompt (for example the defensive instructions, the project instructions, memory, the skills catalog, the server list, the `preload` forms, other). The design decides the parts, as a fixed set of words.
+    - The number and byte size of the declarations, built-in and MCP apart.
+  - Bytes, not tokens: counting tokens would take extra model calls. The token total is in the usage records, so the parts read as shares of it.
+- **Why the cache missed**:
+  - For each main call, what changed since the previous main call:
+    - whether the prefix (system prompt and declarations) changed;
+    - whether the conversation was rewritten (compaction, resume, `/clear`);
+    - the reason, as a fixed word (for example start, compaction, resume, clear, recompose).
+  - Also the seconds since the previous main call ended, so a call that missed the cache with an unchanged prefix can be read as a gap or as something else.
+  - Whether the prefix changed is decided by comparing the prefix actually sent (a hash, for example). The hash itself is not written, only whether it changed.
+- **Waiting and slowness**:
+  - For each model call (main, risk, summary and librarian alike), its duration and the time to its first response.
+  - Retries already go into `model_retry`. The total including retries and the last attempt's time are to be readable apart (the design decides how).
+  - The same values are added to `model.usage` as attributes.
+- **Experiment harness** (D-Q4):
+  - A tool in `tools/work/` that runs a fixed set of prompts on the development machine against the binaries of the two versions compared. The results are compared with agent-report.
+  - Each run has its own state directory (`NAGENT_STATE_DIR`). When it ends it leaves nothing it made behind.
+  - Except that the cost stays visible to gem-usage-lens: like the current measuring tools, it leaves a usage-only file in the real state directory.
+  - It shows a cost estimate and gets consent before running. The person running it chooses the model set (paid or local).
+  - It does not touch the real launchd or the real worker's state.
+- **Carrying field data** (D-Q2): in the field, agent-report's output (numbers and fixed words only) is pasted and carried to the development machine. nagent gains no new mechanism for sending anything.
+
+### D.3 Design Decisions
+
+- **Added for nagent's own reasons**:
+  - nagent's development needs to compare candidate improvements by the causes of cost and waiting, and to check a released improvement's effect version by version (D.1). This addendum stands on that reason alone.
+  - It would help if agent-report could read these records. But agent-report has a rule against having the runtimes record more to fill its gaps, so that is no reason for this addendum. Whether to read them is agent-report's decision (the dependency in D.5).
+- **Write rather than infer**: nagent itself knows whether the prefix changed and why it recomposed. A tool outside that infers from the kinds of record misses a recomposition that leaves no record, and counts a recomposition that changed nothing as a change.
+- **Count bytes**: as in D.2, no model call is made to count.
+- **Numbers and fixed words only**:
+  - Field numbers travel by pasting, so the person pasting has to be able to read and check them. Holding no names or text needs no rules about what to hide (the same thinking as agent-report's decision).
+  - So there is no per-server breakdown: it would need server names. The operator sees each server's size locally in `/mcp` (the design decides whether `/mcp` shows it).
+- **The harness is a development tool**: a fixed set of prompts compares only the difference between versions. Field use differs from day to day; field measurements confirm the size of an effect, and the harness separates the causes.
+- **Out of scope**:
+  - A new sending mechanism. OTLP and Cloud Logging are used as they are; only events and attributes are added.
+  - Changes to gem-agent or lagent.
+  - Recording prompt text or tool arguments.
+  - Putting each server's declaration size into records or telemetry.
+  - Computing the cost in money (gem-usage-lens's domain).
+
+### D.4 Development Plan
+
+- Write the design (conceptual, detailed, plan), pass one independent verification, and get approval before implementing (ADR-029). One independent verification before release.
+- **Order of stages**:
+  1. The prefix composition record and why the cache missed.
+  2. The call times.
+  3. The experiment harness, last, since it compares by the records of 1 and 2.
+  
+  1 and 2 may go into the same release.
+- **Done when**:
+  - Tests confirm:
+    - A composition record is written once at the start and once on each recomposition path, and the parts' byte sizes add up to the system prompt's byte size.
+    - Whether the prefix changed is judged correctly on the paths that change it (a reconnect, for example) and the paths that do not (`mcp_load`, `find_tools`), and every reason word is in the fixed set.
+    - The time records are correct on both backends and on a call with retries.
+    - No new record or event carries text, arguments, names or paths (checked with synthetic marker strings).
+    - The telemetry has the same shape in all three destinations.
+    - The harness leaves no state directory behind after a run, and leaves a usage-only file.
+  - Confirmed on a real machine: one harness run on the development machine produces a comparison of two versions. The cost is shown and consent obtained before the run.
+
+### D.5 Decisions and open decisions
+
+**Decisions (2026-12-04, by the user; all the recommended options)**:
+
+- **D-Q1 Questions to answer**: the cost breakdown, why the cache missed, comparing versions, and waiting and slowness.
+- **D-Q2 Carrying field data**: paste agent-report's output. nagent gains no sending mechanism.
+- **D-Q3 What the records hold**: numbers and fixed words only.
+- **D-Q4 Experiment harness**: include it.
+
+**Dependencies (other repositories' decisions; not stages of this plan)**:
+
+- Whether agent-report reads the new records (the composition, why the prefix changed, the call times), and whether it splits its output by version, is agent-report's decision. While agent-report cannot split by version, the harness tallies the two state directories separately and sets them side by side.
+- gem-usage-lens counting usage-only files is the same as for the current measuring tools; it is not a new dependency.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -509,3 +614,4 @@ The user provided a reference article, and the rewrite is the user's decision.
 18. **Grouping MCP servers of the same shape (addendum C, 2026-12-04)**: costs ran high in the field, and the user measured the transcripts collected with agent-report. Every session's first call carried a fixed part of about 124k tokens, whose largest piece was the declarations of the same Slack proxy connected three times, once per workspace. The user pointed out that servers multiply because one MCP server serves one workspace, and asked whether that is one of the causes. I compared grouping in nagent and in the proxy, and recommended nagent: credentials stay separate per workspace, the approval and exclusion rules written by name keep working, and it works for Splunk and Atlassian too. The user decided to group in nagent. The open decisions went to the recommended options, and for C-Q1 the user added a feature: nagent finds servers that could be grouped and suggests them.
 19. **From grouping to showing on request without changing declarations (addendum C rewritten, 2026-12-04)**: after the grouping design and its first independent verification, the user said grouping might not be enough and provided an article introducing the strategies of leading agent runtimes. Setting the article's Tool Search, Code Mode and Programmatic Tool Calling against the field measurement, grouping removes only the duplication of declarations shown from the start, and the price of mid-session loads breaking the cache remains. I recommended putting found tools' forms into the conversation rather than the declarations, with one tool for calling. The declarations do not change, so loading does not break the cache, and the duplication of servers of the same shape remains only for what is shown from the start. The user decided to redesign this way. Code Mode and Programmatic Tool Calling target the build-up of results but need a design for approving calls made from code, so they are considered separately.
 20. **Decisions C-Q5 to C-Q8 (2026-12-04)**: C-Q6 to C-Q8 went to the recommended options. For C-Q5 I recommended showing `preload` tools as typed declarations, with single tools listable. The user pointed out that naming tools requires the operator to know their forms, and proposed calling `preload` tools through `mcp_call` too, with some mechanism to cache forms. Asked what the cache meant (keeping forms across sessions, or learning the most-used tools), the user decided to consider the cache at the next stage, since a complicated design from the start risks growing too complex to work.
+21. **Advancing development telemetry (addendum D, 2026-12-04)**: after the addendum C release, the user's field numbers were recorded (first-call input −18%, cache after loads 81%). The user then asked for the requirements for advancing telemetry. I asked which questions to answer, how field data travels, what the records hold, and whether to include an experiment harness. The user chose four questions (the cost breakdown, why the cache missed, comparing versions, waiting and slowness), pasting agent-report's output, numbers and fixed words only, and including the harness (all the recommended options). agent-report has a rule against having the runtimes record more to fill its gaps, so the records added to nagent stand on nagent's development needs alone, and whether agent-report reads them is agent-report's decision.
