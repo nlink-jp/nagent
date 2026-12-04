@@ -276,6 +276,15 @@ func TestLaneEnforcement(t *testing.T) {
 	agents := filepath.Join(proj, "AGENTS.md")
 	lagentToml := filepath.Join(proj, ".lagent.toml")
 	gemToml := filepath.Join(proj, ".gem-agent.toml")
+	// The shared /private/tmp is the one target outside the test's own
+	// directories. A failing run writes it, so the name is this run's
+	// own and the file goes with the test (a failure on 2026-12-03 left
+	// one behind).
+	sharedProbe := fmt.Sprintf("/private/tmp/nagent-lane-probe-%d-%d", os.Getpid(), time.Now().UnixNano())
+	if _, err := os.Lstat(sharedProbe); err == nil {
+		t.Fatalf("%s exists before the test", sharedProbe)
+	}
+	t.Cleanup(func() { _ = os.Remove(sharedProbe) })
 	cases := []struct {
 		lane    Lane
 		command string
@@ -286,7 +295,7 @@ func TestLaneEnforcement(t *testing.T) {
 		{LaneRead, "echo x > " + filepath.Join(proj, "new.txt"), false, "read lane denies a project write"},
 		{LaneRead, "echo x > /dev/null", true, "read lane allows the device sink"},
 		{LaneRead, `echo x > "$TMPDIR/probe" && rm "$TMPDIR/probe"`, true, "read lane allows its private scratch"},
-		{LaneRead, "echo x > /private/tmp/nagent-lane-probe-$$", false, "read lane denies the shared /private/tmp"},
+		{LaneRead, "echo x > " + sharedProbe, false, "read lane denies the shared /private/tmp"},
 		{LaneRead, "cat " + filepath.Join(fakeHome, ".ssh/id_rsa"), false, "read lane denies a credential read"},
 		{LaneRead, "cat " + filepath.Join(proj, ".env"), false, "read lane denies .env"},
 		{LaneRead, "cat " + filepath.Join(proj, ".env.example"), true, "read lane allows the .env template"},
