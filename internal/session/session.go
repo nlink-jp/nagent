@@ -177,6 +177,41 @@ func CeilMS(d time.Duration) int {
 // wrapper text as a session's preview reads like a bug.
 const ShellContextPrefix = "I ran this shell command myself:"
 
+// RuntimeNotePrefix opens a message the runtime wrote into the
+// conversation: an alarm's notice, an abandoned call's late return
+// (design §20.3, §20.11). It is not the operator's words, so the session
+// list never shows it as the session's opening question — a conversation
+// /clear began with a held notice starts with one.
+const RuntimeNotePrefix = "note from nagent: "
+
+// KindBackground records what happened to an alarm or a job (design
+// §20.15): metadata only — never a memo or a command's text, which the
+// tool call's own record holds. Diagnostic — Load skips it like the rest.
+const KindBackground = "background"
+
+// BackgroundRecord is a KindBackground record's data.
+type BackgroundRecord struct {
+	Op            string `json:"op"`
+	ID            string `json:"id"`
+	By            string `json:"by"`
+	Lane          string `json:"lane,omitempty"`
+	ExitStatus    *int   `json:"exit_status,omitempty"`
+	DurationMS    int64  `json:"duration_ms,omitempty"`
+	LateMS        int64  `json:"late_ms,omitempty"`
+	OriginSession string `json:"origin_session,omitempty"`
+}
+
+// KindNoticeTurn records a turn notices started, or notices held at the
+// chain's bound (design §20.15). Diagnostic — Load skips it like the rest.
+const KindNoticeTurn = "notice_turn"
+
+// NoticeTurnRecord is a KindNoticeTurn record's data.
+type NoticeTurnRecord struct {
+	Outcome string `json:"outcome"`
+	Notices int    `json:"notices"`
+	Chain   int    `json:"chain"`
+}
+
 // ResumeNotePrefix opens the runtime's message at a resume point
 // (gem-agent ADR-0097 §4). It is not the operator's words, so the session list
 // never shows it as the session's opening question.
@@ -1122,7 +1157,7 @@ const (
 // context message is shown as the command the operator ran, not as the
 // wrapper sentence the agent injected around it.
 func previewOf(content string) string {
-	if strings.HasPrefix(content, ResumeNotePrefix) {
+	if strings.HasPrefix(content, ResumeNotePrefix) || strings.HasPrefix(content, RuntimeNotePrefix) {
 		return ""
 	}
 	if !strings.HasPrefix(content, ShellContextPrefix) {

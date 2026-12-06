@@ -2690,6 +2690,11 @@ func (a *Agent) logUsageRecord(rec session.UsageRecord) {
 	a.logRecord(session.KindUsage, rec)
 }
 
+// Record writes a diagnostic record to the transcript in use: the
+// session's own records from outside a turn (design §20.15). Safe from
+// any goroutine; nothing when there is no transcript.
+func (a *Agent) Record(kind string, data any) { a.logRecord(kind, data) }
+
 func (a *Agent) logRecord(kind string, data any) {
 	// log is read under mu beside the dead mark: Restart swaps it
 	// from the UI goroutine while an abandoned call's late-return

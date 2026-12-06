@@ -447,6 +447,8 @@ func TestPreviewPrefersTypedMessagesAndRendersShellCommands(t *testing.T) {
 		{"shell only", []llm.Message{shellContext("git status --short")}, "!git status --short"},
 		{"shell then typed", []llm.Message{shellContext("git diff"), {Role: llm.RoleUser, Content: "fix the parser"}}, "fix the parser"},
 		{"typed then shell", []llm.Message{{Role: llm.RoleUser, Content: "fix the parser"}, shellContext("git diff")}, "fix the parser"},
+		// A conversation /clear began with a held notice (design §20.11).
+		{"notice then typed", []llm.Message{{Role: llm.RoleUser, Content: RuntimeNotePrefix + "in the previous conversation, alarm a1 fired.", Notice: true}, {Role: llm.RoleUser, Content: "fix the parser"}}, "fix the parser"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

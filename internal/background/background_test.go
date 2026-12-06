@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/nlink-jp/nagent/internal/session"
 )
 
 // fakeClock is a settable wall clock. Values it returns carry a
@@ -428,5 +430,13 @@ func TestFromPrevious(t *testing.T) {
 	}
 	if n.Text != "alarm a1 fired (set 1m0s ago)." {
 		t.Fatal("FromPrevious changed its receiver")
+	}
+}
+
+// The session list skips notices by this prefix (internal/session):
+// the two must not drift apart.
+func TestNoticePrefixMatchesTheSessionList(t *testing.T) {
+	if NoticePrefix != session.RuntimeNotePrefix {
+		t.Fatalf("background %q, session %q", NoticePrefix, session.RuntimeNotePrefix)
 	}
 }
