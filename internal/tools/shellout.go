@@ -11,10 +11,10 @@ import (
 	"github.com/nlink-jp/nagent/internal/bounded"
 )
 
-// shellSpoolCap bounds how much of one command's output is saved to the
+// ShellSpoolCap bounds how much of one command's output is saved to the
 // work directory (gem-agent ADR-0096 §3). Past it the stream is counted, not
 // written, and the note says how much was saved of how much printed.
-const shellSpoolCap = 32 << 20
+const ShellSpoolCap = 32 << 20
 
 // shellOutput is shell_exec's output (gem-agent ADR-0096 §3): a bounded.HeadTail
 // on the pipe and the note that says what it kept. nagent writes the

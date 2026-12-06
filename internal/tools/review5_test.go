@@ -399,7 +399,7 @@ func TestShellExecOutputIsBoundedAsItArrives(t *testing.T) {
 	if !strings.Contains(out, "[output: 3000000 bytes; shown: bytes 0–15000 and 2995000–3000000;") {
 		t.Errorf("note does not name the real total and spans: %q", out[len(out)-160:])
 	}
-	b := newShellOutput(4, shellSpoolCap, nil, "")
+	b := newShellOutput(4, ShellSpoolCap, nil, "")
 	n, _ := b.Write([]byte("abcdefgh"))
 	if n != 8 {
 		t.Errorf("Write must accept everything: %d", n)
@@ -456,7 +456,7 @@ func TestDirectoryListingsAreBounded(t *testing.T) {
 // N02: the shell output cuts head and tail on rune boundaries, and the
 // spans name the bytes actually shown.
 func TestShellOutputKeepsRunesWhole(t *testing.T) {
-	b := newShellOutput(8, shellSpoolCap, nil, "") // head 6, tail 2
+	b := newShellOutput(8, ShellSpoolCap, nil, "") // head 6, tail 2
 	_, _ = b.Write([]byte("あいうえ"))
 	s := b.String()
 	if !utf8.ValidString(s) || !strings.HasPrefix(s, "あい\n[… bytes 6–12 not shown …]\n\n[output: 12 bytes; shown: bytes 0–6 and 12–12;") {

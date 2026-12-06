@@ -170,6 +170,9 @@ type Registry struct {
 	abandoned *atomic.Int64
 	// onSpawn is told each shell command's pid as it starts.
 	onSpawn func(pid int)
+	// background, when set, takes shell_exec's background form
+	// (design §20.8); guarded by toolsMu, set once at startup.
+	background BackgroundJobs
 	// protected are nagent's own places (design §12.7, G1): a file
 	// tool's write there is the operator's to approve.
 	protected []string
@@ -2159,6 +2162,11 @@ func (r *Registry) shellExec() *Tool {
 			if err != nil {
 				return "", err
 			}
+			if bg, timeout, err := r.backgroundArgs(args); err != nil {
+				return "", err
+			} else if bg {
+				return r.startBackground(command, lane, timeout)
+			}
 			cctx, cancel := context.WithTimeout(ctx, r.shellTimeout)
 			defer cancel()
 			var cmd *exec.Cmd
@@ -2176,7 +2184,7 @@ func (r *Registry) shellExec() *Tool {
 			// (gem-agent ADR-0096 §3).
 			open, noSave, release := r.shellSpoolOpener(lane == sandbox.LaneOperator, r.Confined())
 			defer release()
-			out := newShellOutput(OutputCap, shellSpoolCap, open, noSave)
+			out := newShellOutput(OutputCap, ShellSpoolCap, open, noSave)
 			cmd.Stdout, cmd.Stderr = out, out
 			if err = cmd.Start(); err == nil {
 				// Told the moment it starts: a worker's child records it

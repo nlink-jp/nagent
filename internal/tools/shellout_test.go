@@ -86,7 +86,7 @@ func TestShellOperatorLaneIsNotSaved(t *testing.T) {
 	if open != nil {
 		t.Fatal("the operator lane got a spool")
 	}
-	o := newShellOutput(8, shellSpoolCap, open, noSave)
+	o := newShellOutput(8, ShellSpoolCap, open, noSave)
 	_, _ = o.Write([]byte(strings.Repeat("s", 20)))
 	o.Close()
 	if s := o.String(); !strings.HasSuffix(s, "operator-lane output is not written to disk)]") {
@@ -125,7 +125,7 @@ func (f *failingWriter) Close() error { return nil }
 
 // A save that fails mid-stream says how much was saved before it did.
 func TestShellOutputStatesAFailedSave(t *testing.T) {
-	o := newShellOutput(8, shellSpoolCap, func() (io.WriteCloser, string, error) {
+	o := newShellOutput(8, ShellSpoolCap, func() (io.WriteCloser, string, error) {
 		return &failingWriter{after: 12}, "/w/shell.txt", nil
 	}, "")
 	_, _ = o.Write([]byte(strings.Repeat("a", 10)))
@@ -134,7 +134,7 @@ func TestShellOutputStatesAFailedSave(t *testing.T) {
 	if s := o.String(); !strings.HasSuffix(s, "the first 12 bytes are saved (saving stopped: no space left on device): /w/shell.txt]") {
 		t.Errorf("String = %q", s)
 	}
-	o = newShellOutput(8, shellSpoolCap, func() (io.WriteCloser, string, error) {
+	o = newShellOutput(8, ShellSpoolCap, func() (io.WriteCloser, string, error) {
 		return nil, "", errors.New("permission denied")
 	}, "")
 	_, _ = o.Write([]byte(strings.Repeat("a", 20)))
@@ -167,7 +167,7 @@ func TestShellOutputSpoolCap(t *testing.T) {
 
 // Many small writes keep the tail bounded and exact.
 func TestShellOutputTailOverManyWrites(t *testing.T) {
-	o := newShellOutput(40, shellSpoolCap, nil, "")
+	o := newShellOutput(40, ShellSpoolCap, nil, "")
 	for i := range 1000 {
 		_, _ = o.Write([]byte{byte('a' + i%26)})
 	}
@@ -218,7 +218,7 @@ func TestShellSavedOutputIsPrivate(t *testing.T) {
 // Japanese output: the head ends on a whole character and the spans
 // still name the bytes shown.
 func TestShellOutputHeadKeepsJapaneseWhole(t *testing.T) {
-	o := newShellOutput(8, shellSpoolCap, nil, "") // head 6 bytes
+	o := newShellOutput(8, ShellSpoolCap, nil, "") // head 6 bytes
 	_, _ = o.Write([]byte("aaaaaあいうえお"))
 	s := o.String()
 	if !utf8.ValidString(s) || !strings.HasPrefix(s, "aaaaa\n[… bytes 5–") {
@@ -228,7 +228,7 @@ func TestShellOutputHeadKeepsJapaneseWhole(t *testing.T) {
 
 // The lane hint reads the command's words, never the runtime's note.
 func TestShellCommandTextExcludesTheNote(t *testing.T) {
-	o := newShellOutput(8, shellSpoolCap, func() (io.WriteCloser, string, error) {
+	o := newShellOutput(8, ShellSpoolCap, func() (io.WriteCloser, string, error) {
 		return nil, "", errors.New("open x: permission denied")
 	}, "")
 	_, _ = o.Write([]byte(strings.Repeat("z", 20)))
