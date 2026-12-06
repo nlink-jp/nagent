@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/background"
+	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/uitext"
 )
@@ -142,7 +146,7 @@ func TestClearWithBackground(t *testing.T) {
 			r := &clearRig{}
 			sess.clearWithBackground(context.Background(), 3, r.ask(c.idx, c.err), r.runClear, r.send)
 
-			if r.question != fmt.Sprintf(sess.msgs.ClearAskFmt, 1, 3) {
+			if r.question != fmt.Sprintf(sess.msgs.ClearAskFmt, 0, 1, 3) {
 				t.Errorf("question %q", r.question)
 			}
 			// Cancel first: what an Enter answers (design §20.11).
@@ -163,7 +167,7 @@ func TestClearWithBackground(t *testing.T) {
 					lines = m.Lines
 				}
 			}
-			if (outcome == nil) != (c.outcome == nil) || (outcome != nil && *outcome != *c.outcome) {
+			if (outcome == nil) != (c.outcome == nil) || (outcome != nil && (outcome.Continue != c.outcome.Continue || outcome.Stop != c.outcome.Stop)) {
 				t.Errorf("outcome %+v, want %+v", outcome, c.outcome)
 			}
 			if len(lines) == 0 || lines[len(lines)-1] != c.lastLine {
@@ -362,5 +366,291 @@ func TestTUINoticesOffWithoutAManager(t *testing.T) {
 	opts := tuiNotices(&liveSession{}, &sync.WaitGroup{}, func(tea.Msg) {}, func() string { return "" })
 	if opts.Start != nil || opts.StartWith != nil || opts.Clear != nil || opts.Counts != nil {
 		t.Error("a session without alarms wired the TUI's notices")
+	}
+}
+
+// startJob runs command as a background job of m, its output in dir,
+// hardened like shell_exec's.
+func startJob(t *testing.T, m *background.Manager, dir, command, lane string) string {
+	t.Helper()
+	s, err := m.StartJob(tools.JobRequest{
+		Command: command, Lane: lane,
+		Build: func(ctx context.Context) *exec.Cmd {
+			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+			cmd.WaitDelay = tools.ShellWaitDelay
+			return cmd
+		},
+		OpenOutput: func(id string) (*os.File, string, error) {
+			p := filepath.Join(dir, "background-"+id+".txt")
+			f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+			return f, p, err
+		},
+		Release: func() {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.ID
+}
+
+func waitJobEnded(t *testing.T, m *background.Manager, id string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, j := range m.Jobs() {
+			if j.ID == id && !j.Running() {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("%s did not end", id)
+}
+
+func uniqueSleep() string { return strconv.Itoa(3000 + int(time.Now().UnixMicro()%5000)) }
+
+func TestJobsCommandForJobs(t *testing.T) {
+	sess, delivered := bgSession(t)
+	dir := t.TempDir()
+	startJob(t, sess.bg, dir, "echo '> not the operator'; echo second", "read")
+	waitJobEnded(t, sess.bg, "j1")
+	startJob(t, sess.bg, dir, "sleep "+uniqueSleep(), "write")
+
+	out, isErr := sess.jobsCommand("/jobs")
+	lines := strings.Split(out, "\n")
+	if isErr || len(lines) != 3 ||
+		!strings.HasPrefix(lines[0], "j1  exited 0 after ") || !strings.HasSuffix(lines[0], "[read] echo '> not the operator'; echo second") ||
+		lines[1] != "    output: "+filepath.Join(dir, "background-j1.txt") ||
+		!strings.HasPrefix(lines[2], "j2  running ") || !strings.Contains(lines[2], "[write] sleep ") {
+		t.Fatalf("%q", out)
+	}
+
+	out, isErr = sess.jobsCommand("/jobs output j1")
+	want := []string{"j1 — the last 26 of 26 bytes:", "│ > not the operator", "│ second"}
+	if lines = strings.Split(out, "\n"); isErr || len(lines) != 4 || strings.Join(lines[1:], "\n") != strings.Join(want, "\n") {
+		t.Fatalf("%q", out)
+	}
+	if out, _ := sess.jobsCommand("/jobs output j2"); !strings.Contains(out, "j2 has printed nothing yet") {
+		t.Fatalf("%q", out)
+	}
+
+	*delivered = nil
+	out, isErr = sess.jobsCommand("/jobs stop j2")
+	if isErr || out != fmt.Sprintf(sess.msgs.JobsStoppedFmt, "j2") {
+		t.Fatalf("%q %v", out, isErr)
+	}
+	// Told to the model with the next turn, starting none (design §20.10).
+	if len(*delivered) != 1 || (*delivered)[0][0].StartsTurn || (*delivered)[0][0].ID != "j2" {
+		t.Fatalf("%+v", *delivered)
+	}
+	out, isErr = sess.jobsCommand("/jobs stop j1")
+	if !isErr || !strings.HasPrefix(out, "j1: exited 0 after ") {
+		t.Fatalf("%q %v", out, isErr)
+	}
+}
+
+func TestJobsOutputShowsTheLastLines(t *testing.T) {
+	sess, _ := bgSession(t)
+	startJob(t, sess.bg, t.TempDir(), "seq 1 100", "read")
+	waitJobEnded(t, sess.bg, "j1")
+	out, _ := sess.jobsCommand("/jobs output j1")
+	lines := strings.Split(out, "\n")
+	if len(lines) != 2+jobsOutputLines || lines[2] != "│ 61" || lines[len(lines)-1] != "│ 100" {
+		t.Fatalf("%d lines: %q…%q", len(lines), lines[:3], lines[len(lines)-1])
+	}
+	// 61..100: 9 two-digit lines and 31 more, and "100".
+	if lines[1] != "j1 — the last 121 of 292 bytes:" {
+		t.Fatalf("%q", lines[1])
+	}
+}
+
+func TestJobsCommandInJapanese(t *testing.T) {
+	sess, _ := bgSession(t)
+	sess.msgs = uitext.For(uitext.JA)
+	startJob(t, sess.bg, t.TempDir(), "exit 4", "read")
+	waitJobEnded(t, sess.bg, "j1")
+	if out, _ := sess.jobsCommand("/jobs"); !strings.HasPrefix(out, "j1  終了コード 4 で終了（0s 後）  [read] exit 4") {
+		t.Fatalf("%q", out)
+	}
+}
+
+func TestOnReadOnlyStopsTheWriteLane(t *testing.T) {
+	sess, delivered := bgSession(t)
+	dir := t.TempDir()
+	startJob(t, sess.bg, dir, "sleep "+uniqueSleep(), "read")
+	startJob(t, sess.bg, dir, "sleep "+uniqueSleep(), "write")
+	sess.onReadOnly("auto")
+	jobs := sess.bg.Jobs()
+	if !jobs[0].Running() || jobs[1].State != background.StateStopped {
+		t.Fatalf("%+v", jobs)
+	}
+	if len(*delivered) != 1 || !strings.Contains((*delivered)[0][0].Text, "read-only ceiling") {
+		t.Fatalf("%+v", *delivered)
+	}
+	(&liveSession{}).onReadOnly("auto") // no manager: nothing to stop
+}
+
+func TestCarryJobOutputs(t *testing.T) {
+	parent := t.TempDir()
+	oldDir, newDir := filepath.Join(parent, "old"), filepath.Join(parent, "new")
+	for _, d := range []string{oldDir, newDir} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	realNew, _ := filepath.EvalSymlinks(newDir)
+
+	sess, _ := bgSession(t)
+	startJob(t, sess.bg, oldDir, "echo kept", "read")
+	waitJobEnded(t, sess.bg, "j1")
+	oldPath := sess.bg.Jobs()[0].Path
+	sess.carryJobs = true
+	sess.carryJobOutputs(oldDir, newDir)
+	want := filepath.Join(realNew, "background-j1.txt")
+	if sess.movedOutputs[oldPath] != want || sess.bg.Jobs()[0].Path != want {
+		t.Fatalf("%v %+v", sess.movedOutputs, sess.bg.Jobs())
+	}
+	if b, err := os.ReadFile(want); err != nil || string(b) != "kept\n" {
+		t.Fatalf("%q %v", b, err)
+	}
+
+	// Not carried: the ended jobs are forgotten, their files left.
+	sess.carryJobs, sess.movedOutputs = false, nil
+	sess.carryJobOutputs(newDir, oldDir)
+	if len(sess.bg.Jobs()) != 0 || sess.movedOutputs != nil {
+		t.Fatalf("%+v", sess.bg.Jobs())
+	}
+	if _, err := os.Stat(want); err != nil {
+		t.Fatal("a forgotten job's file was removed")
+	}
+	(&liveSession{}).carryJobOutputs(oldDir, newDir) // no manager
+}
+
+func TestWorkDirMover(t *testing.T) {
+	parent := t.TempDir()
+	oldDir, newDir, other := filepath.Join(parent, "old"), filepath.Join(parent, "new"), t.TempDir()
+	for _, d := range []string{oldDir, newDir, filepath.Join(oldDir, "sub")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(oldDir, "a.txt"), filepath.Join(oldDir, "sub", "b.txt")} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	move, done := workDirMover(oldDir, newDir)
+	defer done()
+	got, err := move(filepath.Join(oldDir, "a.txt"))
+	realNew, _ := filepath.EvalSymlinks(newDir)
+	if err != nil || got != filepath.Join(realNew, "a.txt") {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := os.Stat(got); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := move(filepath.Join(oldDir, "sub", "b.txt")); err == nil {
+		t.Fatal("a file below the work directory was moved")
+	}
+	if _, err := move(filepath.Join(oldDir, "missing.txt")); err == nil {
+		t.Fatal("a missing file was moved")
+	}
+	// A path elsewhere that names a file the work directory also has is
+	// not taken for it.
+	for _, d := range []string{filepath.Join(other, "a2.txt"), filepath.Join(oldDir, "a2.txt")} {
+		if err := os.WriteFile(d, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := move(filepath.Join(other, "a2.txt")); err == nil {
+		t.Fatal("a file outside the work directory was taken for one in it")
+	}
+	if _, err := os.Stat(filepath.Join(oldDir, "a2.txt")); err != nil {
+		t.Fatal("the work directory's file of that name was moved")
+	}
+	// A new directory of the same name elsewhere is not the sibling.
+	elsewhere := filepath.Join(other, "new")
+	if err := os.Mkdir(elsewhere, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m2, d2 := workDirMover(oldDir, elsewhere)
+	if _, err := m2(filepath.Join(oldDir, "a2.txt")); err == nil {
+		t.Fatal("moved into a directory that is not the sibling")
+	}
+	d2()
+	if _, err := os.Stat(filepath.Join(oldDir, "a2.txt")); err != nil {
+		t.Fatal("the file left the work directory")
+	}
+	for _, c := range [][2]string{{oldDir, other}, {"", newDir}, {oldDir, ""}, {filepath.Join(parent, "gone"), newDir}} {
+		m, d := workDirMover(c[0], c[1])
+		if _, err := m(filepath.Join(oldDir, "sub", "b.txt")); err == nil {
+			t.Fatalf("%q → %q moved", c[0], c[1])
+		}
+		d()
+	}
+}
+
+func TestClearAsksAboutRunningJobs(t *testing.T) {
+	sess, _ := bgSession(t)
+	startJob(t, sess.bg, t.TempDir(), "sleep "+uniqueSleep(), "read")
+	r := &clearRig{}
+	sess.askClear(context.Background(), 2, r.ask(0, nil))
+	if r.question != fmt.Sprintf(sess.msgs.ClearAskFmt, 1, 0, 2) {
+		t.Fatalf("%q", r.question)
+	}
+}
+
+func TestClearContinueCarriesTheMoves(t *testing.T) {
+	sess, _ := bgSession(t)
+	if _, err := sess.bg.SetAlarm(time.Minute, ""); err != nil {
+		t.Fatal(err)
+	}
+	r := &clearRig{}
+	carried := false
+	runClear := func() string {
+		carried = sess.carryJobs
+		sess.movedOutputs = map[string]string{"/old/x": "/new/x"}
+		return "history cleared\n"
+	}
+	sess.clearWithBackground(context.Background(), 0, r.ask(1, nil), runClear, r.send)
+	if !carried {
+		t.Fatal("clear ran without carrying the jobs")
+	}
+	out, ok := r.sent[0].(tui.ClearOutcome)
+	if !ok || !out.Continue || out.Moved["/old/x"] != "/new/x" {
+		t.Fatalf("%#v", r.sent[0])
+	}
+	if sess.carryJobs || sess.movedOutputs != nil {
+		t.Fatal("the carry outlived the clear")
+	}
+	// Stop carries nothing.
+	if _, err := sess.bg.SetAlarm(time.Minute, ""); err != nil {
+		t.Fatal(err)
+	}
+	carried = true
+	sess.clearWithBackground(context.Background(), 0, r.ask(2, nil), func() string { carried = sess.carryJobs; return "" }, r.send)
+	if carried {
+		t.Fatal("stop carried the jobs")
+	}
+}
+
+func TestSweepBackgroundSaysWhatItStopped(t *testing.T) {
+	sess, _ := bgSession(t)
+	if line := sess.sweepBackground(filepath.Join(t.TempDir(), "none")); line != "" {
+		t.Fatalf("%q", line)
+	}
+	dir := t.TempDir()
+	rec := `{"owner":{"pid":1,"start":"2001-01-01T00:00:00Z"},"jobs":[{"id":"j1","state":"starting"},{"id":"j2","state":"starting"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "1-978307200000000000.json"), []byte(rec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "2-978307200000000000.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := sess.sweepBackground(dir)
+	if !strings.HasPrefix(line, fmt.Sprintf(sess.msgs.JobsSweptFmt, 2)+"\nbackground: 2-978307200000000000.json: ") {
+		t.Fatalf("%q", line)
 	}
 }

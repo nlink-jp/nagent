@@ -235,8 +235,10 @@ func TestNoticeChainBound(t *testing.T) {
 	if m.chain != 2 {
 		t.Fatalf("a slash command reset the chain to %d", m.chain)
 	}
-	// /clear answered continue does not reset it either.
-	m = update(m, ClearOutcome{Continue: true})
+	// /clear answered continue does not reset it either. A held notice
+	// naming an output file names it where /clear moved it.
+	m.held[0].Text += " Its output is saved in /work/old/background-a3.txt."
+	m = update(m, ClearOutcome{Continue: true, Moved: map[string]string{"/work/old/background-a3.txt": "/work/new/background-a3.txt"}})
 	if m.chain != 2 {
 		t.Fatalf("/clear reset the chain to %d", m.chain)
 	}
@@ -248,7 +250,7 @@ func TestNoticeChainBound(t *testing.T) {
 		t.Fatalf("chain=%d with=%v", m.chain, r.withN)
 	}
 	// The held ones were carried across the clear.
-	if !strings.HasPrefix(r.withN[0][0].Text, "in the previous conversation, ") {
+	if !strings.HasPrefix(r.withN[0][0].Text, "in the previous conversation, ") || !strings.HasSuffix(r.withN[0][0].Text, " in /work/new/background-a3.txt.") {
 		t.Errorf("text = %q", r.withN[0][0].Text)
 	}
 	m = update(m, TurnDone{})

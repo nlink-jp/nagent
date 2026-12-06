@@ -1,8 +1,9 @@
 package cmd
 
 // What runs behind the conversation, wired into the session (design
-// §20): the alarm manager, the queue its notices reach the TUI through,
-// /jobs, and /clear's question when something is held.
+// §20): the manager of alarms and background jobs, the queue its notices
+// reach the TUI through, /jobs, /clear's question when something is held,
+// and the startup sweep of what a dead nagent left running.
 
 import (
 	"context"
@@ -10,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,7 +21,9 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/background"
+	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/session"
+	"github.com/nlink-jp/nagent/internal/statedir"
 	"github.com/nlink-jp/nagent/internal/tui"
 )
 
@@ -33,20 +37,86 @@ func backgroundAllowed(oneShot, stdinTTY, stdoutTTY, workerChild bool) bool {
 }
 
 // wireBackground makes the session's manager and registers the alarm
-// tool. Records and events carry metadata only (design §20.15).
+// tool, and — unless [background].max_jobs is 0 — shell_exec's background
+// form and the background_job tool. It runs before the agent reads the
+// declarations, which do not change in a session (addendum C).
 func wireBackground(sess *liveSession) error {
 	q := &noticeQueue{send: sess.surf.sendNotices}
 	sess.notices = q
-	sess.bg = background.New(background.Options{
-		Deliver: q.push,
-		Observe: func(e background.Event) {
-			sess.ag.Record(session.KindBackground, session.BackgroundRecord{
-				Op: e.Op, ID: e.ID, By: e.By, LateMS: e.Late.Milliseconds(), OriginSession: e.Origin,
-			})
-			sess.sink.BackgroundAlarm(e.Op, e.By, e.Late, e.Origin)
-		},
-	})
-	return sess.registry.Register(background.AlarmTool(sess.bg))
+	opts := background.Options{
+		Deliver:    q.push,
+		Observe:    sess.observeBackground,
+		MaxJobs:    sess.cfg.Background.MaxJobs,
+		JobTimeout: time.Duration(sess.cfg.Background.JobTimeoutSec) * time.Second,
+	}
+	if dir, err := backgroundRecordDir(); err == nil {
+		opts.RecordDir = dir
+	}
+	sess.bg = background.New(opts)
+	if err := sess.registry.Register(background.AlarmTool(sess.bg)); err != nil {
+		return err
+	}
+	if sess.cfg.Background.MaxJobs == 0 {
+		return nil
+	}
+	sess.registry.SetBackground(sess.bg)
+	return sess.registry.Register(background.JobTool(sess.bg))
+}
+
+// backgroundRecordDir is where running jobs are recorded for the startup
+// sweep (design §20.12): in the state root, which no lane can write.
+func backgroundRecordDir() (string, error) {
+	root, err := statedir.Root()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "background"), nil
+}
+
+// observeBackground writes an event's record and telemetry. Records and
+// events carry metadata only (design §20.15).
+func (sess *liveSession) observeBackground(e background.Event) {
+	if sess.ag != nil {
+		sess.ag.Record(session.KindBackground, session.BackgroundRecord{
+			Op: e.Op, ID: e.ID, By: e.By, Lane: e.Lane, ExitStatus: e.Exit,
+			DurationMS: e.Duration.Milliseconds(), LateMS: e.Late.Milliseconds(), OriginSession: e.Origin,
+		})
+	}
+	if e.Alarm() {
+		sess.sink.BackgroundAlarm(e.Op, e.By, e.Late, e.Origin)
+		return
+	}
+	sess.sink.BackgroundJob(e.Op, e.By, e.Lane, e.Exit, e.Duration, e.Origin)
+}
+
+// onReadOnly stops the write lane's background jobs when the read-only
+// ceiling comes into force (design §20.8.1, point for decision 3): the
+// permission they started under no longer holds. The read lane's run on.
+func (sess *liveSession) onReadOnly(string) {
+	if sess.bg != nil {
+		sess.bg.StopLane(sandbox.LaneWrite.String(), background.ByCeiling)
+	}
+}
+
+// sweepBackground stops what dead nagent processes left running, once at
+// the start of an interactive session (design §20.12), and says so in a
+// line when it stopped anything.
+func (sess *liveSession) sweepBackground(dir string) string {
+	events, err := background.Sweep(dir)
+	for _, e := range events {
+		sess.observeBackground(e)
+	}
+	var line string
+	if len(events) > 0 {
+		line = fmt.Sprintf(sess.msgs.JobsSweptFmt, len(events))
+	}
+	if err != nil {
+		if line != "" {
+			line += "\n"
+		}
+		line += fmt.Sprintf("background: %v", err)
+	}
+	return line
 }
 
 // tuiNotices wires the TUI's notice delivery to the session (design
@@ -195,7 +265,8 @@ func (sess *liveSession) recordNoticeTurn(outcome string, notices, chain int) {
 }
 
 // jobsCommand is /jobs (design §20.10). It reads and changes only the
-// manager, so the TUI runs it in the middle of a turn too.
+// manager, so the TUI runs it in the middle of a turn too. An id's first
+// letter says what it names: a… an alarm, j… a background job.
 func (sess *liveSession) jobsCommand(input string) (string, bool) {
 	if sess.bg == nil {
 		return sess.msgs.JobsUnavailable, true
@@ -203,32 +274,115 @@ func (sess *liveSession) jobsCommand(input string) (string, bool) {
 	f := strings.Fields(input)
 	switch {
 	case len(f) == 1:
-		list := sess.bg.Alarms()
-		if len(list) == 0 {
-			return sess.msgs.JobsNone, false
-		}
-		var b strings.Builder
-		for _, a := range list {
-			fmt.Fprintf(&b, sess.msgs.JobsAlarmFmt, a.ID, background.FormatDuration(a.Remaining))
-			if a.Origin != "" {
-				b.WriteString(sess.msgs.JobsPrevious)
-			}
-			b.WriteByte('\n')
-			if a.Memo != "" {
-				fmt.Fprintf(&b, "    %s\n", a.Memo)
-			}
-		}
-		return strings.TrimRight(b.String(), "\n"), false
+		return sess.jobsList(), false
 	case len(f) == 3 && f[1] == "stop" && strings.HasPrefix(f[2], "a"):
 		if err := sess.bg.CancelAlarm(f[2], background.ByOperator); err != nil {
 			return err.Error(), true
 		}
 		return fmt.Sprintf(sess.msgs.JobsCancelledFmt, f[2]), false
-	case len(f) == 3 && (f[1] == "stop" || f[1] == "output"):
-		// Background jobs (j…) come with stage 2 of design §20.
-		return fmt.Sprintf("%v: %q", background.ErrUnknownID, f[2]), true
+	case len(f) == 3 && f[1] == "stop":
+		info, err := sess.bg.StopJob(f[2], background.ByOperator)
+		if errors.Is(err, background.ErrJobEnded) {
+			return fmt.Sprintf("%s: %s", f[2], sess.jobState(info)), true
+		}
+		if err != nil {
+			return err.Error(), true
+		}
+		return fmt.Sprintf(sess.msgs.JobsStoppedFmt, f[2]), false
+	case len(f) == 3 && f[1] == "output":
+		return sess.jobsOutput(f[2])
 	}
 	return sess.msgs.JobsUsage, true
+}
+
+// jobsList is /jobs alone: the alarms not yet fired, then the background
+// jobs, running and ended, each ended one with its output file.
+func (sess *liveSession) jobsList() string {
+	alarms, jobs := sess.bg.Alarms(), sess.bg.Jobs()
+	if len(alarms)+len(jobs) == 0 {
+		return sess.msgs.JobsNone
+	}
+	var b strings.Builder
+	for _, a := range alarms {
+		fmt.Fprintf(&b, sess.msgs.JobsAlarmFmt, a.ID, background.FormatDuration(a.Remaining))
+		if a.Origin != "" {
+			b.WriteString(sess.msgs.JobsPrevious)
+		}
+		b.WriteByte('\n')
+		if a.Memo != "" {
+			fmt.Fprintf(&b, "    %s\n", a.Memo)
+		}
+	}
+	for _, j := range jobs {
+		fmt.Fprintf(&b, sess.msgs.JobsJobFmt, j.ID, sess.jobState(j), j.Lane, j.Command)
+		if j.Origin != "" {
+			b.WriteString(sess.msgs.JobsPreviousJob)
+		}
+		b.WriteByte('\n')
+		if !j.Running() && j.Path != "" {
+			path := j.Path
+			if j.Left {
+				path += sess.msgs.JobsLeftBehind
+			}
+			fmt.Fprintf(&b, sess.msgs.JobsOutputFileFmt+"\n", path)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// jobState is a job's state in the operator's language.
+func (sess *liveSession) jobState(j background.JobInfo) string {
+	ran := background.FormatDuration(j.Ran)
+	switch {
+	case j.Running():
+		return fmt.Sprintf(sess.msgs.JobStateRunningFmt, ran)
+	case j.State == background.StateExited && j.Exit != nil:
+		return fmt.Sprintf(sess.msgs.JobStateExitedFmt, *j.Exit, ran)
+	case j.State == background.StateExited:
+		return fmt.Sprintf(sess.msgs.JobStateSignalFmt, j.Signal, ran)
+	case j.State == background.StateTimedOut:
+		return fmt.Sprintf(sess.msgs.JobStateTimedOutFmt, ran)
+	case j.State == background.StateFailed:
+		return fmt.Sprintf(sess.msgs.JobStateFailedFmt, ran)
+	}
+	return fmt.Sprintf(sess.msgs.JobStateStoppedFmt, ran)
+}
+
+// jobsOutputLines is how much of a job's output /jobs output shows: the
+// last lines that fit a screen.
+const (
+	jobsOutputLines = 40
+	jobsOutputBytes = 8 << 10
+)
+
+// jobsOutput is /jobs output <id>: the end of what a job printed so far.
+// Every line carries the outside-text mark, so a line of output that
+// starts like the operator's input never reads as it (design §20.3).
+func (sess *liveSession) jobsOutput(id string) (string, bool) {
+	info, tail, total, err := sess.bg.JobOutput(id, jobsOutputBytes)
+	if err != nil {
+		return err.Error(), true
+	}
+	if total == 0 {
+		return fmt.Sprintf(sess.msgs.JobsNoOutputFmt, id), false
+	}
+	lines := strings.Split(strings.TrimRight(string(tail), "\n"), "\n")
+	if len(lines) > jobsOutputLines {
+		lines = lines[len(lines)-jobsOutputLines:]
+	}
+	shown := 0
+	for _, l := range lines {
+		shown += len(l) + 1
+	}
+	shown = min(shown, len(tail))
+	var b strings.Builder
+	fmt.Fprintf(&b, sess.msgs.JobsJobFmt, info.ID, sess.jobState(info), info.Lane, info.Command)
+	b.WriteByte('\n')
+	fmt.Fprintf(&b, sess.msgs.JobsOutputHeadFmt, info.ID, shown, total)
+	for _, l := range lines {
+		b.WriteString("\n│ " + l)
+	}
+	return b.String(), false
 }
 
 // clearAnswer is what /clear's question was answered.
@@ -245,8 +399,8 @@ const (
 // is strict, so no digit typed ahead answers it. A declined question is
 // a cancel.
 func (sess *liveSession) askClear(ctx context.Context, held int, ask askFunc) clearAnswer {
-	alarms, _ := sess.bg.Counts()
-	q := fmt.Sprintf(sess.msgs.ClearAskFmt, alarms, held)
+	alarms, jobs := sess.bg.Counts()
+	q := fmt.Sprintf(sess.msgs.ClearAskFmt, jobs, alarms, held)
 	idx, err := ask(ctx, q, []string{sess.msgs.ClearCancel, sess.msgs.ClearContinue, sess.msgs.ClearStop})
 	if err != nil {
 		return clearCancel
@@ -267,8 +421,13 @@ func (sess *liveSession) clearWithBackground(ctx context.Context, held int, ask 
 	switch sess.askClear(ctx, held, ask) {
 	case clearContinue:
 		sess.bg.MarkPrevious(sess.sessionID)
+		// clear moves the jobs' output files into the new work
+		// directory before it removes the old one.
+		sess.carryJobs = true
 		out := runClear()
-		send(tui.ClearOutcome{Continue: true})
+		moved := sess.movedOutputs
+		sess.carryJobs, sess.movedOutputs = false, nil
+		send(tui.ClearOutcome{Continue: true, Moved: moved})
 		send(tui.Output{Lines: outputLines(out)})
 	case clearStop:
 		sess.bg.StopAll(background.ByClear)
@@ -302,4 +461,60 @@ func requeueIfBlocked(err error, notices []background.Notice, send func(tea.Msg)
 	if errors.Is(err, agent.ErrPromptBlocked) && len(notices) > 0 {
 		send(tui.Notices{Items: notices, Requeue: true})
 	}
+}
+
+// carryJobOutputs is /clear's part in background work (design §20.11):
+// answered "continue", the jobs' output files move from the old work
+// directory into the new one, through an os.Root on the directory both
+// sit in — the lanes can write the work directories, so neither is
+// touched by an absolute path; otherwise the ended jobs are forgotten,
+// their files left where they are. It runs before the old directory is
+// removed if empty.
+func (sess *liveSession) carryJobOutputs(oldDir, newDir string) {
+	if sess.bg == nil {
+		return
+	}
+	if !sess.carryJobs {
+		sess.bg.ForgetEnded()
+		return
+	}
+	move, done := workDirMover(oldDir, newDir)
+	defer done()
+	sess.movedOutputs = sess.bg.RelocateOutputs(move)
+}
+
+// workDirMover returns a move of a file from oldDir into newDir, two
+// session work directories of one project: siblings, so one os.Root on
+// their parent reaches both by name. A file not directly in oldDir, or a
+// directory missing, is not moved.
+func workDirMover(oldDir, newDir string) (move func(string) (string, error), done func()) {
+	fail := func(err error) (func(string) (string, error), func()) {
+		return func(string) (string, error) { return "", err }, func() {}
+	}
+	if oldDir == "" || newDir == "" {
+		return fail(errors.New("no work directory"))
+	}
+	from, err1 := filepath.EvalSymlinks(oldDir)
+	to, err2 := filepath.EvalSymlinks(newDir)
+	if err := errors.Join(err1, err2); err != nil {
+		return fail(err)
+	}
+	parent := filepath.Dir(from)
+	if filepath.Dir(to) != parent {
+		return fail(fmt.Errorf("%s and %s are not in one directory", from, to))
+	}
+	root, err := os.OpenRoot(parent)
+	if err != nil {
+		return fail(err)
+	}
+	return func(p string) (string, error) {
+		dir, name := filepath.Split(p)
+		if real, err := filepath.EvalSymlinks(filepath.Clean(dir)); err != nil || real != from {
+			return "", fmt.Errorf("%s is not in the work directory", p)
+		}
+		if err := root.Rename(filepath.Join(filepath.Base(from), name), filepath.Join(filepath.Base(to), name)); err != nil {
+			return "", err
+		}
+		return filepath.Join(to, name), nil
+	}, func() { _ = root.Close() }
 }

@@ -128,6 +128,11 @@ type liveSession struct {
 	// (backgroundAllowed). notices carries their notices to the TUI.
 	bg      *background.Manager
 	notices *noticeQueue
+	// carryJobs is set while /clear answered "continue" runs: clear
+	// moves the jobs' output files, and movedOutputs is what moved
+	// where, for the held notices (design §20.11).
+	carryJobs    bool
+	movedOutputs map[string]string
 	// atTerminal: standard input and output are both a terminal (G8).
 	atTerminal bool
 	*transcript
@@ -662,14 +667,19 @@ func (sess *liveSession) clear() string {
 		note("cannot set %s: %v", session.EnvVar, err)
 	}
 	sess.hookSession = hooks.Session{ID: sess.sessionID, TranscriptPath: sess.sessionPath, CWD: sess.projectDir}
-	if sess.workDir != "" {
-		workdir.RemoveIfEmpty(sess.workDir)
-	}
+	oldWork := sess.workDir
 	sess.workDir = ""
 	if dir, err := workdir.Ensure(sess.projectDir, sess.sessionID); err != nil {
 		note("session work directory unavailable: %v", err)
 	} else {
 		sess.workDir = dir
+	}
+	// Background jobs carried into the new conversation take their
+	// output files with them, before the old directory is removed if
+	// empty (design §20.11).
+	sess.carryJobOutputs(oldWork, sess.workDir)
+	if oldWork != "" {
+		workdir.RemoveIfEmpty(oldWork)
 	}
 	// Exported or UNSET: the MCP servers reconnected below inherit
 	// the environment, and the old directory must not survive in

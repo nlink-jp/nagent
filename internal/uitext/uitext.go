@@ -142,14 +142,29 @@ type Messages struct {
 	JobsUsage        string
 	JobsUnavailable  string
 	JobsCancelledFmt string // id
-	ClearAskFmt      string // alarms, held notices
-	ClearCancel      string
-	ClearContinue    string
-	ClearStop        string
-	ClearCancelled   string
-	Interrupted      string // "(interrupted)" marker
-	ErrorPrefix      string // prefix before a turn/shell error
-	Bye              string // parting word on quit
+	// JobsJobFmt is a background job's line: id, state, lane, command.
+	JobsJobFmt          string
+	JobsOutputFileFmt   string // path
+	JobsLeftBehind      string // follows a path /clear could not move
+	JobsPreviousJob     string // marks a job started in the previous conversation
+	JobStateRunningFmt  string // time
+	JobStateExitedFmt   string // exit status, time
+	JobStateSignalFmt   string // signal, time
+	JobStateTimedOutFmt string // time
+	JobStateStoppedFmt  string // time
+	JobStateFailedFmt   string // time
+	JobsOutputHeadFmt   string // id, bytes shown, bytes in all
+	JobsNoOutputFmt     string // id
+	JobsStoppedFmt      string // id
+	JobsSweptFmt        string // jobs stopped
+	ClearAskFmt         string // jobs, alarms, held notices
+	ClearCancel         string
+	ClearContinue       string
+	ClearStop           string
+	ClearCancelled      string
+	Interrupted         string // "(interrupted)" marker
+	ErrorPrefix         string // prefix before a turn/shell error
+	Bye                 string // parting word on quit
 	// ConnectionLost ends a turn whose connection the transport's
 	// health check gave up on (gem-agent ADR-0100 §3): what happened and the
 	// next step, never how it was detected.
@@ -741,31 +756,45 @@ var en = Messages{
 	AutoApprovedFmt:           "  ↳ auto-approved (%s): %s",
 	CtrlCHint:                 "  (Ctrl+C interrupts)",
 
-	Placeholder:       "message…  Enter send · Ctrl+J newline · /help · !shell",
-	QueueRefused:      "⚠ ! and / commands cannot run mid-turn (except /jobs) — interrupt with Ctrl+C first (your input is preserved)",
-	QueuedPrefix:      "⏎ queued: ",
-	QueueHandback:     "⚠ the queued message was not sent — the turn did not finish. It is back in the input box",
-	NoticeHeldFmt:     "◇ %d notice(s) held — they go to the model with your next message",
-	NoticeBoundFmt:    "◇ notices have started %d turns since your last message, the limit — held ones go with your next message",
-	NoticeNeverStarts: "◇ held — notices go with your next message ([background].notice_turns = 0)",
-	StatusNotice:      "answering a notice…",
-	StatusClearing:    "deciding what happens to alarms…",
-	QuitBusyFmt:       "⚠ alarms or background jobs are held — press %s again within 3 seconds to stop them and quit",
-	JobsNone:          "no alarms are set",
-	JobsAlarmFmt:      "%s  alarm, fires in %s",
-	JobsPrevious:      " (set in the previous conversation)",
-	JobsUsage:         "usage: /jobs | output <id> | stop <id>",
-	JobsUnavailable:   "/jobs is available in the TUI only: alarms and background jobs are not offered here",
-	JobsCancelledFmt:  "alarm %s cancelled — the model hears of it with the next turn",
-	ClearAskFmt:       "%d alarm(s) set, %d notice(s) held. /clear starts a new conversation and reconnects the MCP servers — an asynchronous job an alarm waits for may be lost. What happens to them?",
-	ClearCancel:       "cancel (keep this conversation)",
-	ClearContinue:     "keep them (their notices reach the new conversation)",
-	ClearStop:         "stop them, then clear",
-	ClearCancelled:    "/clear cancelled — the conversation is kept",
-	Interrupted:       "(interrupted)",
-	ErrorPrefix:       "✗ error: ",
-	ConnectionLost:    "the connection to Vertex AI was lost — send a message to continue from here",
-	Bye:               "bye",
+	Placeholder:         "message…  Enter send · Ctrl+J newline · /help · !shell",
+	QueueRefused:        "⚠ ! and / commands cannot run mid-turn (except /jobs) — interrupt with Ctrl+C first (your input is preserved)",
+	QueuedPrefix:        "⏎ queued: ",
+	QueueHandback:       "⚠ the queued message was not sent — the turn did not finish. It is back in the input box",
+	NoticeHeldFmt:       "◇ %d notice(s) held — they go to the model with your next message",
+	NoticeBoundFmt:      "◇ notices have started %d turns since your last message, the limit — held ones go with your next message",
+	NoticeNeverStarts:   "◇ held — notices go with your next message ([background].notice_turns = 0)",
+	StatusNotice:        "answering a notice…",
+	StatusClearing:      "deciding what happens to alarms…",
+	QuitBusyFmt:         "⚠ alarms or background jobs are held — press %s again within 3 seconds to stop them and quit",
+	JobsNone:            "no alarms or background jobs",
+	JobsAlarmFmt:        "%s  alarm, fires in %s",
+	JobsPrevious:        " (set in the previous conversation)",
+	JobsUsage:           "usage: /jobs | output <id> | stop <id>",
+	JobsUnavailable:     "/jobs is available in the TUI only: alarms and background jobs are not offered here",
+	JobsCancelledFmt:    "alarm %s cancelled — the model hears of it with the next turn",
+	JobsJobFmt:          "%s  %s  [%s] %s",
+	JobsOutputFileFmt:   "    output: %s",
+	JobsLeftBehind:      " (left in the previous conversation's work directory)",
+	JobsPreviousJob:     " (started in the previous conversation)",
+	JobStateRunningFmt:  "running %s",
+	JobStateExitedFmt:   "exited %d after %s",
+	JobStateSignalFmt:   "ended by signal %s after %s",
+	JobStateTimedOutFmt: "timed out after %s",
+	JobStateStoppedFmt:  "stopped after %s",
+	JobStateFailedFmt:   "failed inside nagent after %s",
+	JobsOutputHeadFmt:   "%s — the last %d of %d bytes:",
+	JobsNoOutputFmt:     "%s has printed nothing yet",
+	JobsStoppedFmt:      "background job %s stopped — the model hears of it with the next turn",
+	JobsSweptFmt:        "stopped %d background job(s) left running by a nagent that ended without cleaning up",
+	ClearAskFmt:         "%d background job(s) running, %d alarm(s) set, %d notice(s) held. /clear starts a new conversation and reconnects the MCP servers — an asynchronous job an alarm waits for may be lost; kept jobs' output files move to the new conversation's work directory. What happens to them?",
+	ClearCancel:         "cancel (keep this conversation)",
+	ClearContinue:       "keep them (their notices reach the new conversation)",
+	ClearStop:           "stop them, then clear",
+	ClearCancelled:      "/clear cancelled — the conversation is kept",
+	Interrupted:         "(interrupted)",
+	ErrorPrefix:         "✗ error: ",
+	ConnectionLost:      "the connection to Vertex AI was lost — send a message to continue from here",
+	Bye:                 "bye",
 
 	SettingsHint:            "  ↑↓ select · ←→ change · Enter open/close a server · s scope · Esc close",
 	SettingsTitle:           "settings",
@@ -1210,31 +1239,45 @@ var ja = Messages{
 	AutoApprovedFmt:           "  ↳ 自動承認 (%s): %s",
 	CtrlCHint:                 "  (Ctrl+C で中断)",
 
-	Placeholder:       "メッセージ…  Enter 送信 · Ctrl+J 改行 · /help · !shell",
-	QueueRefused:      "⚠ ! と / のコマンドは実行中には送れません（/jobs を除く）— Ctrl+C で中断してから実行してください（入力は残っています）",
-	QueuedPrefix:      "⏎ 予約: ",
-	QueueHandback:     "⚠ 予約したメッセージは送信されませんでした — ターンが正常に終了しなかったため、入力欄に戻しています",
-	NoticeHeldFmt:     "◇ 知らせが %d 件たまっています — 次の入力と一緒にモデルへ送ります",
-	NoticeBoundFmt:    "◇ 前回の入力から知らせで始めたターンが上限の %d 回に達しました — たまった知らせは次の入力と一緒に送ります",
-	NoticeNeverStarts: "◇ 取り置きました — 知らせは次の入力と一緒に送ります（[background].notice_turns = 0）",
-	StatusNotice:      "知らせに応じています…",
-	StatusClearing:    "アラームの扱いを決めています…",
-	QuitBusyFmt:       "⚠ アラームか裏の仕事が残っています — 止めて終えるには 3 秒以内にもう一度 %s",
-	JobsNone:          "アラームはありません",
-	JobsAlarmFmt:      "%s  アラーム、あと %s で鳴る",
-	JobsPrevious:      "（前の会話で設定）",
-	JobsUsage:         "使い方：/jobs | output <id> | stop <id>",
-	JobsUnavailable:   "/jobs は TUI でだけ使えます。ここではアラームと裏の仕事を使いません",
-	JobsCancelledFmt:  "アラーム %s を消しました — モデルには次のターンで伝わります",
-	ClearAskFmt:       "アラームが %d 本、たまった知らせが %d 件あります。/clear は新しい会話を始め、MCP のサーバーをつなぎ直します — アラームで待っている非同期のジョブは失われることがあります。どうしますか",
-	ClearCancel:       "取りやめる（会話を消さない）",
-	ClearContinue:     "続ける（知らせは新しい会話に届く）",
-	ClearStop:         "止めてから消す",
-	ClearCancelled:    "/clear を取りやめました — 会話はそのままです",
-	Interrupted:       "（中断）",
-	ErrorPrefix:       "✗ エラー: ",
-	ConnectionLost:    "Vertex AI との接続が切れました — メッセージを送ると、ここから続けます",
-	Bye:               "bye",
+	Placeholder:         "メッセージ…  Enter 送信 · Ctrl+J 改行 · /help · !shell",
+	QueueRefused:        "⚠ ! と / のコマンドは実行中には送れません（/jobs を除く）— Ctrl+C で中断してから実行してください（入力は残っています）",
+	QueuedPrefix:        "⏎ 予約: ",
+	QueueHandback:       "⚠ 予約したメッセージは送信されませんでした — ターンが正常に終了しなかったため、入力欄に戻しています",
+	NoticeHeldFmt:       "◇ 知らせが %d 件たまっています — 次の入力と一緒にモデルへ送ります",
+	NoticeBoundFmt:      "◇ 前回の入力から知らせで始めたターンが上限の %d 回に達しました — たまった知らせは次の入力と一緒に送ります",
+	NoticeNeverStarts:   "◇ 取り置きました — 知らせは次の入力と一緒に送ります（[background].notice_turns = 0）",
+	StatusNotice:        "知らせに応じています…",
+	StatusClearing:      "アラームの扱いを決めています…",
+	QuitBusyFmt:         "⚠ アラームか裏の仕事が残っています — 止めて終えるには 3 秒以内にもう一度 %s",
+	JobsNone:            "アラームも裏の仕事もありません",
+	JobsAlarmFmt:        "%s  アラーム、あと %s で鳴る",
+	JobsPrevious:        "（前の会話で設定）",
+	JobsUsage:           "使い方：/jobs | output <id> | stop <id>",
+	JobsUnavailable:     "/jobs は TUI でだけ使えます。ここではアラームと裏の仕事を使いません",
+	JobsCancelledFmt:    "アラーム %s を消しました — モデルには次のターンで伝わります",
+	JobsJobFmt:          "%s  %s  [%s] %s",
+	JobsOutputFileFmt:   "    出力: %s",
+	JobsLeftBehind:      "（前の会話の作業ディレクトリに残っています）",
+	JobsPreviousJob:     "（前の会話で開始）",
+	JobStateRunningFmt:  "実行中 %s",
+	JobStateExitedFmt:   "終了コード %d で終了（%s 後）",
+	JobStateSignalFmt:   "シグナル %s により終了（%s 後）",
+	JobStateTimedOutFmt: "%s で時間切れ",
+	JobStateStoppedFmt:  "%s で停止",
+	JobStateFailedFmt:   "%s で失敗（nagent の内部）",
+	JobsOutputHeadFmt:   "%s — 最後の %d バイト（全 %d バイト）:",
+	JobsNoOutputFmt:     "%s はまだ何も出力していません",
+	JobsStoppedFmt:      "裏の仕事 %s を止めました — モデルには次のターンで伝わります",
+	JobsSweptFmt:        "後片づけをせずに終わった nagent が残した裏の仕事を %d 件止めました",
+	ClearAskFmt:         "裏の仕事が %d 件動いていて、アラームが %d 本、たまった知らせが %d 件あります。/clear は新しい会話を始め、MCP のサーバーをつなぎ直します — アラームで待っている非同期のジョブは失われることがあります。続ける仕事の出力ファイルは新しい会話の作業ディレクトリへ移します。どうしますか",
+	ClearCancel:         "取りやめる（会話を消さない）",
+	ClearContinue:       "続ける（知らせは新しい会話に届く）",
+	ClearStop:           "止めてから消す",
+	ClearCancelled:      "/clear を取りやめました — 会話はそのままです",
+	Interrupted:         "（中断）",
+	ErrorPrefix:         "✗ エラー: ",
+	ConnectionLost:      "Vertex AI との接続が切れました — メッセージを送ると、ここから続けます",
+	Bye:                 "bye",
 
 	SettingsHint:            "  ↑↓ 選択 · ←→ 変更 · Enter サーバーを開閉 · s スコープ · Esc 閉じる",
 	SettingsTitle:           "設定",

@@ -34,8 +34,12 @@ type Notices struct {
 // ClearOutcome is /clear's answer about what ran behind the
 // conversation (design §20.11): Continue carries the held notices into
 // the new conversation, Stop drops them. Neither: the clear was
-// cancelled and nothing changed.
-type ClearOutcome struct{ Continue, Stop bool }
+// cancelled and nothing changed. Moved is what each moved output file's
+// old path became, for the notices that name one.
+type ClearOutcome struct {
+	Continue, Stop bool
+	Moved          map[string]string
+}
 
 // NoticeOptions wires the notices. Start nil turns all of it off: no
 // notice is held, started or shown, and /jobs and the footer counts
@@ -247,7 +251,7 @@ func (m *Model) clearOutcome(c ClearOutcome) {
 		m.resetContextGauge()
 	case c.Continue:
 		for i := range m.held {
-			m.held[i] = m.held[i].FromPrevious()
+			m.held[i] = m.held[i].FromPrevious().Relocated(c.Moved)
 		}
 		m.resetContextGauge()
 	}

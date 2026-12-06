@@ -955,7 +955,8 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		}
 	}
 
-	// --- alarms (design §20.7, §20.13): the TUI only ---
+	// --- alarms and background jobs (design §20.7, §20.8, §20.13): the
+	// TUI only ---
 	if backgroundAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {
 		if err := wireBackground(sess); err != nil {
 			return toolsRegistered{}, err
@@ -1241,6 +1242,9 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		OnRoundLimit: rg.onRoundLimit,
 		AutoApprove:  rs.autoOn,
 		Ceiling:      rs.ceiling,
+		// The ceiling coming into force stops the write lane's
+		// background jobs (design §20.8.1).
+		OnReadOnly:   sess.onReadOnly,
 		ShellLane:    sandbox.LaneRead,
 		ShellLaneSet: sess.shellReadOnly,
 		OnAutoDecision: func(tc llm.ToolCall, d agent.AutoDecision) {
@@ -1256,6 +1260,16 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 	if rs.oneShot {
 		for _, n := range sess.formsOmittedNotes() {
 			fmt.Fprintf(sess.stderr, "warning: %s\n", n)
+		}
+	}
+	// What a dead nagent left running is stopped before this session
+	// starts anything (design §20.12); the stops are recorded in this
+	// session's transcript.
+	if sess.bg != nil {
+		if dir, err := backgroundRecordDir(); err == nil {
+			if line := sess.sweepBackground(dir); line != "" {
+				fmt.Fprintln(sess.stderr, line)
+			}
 		}
 	}
 	if len(op.restored) > 0 {

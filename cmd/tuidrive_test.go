@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/nlink-jp/nagent/internal/session"
 )
 
 type tuiRun struct {
@@ -488,7 +490,216 @@ func TestTUIClearAsksAboutAlarms(t *testing.T) {
 		t.Fatalf("stop did not clear:\n%s", r.screen())
 	}
 	r.typeLine("/jobs")
-	if !r.waitFor("no alarms are set", 5*time.Second) {
+	if !r.waitFor("no alarms or background jobs", 5*time.Second) {
 		t.Fatalf("the alarm outlived stop:\n%s", r.screen())
+	}
+}
+
+// Design §20.8, §20.19: the model runs a command in the background and
+// ends its turn; when the command ends and the operator is idle, its
+// notice starts a turn of its own, with the output's end attached.
+// With the sandbox: the background form needs it.
+func TestTUIBackgroundJobEndsIntoATurn(t *testing.T) {
+	e := newSandboxedEnv(t)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": "sleep 1; echo built-ok", "access": "read", "background": true, "purpose": "build"}},
+		{Text: "Started it."},
+		{Text: "The build finished."},
+	})
+	r.typeLine("build it")
+	if !r.waitFor("Started it.", 15*time.Second) {
+		t.Fatalf("the turn did not start the job:\n%s", r.screen())
+	}
+	if !r.waitFor("◇ background job j1 ended with exit status 0 after", 20*time.Second) {
+		t.Fatalf("the job's end was not told:\n%s", r.screen())
+	}
+	if !r.waitFor("The build finished.", 10*time.Second) {
+		t.Fatalf("the notice did not start a turn:\n%s", r.screen())
+	}
+	r.typeLine("/jobs")
+	if !r.waitFor("j1  exited 0 after", 5*time.Second) || !r.waitFor("output: ", time.Second) {
+		t.Fatalf("/jobs does not list the job:\n%s", r.screen())
+	}
+	r.typeLine("/quit")
+	if !r.waitExit(10 * time.Second) {
+		t.Fatalf("/quit did not end the session:\n%s", r.screen())
+	}
+	tr := readTranscripts(t, e.home)
+	for _, want := range []string{
+		`started background job j1 in the read lane`,
+		`"kind":"background","data":{"op":"job_started","id":"j1","by":"model","lane":"read"}`,
+		`"kind":"background","data":{"op":"job_ended","id":"j1","lane":"read","exit_status":0,"duration_ms":`,
+		`"event":"background.job"`,
+		`"started_by":"notice"`,
+		`built-ok`,
+	} {
+		if !strings.Contains(tr, want) {
+			t.Errorf("the records lack %s", want)
+		}
+	}
+	for _, l := range strings.Split(tr, "\n") {
+		if (strings.Contains(l, `"event":"background.job"`) || strings.Contains(l, `"kind":"background"`)) && strings.Contains(l, "echo") {
+			t.Errorf("a background record carries the command: %s", l)
+		}
+	}
+}
+
+// newSandboxedEnv is newCharEnv with the sandbox on: the background form
+// is offered only under it (design §20.8).
+func newSandboxedEnv(t *testing.T) charEnv {
+	t.Helper()
+	e := newCharEnv(t)
+	raw, err := os.ReadFile(e.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := strings.Replace(string(raw), "[sandbox]\nenabled = false\n", "[sandbox]\nenabled = true\n", 1)
+	if on == string(raw) {
+		t.Fatal("the characterization config no longer turns the sandbox off")
+	}
+	if err := os.WriteFile(e.config, []byte(on), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// startSleepJob drives one turn that puts a unique sleep in the
+// background, and returns its pattern for pgrep.
+func startSleepJob(t *testing.T, e charEnv) (*tuiRun, string) {
+	t.Helper()
+	sleep := fmt.Sprintf("sleep %d", 3000+time.Now().UnixMicro()%5000)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": sleep, "access": "read", "background": true, "purpose": "wait"}},
+		{Text: "Started it."},
+	})
+	r.typeLine("go")
+	if !r.waitFor("Started it.", 15*time.Second) {
+		t.Fatalf("the turn did not start the job:\n%s", r.screen())
+	}
+	pattern := sleep + "$"
+	deadline := time.Now().Add(10 * time.Second)
+	for exec.Command("pgrep", "-f", pattern).Run() != nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("the job's command never ran:\n%s", r.screen())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Cleanup(func() { _ = exec.Command("pkill", "-f", pattern).Run() })
+	return r, pattern
+}
+
+// Design §20.12: closing the terminal ends the session with its
+// cleanups, and they stop the background jobs.
+func TestTUIHangupStopsTheBackgroundJobs(t *testing.T) {
+	e := newSandboxedEnv(t)
+	r, pattern := startSleepJob(t, e)
+	if !r.hangup() {
+		t.Fatal("the session did not end after the hangup")
+	}
+	if exec.Command("pgrep", "-f", pattern).Run() == nil {
+		t.Fatal("the background job outlived the session")
+	}
+	tr := readTranscripts(t, e.home)
+	if !strings.Contains(tr, `"op":"job_stopped","id":"j1","by":"session_end"`) {
+		t.Errorf("the stop is not recorded:\n%s", tr)
+	}
+}
+
+// Design §20.12, §20.19: a nagent killed outright leaves its job running;
+// the next interactive session stops it and says so.
+func TestTUISweepsWhatAKilledSessionLeft(t *testing.T) {
+	e := newSandboxedEnv(t)
+	r, pattern := startSleepJob(t, e)
+	if r.pid <= 0 {
+		t.Skip("tmux did not give the session's pid")
+	}
+	if err := syscall.Kill(r.pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for syscall.Kill(r.pid, 0) != syscall.ESRCH {
+		if time.Now().After(deadline) {
+			t.Fatal("the session did not die")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if exec.Command("pgrep", "-f", pattern).Run() != nil {
+		t.Fatal("the job died with the session; the sweep has nothing to prove")
+	}
+	_ = r.tmux("kill-server")
+	next := startTUI(t, e, []scriptTurn{{Text: "Hello."}})
+	if !next.waitFor("stopped 1 background job(s) left running by a nagent that ended without cleaning up", 10*time.Second) {
+		t.Fatalf("the sweep did not say so:\n%s", next.screen())
+	}
+	deadline = time.Now().Add(10 * time.Second)
+	for exec.Command("pgrep", "-f", pattern).Run() == nil {
+		if time.Now().After(deadline) {
+			t.Fatal("the job the killed session left is still running")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Design §20.11: /clear answered "continue" keeps the job, marks it as
+// the previous conversation's, and moves its output file into the new
+// work directory — the old one, then empty, is removed.
+func TestTUIClearContinueCarriesAJob(t *testing.T) {
+	e := newSandboxedEnv(t)
+	sleep := fmt.Sprintf("sleep %d", 3000+time.Now().UnixMicro()%5000)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": "echo started-ok; " + sleep, "access": "read", "background": true, "purpose": "wait"}},
+		{Text: "Started it."},
+	})
+	t.Cleanup(func() { _ = exec.Command("pkill", "-f", sleep+"$").Run() })
+	r.typeLine("go")
+	if !r.waitFor("Started it.", 15*time.Second) {
+		t.Fatalf("the turn did not start the job:\n%s", r.screen())
+	}
+	r.typeLine("/clear")
+	if !r.waitFor("1 background job(s) running, 0 alarm(s) set, 0 notice(s) held", 10*time.Second) {
+		t.Fatalf("/clear did not ask:\n%s", r.screen())
+	}
+	time.Sleep(time.Second) // past the dialog's grace
+	if err := r.tmux("send-keys", "-t", "s", "Right", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.waitFor("history cleared", 10*time.Second) {
+		t.Fatalf("continue did not clear:\n%s", r.screen())
+	}
+	r.typeLine("/jobs stop j1")
+	if !r.waitFor("background job j1 stopped", 5*time.Second) {
+		t.Fatalf("the job was not carried:\n%s", r.screen())
+	}
+	r.typeLine("/jobs")
+	if !r.waitFor("(started in the previous conversation)", 5*time.Second) {
+		t.Fatalf("the job is not marked:\n%s", r.screen())
+	}
+	// The stop is the new conversation's: its transcript names the
+	// session whose work directory the file must now be in. (Neither
+	// work directory is empty — the lanes' scratch is in each — so the
+	// old one stays.)
+	var outputs []string
+	newID := ""
+	_ = filepath.WalkDir(e.home, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if strings.HasPrefix(d.Name(), "background-j1-") {
+			outputs = append(outputs, p)
+		}
+		// Transcripts are named by their session id; the telemetry log,
+		// named by date, carries the stop too.
+		if id := strings.TrimSuffix(d.Name(), ".jsonl"); id != d.Name() && session.ValidID(id) {
+			if raw, err := os.ReadFile(p); err == nil && strings.Contains(string(raw), `"op":"job_stopped"`) {
+				newID = id
+			}
+		}
+		return nil
+	})
+	if len(outputs) != 1 || newID == "" || filepath.Base(filepath.Dir(outputs[0])) != newID {
+		t.Fatalf("outputs %v, the new session %q", outputs, newID)
+	}
+	if b, err := os.ReadFile(outputs[0]); err != nil || string(b) != "started-ok\n" {
+		t.Fatalf("%q %v", b, err)
 	}
 }

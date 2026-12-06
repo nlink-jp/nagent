@@ -193,7 +193,7 @@ const KindBackground = "background"
 type BackgroundRecord struct {
 	Op            string `json:"op"`
 	ID            string `json:"id"`
-	By            string `json:"by"`
+	By            string `json:"by,omitempty"` // empty for a job that ended by itself
 	Lane          string `json:"lane,omitempty"`
 	ExitStatus    *int   `json:"exit_status,omitempty"`
 	DurationMS    int64  `json:"duration_ms,omitempty"`
