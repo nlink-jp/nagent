@@ -15,13 +15,14 @@ import (
 // fields the send-time wrap trusts (gem-agent ADR-0060 §3, gem-agent ADR-0075 §3, gem-agent ADR-0105
 // §1). Trust by provenance
 // holds only while the provenance is assigned in one place — the
-// executor's tool-message construction in Agent.Run — so every
+// executor's tool-message construction in Agent.rounds, the round loop
+// Run and RunNotices share (design §20.5) — so every
 // composite-literal key and every field assignment naming them, in any
 // non-test file under internal/ and cmd/, must be in that function.
 func TestProvenanceFieldsAreSetOnce(t *testing.T) {
 	root := repoRoot(t)
 	fields := map[string]bool{"Denial": true, "RuntimeNote": true, "Saved": true}
-	const allowed = "internal/agent Agent.Run"
+	const allowed = "internal/agent Agent.rounds"
 	seen := map[string]int{}
 	fset := token.NewFileSet()
 	for _, dir := range []string{"internal", "cmd"} {

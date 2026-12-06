@@ -100,6 +100,13 @@ type Message struct {
 	// Additive: an old build resuming a transcript that carries it
 	// ignores it.
 	RoutedTo string `json:"routed_to,omitempty"`
+	// Notice marks a user-role message the runtime wrote: an alarm's
+	// notice, or an abandoned call's late return (design §20.3). Set
+	// only by the agent's notice builders; read to keep a summary and
+	// the session list from taking it for the operator's words. It
+	// grants no trust: the send-time wrap does not read it. Additive:
+	// an old build resuming a transcript that carries it ignores it.
+	Notice bool `json:"notice,omitempty"`
 	// Denial marks a gate-denial result (gem-agent ADR-0060): content authored by
 	// nagent and the operator, no one else — so the send-time wrap
 	// treats it as trusted. Set in exactly one place, the executor's

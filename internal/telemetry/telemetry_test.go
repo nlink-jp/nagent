@@ -59,7 +59,9 @@ func TestNopSinkIsSafe(t *testing.T) {
 	var s *Sink
 	s.SessionStart("m", true, false, 0, 0, nil)
 	s.SessionEnd()
-	s.TurnEnd(1, time.Second, "ok")
+	s.TurnEnd(1, time.Second, "ok", StartedByOperator)
+	s.BackgroundAlarm("alarm_fired", "model", time.Second, "")
+	s.NoticeTurn("started", 1, 1)
 	s.ToolCall("t", true, "d", "why", time.Second, "ok", "", false)
 	s.Approval("t", "approved", "gate", false, "", "")
 	s.Usage(session.UsageRecord{Purpose: "main", Backend: "gemini", BackendKind: "vertex", Prompt: 1, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 0, Total: 10})
@@ -74,10 +76,12 @@ func TestEventsCarryAuditAttributes(t *testing.T) {
 	s, rec := recordingSink(t)
 	s.ToolCall("shell_exec", true, "command=make build", "why", 1500*time.Millisecond, "ok", "", false)
 	s.Approval("write_file", "denied", "gate", true, "blocked by rule", "")
-	s.TurnEnd(3, 2*time.Second, "interrupted")
+	s.TurnEnd(3, 2*time.Second, "interrupted", StartedByNotice)
+	s.BackgroundAlarm("alarm_fired", "model", 72*time.Minute, "sess-1")
+	s.NoticeTurn("held_at_bound", 2, 20)
 
-	if len(rec.recs) != 3 {
-		t.Fatalf("records = %d, want 3", len(rec.recs))
+	if len(rec.recs) != 5 {
+		t.Fatalf("records = %d, want 5", len(rec.recs))
 	}
 	tool := rec.recs[0]
 	if tool.EventName() != "tool.call" {
@@ -93,8 +97,20 @@ func TestEventsCarryAuditAttributes(t *testing.T) {
 		t.Errorf("approval attrs = %v", appr)
 	}
 	turn := attrsOf(rec.recs[2])
-	if turn["rounds"] != "3" || turn["outcome"] != "interrupted" {
+	if turn["rounds"] != "3" || turn["outcome"] != "interrupted" || turn["started_by"] != "notice" {
 		t.Errorf("turn.end attrs = %v", turn)
+	}
+	if rec.recs[3].EventName() != "background.alarm" {
+		t.Errorf("event name = %q", rec.recs[3].EventName())
+	}
+	if al := attrsOf(rec.recs[3]); al["op"] != "alarm_fired" || al["by"] != "model" || al["late_ms"] != "4320000" || al["origin_session_id"] != "sess-1" {
+		t.Errorf("background.alarm attrs = %v", al)
+	}
+	if rec.recs[4].EventName() != "notice.turn" {
+		t.Errorf("event name = %q", rec.recs[4].EventName())
+	}
+	if nt := attrsOf(rec.recs[4]); nt["outcome"] != "held_at_bound" || nt["notices"] != "2" || nt["chain"] != "20" {
+		t.Errorf("notice.turn attrs = %v", nt)
 	}
 }
 

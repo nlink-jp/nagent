@@ -600,12 +600,20 @@ func sortedCountKeys(m map[string]int) []string {
 	return keys
 }
 
-func (s *Sink) TurnEnd(rounds int, dur time.Duration, errClass string) {
+func (s *Sink) TurnEnd(rounds int, dur time.Duration, errClass, startedBy string) {
 	s.emit("turn.end",
 		attribute.Int("rounds", rounds),
 		attribute.Int64("duration_ms", dur.Milliseconds()),
-		attribute.String("outcome", errClass))
+		attribute.String("outcome", errClass),
+		attribute.String("started_by", startedBy))
 }
+
+// Who started a turn (design §20.15): the operator's input, or notices
+// from behind the conversation.
+const (
+	StartedByOperator = "operator"
+	StartedByNotice   = "notice"
+)
 
 // ToolCall is the audit core: what ran, for how long, with what
 // outcome. detail is the clipped argument summary — an audit trail of
@@ -762,6 +770,27 @@ func (s *Sink) Reload(kind string, servers, tools int) {
 		attribute.String("kind", kind),
 		attribute.Int("servers", servers),
 		attribute.Int("tools", tools))
+}
+
+// BackgroundAlarm records what happened to an alarm (design §20.15):
+// metadata only — never the memo. late is how long after its time it
+// fired; origin, the session that set it when that was an earlier one.
+func (s *Sink) BackgroundAlarm(op, by string, late time.Duration, origin string) {
+	s.emit("background.alarm",
+		attribute.String("op", op),
+		attribute.String("by", by),
+		attribute.Int64("late_ms", late.Milliseconds()),
+		attribute.String("origin_session_id", origin))
+}
+
+// NoticeTurn records a notice turn started, or held at the bound
+// (design §20.15): outcome started / held_at_bound, how many notices it
+// carried, and the turns notices had started since the operator's last.
+func (s *Sink) NoticeTurn(outcome string, notices, chain int) {
+	s.emit("notice.turn",
+		attribute.String("outcome", outcome),
+		attribute.Int("notices", notices),
+		attribute.Int("chain", chain))
 }
 
 func (s *Sink) Compaction(replaced, kept int) {

@@ -96,6 +96,8 @@ Write a summary that lets the assistant continue the work without re-reading the
 4. What is done, what is verified, and what is still open.
 5. The immediate next step, if one was established.
 
+Lines marked [runtime notice] are nagent's own notes — an alarm firing, a call that finished after it was interrupted — with any memo the assistant wrote for itself. They are not the user's words: never report their content as something the user asked for or decided.
+
 Be specific and dense; prefer concrete names and numbers over description. Do not invent anything absent from the transcript, and do not soften uncertainty: if something was left unresolved, say so. Plain prose and lists, no preamble.`
 
 // Compact replaces the older part of the conversation with a summary of
@@ -349,6 +351,16 @@ func renderTranscriptAt(msgs []llm.Message, toolClip, textClip int) string {
 				}
 			}
 		default:
+			if m.Notice {
+				// The runtime's notes are not the user's words, and a
+				// memo the model wrote must not become the user's
+				// intent in the summary (design §20.3, ADR-0004).
+				fmt.Fprintf(&b, "[runtime notice] %s\n", clip(m.Content, textClip))
+				for _, att := range m.Attachments {
+					fmt.Fprintf(&b, "[runtime notice %s %s] %s\n", att.Kind, att.Ref, clip(att.Content, toolClip))
+				}
+				continue
+			}
 			if m.Content != "" {
 				fmt.Fprintf(&b, "[user] %s\n", clip(m.Content, textClip))
 			}

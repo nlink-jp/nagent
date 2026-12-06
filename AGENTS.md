@@ -1631,7 +1631,8 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   (`remoteFault`); the note has a variant for calls that never left.
   `llm.Message.RuntimeNote` and
   `Denial` are the two provenance fields the wrap trusts — set only in
-  `Agent.Run`; `TestProvenanceFieldsAreSetOnce` fails anywhere else.
+  `Agent.rounds` (the round loop `Run` and `RunNotices` share);
+  `TestProvenanceFieldsAreSetOnce` fails anywhere else.
   The note names the registry tool name, not the server's.
 - **`load_skill` is the only tool whose results skip the nonce wrap**
   (gem-agent ADR-0010) — skill bodies are operator-installed instructions, same

@@ -105,7 +105,7 @@ func (a *Agent) evaluateProgress(ctx context.Context) (progressVerdict, error) {
 	tag := guard.NewTagWithPrefix("turn_activity")
 	var b strings.Builder
 	if instr := strings.TrimSpace(a.turnInput); instr != "" {
-		fmt.Fprintf(&b, "operator instruction (this turn): %s\n", clipRunes(instr, riskInstructionCap))
+		fmt.Fprintf(&b, "%s: %s\n", a.instructionLabel(), clipRunes(instr, riskInstructionCap))
 	}
 	calls := a.turnCalls
 	if len(calls) > reviewTraceCalls {

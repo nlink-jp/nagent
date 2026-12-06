@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/nlink-jp/nagent/internal/backend"
+	"github.com/nlink-jp/nagent/internal/background"
 	"os"
 	"sort"
 	"strconv"
@@ -199,8 +200,14 @@ type Agent struct {
 	// (gem-agent ADR-0038; every round since gem-agent ADR-0054); turnRound feeds the
 	// round-limit review (gem-agent ADR-0040). Touched only from the agent
 	// goroutine.
-	turnInput string
-	turnRound int
+	//
+	// turnInput is only ever what the operator typed (ADR-0004): a
+	// notice's content never becomes it. A turn a notice started keeps
+	// the operator's last typed instruction, marked as an earlier
+	// turn's by noticeTurn; a new conversation starts with none.
+	turnInput  string
+	noticeTurn bool
+	turnRound  int
 
 	// epoch counts the conversations this Agent has hosted: Reset and
 	// Restart advance it, and an abandoned call's late return compares
@@ -572,6 +579,7 @@ func (a *Agent) Reset() {
 	a.restoreAutoCompact()
 	a.tag = guard.NewTagWithPrefix("tool_output")
 	a.track.forget(CauseClear)
+	a.forgetInstruction()
 	a.mu.Lock()
 	a.epoch++
 	a.mu.Unlock()
@@ -605,6 +613,7 @@ func (a *Agent) Restart(log SessionLog) {
 	// ends too (gem-agent ADR-0072 §2.3): resetting only the count left a
 	// new session running without automatic compaction (gem-agent#6).
 	a.restoreAutoCompact()
+	a.forgetInstruction()
 	a.mu.Lock()
 	a.epoch++
 	a.log = log
@@ -1027,7 +1036,17 @@ func (a *Agent) HistoryLen() int { return len(a.history) }
 
 // Run executes one user turn to completion. onText receives streamed
 // model text as it arrives. Returns the model's final text.
-func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out string, retErr error) {
+func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (string, error) {
+	return a.RunWithNotices(ctx, input, nil, onText)
+}
+
+// RunWithNotices is Run with notices held for this turn (design §20.4,
+// §20.5): they enter the conversation before the operator's message,
+// which the model answers. The prompt hook and the ceiling's automatic
+// decision see the typed input alone. A blocked prompt returns
+// ErrPromptBlocked with nothing recorded — the notices too: the caller
+// still holds them.
+func (a *Agent) RunWithNotices(ctx context.Context, input string, notices []background.Notice, onText func(string)) (out string, retErr error) {
 	// An empty user message would be appended to the transcript but
 	// silently dropped from the request (buildContents skips it) — a
 	// history the model never saw. Refuse it at the door (gem-agent ADR-0021).
@@ -1052,12 +1071,13 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		case retErr != nil:
 			outcome = "error"
 		}
-		a.telemetry.TurnEnd(turnRounds, time.Since(turnStart), outcome)
+		a.telemetry.TurnEnd(turnRounds, time.Since(turnStart), outcome, telemetry.StartedByOperator)
 	}()
 	// The typed input (never attachment content — the string carries
 	// @ref tokens, not bytes) is the risk evaluator's instruction
 	// context for this turn (gem-agent ADR-0038).
 	a.turnInput = input
+	a.noticeTurn = false
 	// A declined lift is declined for the rest of the turn (gem-agent ADR-0080
 	// §4): a model pushed by a poisoned tool result must not be able
 	// to raise one prompt per proposed write until the operator
@@ -1072,9 +1092,8 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 	// An abandoned mutating call that completed since the last turn
 	// is announced before this turn's message (gem-agent ADR-0065 §2): the
 	// model's last word on it was "interrupted, result discarded".
-	for _, note := range a.takeLateNotices() {
-		a.appendMessage(llm.Message{Role: llm.RoleUser, Content: note})
-	}
+	a.appendLateNotices()
+	a.appendNotices(notices)
 	// @-references become attachments carried beside the text; the text
 	// the operator typed is left exactly as written. Queued data
 	// attachments (gem-agent ADR-0055: piped stdin) ride the same lane.
@@ -1108,7 +1127,94 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 		msg.Attachments = append(msg.Attachments, llm.Attachment{Ref: p.Ref, Kind: MissingAttachmentKind, Content: p.Reason})
 	}
 	a.appendMessage(msg)
+	return a.rounds(ctx, onText, &turnRounds)
+}
 
+// RunNotices runs a turn that notices started, with no operator input
+// (design §20.5, ADR-0004). Unlike Run it runs no prompt hook — no one
+// typed anything — and no automatic ceiling decision; it leaves the
+// declined lift declined, since resetting it per notice turn would let
+// a chain of them raise one lift prompt each between two of the
+// operator's messages. The risk evaluator and the progress review read
+// the operator's last typed instruction, labelled as an earlier turn's.
+func (a *Agent) RunNotices(ctx context.Context, notices []background.Notice, onText func(string)) (out string, retErr error) {
+	if len(notices) == 0 {
+		return "", fmt.Errorf("no notices")
+	}
+	turnStart := time.Now()
+	turnRounds := 0
+	defer func() {
+		outcome := "ok"
+		switch {
+		case retErr != nil && ctx.Err() != nil:
+			outcome = "interrupted"
+		case retErr != nil:
+			outcome = "error"
+		}
+		a.telemetry.TurnEnd(turnRounds, time.Since(turnStart), outcome, telemetry.StartedByNotice)
+	}()
+	a.noticeTurn = true
+	a.logModeStart()
+	a.appendLateNotices()
+	a.appendNotices(notices)
+	return a.rounds(ctx, onText, &turnRounds)
+}
+
+// appendLateNotices announces an abandoned mutating call that completed
+// since the last turn, before this turn's message (gem-agent ADR-0065
+// §2): the model's last word on it was "interrupted, result discarded".
+func (a *Agent) appendLateNotices() {
+	for _, note := range a.takeLateNotices() {
+		a.appendMessage(llm.Message{Role: llm.RoleUser, Content: note, Notice: true})
+	}
+}
+
+// appendNotices puts held notices into the conversation as one message
+// (design §20.3, §20.4): the runtime's sentences as its text, one a
+// line, and each notice's outside text — a memo the model wrote — as an
+// attachment, which the send-time wrap quotes as data. The reference is
+// the id the runtime chose, the one value outside the wrap.
+func (a *Agent) appendNotices(notices []background.Notice) {
+	if len(notices) == 0 {
+		return
+	}
+	lines := make([]string, 0, len(notices))
+	msg := llm.Message{Role: llm.RoleUser, Notice: true}
+	for _, n := range notices {
+		lines = append(lines, n.Line())
+		if n.Detail != "" {
+			msg.Attachments = append(msg.Attachments, llm.Attachment{Ref: n.ID, Kind: background.NoticeKind, Content: n.Detail})
+		}
+	}
+	msg.Content = strings.Join(lines, "\n")
+	a.appendMessage(msg)
+}
+
+// forgetInstruction drops the operator's last instruction with the
+// conversation it was given in (design §20.5): a notice turn in the
+// next conversation must not be judged by it.
+func (a *Agent) forgetInstruction() {
+	a.turnInput = ""
+	a.noticeTurn = false
+}
+
+// Instruction labels for the reviewers' evidence (ADR-0004).
+const (
+	instructionThisTurn = "operator instruction (this turn)"
+	instructionEarlier  = "operator instruction (an earlier turn; this turn was started by a runtime notice)"
+)
+
+// instructionLabel names the operator's instruction as the reviewers
+// read it: this turn's, or an earlier one's in a turn a notice started.
+func (a *Agent) instructionLabel() string {
+	if a.noticeTurn {
+		return instructionEarlier
+	}
+	return instructionThisTurn
+}
+
+// rounds runs the model and its tool calls until the turn ends.
+func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int) (string, error) {
 	filterRetries := 0
 	// emptyAsked counts the re-sends after an empty completion: bounded
 	// per turn by the profile's EmptyReasks, never a loop. nudgeNext is
@@ -1186,7 +1292,7 @@ func (a *Agent) Run(ctx context.Context, input string, onText func(string)) (out
 			a.track.after()
 		}
 		if err == nil {
-			turnRounds++
+			*turnRounds++
 		}
 		if err != nil {
 			// The transport's health check gave up on the connection
