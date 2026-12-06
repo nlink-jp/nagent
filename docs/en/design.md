@@ -2605,3 +2605,331 @@ Three points are put to the maintainer at approval.
 3. The agentic_file_search child's per-call times go to telemetry only (§19.5).
 
 The maintainer approved the design as written, the three points included (2026-12-04).
+
+## 20. Design for RFP addendum E: telling the model when background work or an alarm fires (2026-12-06)
+
+The design of how RFP addendum E (decisions E-Q1 to E-Q7) is built.
+
+> Status: draft (2026-12-06, before independent verification). Points for decision are in §20.20.
+
+### 20.1 What is built and what is not
+
+- **Built**:
+  - `internal/background`, the part that holds background work and alarms (§20.2).
+  - The form of a notice, and the TUI behaviour that decides when it is delivered (§20.3, §20.4).
+  - An agent entry point for turns started by notices (§20.5).
+  - The bound on chains (§20.6).
+  - The alarm tool `alarm` (§20.7).
+  - The shell_exec argument `background`, and the background-work tool `background_job` (§20.8, §20.9).
+  - The slash command `/jobs` (§20.10).
+  - The question on `/clear` (§20.11).
+  - Lifetime and cleanup (§20.12).
+  - The configuration section `[background]` (§20.14), records and telemetry (§20.15).
+- **Not built** (out of scope in RFP addendum E.3):
+  - Support for MCP tasks. The runtime calling an MCP `check_job` by itself.
+  - Repeating alarms, and time notations (cron and the like).
+  - Background work and alarms that span sessions.
+  - Changes to gem-agent, lagent, or MCP servers.
+
+### 20.2 Overall shape
+
+```mermaid
+flowchart LR
+  M["model"] -->|alarm / shell_exec background / background_job| R["tool registry"]
+  R --> B["internal/background Manager"]
+  U["user"] -->|/jobs| B
+  B -->|what happened| T["TUI Model"]
+  T -->|decides when to deliver| A["agent RunNotices / Run"]
+  A --> M
+```
+
+- **Manager** (`internal/background`): one per session process. It holds alarms and background work, and sends what happened (fired, ended, stopped, cancelled) to the front end (the TUI) as values of a fixed shape.
+  - It knows nothing of the model or the conversation. The TUI decides when to deliver (§20.4).
+  - Its clock and the way it starts processes are replaceable (for tests).
+- **The TUI's Model**: receives what happened and, from its current state (waiting for input, mid-turn, a dialog) and the bound on chains, decides whether to deliver at once or hold.
+- **The agent**: puts notices into the conversation and runs the turn (§20.5).
+- **Tools**: the model's entry to the Manager. The slash command is the user's entry, calling the same operations of the same Manager.
+
+### 20.3 The form of a notice
+
+- **In the conversation**: one message in the user role.
+  - The body (`Content`) is fixed text the runtime writes. It contains nothing from outside. For example:
+    - `note from nagent: alarm a3 fired (set 300s ago).`
+    - `note from nagent: background job j2 ended with exit status 0 after 4m12s.`
+    - `note from nagent: the operator stopped background job j1.`
+  - What comes from outside (an alarm memo the model wrote, the tail of a background job's output) goes into attachments (`Attachments`). Attachments are wrapped at send time in the nonce tag like any other attachment (today's `wrapToolMessages`). Their kind is `notice`.
+  - The model's memo is wrapped too: it may have been written by a model moved by a poisoned tool result.
+  - The prefix `note from nagent:` is the one today's late notices of interrupted calls use (gem-agent ADR-0065 §2). To the model, a notice from the runtime looks the same either way.
+- **In the records**:
+  - The message is a `message` record as today (a resume restores it as it is).
+  - Separately, a new record kind `background` carries the metadata of what happened (§20.15).
+- **On screen**: a line starting with the notice mark `◇ `, not the user's `> `. It shows the body's text and the first few lines of the output's tail.
+
+### 20.4 When a notice is delivered
+
+The TUI's Model decides when something happens and when a turn ends.
+
+| Current state | When something happens |
+|---|---|
+| Waiting for input (`phaseInput`), bound on chains not reached | Start a notice turn at once |
+| Waiting for input, bound on chains reached | Show it on screen and hold it. No turn starts |
+| Mid-turn (`phaseRunning`) | Hold |
+| A dialog (approval, question), the settings screen or the worker screen is open | Hold |
+
+- **When a turn ends**:
+  - When it ended normally (`clean`): if user text is held, it goes in one turn together with the held notices (today's `resumeAfterTurn` path). With no user text, notices held, and the bound not reached, a notice turn starts.
+  - When it ended by interruption or failure: notices stay held and no turn starts, so that the runtime does not start the next turn by itself right after the user stopped one. The notices go with the user's next input.
+  - When a dialog or screen closes, the decision is made again as on returning to waiting for input.
+- **Part-written text**: starting a notice turn leaves the input box alone (unlike `submit`, it does not clear the box).
+- **Gathering**:
+  - Held notices are gathered into one message in the order they happened (one line of body each, one attachment set per notice).
+  - Together with user text, the agent puts the notice message into the conversation first and the user's message after it, the same order as today's late notices (`lateNotices`). The model answers the last message (the user's text).
+- **The end of a notice turn**: a notice turn ends with `TurnDone` like any other turn. Holding works the same.
+
+### 20.5 The agent's entry point
+
+- **A new entry point `RunNotices(ctx, notices)`**: a notice-only turn. It differs from `Run` as follows.
+  - The operator's hook (`user_prompt_submit`) does not run, because nothing was typed.
+  - The automatic decision on the read-only ceiling (`maybeTightenCeiling`) does not run. The ceiling only tightens, so not running it never loosens anything. The current ceiling stays in force.
+  - It is not counted among the session's operator messages (`operatorMessages`).
+  - The `turn.end` event carries `started_by = notice` (§20.15).
+- **Notices with `Run`**: together with user text, notices are passed to `Run` (a new argument; today's callers pass none). The hook and the ceiling decision apply to the user's text only, as today.
+- **Not treated as the operator's instruction** (ADR-0004):
+  - Today the risk evaluation and the progress review read the text the operator typed in the turn (`turnInput`) as the operator's instruction (`operator instruction (this turn)`).
+  - A notice's content (the model's memo, a command's output) must not go there. If it did, a memo the model wrote itself would become the operator's instruction, a way for the model to grant itself permission.
+  - In a notice-only turn, the text the operator last typed (the input that reset the chain count; §20.6) goes under a different name: `operator instruction (an earlier turn; this turn was started by a runtime notice)`. It is what the operator actually said, so it is true evidence for the evaluation. The evaluation's prompt also says this section was not typed in this turn (point for decision 2, §20.20).
+  - In a turn carrying user text, that text is `operator instruction (this turn)` as today.
+- **Inside the turn, nothing changes**: the loop detector, the round limit, approval and the automatic decisions work the same in a notice turn (decision E-Q3).
+
+### 20.6 The bound on chains
+
+- **Where it is counted**: in the TUI's Model. Only the front end knows whether the user typed.
+- **What it counts**: turns started by notices.
+- **When it resets**: when the user starts a model turn (typed text, a `/skill` expansion). Slash commands and `!` shell commands do not reset it, because they do not advance the conversation with the model.
+- **The bound**: `[background].notice_turns` (default 20). 0 means notices never start a turn (they are shown and held only).
+  - The default of 20 leaves room for a use such as waiting ten minutes for an image with an alarm every minute (about 10).
+- **At the bound**: one line on screen ("turns started by notices reached the bound (20); the held notices go with your next input"). The held notices go with the user's next input.
+- **Outside the bound**: the rounds inside one notice turn fall under today's round limit.
+
+### 20.7 Alarms
+
+- **The tool `alarm`**: one tool, with the operation chosen by `action`.
+  - `set`: `after_sec` (10 to 86400) and `memo` (up to 200 characters). Returns an id (`a1`, `a2`, …).
+  - `list`: the id, memo and seconds left of each alarm not yet fired.
+  - `cancel`: cancels one by `id`.
+  - The tool count stays small (as §19 measured, declarations ride every request's prefix), so the three alarm operations share one tool.
+- **Approval**: not needed (`Mutating = false`). It changes no file and nothing outside. The power to keep going is held by the bound on chains.
+- **Count**: at most 8 alarms not yet fired at once. A `set` beyond that is refused, pointing at `list` and `cancel`.
+- **Clock** (the same reasoning as ADR-0002):
+  - The time an alarm fires is held on the wall clock. Go's monotonic clock does not advance during sleep (ADR-0002, S1), so waiting on a long timer would be late by the time asleep.
+  - The Manager compares the wall clock with firing times on a 1-second tick. The tick runs only while there are alarms or background work.
+  - On waking from sleep past the time, it fires at once. The delay goes into the notice's body and the record (as in `fired 1h12m late (the Mac was asleep)`; whether it was asleep is not inferred, only the delay is written).
+- **When it fires**: it is sent to the TUI as a notice. The memo goes into an attachment (§20.3).
+
+### 20.8 Starting background work
+
+- **The shell_exec argument `background`** (decision E-Q4):
+  - When `true`, it returns an id such as `j1` at once. The returned text gives the id, the lane, the time limit, and a short hint: a notice will arrive when it ends; do not keep calling to wait.
+  - Lanes, the sandbox, approval, and the per-command policy and learning go through today's shell_exec path unchanged. The approval question says it runs in the background.
+  - The argument is in the declaration's form (`Parameters`) only in sessions that offer the tools (§20.13). Elsewhere it is not declared and is refused if passed. Declarations do not change during a session (addendum C).
+- **Refused when**:
+  - The operator lane. Operator-lane output is never written to disk because it may read credentials (gem-agent ADR-0085, `shellSpoolOpener`). Background work keeps its output in a file, which cannot meet that rule.
+  - A session without the sandbox, by the same rule of not writing output to disk.
+  - The number running has reached `[background].max_jobs` (default 4).
+- **Process**:
+  - Started the same way as today's shell_exec (`laneExec`, `hardenExec`: its own session, killing by group, `WaitDelay`).
+  - Its context (`context`) is the Manager's, not the turn's. Stopping a turn with Ctrl+C does not stop background work (the table in §20.8.1).
+  - Its pid, process group and start time are recorded at the moment it starts (knowledge containers-and-infra: a supervisor's children outlive it; record them at the moment they start).
+- **Time limit**: `[background].job_timeout_sec` (default 3600). The model can shorten it with `timeout_sec` (not lengthen it).
+  - Counted in time awake (the monotonic clock). The command does not run while the Mac sleeps either, and counting sleep would cut it off the moment the Mac wakes.
+  - A cut-off is told like an ending (`timed out after …`).
+- **Output**:
+  - Output always goes to a file in the work directory (`background-j2-<time>-<random>.txt`, 0600). As with today's shell_exec save, nagent writes it; the command's lane is unchanged. The cap is shell_exec's save cap (32 MiB); past it, bytes are counted only.
+  - In memory, head and tail are kept within shell_exec's cap (`OutputCap`) (`bounded.HeadTail`).
+  - The notice on ending carries the exit status, how long it ran, the output's tail (up to 4 KB) and the file's path.
+  - Without a work directory (it could not be made), background work is refused: there is nowhere for its output.
+- **Cleanup when it ends**: when the group's leader ends, what remains in the same process group and the recorded descendants are stopped, after checking start times (`internal/proctree`), so that what the job left behind does not escape management. Something that escaped with `setsid` may not be caught (§20.18).
+
+#### 20.8.1 From synchronous to asynchronous: what today's shell_exec kept without saying
+
+Running shell_exec in the background turns a synchronous call into an asynchronous one. Each property the current shape kept without writing it down is decided row by row (knowledge development-process: in a design that changes structure, list the properties the old structure kept silently).
+
+| Property | Today | Background work | Handling |
+|---|---|---|---|
+| Waiting | The turn waits until it ends | No waiting | Changed (the aim). The ending is told by a notice |
+| Cancellation | Stopped by Ctrl+C and by cancelling the turn | Not stopped by cancelling the turn | Changed. Stopped by the tool, `/jobs`, the answer on `/clear`, the session's end, the time limit, and the read-only ceiling (row below) |
+| Time limit | `[agent].shell_timeout_sec` | `[background].job_timeout_sec` | Changed. Counted in time awake |
+| Memory | The head-and-tail cap | The same cap per job | Same. The job count is held by `max_jobs` |
+| Descriptors | One pipe pair per call | One pair and one file per job | Same. The count is held by `max_jobs` |
+| Work-directory binding | The work directory is held for the call (`acquireWorkRoot`; a `/clear` rotation does not move the noted file) | Held for the job | Same. Continuing across `/clear` is §20.11 |
+| What it can read and write | The call's lane sandbox | The starting lane's sandbox | Same. It does not change while it runs |
+| Permission judgment | Each call, under the approval, automatic decisions and ceiling of that moment | Once, at start | Changed (decision E-Q4). But when the read-only ceiling comes into force, write-lane jobs are stopped (point for decision 3) |
+| Containment | The process tree during the call | The process tree during the job | The same stopping. In addition, what remains when the job ends is stopped |
+| panic | The turn's goroutine | The Manager's goroutine | Changed. The goroutine watching a job recovers a panic, stops the job, and tells it as a failure |
+| Goroutine lifetime | Inside the call | Until the job ends | Changed. The Manager owns it and always stops it at the session's end (§20.12) |
+| Records | The tool call's record and result | The starting call's record and result (the id), and `background` records | Added (§20.15) |
+
+### 20.9 The background-work tool
+
+- **The tool `background_job`**: one tool, with the operation chosen by `action` (the same reason as alarms).
+  - `list`: id, the start of the command (80 characters), lane, running time, state (`running`, `exited`, `stopped`, `timed_out`). For ended jobs, the exit status and the output file. Up to 20 ended jobs are kept in the session.
+  - `output`: `id` and an optional `tail_bytes` (up to `OutputCap`). Returns the tail of the output so far, for running and ended jobs alike. The result is wrapped like any other tool's result.
+  - `stop`: stops one by `id`. It stops the whole process tree and returns how it ended. A job the model stopped itself is not also told as a notice, since the result already says so.
+- **Approval**: not needed (`Mutating = false`). Only this session's background work can be stopped.
+
+### 20.10 The slash command `/jobs`
+
+The user uses it directly (RFP addendum E.2: the user sees and manages them).
+
+- `/jobs`: lists alarms not yet fired and background work. Alarms show the id, memo and time left; background work shows the id, the start of the command, running time and state. Ended jobs also show their output file.
+- `/jobs output <id>`: the tail of a background job's output so far (as many lines as fit the screen).
+- `/jobs stop <id>`: an id starting with `j` stops background work; one starting with `a` cancels an alarm. The id's first letter decides, so one verb is enough.
+- **Usable mid-turn**:
+  - Today a slash command typed mid-turn is refused (mixed into queued text, queued text would run as a command; gem-agent ADR-0021 §7).
+  - `/jobs` touches neither the conversation nor queued text; it only reads and operates the Manager. It is the exception that runs on the spot, and is not queued.
+  - It is unavailable while a dialog is open (the dialog takes the keys).
+- **Telling the model**: what the user stopped or cancelled is held as a notice. This notice alone does not start a turn (`starts_turn = false`). It goes with the next turn (the user's input or another notice), so that the model does not keep waiting for a notice that will never come.
+- **Footer**: while there are alarms or background work, the footer shows counts such as `⏱ 2 · ⚙ 1` (alarms, running jobs). Nothing is shown when there are none.
+- **Completion and `/help`**: listed like today's slash commands.
+
+### 20.11 On `/clear` (decision E-Q7)
+
+- **Nothing running**: as today, a new session starts without asking.
+- **Background work running or an alarm not yet fired**:
+  - Today's `/clear` runs inside the TUI's input handling, where a question cannot be opened (the question waits for its answer on that same loop). So it is routed off the loop like the `/runbook` family (`SlashTurn`) to ask (the same reason as G7 in design §12).
+  - The question: "1 background job and 2 alarms are running. What should happen to them?" The choices are three: continue (notices go to the new conversation), stop them and clear, and cancel (do not clear the conversation).
+  - To stop, everything is stopped and cancelled, then today's `/clear` runs. The model is not told: there is no point telling a conversation being cleared.
+- **To continue**:
+  - Held notices go to the new conversation's first turn. This differs from today's late notices (dropped by `Restart`): a late notice answers the old conversation's "result discarded", while a background notice is something the user chose to continue.
+  - The new conversation's model does not know the old conversation. The notice's body says it was `started in the previous conversation`, and carries the start of the command (background work) or the memo (an alarm).
+  - The output file moves into the new work directory (`os.Rename`; an open file keeps being written after a move within the same file system), because the new conversation's model can `read_file` only in the new work directory. If it cannot be moved, the notice names the old place and says it is in the previous session's work directory.
+  - Records and telemetry keep the id of the session that started it (the same idea as `origin_session_id` on today's `tool.late_return`).
+- **The chain count**: not reset by `/clear`. In the new conversation too, the same bound counts until the user types.
+
+### 20.12 Lifetime and cleanup
+
+- **The session's end** (decision E-Q5): the cleanups (`cleanups`) gain "stop background work and cancel alarms". It runs before the transcript is closed, and the stops are recorded and sent as telemetry (cause word `session_end`).
+- **How they are stopped**:
+  - If the group's leader is alive with its recorded start time, the whole group gets `SIGKILL` (as today's shell_exec cancellation does).
+  - Without the leader, the recorded descendants are stopped one by one after checking start times (knowledge containers-and-infra).
+- **When nagent dies**:
+  - Background work remains when nagent is killed. macOS has no way to tell a child its parent died.
+  - So each start writes `background/<session-id>.json` in the state directory: nagent's own pid and start time, and each job's pid, group and start time (rewritten by replacing from a temporary file). It is removed on a normal end.
+  - When an interactive session starts, it looks in that directory. For a file whose owner nagent is gone (no such pid, or a different start time), each recorded job still alive with the same start time is stopped, and the file is removed. The stop is shown as one line on screen and recorded (point for decision 4).
+  - A file whose owner is alive (another session) is left alone.
+- **On resume with `-c`**: it starts with no background work and no alarms (decision E-Q5). What a dead session left behind is stopped by the sweep above.
+
+### 20.13 Where they are offered (decision E-Q6, point for decision 1)
+
+- **The TUI**: the tools are offered and notices delivered.
+- **A one-shot `-p` run and a worker's child**: the tools are not offered, and the `background` argument is not declared.
+- **plain**: the design found an error in the premise of E-Q6 in addendum E.5.
+  - I described plain as an interactive form that reads one line at a time and waits. In fact plain is the fallback when standard input or output is not a terminal (`chooseFrontEnd`: the TUI only when both ends are terminals; the comment "piped use falls back to the plain line REPL so scripts and smoke pipelines keep working").
+  - plain's approval question reads its answer from the same standard input as the input (`approve.New(stdin, …)`, sharing the reader). With a script (a pipe) as input, a notice turn asking for approval would read the script's next line as the answer, and the script would slip one line.
+  - The runbook drafting tools are offered only when both ends are terminals for the same reason (`runbookToolsAllowed`).
+  - So the recommendation is to offer them only in the TUI, with the runbook drafting tools' condition (not one-shot, not a worker's child, both ends terminals). In plain the tools are not offered, and `/jobs` answers that it is unavailable in this session.
+  - If they are offered in plain as decided in E-Q6, plain never starts a turn from a notice and only delivers notices with the user's next input. Receiving notices while reading input would need a change in how it reads, and the reader shared with approval would have to be separated.
+
+### 20.14 Configuration
+
+A new section `[background]`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `[background].notice_turns` | 20 | Turns notices can start between user inputs. 0 never starts one |
+| `[background].max_jobs` | 4 | Background jobs running at once. 0 disables background work (the argument is not declared) |
+| `[background].job_timeout_sec` | 3600 | Background work's time limit (time awake) |
+
+- The alarm range (10 to 86400 seconds) and count (8), the memo length (200 characters) and the ended jobs kept (20) are fixed values. There is no reason yet to configure them.
+- They are added to the configuration key list (the key table in `config.go`), `config.example.toml` and the `/settings` items. Checks: `notice_turns` and `max_jobs` at least 0, `job_timeout_sec` at least 1.
+
+### 20.15 Records and telemetry
+
+- **A new transcript kind `background`**: one record per event.
+  - Fields: `op` (`alarm_set`, `alarm_fired`, `alarm_cancelled`, `job_started`, `job_ended`, `job_stopped`, `job_timed_out`, `swept`), `id`, `by` (`model`, `operator`, `session_end`, `clear`, `timeout`, `ceiling`, `startup_sweep`), `lane`, `exit_status`, `duration_ms`, `late_ms` (alarms), `origin_session` (for what an earlier session started).
+  - Neither the command text nor the memo text is written; both are already in the tool call's record (`message`).
+  - A resume skips it (`session.Load` skips kinds it does not know).
+- **Notice turns**: the notice message is a `message` record. In addition one `notice_turn` record is written (`started` or `held_at_bound`, the number of notices, the chain count).
+- **Telemetry** (the same form at all three destinations; metadata only; gem-agent ADR-0035):
+  - `background.alarm`: `op`, `by`, `late_ms`.
+  - `background.job`: `op`, `by`, `lane`, `exit_status`, `duration_ms`, `origin_session_id`.
+  - `notice.turn`: `outcome` (`started`, `held_at_bound`), `notices`, `chain`.
+  - `turn.end` gains `started_by` (`operator`, `notice`).
+- **Readers**: whether gem-usage-lens and agent-report read the new kinds and events is each one's decision (a dependency in RFP addendum E.5). agent-report's current version counts `background` and `notice_turn` as records of unknown kind. A notice message is a user-role message, so it may be counted as an operator message; the prefix `note from nagent:` tells them apart.
+
+### 20.16 Test design
+
+- **Manager** (fake clock, fake process starter):
+  - An alarm fires at its wall-clock time. Jumping the clock (in place of sleep) fires it at once and records the delay.
+  - The edges: 8 alarms, 10 to 86400 seconds, 200 characters.
+  - Background work's time limit counts time awake (jumping only the wall clock does not cut it off).
+  - The edge of `max_jobs`.
+  - A panic in a watching goroutine stops the job and becomes a failure notice.
+- **Processes** (a real shell):
+  - Start `bash -c 'sleep 30 & sleep 30'` in the background; `stop` stops it down to the grandchild. A grandchild left after the leader ends is stopped.
+  - A record made to look like a reused pid (a different start time) never stops another process.
+  - Nothing remains after the session's end.
+  - The startup sweep stops and removes a dead nagent's record file (its owner's pid gone), and leaves a file whose owner is alive alone.
+  - Lanes work as in shell_exec (a read-lane background job cannot write the project). The operator lane and a session without the sandbox are refused.
+  - The output file is 0600, and past the save cap bytes are only counted.
+- **The TUI's Model** (each row of the table in §20.4):
+  - The paths: starts at once while waiting for input; held mid-turn, in a dialog or on a screen; delivered after a normal end; nothing starts after an interruption.
+  - Held user text and notices become one turn, in the order notices then the user's text.
+  - Part-written text is not erased.
+  - The bound on chains: no turn starts at the bound and it is shown on screen; a user input resets it; slash commands and `!` do not; 0 never starts one; `/clear` does not reset it.
+  - `/jobs` runs on the spot mid-turn and is not queued. It does not run while a dialog is open.
+  - A notice with `starts_turn = false` alone starts no turn.
+- **The agent**:
+  - In a notice-only turn, neither the hook nor the ceiling decision runs, and `operatorMessages` does not grow.
+  - A notice's content (a memo and output carrying marker strings) never reaches the risk evaluation's or the progress review's input as `operator instruction`. The operator's last text goes in under the earlier-turn name.
+  - A notice's attachments are wrapped in the form sent.
+- **`/clear`**: no question when nothing is running. With each of the three answers, keeping, stopping and cancelling happen correctly. On continuing, the output file moves into the new work directory and the notice reaches the new conversation.
+- **The read-only ceiling**: when it comes into force, write-lane jobs stop and read-lane jobs continue (point for decision 3).
+- **Where offered**: in `-p`, a worker's child and (under the recommendation) plain, `alarm`, `background_job` and the `background` argument are not declared. A passed argument is refused.
+- **Records and telemetry**: the same form at the three destinations. A command and a memo carrying marker strings appear neither in the `background` and `notice_turn` records nor in telemetry.
+- **Mutation checks**: for the branches deciding when to deliver, how the chain is counted and reset, how `turnInput` is chosen, the use of the wall clock against the monotonic clock, the start-time check, and stopping what remains, mutation confirms a test fails when each is broken.
+
+### 20.17 Documents
+
+- The manual: a new chapter on background work and alarms (the tools, `/jobs`, notices, the bound on chains, `/clear`, lifetime, configuration). The telemetry chapter gains the new records and events.
+- `AGENTS.md`: the role of `internal/background`, that the TUI decides when to deliver, the `turnInput` rule (ADR-0004), and the caution (never stop without checking the start time).
+- README.md and README.ja.md: a line in the feature list.
+- `config.example.toml`: the `[background]` section.
+- CHANGELOG: the entry for the release.
+- ADR-0004 (the rule in §20.5).
+
+### 20.18 Remaining holes and limits
+
+- **Escaped processes**: something that made its own session with `setsid` or a double fork may be in neither the group nor the recorded descendants. The record is a precaution, not a guarantee (knowledge containers-and-infra).
+- **When nagent dies**: background work remains until the next interactive session starts. If none starts, it remains.
+- **Alarm precision**: on a 1-second tick, up to about 1 second late. After sleep, it fires on waking (the delay is recorded).
+- **Auto approval and notice turns**: in auto mode, during a notice turn while the user is away, the automatic decision can pass a call that needs approval (accepted in decision E-Q3). The bound on chains and the round limit of a single turn bound how much is spent.
+- **Instructions inside a memo**: a memo the model wrote can carry instructions copied from a poisoned tool result. The memo arrives wrapped as data, and is never treated as the operator's instruction (§20.5). Beyond that it stands at the same level as any other tool result.
+- **Read-lane jobs**: not stopped when the read-only ceiling comes into force, because the read lane is something that may run under that ceiling anyway.
+- **Output of continued jobs**: if it could not be moved into the new work directory, the new conversation's model cannot `read_file` the whole of it; it has only the notice's tail.
+
+### 20.19 What is checked on a real machine (RFP addendum E.4)
+
+- In the TUI, an MCP asynchronous job such as image-forge's is waited for with an alarm, with only one or a few `check_job` calls.
+- In the TUI, a long command (for example `sleep 200; echo done`) runs in the background, and the model carries on after the notice that it ended.
+- `/jobs` lists, shows output and stops, and the model learns of it in the next turn.
+- The three answers on `/clear`.
+- The Mac is put to sleep and the alarm's delay is recorded (a short time is enough).
+- After the session ends, and at the next start after nagent is killed with `kill -9`, no process remains.
+- A check using a paid model shows the expected calls and the model first, and gets consent before running.
+
+### 20.20 Plan and points for decision
+
+**Plan** (the stage order of RFP addendum E.4; each stage brings its tests and documents with it):
+
+1. **Stage 1: A** (§20.2 to §20.7, the alarm part of §20.10, §20.11, the alarm part of §20.12, and the matching parts of §20.13 to §20.15). Done when §20.16's tests for the Manager (alarms), the TUI's Model, the agent, `/clear`, where offered, and records and telemetry pass, confirmed by mutation.
+2. **Stage 2: B** (§20.8 to §20.9, the background-work part of §20.10, the rest of §20.12). Done when the rest of §20.16 passes, confirmed by mutation, and §20.19's real-machine checks are done.
+
+One independent verification before the release (RFP addendum E.4). Stage 1 may be released alone.
+
+**Points for decision**:
+
+1. **plain** (§20.13): the premise of decision E-Q6 was wrong. The recommendation is to offer the tools only in the TUI (the runbook drafting tools' condition). The other option is to offer them in plain too, where notices start no turn and go with the next input.
+2. **Evidence for evaluating a notice-only turn** (§20.5, ADR-0004): the recommendation is to pass the text the operator last typed as an earlier turn's instruction. The other option is to pass nothing (the evaluation judges without an instruction, and more calls go to approval).
+3. **Background work when the read-only ceiling comes into force** (§20.8.1): the recommendation is to stop write-lane jobs and tell the model. It is a behaviour addendum E does not have, so it is decided here. The other option is to let them continue (writing on after the ceiling, under the permission given at start).
+4. **The sweep after nagent dies** (§20.12): the recommendation is to stop, at the start of the next interactive session, the recorded jobs whose owner is gone. Addendum E does not have it, but it serves the aim of leaving no process outside management. The other option is no sweep, written down as a limit.

@@ -62,3 +62,4 @@
 - [`ADR-0001`](adr/0001-gem-agent-and-lagent-are-the-starting-points.ja.md) — gem-agent と lagent を出発点にし、出典をコミットで固定する（**Accepted**）
 - [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.ja.md) — worker は時刻を自分で決め、launchd には常駐だけを任せる（**Accepted**）
 - [`ADR-0003`](adr/0003-declared-tools-are-the-childs-tool-set.ja.md) — 手順書が宣言したツールは子プロセスの道具の集合そのものにし、承認の梯子は飛ばさない（**Accepted**）
+- [`ADR-0004`](adr/0004-a-notice-turn-carries-no-operator-instruction.ja.md) — 知らせで始まったターンでは、知らせの中身を運用者の指示として扱わない（**Proposed**）

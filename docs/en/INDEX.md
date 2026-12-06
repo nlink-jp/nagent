@@ -66,3 +66,4 @@ Project references:
 - [`ADR-0001`](adr/0001-gem-agent-and-lagent-are-the-starting-points.md) — gem-agent and lagent are the starting points, pinned by commit (**Accepted**)
 - [`ADR-0002`](adr/0002-the-worker-keeps-its-own-clock.md) — the worker decides times itself, and leaves launchd only to keep it running (**Accepted**)
 - [`ADR-0003`](adr/0003-declared-tools-are-the-childs-tool-set.md) — a runbook's declared tools are the child's tool set itself, and the approval ladder is not skipped (**Accepted**)
+- [`ADR-0004`](adr/0004-a-notice-turn-carries-no-operator-instruction.md) — in a turn started by a notice, the notice's content is not treated as the operator's instruction (**Proposed**)
