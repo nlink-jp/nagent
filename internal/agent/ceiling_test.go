@@ -752,3 +752,18 @@ func TestMCPCallsAreNeverOperatorOnly(t *testing.T) {
 		}
 	}
 }
+
+// OnReadOnly hears the ceiling come into force, once per rise, and never
+// its lifting (design §20.8.1: write-lane background jobs stop then).
+func TestOnReadOnlyHearsTheCeilingRise(t *testing.T) {
+	a := ceilingAgent(t, "auto")
+	var heard []string
+	a.onReadOnly = func(by string) { heard = append(heard, by) }
+	a.SetReadOnly(true, "operator")
+	a.SetReadOnly(true, "auto") // already in force
+	a.SetReadOnly(false, "operator")
+	a.SetReadOnly(true, "auto")
+	if strings.Join(heard, ",") != "operator,auto" {
+		t.Fatalf("heard %v", heard)
+	}
+}

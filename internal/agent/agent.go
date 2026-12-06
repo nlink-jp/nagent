@@ -144,6 +144,7 @@ type Agent struct {
 	telemetry     *telemetry.Sink
 	onAuto        func(tc llm.ToolCall, d AutoDecision)
 	onDenied      func(source string)
+	onReadOnly    func(by string)
 	onOpWrite     func(tc llm.ToolCall)
 	beforeOpWrite func(tc llm.ToolCall)
 	onAttach      func(atts []mention.Attachment, problems []mention.Problem)
@@ -385,6 +386,11 @@ type Options struct {
 	// by a hook, the ceiling or the gate — with the source that denied
 	// it: a worker's child counts them (design §16.3).
 	OnDenied func(source string)
+	// OnReadOnly, when set, is told each time the read-only ceiling
+	// comes into force — by the operator or by the watcher — after the
+	// change is recorded: the session stops its write-lane background
+	// jobs (design §20.8.1).
+	OnReadOnly func(by string)
 	// BeforeOperatorWrite, when set, is told that a call the operator
 	// approved as OperatorOnly — a write into the files later sessions
 	// trust — is about to run; OnOperatorWrite, when set, is told that
@@ -508,6 +514,7 @@ func New(opts Options) *Agent {
 		onUsage:       opts.OnUsage,
 		onAuto:        opts.OnAutoDecision,
 		onDenied:      opts.OnDenied,
+		onReadOnly:    opts.OnReadOnly,
 		onOpWrite:     opts.OnOperatorWrite,
 		beforeOpWrite: opts.BeforeOperatorWrite,
 		onAttach:      opts.OnAttach,
@@ -825,6 +832,9 @@ func (a *Agent) SetReadOnly(on bool, by string) {
 	a.mu.Unlock()
 	if changed {
 		a.recordModeChange("read_only", on, by)
+	}
+	if changed && on && a.onReadOnly != nil {
+		a.onReadOnly(by)
 	}
 }
 

@@ -61,7 +61,8 @@ import するのは TUI の入口のファイルと素の入口のストリー�
 **エージェント中核は UI を知らない。** `Approver` インターフェースと一連の
 コールバック（`OnToolCall` / `OnToolDone` / `OnUsage` / `OnNotice` / `OnAutoDecision` /
 `OnDenied` — フック・天井・門が断った呼び出しのすべて。worker の子が遮断のために数える、
-nagent 設計 §16.3 / `OnAttach` / `OnRoundLimit` / `BeforeOperatorWrite`・`OnOperatorWrite` — 操作者が
+nagent 設計 §16.3 / `OnReadOnly` — 読み取り専用の天井がかかったこと。書込レーンの
+バックグラウンド作業を止める、nagent 設計 §20.8.1 / `OnAttach` / `OnRoundLimit` / `BeforeOperatorWrite`・`OnOperatorWrite` — 操作者が
 操作者専用として承認した書込の前後の対、gem-agent ADR-0074。`Declare`・`Callable`・`Route`・`AfterTool` —
 `advertise = "on-request"` のとき、どの登録ツールを宣言するか（組み込みだけで、
 セッションの間変わらない）、呼び出しがどのツールに届いてよいかと届かないものへの断りの文、
