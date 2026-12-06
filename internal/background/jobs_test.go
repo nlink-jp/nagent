@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nlink-jp/nagent/internal/proctree"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -626,5 +627,89 @@ func TestARecordIsCappedByHalvingTheDescendants(t *testing.T) {
 	var back recordFile
 	if err := json.Unmarshal(b, &back); err != nil || back.Jobs[0].Leader == nil || len(back.Jobs[0].Seen) == 0 {
 		t.Fatalf("%+v %v", back.Jobs[0].Leader, err)
+	}
+}
+
+func TestJobTool(t *testing.T) {
+	r := newJobRig(t, Options{})
+	tool := JobTool(r.m)
+	call := func(args map[string]any) (string, error) { return tool.Run(context.Background(), args) }
+	if tool.Mutating {
+		t.Fatal("background_job asks for approval")
+	}
+	if out, err := call(map[string]any{"action": "list"}); err != nil || out != "no background jobs in this session." {
+		t.Fatalf("%q %v", out, err)
+	}
+	r.start("printf 'a\\nb\\n'; exit 2", "read")
+	r.notice()
+	r.start("echo running; sleep "+uniqueSleep(), "write")
+	waitUntil(t, func() bool { _, _, n, _ := r.m.JobOutput("j2", 10); return n > 0 })
+	out, err := call(map[string]any{"action": "list"})
+	lines := strings.Split(out, "\n")
+	if err != nil || len(lines) != 2 ||
+		!strings.HasPrefix(lines[0], "j1 exited 2 after ") || !strings.Contains(lines[0], "[read] printf") || !strings.Contains(lines[0], "— output: "+filepath.Join(r.dir, "background-j1.txt")) ||
+		!strings.HasPrefix(lines[1], "j2 running ") || !strings.Contains(lines[1], "[write] echo running; sleep") || strings.Contains(lines[1], "output:") {
+		t.Fatalf("%q %v", out, err)
+	}
+	out, err = call(map[string]any{"action": "output", "id": "j1"})
+	if err != nil || !strings.HasSuffix(out, "\nall 4 bytes of output:\na\nb\n") {
+		t.Fatalf("%q %v", out, err)
+	}
+	out, err = call(map[string]any{"action": "output", "id": "j1", "tail_bytes": float64(2)})
+	if err != nil || !strings.HasSuffix(out, "\nthe last 2 of 4 bytes of output:\nb\n") {
+		t.Fatalf("%q %v", out, err)
+	}
+	for _, bad := range []any{float64(0), 1.5, "x"} {
+		if _, err := call(map[string]any{"action": "output", "id": "j1", "tail_bytes": bad}); err == nil {
+			t.Fatalf("tail_bytes %v accepted", bad)
+		}
+	}
+	out, err = call(map[string]any{"action": "stop", "id": "j2"})
+	if err != nil || !strings.HasPrefix(out, "j2 stopped: j2 stopped after ") {
+		t.Fatalf("%q %v", out, err)
+	}
+	r.noNotice()
+	if _, err := call(map[string]any{"action": "stop", "id": "j1"}); err == nil || !strings.Contains(err.Error(), "j1 had already ended: j1 exited 2") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := call(map[string]any{"action": "stop"}); err == nil || !strings.Contains(err.Error(), "id is required") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := call(map[string]any{"action": "output", "id": "j9"}); !errors.Is(err, ErrUnknownID) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := call(map[string]any{"action": "wait"}); err == nil {
+		t.Fatal("an unknown action was taken")
+	}
+}
+
+func TestShortCommand(t *testing.T) {
+	if got := ShortCommand("  a\tb\nc\x1b[31m  "); got != "a b c [31m" {
+		t.Fatalf("%q", got)
+	}
+	long := strings.Repeat("あ", 100)
+	if got := ShortCommand(long); utf8.RuneCountInString(got) != 80 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("%q", got)
+	}
+	if got := ShortCommand(strings.Repeat("x", 80)); got != strings.Repeat("x", 80) {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestJobState(t *testing.T) {
+	zero := 0
+	for _, c := range []struct {
+		j    JobInfo
+		want string
+	}{
+		{JobInfo{State: StateRunning, Ran: 63 * time.Second}, "running 1m3s"},
+		{JobInfo{State: StateExited, Exit: &zero, Ran: time.Second}, "exited 0 after 1s"},
+		{JobInfo{State: StateExited, Signal: "killed", Ran: time.Second}, "ended by signal killed after 1s"},
+		{JobInfo{State: StateTimedOut, Ran: time.Hour}, "timed out after 1h0m0s"},
+		{JobInfo{State: StateStopped, Ran: time.Second}, "stopped after 1s"},
+	} {
+		if got := JobState(c.j); got != c.want {
+			t.Errorf("%+v: %q", c.j, got)
+		}
 	}
 }
