@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/background"
+	"github.com/nlink-jp/nagent/internal/proctree"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -636,14 +638,50 @@ func TestClearContinueCarriesTheMoves(t *testing.T) {
 	}
 }
 
+// spawnLeader starts a sleep leading its own group, as a job's leader,
+// and returns it as the process table has it.
+func spawnLeader(t *testing.T) proctree.Proc {
+	t.Helper()
+	cmd := exec.Command("/bin/sleep", uniqueSleep())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	})
+	tab, err := proctree.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := tab[cmd.Process.Pid]
+	if !ok {
+		t.Fatal("the leader is not in the process table")
+	}
+	return p
+}
+
 func TestSweepBackgroundSaysWhatItStopped(t *testing.T) {
 	sess, _ := bgSession(t)
 	if line := sess.sweepBackground(filepath.Join(t.TempDir(), "none")); line != "" {
 		t.Fatalf("%q", line)
 	}
 	dir := t.TempDir()
-	rec := `{"owner":{"pid":1,"start":"2001-01-01T00:00:00Z"},"jobs":[{"id":"j1","state":"starting"},{"id":"j2","state":"starting"}]}`
-	if err := os.WriteFile(filepath.Join(dir, "1-978307200000000000.json"), []byte(rec), 0o600); err != nil {
+	// Two jobs still running and one that ended by itself: only the two
+	// are reported.
+	j1, j2 := spawnLeader(t), spawnLeader(t)
+	gone := j1
+	gone.Start = gone.Start.Add(-time.Second)
+	rec, _ := json.Marshal(map[string]any{
+		"owner": map[string]any{"pid": 1, "start": "2001-01-01T00:00:00Z"},
+		"jobs": []map[string]any{
+			{"id": "j1", "state": "running", "leader": j1},
+			{"id": "j2", "state": "running", "leader": j2},
+			{"id": "j3", "state": "running", "leader": gone},
+		},
+	})
+	if err := os.WriteFile(filepath.Join(dir, "1-978307200000000000.json"), rec, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "2-978307200000000000.json"), []byte("{"), 0o600); err != nil {

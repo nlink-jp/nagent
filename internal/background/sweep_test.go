@@ -66,7 +66,9 @@ func TestSweepStopsWhatADeadOwnerLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(events) != 3 || events[0] != (Event{Op: OpSwept, ID: "j1", By: BySweep}) {
+	// Only j1 was still running: the reused pid and the job that never
+	// started are not reported as stopped.
+	if len(events) != 1 || events[0] != (Event{Op: OpSwept, ID: "j1", By: BySweep}) {
 		t.Fatalf("%+v", events)
 	}
 	waitUntil(t, func() bool { return !anyAlive([]proctree.Proc{live}) })

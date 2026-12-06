@@ -28,7 +28,7 @@ const sweepLock = ".lock"
 // removes it. A record whose owner lives is another session's and is
 // left alone. It works inside the opened directory and under a lock;
 // another sweep holding the lock makes this one a no-op. The events
-// name each job a record held.
+// name each job it sent a signal to.
 func Sweep(dir string) ([]Event, error) {
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -106,8 +106,11 @@ func sweepOne(root *os.Root, name string, owner proctree.Proc, tmp bool) ([]Even
 				procs = append(procs, *j.Leader)
 			}
 			procs = append(procs, j.Seen...)
-			proctree.Kill(procs, syscall.SIGKILL)
-			events = append(events, Event{Op: OpSwept, ID: j.ID, By: BySweep})
+			// A job that ended by itself after its owner died is not
+			// reported as stopped.
+			if proctree.Kill(procs, syscall.SIGKILL) > 0 {
+				events = append(events, Event{Op: OpSwept, ID: j.ID, By: BySweep})
+			}
 		}
 	}
 	if beforeRemove != nil {
