@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
 ### Added
 
 - **Alarms and notices** (RFP addendum E, design §20 stage 1, ADR-0004).
@@ -19,6 +21,9 @@ All notable changes to this project are documented here. The format follows
   between two of the operator's messages. In a turn a notice started, an
   approval dialog opens on deny and takes no letter answers, and the
   auto-mode review reads the operator's last request as an earlier turn's.
+  An alarm that came due during sleep fires when the Mac wakes, including
+  macOS's short maintenance wakes with the screen off, and says how late it
+  is.
 - **Background jobs** (RFP addendum E, design §20 stage 2). In the TUI,
   `shell_exec` with `background: true` starts a command and returns its id
   at once; the command goes through the same lane, sandbox, approval and
