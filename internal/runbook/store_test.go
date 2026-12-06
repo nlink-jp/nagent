@@ -492,3 +492,22 @@ func TestASetWithoutLocks(t *testing.T) {
 		t.Fatal("written without the lock")
 	}
 }
+
+// A runbook that is a link to another file of the set is not read as
+// that file: os.Root follows a link inside the root even under
+// O_NOFOLLOW, so the store looks before it opens.
+func TestApplyFollowsNoLinkInsideTheSet(t *testing.T) {
+	f := newFixture(t)
+	f.write("other.md", taskWith(`can = ["read_project"]`))
+	other := f.raw("other.md")
+	if err := os.Symlink("other.md", filepath.Join(f.set, "label.md")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Apply(f.set, f.canEnv(), Write{Overlay: Overlay{Runbooks: map[string][]byte{"label": nil}}, Prev: map[string]string{"label": RawHash(other)}})
+	if err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(f.set, "other.md")); err != nil {
+		t.Fatal("the link's target was removed")
+	}
+}

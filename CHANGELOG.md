@@ -40,6 +40,11 @@ All notable changes to this project are documented here. The format follows
 - A turn still running when the TUI ended — on a hangup, a SIGTERM or the
   third Ctrl+C — could leave its `shell_exec` child running. Runners are now
   cancelled and given 3 seconds to end before the cleanups.
+- The runbook store read a link inside the runbook directory as the file it
+  pointed to: `os.Root` follows a link that stays inside the root even when
+  `O_NOFOLLOW` is passed. Runbooks, `set.toml` and earlier versions are now
+  looked at before they are opened, and a link or a file swapped in between
+  is refused.
 
 ## [0.9.0] - 2026-12-04
 

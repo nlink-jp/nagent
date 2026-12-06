@@ -260,30 +260,16 @@ func lockWithin(f *os.File, how int) error {
 	}
 }
 
-// readNoFollow reads a file of the set without following a link: nil
-// when it does not exist.
+// readNoFollow reads a file of the set without following a link — not
+// even one inside the set (bounded.OpenRootNoFollow) —: nil when it does
+// not exist.
 func readNoFollow(root *os.Root, name string, limit int) ([]byte, error) {
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	raw, _, err := bounded.ReadRootFile(root, name, limit)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", name, err)
-	}
-	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", name)
-	}
-	raw, more, err := bounded.ReadAll(io.Reader(f), limit)
-	if err != nil {
-		return nil, err
-	}
-	if more {
-		return nil, fmt.Errorf("%s is larger than %d bytes", name, limit)
 	}
 	if raw == nil {
 		raw = []byte{}
@@ -469,19 +455,13 @@ func ReadVersion(dir, home, name string, number, uid int) ([]byte, error) {
 	}
 	defer func() { _ = root.Close() }()
 	p := filepath.Join(HistoryDir, name, vs[number-1].file)
-	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, st, err := bounded.OpenRootNoFollow(root, p)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
 	sys, ok := st.Sys().(*syscall.Stat_t)
 	switch {
-	case !st.Mode().IsRegular():
-		return nil, fmt.Errorf("%s is not a regular file", p)
 	case !ok || int(sys.Uid) != uid:
 		return nil, fmt.Errorf("%s is not owned by you", p)
 	case st.Mode().Perm() != 0o600:
