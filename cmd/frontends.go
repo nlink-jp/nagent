@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -141,6 +142,13 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	// prog is assigned before the TUI runs; the agent only executes
 	// inside prog.Run, so the callbacks below never see it half-set.
 	var prog *tea.Program
+	// Every runner below works under tuiCtx and is counted in runners:
+	// when the program ends with one still working — a hangup, a
+	// SIGTERM, the last-resort third Ctrl+C — it is cancelled and given
+	// a moment to end, so no shell_exec child outlives the session
+	// (design §20.12).
+	tuiCtx, stopRunners := context.WithCancel(sess.ctx)
+	var runners sync.WaitGroup
 	// The banner goes through the TUI (not stderr): bottom pinning
 	// counts every printed line, and the startup clear would wipe a
 	// pre-printed banner anyway. Startup warnings join it for the
@@ -159,7 +167,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	model := tui.New(tui.Options{
 		Sweep:   sweep,
 		Notify:  notify,
-		BaseCtx: sess.ctx,
+		BaseCtx: tuiCtx,
 		// Msgs is the wiring gem-agent ADR-0029 shipped without: the catalog
 		// was resolved here but never handed to the TUI, so the
 		// whole chrome fell back to English (review round 2).
@@ -193,15 +201,15 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 			return expandSkillInput(in, sess.skillsList)
 		},
 		Shell: func(shellCtx context.Context, command string) {
-			go func() {
+			runners.Go(func() {
 				out := runDirectShell(shellCtx, sess.registry, sess.ag, command, adm.afterShell)
 				// Interrupted runs hand a queued message back instead
 				// of auto-sending it (gem-agent ADR-0007 via gem-agent ADR-0021).
 				prog.Send(tui.ShellDone{Output: out, Interrupted: shellCtx.Err() != nil})
-			}()
+			})
 		},
 		Compact: func(compactCtx context.Context) {
-			go func() {
+			runners.Go(func() {
 				note, replaced, err := compactNow(compactCtx, sess.ag, sess.msgs, sess.sink)
 				if err == nil {
 					// The gauge described the replaced history (design
@@ -217,10 +225,10 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 					err = context.Canceled
 				}
 				prog.Send(tui.TurnDone{Err: err})
-			}()
+			})
 		},
 		StartTurn: func(turnCtx context.Context, input string) {
-			go func() {
+			runners.Go(func() {
 				err := sess.turn(turnCtx, input, func(s string) { prog.Send(tui.TextDelta(s)) })
 				if err != nil && turnCtx.Err() != nil {
 					// Mirror runTurn's mapping: a cancellation-caused
@@ -228,28 +236,45 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 					err = context.Canceled
 				}
 				prog.Send(tui.TurnDone{Err: err})
-			}()
+			})
 		},
 		Riskbook: func(learnCtx context.Context) {
-			go func() {
+			runners.Go(func() {
 				as.rbRunner.Learn(learnCtx)
-				prog.Send(tui.TurnDone{})
-			}()
+				// An interrupted pass says so: the TUI holds notices
+				// after it rather than starting a turn (design §20.4).
+				prog.Send(tui.TurnDone{Err: interruptedErr(learnCtx)})
+			})
 		},
 		SlashTurn: tui.SlashTurn{
 			Match: runbookSlashTurn,
 			Run: func(slashCtx context.Context, input string) {
-				go func() {
+				runners.Go(func() {
 					sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
-					prog.Send(tui.TurnDone{})
-				}()
+					prog.Send(tui.TurnDone{Err: interruptedErr(slashCtx)})
+				})
 			},
 		},
+		Notices: tuiNotices(sess, &runners, func(m tea.Msg) { prog.Send(m) }, func() string {
+			out, _, _ := sess.slash("/clear", ld, md, as)
+			return out
+		}),
 		Worker: sess.workerScreenFor(rs.cfgPath),
 		Slash:  func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
 	})
 	prog = tea.NewProgram(model, tea.WithOutput(sweep))
 	sess.surf.setProgram(prog)
+	// The session ends with its alarms (design §20.12, decision E-Q5):
+	// pushed here, after the telemetry and transcript steps, so it runs
+	// before them and its records land.
+	if sess.bg != nil {
+		cl.push("stop the alarms", sess.bg.Close)
+	}
+	// A closed terminal window ends the session like /quit: Bubble Tea
+	// quits on SIGTERM itself, and SIGHUP — the window closing — killed
+	// the process before any cleanup ran (design §20.12).
+	stopHup := quitOnHangup(prog)
+	defer stopHup()
 	fe.tuiGate.SetProgram(prog)
 	ld.screen.SetProgram(prog)
 	go sess.resolveWindow()
@@ -257,6 +282,8 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		_ = liveLog{get: func() agent.SessionLog { return sess.sessionLog }}.Log("library_log", map[string]any{"line": line})
 	}))
 	_, err := prog.Run()
+	stopRunners()
+	waitRunners(&runners, runnerGrace)
 	// What the exit says — the session_end hooks run in the cleanups —
 	// goes to the terminal: the ended program drops what it is sent
 	// (gem-agent ADR-0124 addendum, Found 5). Nothing else does.

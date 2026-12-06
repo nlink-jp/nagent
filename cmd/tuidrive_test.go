@@ -13,7 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -21,6 +23,9 @@ import (
 type tuiRun struct {
 	t    *testing.T
 	sock string
+	// pid is the session's process: the pane's, since the wrapper execs
+	// into it. 0 when tmux did not say.
+	pid int
 }
 
 // startTUI runs the session as a TUI in a 110×30 tmux pane and waits for
@@ -83,16 +88,38 @@ func startTUI(t *testing.T, e charEnv, turns []scriptTurn, args ...string) *tuiR
 	// name we gave it, so it goes too.
 	sockPath, _ := exec.Command("tmux", "-L", r.sock, "display-message", "-p", "#{socket_path}").Output()
 	t.Cleanup(func() {
-		_ = r.tmux("kill-server")
+		r.hangup()
 		if p := strings.TrimSpace(string(sockPath)); strings.HasSuffix(p, "/"+r.sock) {
 			_ = os.Remove(p)
 		}
 	})
 	_ = r.tmux("set-option", "-t", "s", "remain-on-exit", "on")
+	if out, err := exec.Command("tmux", "-L", r.sock, "display-message", "-p", "-t", "s", "#{pane_pid}").Output(); err == nil {
+		r.pid, _ = strconv.Atoi(strings.TrimSpace(string(out)))
+	}
 	if !r.waitFor("scripted-main", 20*time.Second) {
 		t.Fatalf("the TUI did not start:\n%s", r.screen())
 	}
 	return r
+}
+
+// hangup closes the terminal under the session, as a closed window does,
+// and waits for the session to end: it runs its cleanups on SIGHUP
+// (design §20.12), and they write under the test's temporary home,
+// which must outlive them. It reports whether the session ended.
+func (r *tuiRun) hangup() bool {
+	_ = r.tmux("kill-server")
+	if r.pid <= 0 {
+		return false
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(r.pid, 0); err == syscall.ESRCH {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -305,5 +332,163 @@ command = "sleep 3"
 	r := startTUI(t, e, nil, "--no-sandbox")
 	if !r.waitFor("telemetry export failing (reported once)", 10*time.Second) {
 		t.Fatalf("the export failure during the start is not on the screen:\n%s", r.screen())
+	}
+}
+
+// Design §20.12: a closed terminal window ends the session the way /quit
+// does. SIGHUP killed the process before any cleanup ran, so the
+// session_end hooks never did.
+func TestTUIHangupRunsTheCleanups(t *testing.T) {
+	e := newCharEnv(t)
+	mark := filepath.Join(e.root, "session-ended")
+	e = newCharEnvWith(t, fmt.Sprintf("\n[[hooks.session_end]]\ncommand = %q\n", "touch "+shellQuote(mark)))
+	r := startTUI(t, e, nil, "--no-sandbox")
+	if !r.hangup() {
+		t.Fatal("the session did not end after the hangup")
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Fatalf("the session_end hook did not run on the hangup: %v", err)
+	}
+}
+
+// Design §20.12: a turn still running when the program ends — here by a
+// hangup — is cancelled, and its shell_exec child with it.
+func TestTUIHangupStopsARunningShellChild(t *testing.T) {
+	e := newCharEnv(t)
+	// The duration is made here, so no other process's arguments — the
+	// shell that started the tests, say — carry it.
+	sleep := fmt.Sprintf("sleep %d", 3000+time.Now().UnixMicro()%5000)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": sleep, "purpose": "wait"}},
+		{Text: "done."},
+	}, "--no-sandbox")
+	r.typeLine("go")
+	if !r.waitFor("approval required: shell_exec", 10*time.Second) {
+		t.Fatalf("no approval for the command:\n%s", r.screen())
+	}
+	// Past the dialog's grace, which drops keys already in flight.
+	time.Sleep(time.Second)
+	if err := r.tmux("send-keys", "-t", "s", "y"); err != nil {
+		t.Fatal(err)
+	}
+	running := func() bool { return exec.Command("pgrep", "-f", sleep+"$").Run() == nil }
+	deadline := time.Now().Add(10 * time.Second)
+	for !running() {
+		if time.Now().After(deadline) {
+			ps, _ := exec.Command("ps", "-axo", "pid,ppid,args").Output()
+			var lines []string
+			for _, l := range strings.Split(string(ps), "\n") {
+				if strings.Contains(l, sleep) {
+					lines = append(lines, l)
+				}
+			}
+			t.Fatalf("the command never started:\n%s\nprocesses:\n%s", r.screen(), strings.Join(lines, "\n"))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Cleanup(func() { _ = exec.Command("pkill", "-f", sleep+"$").Run() })
+	if !r.hangup() {
+		t.Fatal("the session did not end after the hangup")
+	}
+	if running() {
+		t.Fatal("the turn's shell_exec child outlived the session")
+	}
+	// The turn ended before the session's records closed: its end is
+	// in them, the tool's interrupted result too.
+	tr := readTranscripts(t, e.home)
+	for _, want := range []string{`"event":"turn.end"`, `"outcome":"interrupted"`, `"role":"tool"`} {
+		if !strings.Contains(tr, want) {
+			t.Errorf("the records lack %s:\n%s", want, tr)
+		}
+	}
+}
+
+// Design §20: the model sets an alarm and ends its turn; /jobs lists it;
+// when it fires and the operator is idle, its notice starts a turn of
+// its own, with the memo attached.
+func TestTUIAlarmFiresIntoATurn(t *testing.T) {
+	e := newCharEnv(t)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "alarm", Args: map[string]any{"action": "set", "after_sec": 10, "memo": "check the export job"}},
+		{Text: "Alarm set."},
+		{Text: "The alarm went off; checking."},
+	}, "--no-sandbox")
+	r.typeLine("remind me")
+	if !r.waitFor("Alarm set.", 10*time.Second) {
+		t.Fatalf("the turn did not set the alarm:\n%s", r.screen())
+	}
+	r.typeLine("/jobs")
+	if !r.waitFor("a1  alarm, fires in", 5*time.Second) || !r.waitFor("check the export job", time.Second) {
+		t.Fatalf("/jobs does not list the alarm:\n%s", r.screen())
+	}
+	if !r.waitFor("◇ alarm a1 fired (set 10s ago). Its memo is attached.", 20*time.Second) {
+		t.Fatalf("the alarm did not fire:\n%s", r.screen())
+	}
+	if !r.waitFor("The alarm went off; checking.", 10*time.Second) {
+		t.Fatalf("the notice did not start a turn:\n%s", r.screen())
+	}
+	r.typeLine("/quit")
+	if !r.waitExit(10 * time.Second) {
+		t.Fatalf("/quit did not end the session:\n%s", r.screen())
+	}
+	tr := readTranscripts(t, e.home)
+	for _, want := range []string{
+		`"kind":"background","data":{"op":"alarm_set","id":"a1","by":"model"`,
+		`"kind":"background","data":{"op":"alarm_fired","id":"a1"`,
+		`"kind":"notice_turn","data":{"outcome":"started","notices":1,"chain":1}`,
+		`"started_by":"notice"`,
+		`"attachments":[{"ref":"a1","kind":"notice","content":"memo: check the export job"}],"notice":true`,
+		`"event":"background.alarm"`,
+	} {
+		if !strings.Contains(tr, want) {
+			t.Errorf("the records lack %s", want)
+		}
+	}
+	// The memo is the alarm's own text: records carry metadata only
+	// (design §20.15), and the memo reaches the model as an attachment.
+	for _, l := range strings.Split(tr, "\n") {
+		if (strings.Contains(l, `"event":"background.alarm"`) || strings.Contains(l, `"kind":"background"`)) && strings.Contains(l, "export job") {
+			t.Errorf("a background record carries the memo: %s", l)
+		}
+	}
+}
+
+// Design §20.11: /clear with an alarm set asks first, off the TUI's loop.
+// Enter answers cancel; stop clears and takes the alarm with it.
+func TestTUIClearAsksAboutAlarms(t *testing.T) {
+	e := newCharEnv(t)
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "alarm", Args: map[string]any{"action": "set", "after_sec": 600, "memo": "later"}},
+		{Text: "Alarm set."},
+	}, "--no-sandbox")
+	r.typeLine("remind me")
+	if !r.waitFor("Alarm set.", 10*time.Second) {
+		t.Fatalf("the turn did not set the alarm:\n%s", r.screen())
+	}
+	r.typeLine("/clear")
+	if !r.waitFor("1 alarm(s) set, 0 notice(s) held", 10*time.Second) {
+		t.Fatalf("/clear did not ask:\n%s", r.screen())
+	}
+	time.Sleep(time.Second) // past the dialog's grace
+	if err := r.tmux("send-keys", "-t", "s", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.waitFor("/clear cancelled", 5*time.Second) {
+		t.Fatalf("Enter did not cancel:\n%s", r.screen())
+	}
+	r.typeLine("/clear")
+	if !r.waitFor("stop them, then clear", 10*time.Second) {
+		t.Fatalf("/clear did not ask again:\n%s", r.screen())
+	}
+	time.Sleep(time.Second)
+	if err := r.tmux("send-keys", "-t", "s", "Right", "Right", "Enter"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.waitFor("history cleared", 10*time.Second) {
+		t.Fatalf("stop did not clear:\n%s", r.screen())
+	}
+	r.typeLine("/jobs")
+	if !r.waitFor("no alarms are set", 5*time.Second) {
+		t.Fatalf("the alarm outlived stop:\n%s", r.screen())
 	}
 }

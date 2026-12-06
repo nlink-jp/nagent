@@ -13,6 +13,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/backend"
+	"github.com/nlink-jp/nagent/internal/background"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/hooks"
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -123,6 +124,10 @@ type liveSession struct {
 	// runbooks is the runbook desk (design §12.3); nil where the drafting
 	// tools are not registered.
 	runbooks *runbookDesk
+	// bg holds the alarms (design §20); nil where they are not offered
+	// (backgroundAllowed). notices carries their notices to the TUI.
+	bg      *background.Manager
+	notices *noticeQueue
 	// atTerminal: standard input and output are both a terminal (G8).
 	atTerminal bool
 	*transcript
@@ -707,11 +712,27 @@ func (sess *liveSession) clear() string {
 // turns, never during one. Every front end starts its turns here
 // (gem-agent ADR-0124 §1); under -p no grant can happen, so the check is idle.
 func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {
+	return sess.turnWith(ctx, input, nil, out)
+}
+
+// noticeTurn runs a turn the notices started. Like turn, it rebuilds a
+// prompt a grant left stale; unlike it, it does not count as an
+// operator's message (design §20.5).
+func (sess *liveSession) noticeTurn(ctx context.Context, notices []background.Notice, out func(string)) error {
+	if sess.granter.promptStale.Swap(false) {
+		sess.recompose(agent.CauseGrant)
+	}
+	_, err := sess.ag.RunNotices(ctx, notices, out)
+	return err
+}
+
+// turnWith is turn with held notices put before the operator's message.
+func (sess *liveSession) turnWith(ctx context.Context, input string, notices []background.Notice, out func(string)) error {
 	sess.operatorMessages.Add(1)
 	if sess.granter.promptStale.Swap(false) {
 		sess.recompose(agent.CauseGrant)
 	}
-	_, err := sess.ag.Run(ctx, input, out)
+	_, err := sess.ag.RunWithNotices(ctx, input, notices, out)
 	return err
 }
 
@@ -720,6 +741,12 @@ func (sess *liveSession) turn(ctx context.Context, input string, out func(string
 // them session state. slashOutput keeps its parameters — its tests hand
 // each command exactly the parts it needs.
 func (sess *liveSession) slash(input string, ld loaded, md models, as assembled) (output string, isErr bool, quit bool) {
+	// /jobs is answered here, ahead of slashOutput: the TUI runs it in the
+	// middle of a turn too (design §20.10).
+	if f := strings.Fields(input); len(f) > 0 && f[0] == "/jobs" {
+		out, isErr := sess.jobsCommand(input)
+		return out, isErr, false
+	}
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,
 		as.reloads,
 		func() string {

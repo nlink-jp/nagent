@@ -955,6 +955,13 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 		}
 	}
 
+	// --- alarms (design §20.7, §20.13): the TUI only ---
+	if backgroundAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {
+		if err := wireBackground(sess); err != nil {
+			return toolsRegistered{}, err
+		}
+	}
+
 	// --- round-limit intervention dialog (gem-agent ADR-0040) ---
 	// nil in one-shot mode: nobody to ask, so the progress review alone
 	// decides there (fail-closed inside the agent).

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -192,12 +193,16 @@ func cmdSource(t *testing.T) map[string]string {
 // in one place, liveSession.turn, and only after a grant made since the
 // last turn has rebuilt the system prompt; every front end goes through
 // it.
+// agentRunRe is a call that runs the session's agent: the operator's turn
+// (with or without notices) and a turn notices started (design §20.5).
+var agentRunRe = regexp.MustCompile(`\bag\.Run(WithNotices|Notices)?\(`)
+
 func TestEveryTurnGoesThroughTheGrantCheck(t *testing.T) {
 	runs, turns := 0, 0
 	for name, src := range cmdSource(t) {
 		lines := strings.Split(src, "\n")
 		for i, l := range lines {
-			if strings.Contains(l, "ag.Run(") && !strings.Contains(l, "sub.Run(") {
+			if agentRunRe.MatchString(l) {
 				runs++
 				before := strings.Join(lines[max(0, i-4):i], "\n")
 				if name != "live.go" || !strings.Contains(before, "promptStale.Swap(false)") || !strings.Contains(before, "sess.recompose(agent.CauseGrant)") {
@@ -209,8 +214,8 @@ func TestEveryTurnGoesThroughTheGrantCheck(t *testing.T) {
 			}
 		}
 	}
-	if runs != 1 {
-		t.Errorf("%d ag.Run sites in cmd, want 1 (liveSession.turn)", runs)
+	if runs != 2 {
+		t.Errorf("%d agent run sites in cmd, want 2 (liveSession.turnWith, liveSession.noticeTurn)", runs)
 	}
 	if turns != 4 {
 		t.Errorf("%d front-end turn sites, want 4 (one-shot, TUI, piped REPL, REPL)", turns)

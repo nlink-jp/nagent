@@ -906,7 +906,7 @@ func runDirectShell(ctx context.Context, registry *tools.Registry, ag *agent.Age
 // call: /skills reload swaps the list mid-session (gem-agent ADR-0039).
 func slashCompletions(getSkills func() []skills.Skill) func(string) []string {
 	commands := []string{
-		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/forget", "/help", "/mcp", "/memory",
+		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/forget", "/help", "/jobs", "/mcp", "/memory",
 		"/ledger", "/quit", "/read-dir", "/readonly", "/remember", "/riskbook", "/runbook", "/settings", "/show",
 		"/skill", "/skills", "/thinking", "/tools", "/usage", "/version", "/worker",
 	}

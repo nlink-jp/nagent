@@ -100,7 +100,8 @@ func TestRecomposeCausesAreWired(t *testing.T) {
 		"loadMCP":         {"CauseMCPLoad"},
 		"reloadSkills":    {"CauseSkillsReload"},
 		"clear":           {"CauseClear", "CauseClear", "CauseClear", "CauseClear"},
-		"turn":            {"CauseGrant"},
+		"turnWith":        {"CauseGrant"},
+		"noticeTurn":      {"CauseGrant"},
 		"syncAdvertised":  {"cause", "cause"},
 	}
 	fset := token.NewFileSet()

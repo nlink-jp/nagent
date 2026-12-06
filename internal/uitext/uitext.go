@@ -135,9 +135,21 @@ type Messages struct {
 	StatusClearing string
 	// QuitBusyFmt: alarms or jobs are held; the key that quits.
 	QuitBusyFmt string
-	Interrupted string // "(interrupted)" marker
-	ErrorPrefix string // prefix before a turn/shell error
-	Bye         string // parting word on quit
+	// /jobs and /clear with something behind (design §20.10, §20.11).
+	JobsNone         string
+	JobsAlarmFmt     string // id, time left
+	JobsPrevious     string // marks an alarm set in the previous conversation
+	JobsUsage        string
+	JobsUnavailable  string
+	JobsCancelledFmt string // id
+	ClearAskFmt      string // alarms, held notices
+	ClearCancel      string
+	ClearContinue    string
+	ClearStop        string
+	ClearCancelled   string
+	Interrupted      string // "(interrupted)" marker
+	ErrorPrefix      string // prefix before a turn/shell error
+	Bye              string // parting word on quit
 	// ConnectionLost ends a turn whose connection the transport's
 	// health check gave up on (gem-agent ADR-0100 §3): what happened and the
 	// next step, never how it was detected.
@@ -739,6 +751,17 @@ var en = Messages{
 	StatusNotice:      "answering a notice…",
 	StatusClearing:    "deciding what happens to alarms…",
 	QuitBusyFmt:       "⚠ alarms or background jobs are held — press %s again within 3 seconds to stop them and quit",
+	JobsNone:          "no alarms are set",
+	JobsAlarmFmt:      "%s  alarm, fires in %s",
+	JobsPrevious:      " (set in the previous conversation)",
+	JobsUsage:         "usage: /jobs | output <id> | stop <id>",
+	JobsUnavailable:   "/jobs is available in the TUI only: alarms and background jobs are not offered here",
+	JobsCancelledFmt:  "alarm %s cancelled — the model hears of it with the next turn",
+	ClearAskFmt:       "%d alarm(s) set, %d notice(s) held. /clear starts a new conversation and reconnects the MCP servers — an asynchronous job an alarm waits for may be lost. What happens to them?",
+	ClearCancel:       "cancel (keep this conversation)",
+	ClearContinue:     "keep them (their notices reach the new conversation)",
+	ClearStop:         "stop them, then clear",
+	ClearCancelled:    "/clear cancelled — the conversation is kept",
 	Interrupted:       "(interrupted)",
 	ErrorPrefix:       "✗ error: ",
 	ConnectionLost:    "the connection to Vertex AI was lost — send a message to continue from here",
@@ -851,6 +874,7 @@ var en = Messages{
   /runbook   the worker's runbooks: list, show, save a draft, disable, enable, remove, history, restore, budget
   /ledger    the worker's ledger: list, show, approve, reject, cancel, retry
   /worker    the worker's state (in the TUI, its screen); /worker pause|resume|reload
+  /jobs      alarms the model set (TUI): /jobs stop <id> cancels one; runs mid-turn too
   /show <path>   draw an image in this terminal (the model uses show_image for the same thing)
   /usage     token statement for this session
   /memory    list persisted memories
@@ -1196,6 +1220,17 @@ var ja = Messages{
 	StatusNotice:      "知らせに応じています…",
 	StatusClearing:    "アラームの扱いを決めています…",
 	QuitBusyFmt:       "⚠ アラームか裏の仕事が残っています — 止めて終えるには 3 秒以内にもう一度 %s",
+	JobsNone:          "アラームはありません",
+	JobsAlarmFmt:      "%s  アラーム、あと %s で鳴る",
+	JobsPrevious:      "（前の会話で設定）",
+	JobsUsage:         "使い方：/jobs | output <id> | stop <id>",
+	JobsUnavailable:   "/jobs は TUI でだけ使えます。ここではアラームと裏の仕事を使いません",
+	JobsCancelledFmt:  "アラーム %s を消しました — モデルには次のターンで伝わります",
+	ClearAskFmt:       "アラームが %d 本、たまった知らせが %d 件あります。/clear は新しい会話を始め、MCP のサーバーをつなぎ直します — アラームで待っている非同期のジョブは失われることがあります。どうしますか",
+	ClearCancel:       "取りやめる（会話を消さない）",
+	ClearContinue:     "続ける（知らせは新しい会話に届く）",
+	ClearStop:         "止めてから消す",
+	ClearCancelled:    "/clear を取りやめました — 会話はそのままです",
 	Interrupted:       "（中断）",
 	ErrorPrefix:       "✗ エラー: ",
 	ConnectionLost:    "Vertex AI との接続が切れました — メッセージを送ると、ここから続けます",
@@ -1308,6 +1343,7 @@ var ja = Messages{
   /runbook   worker の手順書：一覧・表示・下書きの保存・使わない・使う・削除・以前の版・戻す・日々の上限
   /ledger    worker の台帳：一覧・表示・承認・却下・取り消し・やり直し
   /worker    worker の状態（TUI では専用の画面）。/worker pause|resume|reload
+  /jobs      モデルが設定したアラーム（TUI）。/jobs stop <id> で消す。ターンの最中にも使える
   /show <path>   画像をこの端末に描く（モデルは同じことを show_image で行う）
   /usage     このセッションのトークン明細
   /memory    永続メモリの一覧

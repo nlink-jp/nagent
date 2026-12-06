@@ -29,6 +29,7 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
   /runbook   the worker's runbooks: list, show, save a draft, disable, enable, remove, history, restore, budget
   /ledger    the worker's ledger: list, show, approve, reject, cancel, retry
   /worker    the worker's state (in the TUI, its screen); /worker pause|resume|reload
+  /jobs      alarms the model set (TUI): /jobs stop <id> cancels one; runs mid-turn too
   /show <path>   draw an image in this terminal (the model uses show_image for the same thing)
   /usage     token statement for this session
   /memory    list persisted memories

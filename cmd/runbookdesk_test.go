@@ -311,7 +311,8 @@ func TestRunbookToolsWiring(t *testing.T) {
 			"sess.atTerminal = term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))",
 			"if runbookToolsAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {",
 		},
-		"live.go":        {"func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {\n\tsess.operatorMessages.Add(1)"},
+		"live.go": {"func (sess *liveSession) turn(ctx context.Context, input string, out func(string)) error {\n\treturn sess.turnWith(ctx, input, nil, out)",
+			"func (sess *liveSession) turnWith(ctx context.Context, input string, notices []background.Notice, out func(string)) error {\n\tsess.operatorMessages.Add(1)"},
 		"runbookdesk.go": {"d.message = sess.operatorMessages.Load"},
 	} {
 		for _, w := range want {
@@ -320,7 +321,8 @@ func TestRunbookToolsWiring(t *testing.T) {
 			}
 		}
 	}
-	// Only sess.turn counts: nothing else adds to the count.
+	// Only sess.turnWith counts: nothing else adds to the count — not a
+	// turn notices started (design §20.5).
 	n := 0
 	for _, s := range src {
 		n += strings.Count(s, "operatorMessages.Add(")
