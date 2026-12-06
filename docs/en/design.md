@@ -2820,6 +2820,7 @@ The user uses it directly (RFP addendum E.2: the user sees and manages them).
   - The question says that `/clear` reconnects the MCP servers: an MCP asynchronous job waited on with an alarm can be lost when its server restarts (`reconnectMCP`).
   - Like a notice turn's dialogs, it opens with the deny side (here, cancel) selected, and takes no single-letter answers.
   - To stop, everything is stopped and cancelled, then today's `/clear` runs. Held notices are dropped too. The model is not told: there is no point telling a conversation being cleared.
+  - A `/clear` that does not continue (stopping, or nothing was running) forgets the ended jobs too and closes their files: the new conversation's model could not read them from the old work directory. The files stay there.
 - **To continue**:
   - Held notices go to the new conversation's first turn. This differs from today's late notices (dropped by `Restart`): a late notice answers the old conversation's "result discarded", while a background notice is something the user chose to continue.
   - The new conversation's model does not know the old conversation. The notice's body says it was `started in the previous conversation`, and the start of the command (background work) or the memo (an alarm) goes into an attachment (§20.3).
