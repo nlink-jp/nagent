@@ -68,7 +68,7 @@ func (r *jobRig) request(command, lane string) tools.JobRequest {
 			cmd.WaitDelay = tools.ShellWaitDelay
 			return cmd
 		},
-		Output: func(id string) (*os.File, string, error) {
+		OpenOutput: func(id string) (*os.File, string, error) {
 			p := filepath.Join(r.dir, "background-"+id+".txt")
 			f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 			return f, p, err
@@ -383,7 +383,7 @@ func TestMaxJobs(t *testing.T) {
 func TestAStartThatFailsHoldsNoSlot(t *testing.T) {
 	r := newJobRig(t, Options{MaxJobs: 1})
 	q := r.request("true", "read")
-	q.Output = func(string) (*os.File, string, error) { return nil, "", errors.New("disk full") }
+	q.OpenOutput = func(string) (*os.File, string, error) { return nil, "", errors.New("disk full") }
 	if _, err := r.m.StartJob(q); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("%v", err)
 	}

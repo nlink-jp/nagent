@@ -163,7 +163,7 @@ func (m *Manager) StartJob(req tools.JobRequest) (tools.JobStarted, error) {
 		m.saveRecord()
 		return tools.JobStarted{}, err
 	}
-	f, path, err := req.Output(j.id)
+	f, path, err := req.OpenOutput(j.id)
 	if err != nil {
 		return fail(fmt.Errorf("the output file could not be made: %w", err))
 	}

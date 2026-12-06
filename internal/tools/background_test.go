@@ -27,7 +27,7 @@ type fakeJobs struct {
 func (f *fakeJobs) StartJob(req JobRequest) (JobStarted, error) {
 	f.req = req
 	var err error
-	f.file, f.path, err = req.Output("j1")
+	f.file, f.path, err = req.OpenOutput("j1")
 	if err != nil {
 		return JobStarted{}, err
 	}

@@ -31,9 +31,9 @@ type JobRequest struct {
 	// the turn's — in its lane, in the project, hardened like every
 	// shell_exec command (its own session, killed by group, WaitDelay).
 	Build func(ctx context.Context) *exec.Cmd
-	// Output creates the job's output file in the work directory, named
+	// OpenOutput creates the job's output file in the work directory, named
 	// for id, private (0600), open for reading and writing.
-	Output func(id string) (*os.File, string, error)
+	OpenOutput func(id string) (*os.File, string, error)
 	// Release gives back the work directory the job holds. Call it once,
 	// when the job has ended.
 	Release func()
@@ -176,7 +176,7 @@ func (r *Registry) startBackground(command string, lane sandbox.Lane, timeout ti
 			hardenExec(cmd)
 			return cmd
 		},
-		Output: func(id string) (*os.File, string, error) {
+		OpenOutput: func(id string) (*os.File, string, error) {
 			var b [4]byte
 			if _, err := rand.Read(b[:]); err != nil {
 				return nil, "", err
