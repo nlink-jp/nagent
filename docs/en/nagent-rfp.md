@@ -676,12 +676,16 @@ It has two parts (E-Q1).
 - **Lifetime** (E-Q5):
   - When the session ends, all background work is stopped and all alarms are cancelled.
   - A session resumed with `-c` does not inherit them.
-- **What the user sees**:
-  - The TUI's footer shows the number of background jobs running and alarms set.
-  - A slash command lets the user list and stop them (the name is decided in the design).
-
 **Common to A and B**
 
+- **The user sees and manages them** (the user's instruction, 2026-12-06):
+  - The TUI's footer shows the number of background jobs running and alarms not yet fired.
+  - Slash commands are added (their names, and whether they are one command or several, are decided in the design). The user uses them directly, not through the model's tools.
+    - Show status: for alarms, the id, the memo and the time left until each fires; for background work, the id, the start of the command, how long it has run and its state. For ended background work, the file its output was saved to as well.
+    - Manage: cancel an alarm; stop background work (stopped the same way as by the model's tool).
+    - Show the tail of a background job's output so far.
+  - They work in both the TUI and plain. They also work during a turn (they do not change the conversation the way `/clear` does; whether this is possible is checked in the design).
+  - Alarms the user cancels and background work the user stops are made known to the model, so that it does not keep waiting for a notice that will never come. This alone does not start a turn; it goes with the next turn (the form is decided in the design).
 - **Where they are offered** (E-Q6): the tools are shown only in interactive sessions (the TUI and plain). They are not shown in a one-shot `-p` run or to a worker's child.
 - **On `/clear`** (E-Q7):
   - If background work is running or an alarm has not yet fired, the user is asked whether to stop it or let it continue.
@@ -719,8 +723,8 @@ It has two parts (E-Q1).
 
 - Write the design (concept, detail, plan), pass one independent verification, and get approval before implementing (ADR-029). One more independent verification before the release.
 - **Order of stages**:
-  1. A (the notice path, alarms, the bound on chains).
-  2. B (background shell commands and their management). It uses the notice path from 1.
+  1. A (the notice path, alarms, the bound on chains). The slash commands cover seeing and cancelling alarms.
+  2. B (background shell commands and their management). It uses the notice path from 1. The slash commands gain background work.
 
   1 may be released on its own.
 - **Done when**:
@@ -732,6 +736,7 @@ It has two parts (E-Q1).
     - No process tree is left after a stop or when the session ends (grandchildren and `setsid` escapees included). A reused pid never leads to stopping another process.
     - The tools are not visible in `-p` or to a worker's child.
     - `/clear` asks only when something is running, and keeps or stops it as answered (in both the TUI and plain).
+    - The slash commands show the state of alarms and background work correctly, and cancelling or stopping through them has the same result as through the model's tools. The user's actions are made known to the model, and do not by themselves start a turn.
     - The three telemetry destinations receive events of the same form, carrying no command or memo text.
   - Checked on a real machine:
     - In the TUI, an asynchronous MCP job is waited for with an alarm, and `check_job` is called only once or a few times.
@@ -793,3 +798,4 @@ It has two parts (E-Q1).
 21. **Advancing development telemetry (addendum D, 2026-12-04)**: after the addendum C release, the user's field numbers were recorded (first-call input −18%, cache after loads 81%). The user then asked for the requirements for advancing telemetry. I asked which questions to answer, how field data travels, what the records hold, and whether to include an experiment harness. The user chose four questions (the cost breakdown, why the cache missed, comparing versions, waiting and slowness), pasting agent-report's output, numbers and fixed words only, and including the harness (all the recommended options). agent-report has a rule against having the runtimes record more to fill its gaps, so the records added to nagent stand on nagent's development needs alone, and whether agent-report reads them is agent-report's decision. The user approved the addendum as written (2026-12-04).
 22. **Background work and alarms (addendum E, 2026-12-06)**: the user proposed six capabilities: running shell_exec in the background, a notice when background work ends, telling the model about notices while waiting for input, listing and stopping background work, alarms, and managing alarms. The user expected them to help where the model waits for an asynchronous MCP job by sleeping again and again. Measuring the two predecessors' records showed repeated `check_job` calls and waits built from `nohup` and `sleep` in practice, with the loop detector questioning legitimate waits. I recommended splitting the work into alarms and notices (A) and background shell commands (B), building A first. The user asked for the addendum.
 23. **Decisions E-Q1 to E-Q7 (2026-12-06)**: E-Q1 to E-Q6 went to the recommended options. For E-Q7 I recommended keeping things on `/clear` without asking. The user chose to ask whether to stop or continue when an alarm is running. I read background work as covered by the same question.
+24. **Slash commands for the user to see and manage (2026-12-06)**: the user pointed out that slash commands to see and manage the state of alarms and background work are needed too. The draft had only one line in B about a command to list and stop, and alarms were not covered. I made it an item common to A and B, covering showing status, cancelling, stopping and showing the tail of output. I also added that the user's cancelling or stopping is made known to the model, so that it does not keep waiting for a notice that will never come.
