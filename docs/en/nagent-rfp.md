@@ -587,6 +587,185 @@ RFP §2 Telemetry gives the local log the job of following "what happened when" 
 - Whether agent-report reads the new records (the composition, why the prefix changed, the call times), and whether it splits its output by version, is agent-report's decision. While agent-report cannot split by version, the harness tallies the two state directories separately and sets them side by side.
 - gem-usage-lens counting usage-only files is the same as for the current measuring tools; it is not a new dependency.
 
+## Addendum E: telling the model when background work or an alarm fires (2026-12-06)
+
+> Status: draft (2026-12-06, awaiting approval). Open decisions E-Q1 to E-Q7 are in E.5
+> Origin: the user's proposal (2026-12-06) and a measurement of the two predecessors' records (2026-12-06)
+
+### E.1 Problem Statement
+
+Today the only way to wait for slow work is for the model to call again and again.
+
+- **Asynchronous MCP jobs**:
+  - image-forge, voice-studio, splunk-mcp and others return a `job_id` when a job starts, and report on it through `check_job`.
+  - `check_job` has no argument that waits until the job ends. So the model keeps calling `check_job` until it does.
+- **Long commands**:
+  - shell_exec cuts a command off at `[agent].shell_timeout_sec` (120 seconds by default).
+  - So the model puts a long command in the background itself with `nohup … &`, and checks whether it has ended with `sleep` and `kill -0`.
+
+Measurement of the records (2026-12-06, the gem-agent, lagent and nagent transcripts):
+
+- **lagent (257 files)**:
+  - 5 sessions called `check_job`, 285 calls in all.
+  - In the busiest session (image-forge, a local model), 61 of the 74 main calls over 18.3 minutes included `check_job`. Their input came to about 1.75 million tokens.
+  - The loop detector caught the repeated call and asked the operator twice whether to continue. It asked once in the second-busiest session (75 calls) too.
+- **gem-agent (318 files)**:
+  - 3 sessions called `check_job`, 52 calls in all (30, 14 and 8).
+  - In another session the model put ffmpeg in the background with `nohup` and wrote its pid to `/tmp`. It then made 14 calls pairing `sleep 15–50` with `kill -0`.
+- **nagent (43 files)**:
+  - None found yet, because it has been in use only a short time.
+  - nagent has the same tools in the same form, so the same will happen. It also has the same loop detector (it asks when the same call comes three times in a row).
+
+Waiting this way has three prices.
+
+- **Cost and time**: every call made to wait sends the whole conversation as input. Each idle wait spends a round and tokens.
+- **The user's effort**: the loop detector works correctly. But it cannot tell a legitimate wait from a loop, so the user has to answer "continue" each time.
+- **Processes outside management**:
+  - The runtime does not know about a process the model put in the background itself. It is not stopped when the session ends, and its output is scattered in `/tmp` and elsewhere.
+  - After a command ends, shell_exec waits only 0.5 seconds for its output pipe. Output after that is lost.
+  - A worker's child records the pids it starts and stops the whole process tree (design §11.5). Interactive sessions have no such mechanism.
+
+### E.2 Functional Specification
+
+It has two parts (E-Q1).
+
+**A: alarms and notices**
+
+- **Notices**:
+  - The mechanism by which the runtime tells the model that something happened.
+  - A notice has two sources: an alarm's time arriving (A), and background work ending (B).
+- **When a notice is delivered**:
+  - When no turn is running and no approval or question dialog is open, a notice starts a new turn at once.
+  - A notice that arises during a turn or while a dialog is open is held, and delivered when the turn ends. This is the same point at which text typed during a turn is delivered today.
+  - Text the user is part-way through writing in the input box is not erased.
+  - Notices that arrive together are gathered into one turn. Held user text, if any, goes into the same turn (the order is decided in the design).
+- **Told apart from the user's words**:
+  - A notice turn opens in the runtime's own words (for example "alarm 3's time has come", "background job 2 ended with exit code 0").
+  - Anything from outside, such as a command's output, is wrapped as untrusted data in the current way.
+  - On screen it is shown so it can be told from the user's input. In the transcript it is written as a new kind of record.
+- **Alarm tools** (names decided in the design):
+  - Set: takes how many seconds until it fires, and a short memo the model reads when it fires. The memo is text the model writes itself, and is returned as it is in the notice turn.
+  - List: returns the alarms set and the time left until each fires.
+  - Cancel: cancels one by id.
+  - Alarms fire once only. There are no repeating alarms. To repeat, the model sets another in the notice turn.
+  - The span of time and the number set at once are bounded (the values are decided in the design).
+- **Bound on chains** (E-Q2):
+  - If a turn started by a notice sets another alarm, the agent keeps going with no user present.
+  - So the number of turns notices can start between one user input and the next is bounded. The bound can be changed in the configuration.
+  - Once the bound is reached, notices are only shown on screen, and no turn starts.
+- **Approval** (E-Q3):
+  - A notice turn follows the same approval as today: in auto mode the current auto decision, otherwise a dialog asks.
+  - When a dialog stops it, the current `[tui].notify` (OSC 9 and the bell) tells the user.
+
+**B: background shell commands and their management**
+
+- **Starting** (E-Q4):
+  - shell_exec gains an argument that asks for running in the background.
+  - Lanes, the sandbox, approval, and the per-command policy and learning are shell_exec's own, used as they are. Approval happens once, at start, and the command stays in the lane it started in while it runs.
+  - It returns an id at once.
+  - `[agent].shell_timeout_sec` does not apply. Instead, background work has an upper time limit of its own, and the number running at once is bounded (the values are decided in the design).
+- **Output**:
+  - Head and tail are kept within the same cap as shell_exec, and the whole is saved in the work directory.
+  - The notice on ending carries the exit code, the tail of the output and the saved file.
+- **Telling when it ends**: delivered as an A notice.
+- **List and stop tools** (names decided in the design):
+  - List: returns the id, the start of the command, how long it has run and its state (running, ended, stopped).
+  - Read output: returns the tail of a running job's output so far.
+  - Stop: stops the whole process tree and returns the result. Whether a stop is also delivered as a notice is decided in the design.
+  - Stopping works like today's cancellation of shell_exec: the whole process group is stopped, and the start time is checked first so a reused pid is never signalled.
+- **Lifetime** (E-Q5):
+  - When the session ends, all background work is stopped and all alarms are cancelled.
+  - A session resumed with `-c` does not inherit them.
+- **What the user sees**:
+  - The TUI's footer shows the number of background jobs running and alarms set.
+  - A slash command lets the user list and stop them (the name is decided in the design).
+
+**Common to A and B**
+
+- **Where they are offered** (E-Q6): the tools are shown only in interactive sessions (the TUI and plain). They are not shown in a one-shot `-p` run or to a worker's child.
+- **On `/clear`** (E-Q7): background work and alarms are kept, and notices are delivered to the new conversation.
+- **Telemetry**:
+  - Events are added for: an alarm set, fired, cancelled; background work started, ended, stopped; a notice turn started, or not started because of the bound.
+  - They hold metadata only (numbers, fixed words, seconds, exit codes). Neither the command text nor the memo text is written (gem-agent ADR-0035).
+- **Declarations do not change**: the new tools are declared from the start as built-in tools. Addendum C's "declarations do not change during a session" is kept.
+
+### E.3 Design Decisions
+
+- **The runtime waits**: as long as waiting is built from repeated model calls, the cost, the time and the loop detector's questions remain. If the runtime watches the clock and the endings and calls the model only when something happens, waiting spends nothing.
+- **Against waiting on the MCP server's side**:
+  - Another option is to add a "wait until done" argument to `check_job`. It would reduce the number of calls.
+  - But it would have to be added to each server. It holds the turn while it waits. It also runs into the time limit on MCP calls (`[mcp].call_timeout_sec`, 60 seconds by default).
+  - An alarm works the same way for any server's jobs. Whether a server adds a waiting argument is that server's decision (a dependency in E.5).
+- **An argument on shell_exec**: a separate tool would mean copying lanes, approval, and the per-command policy and learning into a second tool. A gap in the copy is a hole in the protections.
+- **Alarms fire once**: repeating alarms make it easy to build something that keeps running with no user present. When needed, the model sets another in the notice turn, and each one counts against the bound on chains.
+- **Closed within the session**:
+  - Keeping them across sessions would require deciding which session receives a notice, and who stops the work if the session is never resumed.
+  - Removing processes outside management is one of this addendum's aims.
+- **Not shown to a worker's child**: a child runs unattended, within per-run limits on time and tokens (design §16). In the worker, waiting is the job of the schedule and the triggers.
+- **Prior example**:
+  - Claude Code has background commands with a notice when they end, a way to be woken again after a set time, and a tool to stop background work.
+  - The design consults its documentation and behaviour (ADR-023). It does not copy the specification; it decides to fit nagent's lanes, approval and the separation of notices.
+- **Out of scope**:
+  - Support for MCP tasks (the protocol's own asynchronous mechanism).
+  - The runtime calling an MCP `check_job` by itself.
+  - Repeating alarms, and time notations (cron and the like).
+  - Background work and alarms that span sessions.
+  - Changes to gem-agent, lagent, or MCP servers.
+
+### E.4 Development Plan
+
+- Write the design (concept, detail, plan), pass one independent verification, and get approval before implementing (ADR-029). One more independent verification before the release.
+- **Order of stages**:
+  1. A (the notice path, alarms, the bound on chains).
+  2. B (background shell commands and their management). It uses the notice path from 1.
+
+  1 may be released on its own.
+- **Done when**:
+  - Tests show:
+    - A notice is delivered at once while waiting for input, and after the turn or the dialog otherwise, gathered into one turn. Part-written text is not erased.
+    - A notice turn is not treated as the user's words (in the records, on screen, or in composing the prompt). Output from outside is wrapped.
+    - At the bound on chains, no turn starts and notices are only shown on screen. A user input resets the count.
+    - Background work starts with the same lanes, approval and policy as shell_exec. The upper time limit and the number running at once take effect.
+    - No process tree is left after a stop or when the session ends (grandchildren and `setsid` escapees included). A reused pid never leads to stopping another process.
+    - The tools are not visible in `-p` or to a worker's child.
+    - The three telemetry destinations receive events of the same form, carrying no command or memo text.
+  - Checked on a real machine:
+    - In the TUI, an asynchronous MCP job is waited for with an alarm, and `check_job` is called only once or a few times.
+    - In the TUI, a long command runs in the background, and the model carries on after the notice that it ended. No process is left after the session ends.
+    - A check using a paid model shows its cost first and gets consent before running.
+
+### E.5 Decisions and open decisions
+
+**Open decisions (the first option is the recommendation in each)**:
+
+- **E-Q1 Scope**:
+  - Recommended: put both A and B in this addendum, and build A first.
+  - Alternative: A only. MCP waits are solved, but long commands stay on today's `nohup`.
+- **E-Q2 Bound on chains**:
+  - Recommended: bound the number of turns notices can start between user inputs, and make it configurable.
+  - Alternative: notices are only shown on screen, and the user starts the turn. Safe, but nothing progresses while the user is away.
+  - Alternative: no bound.
+- **E-Q3 Approval in notice turns**:
+  - Recommended: today's approval as it is (auto in auto mode).
+  - Alternative: in a notice turn, refuse every operation that needs approval, and do it once the user is back.
+- **E-Q4 How a background shell command starts**:
+  - Recommended: an argument on shell_exec.
+  - Alternative: a separate tool.
+- **E-Q5 Lifetime**:
+  - Recommended: when the session ends, stop background work and cancel alarms.
+  - Alternative: keep them across sessions.
+- **E-Q6 Where they are offered**:
+  - Recommended: the TUI and plain.
+  - Alternative: the TUI only. plain reads one line at a time and waits, so receiving notices while waiting for input needs a change in how it reads.
+- **E-Q7 On `/clear`**:
+  - Recommended: keep background work and alarms, and deliver notices to the new conversation. The memo and the start of the command tell what a notice is about.
+  - Alternative: stop and cancel them on `/clear`.
+
+**Dependencies (other repositories' decisions; not stages of this plan)**:
+
+- Whether MCP servers (image-forge and others) add a waiting argument to `check_job` is each server's decision.
+- Whether gem-usage-lens and agent-report read the new record kind and events is each one's decision.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -615,3 +794,4 @@ RFP §2 Telemetry gives the local log the job of following "what happened when" 
 19. **From grouping to showing on request without changing declarations (addendum C rewritten, 2026-12-04)**: after the grouping design and its first independent verification, the user said grouping might not be enough and provided an article introducing the strategies of leading agent runtimes. Setting the article's Tool Search, Code Mode and Programmatic Tool Calling against the field measurement, grouping removes only the duplication of declarations shown from the start, and the price of mid-session loads breaking the cache remains. I recommended putting found tools' forms into the conversation rather than the declarations, with one tool for calling. The declarations do not change, so loading does not break the cache, and the duplication of servers of the same shape remains only for what is shown from the start. The user decided to redesign this way. Code Mode and Programmatic Tool Calling target the build-up of results but need a design for approving calls made from code, so they are considered separately.
 20. **Decisions C-Q5 to C-Q8 (2026-12-04)**: C-Q6 to C-Q8 went to the recommended options. For C-Q5 I recommended showing `preload` tools as typed declarations, with single tools listable. The user pointed out that naming tools requires the operator to know their forms, and proposed calling `preload` tools through `mcp_call` too, with some mechanism to cache forms. Asked what the cache meant (keeping forms across sessions, or learning the most-used tools), the user decided to consider the cache at the next stage, since a complicated design from the start risks growing too complex to work.
 21. **Advancing development telemetry (addendum D, 2026-12-04)**: after the addendum C release, the user's field numbers were recorded (first-call input −18%, cache after loads 81%). The user then asked for the requirements for advancing telemetry. I asked which questions to answer, how field data travels, what the records hold, and whether to include an experiment harness. The user chose four questions (the cost breakdown, why the cache missed, comparing versions, waiting and slowness), pasting agent-report's output, numbers and fixed words only, and including the harness (all the recommended options). agent-report has a rule against having the runtimes record more to fill its gaps, so the records added to nagent stand on nagent's development needs alone, and whether agent-report reads them is agent-report's decision. The user approved the addendum as written (2026-12-04).
+22. **Background work and alarms (addendum E, 2026-12-06)**: the user proposed six capabilities: running shell_exec in the background, a notice when background work ends, telling the model about notices while waiting for input, listing and stopping background work, alarms, and managing alarms. The user expected them to help where the model waits for an asynchronous MCP job by sleeping again and again. Measuring the two predecessors' records showed repeated `check_job` calls and waits built from `nohup` and `sleep` in practice, with the loop detector questioning legitimate waits. I recommended splitting the work into alarms and notices (A) and background shell commands (B), building A first. The user asked for the addendum.
