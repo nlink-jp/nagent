@@ -437,6 +437,21 @@ func TestNoticeLinesMarkEveryRow(t *testing.T) {
 	}
 }
 
+// A job's output ends with a newline. Shown in full, it is not followed
+// by "…" as if more had been cut.
+func TestNoticeLinesNoEllipsisForATrailingNewline(t *testing.T) {
+	n := background.Notice{Text: "background job j1 ended.", Detail: "command: sleep 200; echo done\noutput:\ndone\n"}
+	lines := noticeLines(n, 80, plainStyles())
+	if got := lines[len(lines)-1]; got != "│ done" {
+		t.Errorf("last row = %q; all %q", got, lines)
+	}
+	n.Detail = "command: x\noutput:\none\ntwo\n"
+	lines = noticeLines(n, 80, plainStyles())
+	if got := lines[len(lines)-1]; got != "│ …" {
+		t.Errorf("cut output without the mark: %q", lines)
+	}
+}
+
 // Ctrl+C and Ctrl+D on an empty box quit at once with nothing held, and
 // need a second press within three seconds when alarms are set.
 func TestQuitNeedsTwoPressesWhenBusy(t *testing.T) {

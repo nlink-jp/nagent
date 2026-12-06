@@ -241,8 +241,10 @@ func noticeLines(n background.Notice, width int, st styleSet) []string {
 	if inner < 10 {
 		inner = 10
 	}
+	// The output a job ends with its last newline: that is not a row, and
+	// counted as one it would show "…" under output that was all shown.
 	var rows []string
-	for _, l := range strings.Split(inert.String(n.Detail), "\n") {
+	for _, l := range strings.Split(strings.TrimRight(inert.String(n.Detail), "\n"), "\n") {
 		rows = append(rows, strings.Split(ansi.Wrap(l, inner, ""), "\n")...)
 	}
 	if len(rows) > noticeDetailLines {
