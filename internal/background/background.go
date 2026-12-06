@@ -1,5 +1,5 @@
 // Package background holds what runs behind the conversation — alarms
-// now, background jobs later — and tells the front end when something
+// and background jobs — and tells the front end when something
 // happens to them (design §20, RFP addendum E). It knows nothing of the
 // model or the conversation: when a notice reaches the model is the
 // TUI's decision (design §20.4), and what the notice says is fixed
@@ -66,11 +66,14 @@ const (
 // and telemetry. It never carries the memo or a command's text
 // (design §20.15): those are in the tool call's own record already.
 type Event struct {
-	Op     string
-	ID     string
-	By     string
-	Late   time.Duration // alarm_fired: how long after its time it fired
-	Origin string        // the session that set it, when it was an earlier one
+	Op       string
+	ID       string
+	By       string
+	Late     time.Duration // alarm_fired: how long after its time it fired
+	Origin   string        // the session that set it, when it was an earlier one
+	Lane     string        // a job's lane
+	Exit     *int          // an ended job's exit status
+	Duration time.Duration // how long an ended job ran
 }
 
 // Notice is one thing for the model to hear. Text is the runtime's own
@@ -125,6 +128,20 @@ type Options struct {
 	// Observe receives every event, for records and telemetry. It is
 	// called without the Manager's lock held.
 	Observe func(Event)
+	// MaxJobs is how many jobs may run at once; DefaultMaxJobs when
+	// zero (a session offering none never calls StartJob).
+	MaxJobs int
+	// JobTimeout is a job's time limit in time awake; DefaultJobTimeout
+	// when zero.
+	JobTimeout time.Duration
+	// Watch is how often a job is looked at; DefaultWatch when zero.
+	Watch time.Duration
+	// Awake reads time awake: a clock that does not advance while the
+	// machine sleeps. Go's monotonic clock since New when nil.
+	Awake func() time.Duration
+	// RecordDir is where the record of running jobs is kept for the
+	// startup sweep (design §20.12); none is kept when empty.
+	RecordDir string
 }
 
 type alarm struct {
@@ -135,17 +152,23 @@ type alarm struct {
 	origin string
 }
 
-// Manager holds a session process's alarms.
+// Manager holds a session process's alarms and background jobs.
 type Manager struct {
 	opts Options
+	rec  *recorder
 
 	mu      sync.Mutex
 	next    int
 	alarms  []*alarm
+	nextJob int
+	jobs    []*job // started order, running and ended
 	running bool
 	stop    chan struct{}
 	done    chan struct{}
 	closed  bool
+
+	// watchHook, when set (tests), runs at each look at a job.
+	watchHook func(id string)
 }
 
 // New returns a Manager. It starts no goroutine until something is held.
@@ -156,8 +179,25 @@ func New(opts Options) *Manager {
 	if opts.Tick <= 0 {
 		opts.Tick = DefaultTick
 	}
-	return &Manager{opts: opts}
+	if opts.MaxJobs <= 0 {
+		opts.MaxJobs = DefaultMaxJobs
+	}
+	if opts.JobTimeout <= 0 {
+		opts.JobTimeout = DefaultJobTimeout
+	}
+	if opts.Watch <= 0 {
+		opts.Watch = DefaultWatch
+	}
+	if opts.Awake == nil {
+		// time.Since reads the monotonic clock, which on darwin stops
+		// while the machine sleeps (ADR-0002 S1): here that is the point.
+		base := time.Now()
+		opts.Awake = func() time.Duration { return time.Since(base) }
+	}
+	return &Manager{opts: opts, rec: newRecorder(opts.RecordDir)}
 }
+
+func (m *Manager) awake() time.Duration { return m.opts.Awake() }
 
 // now reads the wall clock without its monotonic reading: comparing two
 // time.Now values uses the monotonic clock, which stops during sleep
@@ -209,11 +249,11 @@ func (m *Manager) Alarms() []AlarmInfo {
 }
 
 // Counts reports how many alarms are set and how many jobs are running
-// (the footer, design §20.10). Jobs come with stage 2.
+// (the footer, design §20.10).
 func (m *Manager) Counts() (alarms, jobs int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.alarms), 0
+	return len(m.alarms), m.runningLocked()
 }
 
 // Busy reports whether anything is held: an alarm or a job.
@@ -258,11 +298,16 @@ func (m *Manager) MarkPrevious(origin string) {
 			a.origin = origin
 		}
 	}
+	for _, j := range m.jobs {
+		if j.origin == "" {
+			j.origin = origin
+		}
+	}
 }
 
-// StopAll cancels every alarm, telling no one but the record: the
-// session is ending, or /clear was answered "stop" (design §20.11,
-// §20.12).
+// StopAll cancels every alarm and stops every job, telling no one but
+// the record: the session is ending, or /clear was answered "stop"
+// (design §20.11, §20.12). It returns once every job is settled.
 func (m *Manager) StopAll(by string) {
 	m.mu.Lock()
 	held := m.alarms
@@ -271,15 +316,21 @@ func (m *Manager) StopAll(by string) {
 	for _, a := range held {
 		m.observe(Event{Op: OpAlarmCancelled, ID: a.id, By: by, Origin: a.origin})
 	}
+	m.stopJobs(by)
 }
 
-// Close ends the Manager for the session's end: everything held is
-// stopped, the tick goroutine is gone when it returns, and nothing new
-// can be set. Calling it again does nothing more.
+// Close ends the Manager for the session's end: nothing new can be set
+// or started, everything held is stopped, the job files are closed, the
+// record is removed, and the tick goroutine is gone when it returns.
+// Calling it again does nothing more.
 func (m *Manager) Close() {
-	m.StopAll(BySessionEnd)
 	m.mu.Lock()
 	m.closed = true
+	m.mu.Unlock()
+	m.StopAll(BySessionEnd)
+	m.closeFiles()
+	m.rec.remove()
+	m.mu.Lock()
 	stop, done := m.stop, m.done
 	running := m.running
 	m.running = false
