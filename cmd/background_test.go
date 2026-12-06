@@ -20,7 +20,9 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/background"
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/proctree"
+	"github.com/nlink-jp/nagent/internal/statedir"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -360,6 +362,58 @@ func TestBackgroundAllowed(t *testing.T) {
 	} {
 		if got := backgroundAllowed(c.oneShot, c.stdin, c.stdout, c.worker); got != c.want {
 			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}
+
+// max_jobs decides the declaration and the background_job tool (design
+// §20.14); both keys reach the Manager.
+func TestWireBackgroundOffersJobsByMaxJobs(t *testing.T) {
+	t.Setenv(statedir.EnvRoot, t.TempDir())
+	for _, maxJobs := range []int{0, 1} {
+		reg, err := tools.New(t.TempDir(), func(ctx context.Context, command string) *exec.Cmd {
+			return exec.CommandContext(ctx, "/bin/sh", "-c", command)
+		}, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := &config.Config{Background: config.BackgroundConfig{NoticeTurns: 20, MaxJobs: maxJobs, JobTimeoutSec: 7}}
+		sess := &liveSession{cfg: cfg, registry: reg, surf: &surface{}, msgs: uitext.For(uitext.EN)}
+		if err := wireBackground(sess); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(sess.bg.Close)
+		shell, _ := reg.Get(tools.ShellExecName)
+		_, declared := shell.Parameters["properties"].(map[string]any)[tools.BackgroundArg]
+		_, jobTool := reg.Get(background.JobToolName)
+		_, alarmTool := reg.Get(background.AlarmToolName)
+		if declared != (maxJobs > 0) || jobTool != (maxJobs > 0) || !alarmTool {
+			t.Fatalf("max_jobs %d: background declared %v, background_job %v, alarm %v", maxJobs, declared, jobTool, alarmTool)
+		}
+		if maxJobs == 0 {
+			continue
+		}
+		dir := t.TempDir()
+		req := func(command string) tools.JobRequest {
+			return tools.JobRequest{Command: command, Lane: "read",
+				Build: func(ctx context.Context) *exec.Cmd {
+					cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+					cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+					return cmd
+				},
+				OpenOutput: func(id string) (*os.File, string, error) {
+					p := filepath.Join(dir, id)
+					f, err := os.OpenFile(p, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+					return f, p, err
+				},
+				Release: func() {}}
+		}
+		started, err := sess.bg.StartJob(req("sleep " + uniqueSleep()))
+		if err != nil || started.Timeout != 7*time.Second {
+			t.Fatalf("job_timeout_sec did not reach the Manager: %+v %v", started, err)
+		}
+		if _, err := sess.bg.StartJob(req("true")); err == nil {
+			t.Fatal("max_jobs did not reach the Manager: a second job started")
 		}
 	}
 }

@@ -605,6 +605,47 @@ func TestTUIHangupStopsTheBackgroundJobs(t *testing.T) {
 	}
 }
 
+// Design §20.12, §20.16: SIGTERM — a logout — ends the session with its
+// cleanups as the hangup does.
+func TestTUITerminateStopsTheBackgroundJobs(t *testing.T) {
+	e := newSandboxedEnv(t)
+	r, pattern := startSleepJob(t, e)
+	if r.pid <= 0 {
+		t.Skip("tmux did not give the session's pid")
+	}
+	if err := syscall.Kill(r.pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if !r.waitExit(15 * time.Second) {
+		t.Fatalf("SIGTERM did not end the session:\n%s", r.screen())
+	}
+	if exec.Command("pgrep", "-f", pattern).Run() == nil {
+		t.Fatal("the background job outlived the session")
+	}
+	if tr := readTranscripts(t, e.home); !strings.Contains(tr, `"op":"job_stopped","id":"j1","by":"session_end"`) {
+		t.Errorf("the stop is not recorded:\n%s", tr)
+	}
+}
+
+// Design §20.16: a background job runs in its lane's sandbox — a read-lane
+// job cannot write the project.
+func TestTUIReadLaneJobCannotWriteTheProject(t *testing.T) {
+	e := newSandboxedEnv(t)
+	target := filepath.Join(e.project, "written-by-job")
+	r := startTUI(t, e, []scriptTurn{
+		{Tool: "shell_exec", Args: map[string]any{"command": "touch " + shellQuote(target), "access": "read", "background": true, "purpose": "try"}},
+		{Text: "Started it."},
+		{Text: "Seen."},
+	})
+	r.typeLine("try it")
+	if !r.waitFor("◇ background job j1 ended with exit status 1 after", 20*time.Second) {
+		t.Fatalf("the job's refused write was not told:\n%s", r.screen())
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatalf("a read-lane job wrote the project: %v", err)
+	}
+}
+
 // Design §20.12, §20.19: a nagent killed outright leaves its job running;
 // the next interactive session stops it and says so.
 func TestTUISweepsWhatAKilledSessionLeft(t *testing.T) {
