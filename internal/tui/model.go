@@ -22,6 +22,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/rivo/uniseg"
 
+	"github.com/nlink-jp/nagent/internal/background"
 	"github.com/nlink-jp/nagent/internal/diagram"
 	"github.com/nlink-jp/nagent/internal/sandbox"
 	"github.com/nlink-jp/nagent/internal/termimg"
@@ -277,6 +278,9 @@ type Options struct {
 	// called once per dialog left with no keystroke for NoticeQuiet,
 	// off the update loop. nil notifies nothing and schedules nothing.
 	Notify func()
+	// Notices wires alarms' notices (design §20.4). The zero value turns
+	// them off.
+	Notices NoticeOptions
 }
 
 // Model is the Bubble Tea model for the interactive session.
@@ -391,6 +395,26 @@ type Model struct {
 	// now is time.Now; tests set their own clock.
 	now func() time.Time
 
+	// Notices from behind the conversation (design §20.4–§20.6). held
+	// waits for a turn; chain counts the turns notices started since
+	// the operator's last; noticeTurn marks the running turn as one of
+	// them, so its dialogs open on deny and take no letter answers;
+	// stopped holds everything after an interrupted or failed turn
+	// until the operator speaks; lastKeyAt is the last keystroke, which
+	// keeps a notice turn from starting under the operator's hands.
+	notices      NoticeOptions
+	held         []background.Notice
+	chain        int
+	boundShown   bool
+	noticeTurn   bool
+	stopped      bool
+	lastKeyAt    time.Time
+	recheckGen   int
+	recheckArmed bool
+	quitArmedAt  time.Time
+	// strictDialog: the open approval was asked in a notice turn.
+	strictDialog bool
+
 	// interruptSent: Ctrl+C fired for the running turn; gate requests
 	// arriving before TurnDone are auto-denied (review round 2).
 	interruptSent bool
@@ -488,6 +512,7 @@ func New(opts Options) Model {
 		cellSize:        opts.CellSize,
 		sweep:           opts.Sweep,
 		notify:          opts.Notify,
+		notices:         opts.Notices,
 		now:             time.Now,
 		baseCtx:         opts.BaseCtx,
 		println:         opts.Printer,
@@ -888,6 +913,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		req := msg
+		if m.noticeTurn {
+			req.Strict = true
+		}
 		m.ask = &req
 		m.askChoice = 0
 		m.askAt = time.Now()
@@ -913,6 +941,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// starts on 許可, which is what the operator is there to do.
 		m.choice = choiceAllow
 		if req.Reason != "" {
+			m.choice = choiceDeny
+		}
+		// A turn a notice started was not started by the operator, who
+		// may be typing something else when it asks: deny first, and
+		// no letter answers it (design §20.4).
+		m.strictDialog = m.noticeTurn
+		if m.strictDialog {
 			m.choice = choiceDeny
 		}
 		return m, m.armNotice()
@@ -1042,6 +1077,16 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case noticeCheck:
 		return m, m.checkNotice(msg)
 
+	case Notices:
+		return m, m.receiveNotices(msg)
+
+	case noticeRecheck:
+		return m, m.recheck(msg)
+
+	case ClearOutcome:
+		m.clearOutcome(msg)
+		return m, nil
+
 	case workerLoaded:
 		var cmd tea.Cmd
 		if msg.Line != "" {
@@ -1056,6 +1101,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		m.noticeKey()
+		m.lastKeyAt = m.clock()
 		switch m.phase {
 		case phaseSettings:
 			return m.updateSettings(msg)
@@ -1569,6 +1615,9 @@ func (m Model) updateApproval(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEsc, tea.KeyCtrlC:
 		answer = 'n'
 	}
+	if answer == 0 && m.strictDialog {
+		return m, nil
+	}
 	if answer == 0 {
 		// Letter shortcuts still work when the IME is off. 'N' is
 		// matched before the case fold — the one answer whose case is
@@ -1723,6 +1772,18 @@ func (m Model) updateRunningInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// queued prose as shell after a queued `!`, or silently discard
 		// everything after a queued `/command`. The text stays in the
 		// box; Ctrl+C interrupts the turn if it cannot wait.
+		if isJobsCommand(text) && m.noticesOn() && m.slash != nil {
+			// /jobs runs now (design §20.10): it reads and changes only
+			// what runs behind, never the conversation or the queue.
+			m.ta.Reset()
+			m.ta.SetHeight(1)
+			out, isErr, _ := m.slash(text)
+			body := strings.TrimRight(out, "\n")
+			if isErr {
+				body = m.st.errS.Render("✗ " + body)
+			}
+			return m, m.emitJoined(m.echoLine(">", text), body)
+		}
 		if strings.HasPrefix(text, "!") || strings.HasPrefix(text, "/") {
 			return m, m.emit(m.st.warn.Render(m.msgs.QueueRefused))
 		}
@@ -1769,9 +1830,15 @@ func (m Model) resumeAfterTurn(cmds []tea.Cmd, clean bool) (tea.Model, tea.Cmd) 
 	// without a trace (gem-agent ADR-0021).
 	draft := strings.TrimSpace(m.ta.Value())
 	if pending == "" {
+		if c := m.afterTurn(clean); c != nil {
+			cmds = append(cmds, c)
+		}
 		return m, tea.Sequence(append(cmds, textarea.Blink)...)
 	}
 	if !clean {
+		if c := m.afterTurn(clean); c != nil {
+			cmds = append(cmds, c)
+		}
 		// Hand back everything, in the order it was written.
 		if draft != "" {
 			pending += "\n" + draft
@@ -1804,10 +1871,16 @@ func (m Model) updateInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.histIdx = -1
 			return m, nil
 		}
+		if quit, cmd := m.quitBusy("Ctrl+C"); !quit {
+			return m, cmd
+		}
 		return m, tea.Sequence(m.emit(m.st.hint.Render(m.msgs.Bye)), tea.Quit)
 
 	case msg.Type == tea.KeyCtrlD:
 		if strings.TrimSpace(m.ta.Value()) == "" {
+			if quit, cmd := m.quitBusy("Ctrl+D"); !quit {
+				return m, cmd
+			}
 			return m, tea.Sequence(m.emit(m.st.hint.Render(m.msgs.Bye)), tea.Quit)
 		}
 		return m, nil
@@ -1981,9 +2054,7 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 			m.live.Reset()
 			ctx, cancel := context.WithCancel(m.baseCtx)
 			m.cancelTurn = cancel
-			if m.startTurn != nil {
-				m.startTurn(ctx, turn)
-			}
+			m.operatorTurn(ctx, turn)
 			return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
 		}
 	}
@@ -2026,6 +2097,12 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	// its first question would wait on the loop it blocks (G7).
 	if m.slashTurn.Match != nil && m.slashTurn.Run != nil && m.slashTurn.Match(input) {
 		return m.startSlashTurn(input)
+	}
+
+	// /clear asks when something runs behind or notices are held
+	// (design §20.11), and a question needs the off-loop path.
+	if strings.Fields(input)[0] == "/clear" && m.notices.Clear != nil && (m.busy() || len(m.held) > 0) {
+		return m.startClear(input)
 	}
 
 	if strings.HasPrefix(input, "/") {
@@ -2073,9 +2150,7 @@ func (m Model) submit() (tea.Model, tea.Cmd) {
 	m.live.Reset()
 	ctx, cancel := context.WithCancel(m.baseCtx)
 	m.cancelTurn = cancel
-	if m.startTurn != nil {
-		m.startTurn(ctx, input)
-	}
+	m.operatorTurn(ctx, input)
 	// Leading blank line separates this turn from the previous output.
 	return m, tea.Batch(m.emit(m.echoLine(">", input)), m.spin.Tick)
 }
@@ -2903,6 +2978,9 @@ func (m Model) footer() string {
 			// second, weaker one saying the same thing worse.
 			line = m.st.tool.Render(badge) + m.st.hint.Render(" · ") + line
 		}
+	}
+	if badge := m.backgroundBadge(); badge != "" {
+		line = m.st.tool.Render(badge) + m.st.hint.Render(" · ") + line
 	}
 	if m.autoOn() {
 		// Auto mode changes what runs without asking — it must be

@@ -90,6 +90,19 @@ type Notice struct {
 // Line is the notice as the conversation's message carries it.
 func (n Notice) Line() string { return NoticePrefix + n.Text }
 
+// previousConversation opens the text of a notice held across /clear.
+const previousConversation = "in the previous conversation, "
+
+// FromPrevious is the notice carried into a new conversation by /clear
+// answered "continue" (design §20.11): the new conversation's model has
+// never heard of what it names.
+func (n Notice) FromPrevious() Notice {
+	if !strings.HasPrefix(n.Text, previousConversation) {
+		n.Text = previousConversation + n.Text
+	}
+	return n
+}
+
 // AlarmInfo describes an alarm that has not fired.
 type AlarmInfo struct {
 	ID        string

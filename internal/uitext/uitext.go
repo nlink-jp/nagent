@@ -120,9 +120,24 @@ type Messages struct {
 	// QueueHandback explains a queued message returning unsent after a
 	// failed or interrupted turn (gem-agent ADR-0007).
 	QueueHandback string
-	Interrupted   string // "(interrupted)" marker
-	ErrorPrefix   string // prefix before a turn/shell error
-	Bye           string // parting word on quit
+	// Notices from behind the conversation (design §20.4, §20.6, §20.12).
+	// NoticeHeldFmt: held notices wait for the operator's next message
+	// (after an interrupted or failed turn); count.
+	NoticeHeldFmt string
+	// NoticeBoundFmt: notices started the bound's turns since the
+	// operator's last message; the bound.
+	NoticeBoundFmt string
+	// NoticeNeverStarts: [background].notice_turns is 0.
+	NoticeNeverStarts string
+	// StatusNotice: a turn a notice started is running.
+	StatusNotice string
+	// StatusClearing: /clear is asking what to do with what runs behind.
+	StatusClearing string
+	// QuitBusyFmt: alarms or jobs are held; the key that quits.
+	QuitBusyFmt string
+	Interrupted string // "(interrupted)" marker
+	ErrorPrefix string // prefix before a turn/shell error
+	Bye         string // parting word on quit
 	// ConnectionLost ends a turn whose connection the transport's
 	// health check gave up on (gem-agent ADR-0100 §3): what happened and the
 	// next step, never how it was detected.
@@ -714,14 +729,20 @@ var en = Messages{
 	AutoApprovedFmt:           "  ↳ auto-approved (%s): %s",
 	CtrlCHint:                 "  (Ctrl+C interrupts)",
 
-	Placeholder:    "message…  Enter send · Ctrl+J newline · /help · !shell",
-	QueueRefused:   "⚠ ! and / commands cannot run mid-turn — interrupt with Ctrl+C first (your input is preserved)",
-	QueuedPrefix:   "⏎ queued: ",
-	QueueHandback:  "⚠ the queued message was not sent — the turn did not finish. It is back in the input box",
-	Interrupted:    "(interrupted)",
-	ErrorPrefix:    "✗ error: ",
-	ConnectionLost: "the connection to Vertex AI was lost — send a message to continue from here",
-	Bye:            "bye",
+	Placeholder:       "message…  Enter send · Ctrl+J newline · /help · !shell",
+	QueueRefused:      "⚠ ! and / commands cannot run mid-turn (except /jobs) — interrupt with Ctrl+C first (your input is preserved)",
+	QueuedPrefix:      "⏎ queued: ",
+	QueueHandback:     "⚠ the queued message was not sent — the turn did not finish. It is back in the input box",
+	NoticeHeldFmt:     "◇ %d notice(s) held — they go to the model with your next message",
+	NoticeBoundFmt:    "◇ notices have started %d turns since your last message, the limit — held ones go with your next message",
+	NoticeNeverStarts: "◇ held — notices go with your next message ([background].notice_turns = 0)",
+	StatusNotice:      "answering a notice…",
+	StatusClearing:    "deciding what happens to alarms…",
+	QuitBusyFmt:       "⚠ alarms or background jobs are held — press %s again within 3 seconds to stop them and quit",
+	Interrupted:       "(interrupted)",
+	ErrorPrefix:       "✗ error: ",
+	ConnectionLost:    "the connection to Vertex AI was lost — send a message to continue from here",
+	Bye:               "bye",
 
 	SettingsHint:            "  ↑↓ select · ←→ change · Enter open/close a server · s scope · Esc close",
 	SettingsTitle:           "settings",
@@ -1165,14 +1186,20 @@ var ja = Messages{
 	AutoApprovedFmt:           "  ↳ 自動承認 (%s): %s",
 	CtrlCHint:                 "  (Ctrl+C で中断)",
 
-	Placeholder:    "メッセージ…  Enter 送信 · Ctrl+J 改行 · /help · !shell",
-	QueueRefused:   "⚠ ! と / のコマンドは実行中には送れません — Ctrl+C で中断してから実行してください（入力は残っています）",
-	QueuedPrefix:   "⏎ 予約: ",
-	QueueHandback:  "⚠ 予約したメッセージは送信されませんでした — ターンが正常に終了しなかったため、入力欄に戻しています",
-	Interrupted:    "（中断）",
-	ErrorPrefix:    "✗ エラー: ",
-	ConnectionLost: "Vertex AI との接続が切れました — メッセージを送ると、ここから続けます",
-	Bye:            "bye",
+	Placeholder:       "メッセージ…  Enter 送信 · Ctrl+J 改行 · /help · !shell",
+	QueueRefused:      "⚠ ! と / のコマンドは実行中には送れません（/jobs を除く）— Ctrl+C で中断してから実行してください（入力は残っています）",
+	QueuedPrefix:      "⏎ 予約: ",
+	QueueHandback:     "⚠ 予約したメッセージは送信されませんでした — ターンが正常に終了しなかったため、入力欄に戻しています",
+	NoticeHeldFmt:     "◇ 知らせが %d 件たまっています — 次の入力と一緒にモデルへ送ります",
+	NoticeBoundFmt:    "◇ 前回の入力から知らせで始めたターンが上限の %d 回に達しました — たまった知らせは次の入力と一緒に送ります",
+	NoticeNeverStarts: "◇ 取り置きました — 知らせは次の入力と一緒に送ります（[background].notice_turns = 0）",
+	StatusNotice:      "知らせに応じています…",
+	StatusClearing:    "アラームの扱いを決めています…",
+	QuitBusyFmt:       "⚠ アラームか裏の仕事が残っています — 止めて終えるには 3 秒以内にもう一度 %s",
+	Interrupted:       "（中断）",
+	ErrorPrefix:       "✗ エラー: ",
+	ConnectionLost:    "Vertex AI との接続が切れました — メッセージを送ると、ここから続けます",
+	Bye:               "bye",
 
 	SettingsHint:            "  ↑↓ 選択 · ←→ 変更 · Enter サーバーを開閉 · s スコープ · Esc 閉じる",
 	SettingsTitle:           "設定",

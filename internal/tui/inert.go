@@ -5,6 +5,9 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/nlink-jp/nagent/internal/background"
 	"github.com/nlink-jp/nagent/internal/inert"
 )
 
@@ -34,6 +37,11 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 // — and is left alone. msg itself is never modified: the sender may still
 // hold the slices it sent.
 func inertMsg(msg tea.Msg) tea.Msg {
+	if _, ok := msg.(Notices); ok {
+		// The text of a turn, like the argv below: the model is sent
+		// what happened as it happened. Shown only through noticeLines.
+		return msg
+	}
 	if _, ok := msg.(initialSubmit); ok {
 		// The operator's argv, the keyboard's trust (gem-agent ADR-0064), and the
 		// text of a turn: rewriting it would change what the model is
@@ -218,6 +226,33 @@ func inertExpand(f func(string) (string, bool, string)) func(string) (string, bo
 // directory's name on every repaint, and a directory is named by whoever
 // created it — an archive, or the model.
 func inertLine(s string) string { return inert.String(s) }
+
+// noticeLines is a notice as the screen shows it (design §20.3): the
+// runtime's sentence after the notice mark, then its outside text made
+// inert, wrapped to the width first and marked on every row — a row of
+// a memo or of output that begins "> " must not pass for the operator's
+// input once the terminal has wrapped it.
+func noticeLines(n background.Notice, width int, st styleSet) []string {
+	lines := []string{st.tool.Render("◇ " + inert.String(n.Text))}
+	if n.Detail == "" {
+		return lines
+	}
+	inner := width - 2
+	if inner < 10 {
+		inner = 10
+	}
+	var rows []string
+	for _, l := range strings.Split(inert.String(n.Detail), "\n") {
+		rows = append(rows, strings.Split(ansi.Wrap(l, inner, ""), "\n")...)
+	}
+	if len(rows) > noticeDetailLines {
+		rows = append(rows[:noticeDetailLines], "…")
+	}
+	for _, r := range rows {
+		lines = append(lines, st.hint.Render("│ "+r))
+	}
+	return lines
+}
 
 // inertLines makes each banner line inert: startup notes quote MCP server
 // output and paths.

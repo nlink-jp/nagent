@@ -417,3 +417,16 @@ func TestAlarmTool(t *testing.T) {
 		t.Fatalf("empty list: %q", out)
 	}
 }
+
+// A notice held across /clear says so once, however many clears it
+// crosses (design §20.11).
+func TestFromPrevious(t *testing.T) {
+	n := Notice{ID: "a1", Text: "alarm a1 fired (set 1m0s ago)."}
+	p := n.FromPrevious().FromPrevious()
+	if p.Text != "in the previous conversation, alarm a1 fired (set 1m0s ago)." {
+		t.Fatalf("text = %q", p.Text)
+	}
+	if n.Text != "alarm a1 fired (set 1m0s ago)." {
+		t.Fatal("FromPrevious changed its receiver")
+	}
+}
