@@ -2610,7 +2610,7 @@ The maintainer approved the design as written, the three points included (2026-1
 
 The design of how RFP addendum E (decisions E-Q1 to E-Q7) is built.
 
-> Status: draft (2026-12-06, after the first independent verification; §20.21). Points for decision are in §20.20.
+> Status: approved (2026-12-06, after the first independent verification; §20.21). The six points for decision were all approved with the recommended options.
 
 ### 20.1 What is built and what is not
 

@@ -768,6 +768,13 @@ It has two parts (E-Q1).
 - Whether MCP servers (image-forge and others) add a waiting argument to `check_job` is each server's decision.
 - Whether gem-usage-lens and agent-report read the new record kind and events is each one's decision.
 
+**Departures and additions accepted in the design (2026-12-06, design §20.20; the user accepted them with the design's approval)**:
+
+- **E-Q6 revised**: the tools are offered only in the TUI. E-Q6's premise (plain as an interactive form) was wrong. plain is the fallback when standard input or output is not a terminal, and it reads approval answers from the same standard input as the input; with a script as input, a notice turn's approval would read the script's next line as the answer. With this, E.4's "`/clear` … in both the TUI and plain" and `/jobs` in plain become TUI-only conditions.
+- **After an interruption or failure**: no notice turn starts; notices go with the user's next input (a departure from E.2's "delivered after the turn ends").
+- **`setsid` escapees**: only what the watch saw is stopped (a departure from E.4's completion condition).
+- **Additions**: write-lane background work is stopped when the read-only ceiling comes into force. After nagent dies, the next interactive session's start stops background work whose owner is gone. In a notice-only turn, the operator's last text goes to the evaluation as an earlier turn's instruction (ADR-0004).
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -800,3 +807,4 @@ It has two parts (E-Q1).
 23. **Decisions E-Q1 to E-Q7 (2026-12-06)**: E-Q1 to E-Q6 went to the recommended options. For E-Q7 I recommended keeping things on `/clear` without asking. The user chose to ask whether to stop or continue when an alarm is running. I read background work as covered by the same question.
 24. **Slash commands for the user to see and manage (2026-12-06)**: the user pointed out that slash commands to see and manage the state of alarms and background work are needed too. The draft had only one line in B about a command to list and stop, and alarms were not covered. I made it an item common to A and B, covering showing status, cancelling, stopping and showing the tail of output. I also added that the user's cancelling or stopping is made known to the model, so that it does not keep waiting for a notice that will never come.
 25. **Approval (2026-12-06)**: the user approved addendum E as written and asked to proceed to the design.
+26. **Design approval (2026-12-06)**: design §20 found an error in E-Q6's premise: plain is not an interactive form but the fallback when input or output is not a terminal. I recommended offering the tools only in the TUI. The user approved the six points for decision, this one included, with the recommended options, and approved the design.

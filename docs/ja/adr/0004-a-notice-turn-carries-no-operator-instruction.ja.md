@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Proposed** |
+| Status | **Accepted** |
 | Date | 2026-12-06 |
 | Binds | nagent |
 | Decision makers | nlink-jp maintainers |
