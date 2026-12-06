@@ -157,11 +157,22 @@ type HeadTail struct {
 	path    string
 	saved   int64
 	saveErr error
+	// spoolAll writes every byte to the spool from the first, not from
+	// the first overflow: a background job's output file exists from its
+	// start (NewHeadTailFile).
+	spoolAll bool
 }
 
 // NewHeadTail returns a HeadTail keeping limit bytes in memory.
 func NewHeadTail(limit int, spoolCap int64, open func() (io.WriteCloser, string, error)) *HeadTail {
 	return &HeadTail{limit: limit, spoolCap: spoolCap, open: open}
+}
+
+// NewHeadTailFile returns a HeadTail whose spool is f, at path, written
+// from the first byte (design §20.8): a background job's output is in
+// its file while it runs, so the model can read it before the job ends.
+func NewHeadTailFile(limit int, spoolCap int64, f io.WriteCloser, path string) *HeadTail {
+	return &HeadTail{limit: limit, spoolCap: spoolCap, spool: f, path: path, spoolAll: true}
 }
 
 func (b *HeadTail) headLimit() int { return b.limit * 3 / 4 }
@@ -171,6 +182,9 @@ func (b *HeadTail) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.total += int64(len(p))
+	if b.spoolAll {
+		b.toSpool(p)
+	}
 	if !b.over {
 		if len(b.head)+len(p) <= b.limit {
 			b.head = append(b.head, p...)
@@ -181,12 +195,14 @@ func (b *HeadTail) Write(p []byte) (int, error) {
 		// tail. p alone may be larger than the whole limit.
 		b.over = true
 		all := append(b.head, p...)
-		b.startSpool(all)
+		b.startSpool(all) // no opener in the file form: a no-op there
 		hl := b.headLimit()
 		b.head = append([]byte(nil), all[:hl]...)
 		b.tail = append([]byte(nil), all[hl:]...)
 	} else {
-		b.toSpool(p)
+		if !b.spoolAll {
+			b.toSpool(p)
+		}
 		b.tail = append(b.tail, p...)
 	}
 	// Compact only when the tail has doubled, so a stream of small

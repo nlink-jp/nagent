@@ -1,6 +1,7 @@
 package bounded
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,5 +100,51 @@ func TestHeadTailBinaryTailIsKept(t *testing.T) {
 	// At most UTFMax-1 leading continuation bytes are skipped.
 	if v := b.View(); len(v.Tail) != 10-(utf8.UTFMax-1) || v.TailStart != 60-int64(len(v.Tail)) {
 		t.Errorf("tail = %d bytes from %d", len(v.Tail), v.TailStart)
+	}
+}
+
+type memFile struct {
+	bytes.Buffer
+	closed bool
+}
+
+func (f *memFile) Close() error { f.closed = true; return nil }
+
+// A background job's output is in its file from the first byte, small or
+// large; memory keeps head and tail as before, and past the cap the bytes
+// are only counted (design §20.8).
+func TestHeadTailFileSpoolsFromTheStart(t *testing.T) {
+	f := &memFile{}
+	b := NewHeadTailFile(8, 20, f, "/work/out.txt")
+	_, _ = b.Write([]byte("abc"))
+	if f.String() != "abc" {
+		t.Fatalf("file holds %q before any overflow", f.String())
+	}
+	v := b.View()
+	if v.Over || string(v.Head) != "abc" || v.Path != "/work/out.txt" || v.Saved != 3 {
+		t.Fatalf("view %+v", v)
+	}
+	_, _ = b.Write([]byte("defghij"))
+	_, _ = b.Write([]byte("klmnopqrstuvwxyz"))
+	if f.String() != "abcdefghijklmnopqrst" {
+		t.Fatalf("file %q, want the first 20 bytes", f.String())
+	}
+	v = b.View()
+	if !v.Over || v.Total != 26 || v.Saved != 20 || string(v.Tail) != "yz" {
+		t.Fatalf("view %+v", v)
+	}
+	b.Close()
+	if !f.closed {
+		t.Error("Close left the file open")
+	}
+
+	// Under the cap, every byte is in the file once.
+	g := &memFile{}
+	b = NewHeadTailFile(8, 100, g, "/work/out.txt")
+	for _, w := range []string{"abc", "defghij", "klmnopqrstuvwxyz"} {
+		_, _ = b.Write([]byte(w))
+	}
+	if g.String() != "abcdefghijklmnopqrstuvwxyz" {
+		t.Fatalf("file %q, want every byte once", g.String())
 	}
 }
