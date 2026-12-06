@@ -4092,6 +4092,15 @@ Notices that arrive together reach the model in one turn. While the Mac
 sleeps nothing fires; an alarm that was due fires when it wakes and says how
 late it is (`alarm a1 fired 1h12m0s late …`).
 
+"Wakes" includes the short wakes macOS makes by itself while it sleeps — for
+the network, backups and other upkeep — with the screen off, for some tens of
+seconds. An alarm that was due, or a job that ended, fires in such a wake,
+and its notice may start a turn there, before you come back. If the Mac
+sleeps again before that turn ends, the turn may fail; then the notices that
+follow are held for your next message, as after any failed turn. An approval
+dialog the turn opens waits for you, with deny selected
+([19.5](#195-approvals-in-a-turn-a-notice-started)).
+
 ### 19.4 The bound on turns notices start
 
 A turn a notice started may set another alarm or start another job, and that

@@ -2740,6 +2740,7 @@ The TUI's Model decides when something happens and when a turn ends.
   - The Manager compares the wall clock with firing times on a 1-second tick. Before comparing, `Round(0)` strips the monotonic reading (comparing `time.Now()` values uses the monotonic clock, which stops during sleep; as the worker's scheduler does, `worker/scheduler.go`). The tick runs only while there are alarms or background work.
   - What happens in the same tick is sent to the TUI as one value (RFP addendum E.2: notices arriving together are gathered into one turn).
   - On waking from sleep past the time, it fires at once. The delay goes into the notice's body and the record (as in `fired 1h12m late`; whether it was asleep is not inferred, only the delay is written).
+  - A wake includes the short maintenance wakes (DarkWake) macOS makes while asleep, with the display off. Observed on the real machine (2026-12-07, §20.19): an alarm due during sleep fired 37 seconds late in a 24-second DarkWake, and the turn its notice started ran and ended in 14 seconds there. This is kept (operator's decision, 2026-12-07): a turn there does what the alarm was set for, a dialog waits with deny selected (§20.4), and a turn cut off when the Mac sleeps again fails like any other, so the notices after it are held. Telling a DarkWake from a full wake would need IOKit and is not done.
 - **When it fires**: it is sent to the TUI as a notice. The memo goes into an attachment (§20.3).
 
 ### 20.8 Starting background work
@@ -2951,7 +2952,7 @@ A new section `[background]`.
 
 - **Escaped processes**: something that made its own session with `setsid` or a double fork is in neither the group nor the recorded descendants if its parent ends before the watch. The record is a precaution, not a guarantee (knowledge containers-and-infra).
 - **When nagent dies**: background work remains until the next interactive session starts. If none starts, it remains.
-- **Alarm precision**: on a 1-second tick, up to about 1 second late. After sleep, it fires on waking (the delay is recorded).
+- **Alarm precision**: on a 1-second tick, up to about 1 second late. After sleep, it fires on waking, a maintenance wake (DarkWake) included (the delay is recorded; §20.7).
 - **Auto approval and notice turns**: in auto mode, during a notice turn while the user is away, the automatic decision can pass a call that needs approval (accepted in decision E-Q3). The bound on chains and the round limit of a single turn bound how much is spent.
 - **Instructions inside a memo**: a memo the model wrote can carry instructions copied from a poisoned tool result. The memo arrives wrapped as data, and is never treated as the operator's instruction (§20.5). Beyond that it stands at the same level as any other tool result.
 - **Read-lane jobs**: not stopped when the read-only ceiling comes into force, because the read lane is something that may run under that ceiling anyway.
