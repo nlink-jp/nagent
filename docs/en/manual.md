@@ -65,7 +65,7 @@ Conventions:
 **Part 5 Running autonomously**
 
 18. [Running autonomously](#18-running-autonomously)
-19. [Alarms and notices](#19-alarms-and-notices)
+19. [Alarms, background jobs and notices](#19-alarms-background-jobs-and-notices)
 
 **Appendices**
 
@@ -741,8 +741,8 @@ window, you notice that nagent is waiting for you.
 | Ctrl+C | Input box | Clear the content. Exit if it is empty |
 | Ctrl+D | Input box (when empty) | Exit |
 
-With an alarm set, an exit by Ctrl+C or Ctrl+D asks for a second press within
-3 seconds ([19.6](#196-clear-quitting-and-resuming)).
+With a background job running or an alarm set, an exit by Ctrl+C or Ctrl+D
+asks for a second press within 3 seconds ([19.7](#197-clear-quitting-and-resuming)).
 | ←→ / Tab | Dialog | Move between the choices |
 | Enter | Dialog | Confirm the selected answer |
 | `y` `n` `N` `a` `p` | Approval dialog | Confirm that answer ([6.3](#63-the-five-answers)) |
@@ -770,7 +770,7 @@ request to the model. The commonly used ones are below. The full list is in
 | `/usage` | The breakdown of tokens used in this session |
 | `/compact` | Summarise the older part of the conversation to shorten it |
 | `/clear` | Wipe the conversation and start a new session |
-| `/jobs` | The alarms the model set; `/jobs stop <id>` cancels one ([chapter 19](#19-alarms-and-notices)) |
+| `/jobs` | The alarms the model set and its background jobs; `/jobs output <id>` shows a job's output, `/jobs stop <id>` stops one ([chapter 19](#19-alarms-background-jobs-and-notices)) |
 | `/quit` | Exit |
 
 ### 4.9 What is printed at startup
@@ -1615,8 +1615,9 @@ as restarting nagent.
 - Directories added with `/add-dir` and the like stay as they are.
 - Allows given by answering `a` in a dialog, and the `/usage` totals, also
   stay as they are. These last until you exit nagent.
-- With an alarm set or a notice held, it first asks what happens to them
-  ([19.6](#196-clear-quitting-and-resuming)).
+- With a background job running, an alarm set or a notice held, it first
+  asks what happens to them
+  ([19.7](#197-clear-quitting-and-resuming)).
 
 Use it when the subject changes, or when the conversation has grown long and
 things have become slow.
@@ -3137,13 +3138,16 @@ drafts a runbook. nagent prints it plainly and saves it only when you answer
   screen's keys and the rules of saving are in
   [the reference, "Making and managing runbooks in a session"](reference/worker.md#making-and-managing-runbooks-in-a-session).
 
-### 15.16 [background] — alarms
+### 15.16 [background] — alarms and background jobs
 
 | Key | Default | What it is |
 |---|---|---|
-| `notice_turns` | `20` | The turns an alarm's notice may start between two of your messages. `0` never starts one. The TUI only ([19.3](#193-the-bound-on-turns-notices-start)) |
+| `notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one. The TUI only ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `max_jobs` | `4` | The background jobs that run at once. `0` offers none: `shell_exec` has no `background` argument ([19.2](#192-background-jobs)) |
+| `job_timeout_sec` | `3600` | A background job's time limit, counted while the Mac is awake. The model can ask for less ([19.2](#192-background-jobs)) |
 
-`/settings` shows it; it cannot be changed there.
+`/settings` shows `notice_turns` and `job_timeout_sec`; they cannot be
+changed there.
 
 ## 16. Audit logs
 
@@ -3180,7 +3184,8 @@ What is recorded is a **summary** of each event.
 | `budget.exhausted` | One of the day's limits (`tokens`, `runs`, `intake`) reached for the first time that day, or its count unreadable: used and limit |
 | `breaker.state` | A runbook's failures in a row changed, the breaker tripped, or it was cleared: the runbook, the count and limit, the reason as a code, and whether it tripped |
 | `notify.sent` | A notification to one destination (`desktop`, `command`): its kind, the outcome (`sent`, `failed`, `timeout`) and how many it gathered. Never its text |
-| `background.alarm` | An alarm was set, fired or cancelled (`op`), by whom (`by`: `model`, `operator`, `session_end`, `clear`), how late it fired (`late_ms`), and the session it was set in when that was an earlier conversation. Never its memo ([chapter 19](#19-alarms-and-notices)) |
+| `background.alarm` | An alarm was set, fired or cancelled (`op`), by whom (`by`: `model`, `operator`, `session_end`, `clear`), how late it fired (`late_ms`), and the session it was set in when that was an earlier conversation. Never its memo ([chapter 19](#19-alarms-background-jobs-and-notices)) |
+| `background.job` | A background job started, ended, was stopped, timed out, failed or was swept (`op`), who stopped it (`by`: `model`, `operator`, `session_end`, `clear`, `timeout`, `ceiling`, `startup_sweep`; empty when it ended by itself), its lane, its exit status, how long it ran (`duration_ms`), and the session it was started in when that was an earlier conversation. Never its command or output ([chapter 19](#19-alarms-background-jobs-and-notices)) |
 | `notice.turn` | Notices started a turn, or were held at the bound (`outcome`: `started`, `held_at_bound`), how many, and the turns notices have started since your last message (`chain`). `turn.end` says who started the turn (`started_by`: `operator`, `notice`) |
 
 **The text of requests, the model's answers, the contents of files read, and
@@ -3961,22 +3966,25 @@ looks every hour, once it is 30 days old. Neither is removed after
 For other symptoms and the finer details, see the
 [reference for autonomous runs](reference/worker.md).
 
-## 19. Alarms and notices
+## 19. Alarms, background jobs and notices
 
 Some work finishes after the turn that started it. An MCP server's
 asynchronous job — a transcription, an image, a long query — answers with an
-id and is ready minutes later. Without a way to come back, the model waits by
-asking again and again, or by sleeping in a shell, and the turn runs on the
-whole time.
+id and is ready minutes later. A build, a test suite or a download takes
+minutes too. Without a way to come back, the model waits by asking again and
+again, or by sleeping in a shell, and the turn runs on the whole time.
 
 An **alarm** lets the model end its turn instead. It sets the alarm with a
-memo saying what to do, and stops. When the alarm fires, nagent tells the
-model in a **notice**, and the model picks up where it left off — by itself
-if you are not busy, or together with your next message if you are.
+memo saying what to do, and stops. A **background job** does the same for a
+command: `shell_exec` returns at once, the command runs on, and the turn
+ends. When the alarm fires or the job ends, nagent tells the model in a
+**notice**, and the model picks up where it left off — by itself if you are
+not busy, or together with your next message if you are.
 
-Alarms are offered only in the TUI ([19.7](#197-where-alarms-are-offered)).
+Alarms and background jobs are offered only in the TUI
+([19.8](#198-where-they-are-offered)).
 
-### 19.1 What the model can do
+### 19.1 Alarms
 
 The model uses the `alarm` tool. It asks for no approval: an alarm changes
 nothing outside nagent, and it works in read-only mode too.
@@ -3990,7 +3998,46 @@ nothing outside nagent, and it works in read-only mode too.
 At most 8 alarms can be set at once. After setting one, the model is told to
 end its turn rather than call tools to wait.
 
-### 19.2 When an alarm fires
+### 19.2 Background jobs
+
+The model starts one by calling `shell_exec` with `background: true`. The
+command goes through the same lanes, sandbox, approval and command policy as
+in the foreground; the approval dialog says it runs in the background. The
+call returns at once with the job's id, and the model is told to end its
+turn:
+
+```
+started background job j1 in the write lane; it is stopped after 1h0m0s. …
+```
+
+- **Where it is refused.** The `operator` lane, whose output is never
+  written to disk while a job's always is; a session without the sandbox;
+  and a session whose work directory could not be made. At most 4 jobs run
+  at once (`[background].max_jobs`).
+- **The time limit.** A job is stopped after `[background].job_timeout_sec`
+  (1 hour by default) counted while the Mac is awake. The model can ask for
+  less with `timeout_sec`, not more.
+- **Its output** goes to a file in the session's work directory,
+  `background-j1-<time>-<random>.txt`, readable by you alone. Past 32 MiB the
+  rest is counted, not kept.
+- **Ctrl+C** stops the turn, not its background jobs. A job runs until it
+  ends, reaches its time limit or is stopped ([19.6](#196-seeing-and-stopping-them-jobs),
+  [19.7](#197-clear-quitting-and-resuming)).
+- **What it leaves.** When the command ends, what it started that still runs
+  — in its process group, or seen under it while it ran — is stopped too.
+- **Read-only mode.** When the read-only ceiling comes into force, jobs in
+  the `write` lane are stopped; jobs in the `read` lane run on.
+
+The model sees and manages its jobs with the `background_job` tool. It asks
+for no approval and reaches only this session's jobs.
+
+| Action | What it does |
+|---|---|
+| `list` | The jobs: the start of the command, the lane, how long it has run and its state; for an ended job, how it ended and its output file. The last 20 ended jobs are kept |
+| `output` | The end of a job's output so far (`tail_bytes`, 4,000 by default), running or ended |
+| `stop` | Stop a job and what it started. The result says how it ended, so no notice follows |
+
+### 19.3 When an alarm fires or a job ends
 
 The screen shows the notice, and the memo under it:
 
@@ -3999,10 +4046,22 @@ The screen shows the notice, and the memo under it:
 │ memo: check the export job
 ```
 
+A job's notice says how it ended and where its output is. The command and
+the end of its output (up to 4 KB) are attached; the screen shows their
+first lines, and `/jobs output j1` shows more:
+
+```
+◇ background job j1 ended with exit status 0 after 4m12s. Its output (1830 bytes) is attached and saved in /Users/you/.local/state/nagent/…/background-j1-….txt.
+│ command: make test
+│ output:
+│ ok  	example.com/app	3.1s
+│ …
+```
+
 The model receives the same notice as a message from nagent — it starts with
-`note from nagent:` — with the memo attached as outside material, like a file
-you attach. A notice is nagent's note, not your instruction
-([19.4](#194-approvals-in-a-turn-a-notice-started)).
+`note from nagent:` — with the memo, or the command and output, attached as
+outside material, like a file you attach. A notice is nagent's note, not your
+instruction ([19.5](#195-approvals-in-a-turn-a-notice-started)).
 
 A notice **starts a turn by itself** only when all of these hold:
 
@@ -4010,7 +4069,7 @@ A notice **starts a turn by itself** only when all of these hold:
 - the input box is empty and you have not pressed a key for 6 seconds;
 - the last turn was not interrupted or did not fail;
 - notices have not already started as many turns as the bound allows
-  ([19.3](#193-the-bound-on-turns-notices-start)).
+  ([19.4](#194-the-bound-on-turns-notices-start)).
 
 Otherwise the notice is **held**. A held notice goes to the model with your
 next message, ahead of it. If you were only typing, it waits until you stop;
@@ -4021,20 +4080,28 @@ the screen says so:
 ◇ 1 notice(s) held — they go to the model with your next message
 ```
 
-Alarms that fire together reach the model in one turn. While the Mac sleeps
-nothing fires; an alarm that was due fires when it wakes and says how late it
-is (`alarm a1 fired 1h12m0s late …`).
+Some notices never start a turn, and some are not sent at all:
 
-### 19.3 The bound on turns notices start
+| How the job ended | The notice |
+|---|---|
+| It ended by itself, reached its time limit, or nagent failed while watching it | Starts a turn, as above |
+| You stopped it with `/jobs`, or read-only mode stopped it | Held for your next message |
+| The model stopped it, or `/clear` or the end of the session did | None |
 
-A turn a notice started may set another alarm, and that one's notice starts
-another turn. `[background].notice_turns` bounds how many turns notices may
-start between two of your own messages. The default is 20. At the bound,
-notices are held and the screen says so; your next message carries them and
-starts the count again. With `0`, a notice never starts a turn: every notice
-waits for your next message.
+Notices that arrive together reach the model in one turn. While the Mac
+sleeps nothing fires; an alarm that was due fires when it wakes and says how
+late it is (`alarm a1 fired 1h12m0s late …`).
 
-### 19.4 Approvals in a turn a notice started
+### 19.4 The bound on turns notices start
+
+A turn a notice started may set another alarm or start another job, and that
+one's notice starts another turn. `[background].notice_turns` bounds how many
+turns notices may start between two of your own messages. The default is 20.
+At the bound, notices are held and the screen says so; your next message
+carries them and starts the count again. With `0`, a notice never starts a
+turn: every notice waits for your next message.
+
+### 19.5 Approvals in a turn a notice started
 
 You may be typing, or away, when a notice starts a turn, so its dialogs are
 answered more carefully:
@@ -4043,67 +4110,101 @@ answered more carefully:
   move with ←→ or Tab and confirm with Enter. A question from the model
   (`ask_user`) takes no number keys either.
 - In auto-approve mode, the review judges each call against the request you
-  last typed, marked as coming from an earlier turn. The notice and its memo
-  are not your words and authorize nothing.
+  last typed, marked as coming from an earlier turn. The notice and what it
+  attaches are not your words and authorize nothing.
 
-### 19.5 Seeing and cancelling alarms: /jobs
+### 19.6 Seeing and stopping them: /jobs
 
 `/jobs` lists the alarms that have not fired, with the time left and the
-memo. It works while a turn is running too.
+memo, and the background jobs, with how long they have run or how they
+ended. An ended job's line is followed by its output file. It works while a
+turn is running too.
 
 ```
 > /jobs
 a1  alarm, fires in 8m12s
     check the export job
+j1  running 2m3s  [write] make test
+j2  exited 1 after 40s  [read] go vet ./...
+    output: /Users/you/.local/state/nagent/…/background-j2-….txt
 ```
 
-`/jobs stop a1` cancels one. The model hears of it with your next message;
-the cancellation itself starts no turn.
+`/jobs output j1` shows the last lines of a job's output so far.
 
-The footer shows the number of alarms set, as `⏱ 2`.
+`/jobs stop a1` cancels an alarm; `/jobs stop j1` stops a job and what it
+started. The model hears of it with your next message; the stop itself
+starts no turn.
 
-### 19.6 /clear, quitting and resuming
+The footer shows the number of alarms set and jobs running, as `⏱ 2 · ⚙ 1`.
 
-**`/clear`** with an alarm set or a notice held asks what happens to them:
+### 19.7 /clear, quitting and resuming
+
+**`/clear`** with a job running, an alarm set or a notice held asks what
+happens to them:
 
 | Answer | What happens |
 |---|---|
 | cancel (keep this conversation) | Nothing; the conversation stays. Enter chooses this |
-| keep them | The conversation is cleared; the alarms stay, and their notices reach the new conversation, saying they were set in the previous one |
-| stop them, then clear | The alarms are cancelled and the held notices dropped, then the conversation is cleared |
+| keep them | The conversation is cleared. The jobs and alarms go on, and their notices reach the new conversation, saying they were started or set in the previous one. The jobs' output files move to the new conversation's work directory |
+| stop them, then clear | The jobs are stopped, the alarms cancelled and the held notices dropped, then the conversation is cleared |
 
 `/clear` reconnects the MCP servers, so an asynchronous job an alarm is
 waiting for may be gone in the new conversation; the question says so.
 
-**Quitting.** With an alarm set, the first Ctrl+C or Ctrl+D on an empty box
-only warns; a second within 3 seconds quits. Alarms end with the session:
-they are not carried over to a resumed session. Closing the terminal window
-ends the session as `/quit` does — its records are written and its
-`session_end` hooks run.
+An output file that cannot be moved stays where it was, and `/jobs` and the
+notice say it is in the previous conversation's work directory. What a job
+writes itself to `$NAGENT_WORK_DIR` stays there too. A `/clear` that does
+not keep the jobs forgets the ended ones; their files stay in the previous
+work directory.
 
-### 19.7 Where alarms are offered
+**Quitting.** With a job running or an alarm set, the first Ctrl+C or Ctrl+D
+on an empty box only warns; a second within 3 seconds quits. Jobs and alarms
+end with the session: the jobs are stopped, and neither is carried over to a
+resumed session. Closing the terminal window ends the session as `/quit`
+does — its jobs are stopped, its records are written and its `session_end`
+hooks run.
+
+**When nagent is killed** outright — `kill -9`, a crash — its jobs keep
+running: macOS does not tell a process that its parent died. Each session
+keeps a record of its running jobs, and the next session started in the TUI
+stops what a dead one left and says so:
+
+```
+stopped 1 background job(s) left running by a nagent that ended without cleaning up
+```
+
+It stops only processes that are still the ones recorded (the same process
+id and start time), and leaves alone the jobs of sessions still running.
+
+### 19.8 Where they are offered
 
 Only in the TUI. A one-shot run (`-p`), the plain line mode (standard input
-or output not a terminal) and the worker's runs do not have the `alarm` tool,
+or output not a terminal) and the worker's runs have neither the `alarm` nor
+the `background_job` tool, `shell_exec` there has no `background` argument,
 and `/jobs` there says so: in those, nobody is watching the screen when a
 notice arrives, and a dialog would take its answer from the input that
 follows.
 
-### 19.8 Settings and records
+### 19.9 Settings and records
 
 | Key | Default | What it is |
 |---|---|---|
-| `[background].notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one ([19.3](#193-the-bound-on-turns-notices-start)) |
+| `[background].notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `[background].max_jobs` | `4` | The background jobs that run at once. `0` offers none: `shell_exec` has no `background` argument. Read when the session starts |
+| `[background].job_timeout_sec` | `3600` | A job's time limit, counted while the Mac is awake. The model can ask for less |
 
-The alarm range (10 seconds to 24 hours), the number of alarms (8) and the
-memo's length (200 characters) are fixed.
+The alarm range (10 seconds to 24 hours), the number of alarms (8), the
+memo's length (200 characters) and the ended jobs kept (20) are fixed.
 
-The session record has a `background` record for each alarm set, fired or
-cancelled — its id, who did it, how late it fired — and a `notice_turn`
-record each time notices start a turn or are held at the bound. Neither holds
-the memo; it is in the tool call's record. The audit log has the matching
-`background.alarm` and `notice.turn` events, and `turn.end` says whether you
-or a notice started the turn ([16.1](#161-what-is-recorded)).
+The session record has a `background` record each time an alarm is set,
+fires or is cancelled and each time a job starts, ends, is stopped, times
+out, fails or is swept — its id, who did it, the lane, the exit status, how
+long it ran, how late an alarm fired — and a `notice_turn` record each time
+notices start a turn or are held at the bound. None holds the memo or the
+command; both are in the tool call's record. The audit log has the matching
+`background.alarm`, `background.job` and `notice.turn` events, and
+`turn.end` says whether you or a notice started the turn
+([16.1](#161-what-is-recorded)).
 
 ---
 
@@ -4184,7 +4285,7 @@ or a notice started the turn ([16.1](#161-what-is-recorded)).
 | `/skills` | List the skills. `/skills reload` looks for them again |
 | `/skill <name> [extra instructions]` | Use a skill by name |
 | `/version` | The version, and the environment it is running in |
-| `/jobs [stop <id>]` | The alarms the model set, with the time left and the memo; `stop` cancels one. Works while a turn is running. The TUI only ([chapter 19](#19-alarms-and-notices)) |
+| `/jobs [output <id> \| stop <id>]` | The alarms the model set, with the time left and the memo, and its background jobs; `output` shows the end of a job's output, `stop` cancels an alarm or stops a job. Works while a turn is running. The TUI only ([chapter 19](#19-alarms-background-jobs-and-notices)) |
 | `/clear` | Wipe the conversation and start a new session |
 | `/quit` | Exit. `/exit` is the same |
 
@@ -4229,7 +4330,7 @@ Only when reading a credential file do these tools ask you too
 |---|---|
 | `write_file` | Create a new file, or rewrite one in full. It can also copy an existing file |
 | `edit_file` | Replace part of a file, given the string |
-| `shell_exec` | Run a shell command. `read` lane commands need no approval |
+| `shell_exec` | Run a shell command. `read` lane commands need no approval. In the TUI, `background: true` runs it as a background job ([19.2](#192-background-jobs)) |
 | `web_search` | Search the web and receive an answer with sources |
 | `web_fetch` | Fetch the page at one URL and receive the gist |
 | `save_memory`, `delete_memory` | Save a memory, delete one |
@@ -4264,13 +4365,14 @@ Registered only in a session whose standard input and output are both a
 terminal ([18.3](#183-making-your-first-runbook)); the worker's runs
 cannot use them.
 
-### Alarms (the TUI)
+### Alarms and background jobs (the TUI)
 
 | Tool | What it does |
 |---|---|
-| `alarm` | Set an alarm with a memo, list the alarms, or cancel one. No approval. When one fires, a notice reaches the model ([chapter 19](#19-alarms-and-notices)) |
+| `alarm` | Set an alarm with a memo, list the alarms, or cancel one. No approval. When one fires, a notice reaches the model ([chapter 19](#19-alarms-background-jobs-and-notices)) |
+| `background_job` | List the background jobs, read the end of one's output, or stop one. No approval ([19.2](#192-background-jobs)) |
 
-Registered only in the TUI ([19.7](#197-where-alarms-are-offered)).
+Registered only in the TUI ([19.8](#198-where-they-are-offered)).
 
 ### MCP server tools
 
@@ -4315,6 +4417,7 @@ have them.
 | Other files under `<per-project name>/` | Saved copies of the files that affect the next session (`persistent.json` and so on), the build caches used by commands in the `write` and `operator` lanes |
 | `risk-rules/projects/<per-project name>/rules.md` | The project's risk rules |
 | `telemetry/YYYY-MM-DD.jsonl` | The audit log, one file a day, readable by you alone ([16.2](#162-the-local-log)) |
+| `background/` | One file for each running TUI session that has background jobs, naming the session's process and its jobs' processes; removed when the session ends, and read by the next session when one was killed ([19.7](#197-clear-quitting-and-resuming)) |
 | `worker/` | The worker's state: the desired state and its history, the schedule's state, the heartbeat, its lock, its output; `ledger/` (the ledger), `runs/<id>/` (one run's record), `children` (the running child), the day's counts (`runs-today.json` and others), the breaker's and notifications' records ([the reference](reference/worker.md#files-and-locations)) |
 
 The "per-project name" is the project's path with `/` replaced by `-`.

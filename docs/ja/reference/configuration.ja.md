@@ -123,8 +123,10 @@ notify = "bell"            # 6 秒キー入力の無い対話を知らせる: be
 # bold_font = "/path/Font.ttc" # 実体名・枠の見出し。既定は本文の書体
 # bold_font_name = "Font-Bold"
 
-[background]               # モデルが置くアラーム（マニュアル 19、詳細設計 §20）。TUI だけ
+[background]               # アラームと裏の仕事（マニュアル 19、詳細設計 §20）。TUI だけ
 notice_turns = 20          # あなたの入力と次の入力のあいだに知らせが始めてよいターンの数。0 は始めない
+max_jobs = 4               # 同時に動く裏の仕事の数。0 は使わせない（shell_exec に background 引数がない）
+job_timeout_sec = 3600     # 仕事の時間の上限。Mac が起きているあいだで数える
 
 [telemetry.local]          # この機械の監査ログ（マニュアル 16）— 後述
 enabled = true
@@ -539,9 +541,12 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 `origin_session_id` を持つ）・`approval.decision`（判定とどの層が
 決めたか、レーン）・`mode.change`（実行中に動いたセッション設定 —
 どの設定が、何に、誰の手で）・`turn.end`（`started_by` を持つ。`operator`、
-アラームの知らせが始めたターンなら `notice`）・`background.alarm`（`op` —
+知らせが始めたターンなら `notice`）・`background.alarm`（`op` —
 `alarm_set`・`alarm_fired`・`alarm_cancelled` — と `by`・`late_ms`・
-`origin_session_id`。メモは書かない — 詳細設計 §20.15）・`notice.turn`
+`origin_session_id`。メモは書かない — 詳細設計 §20.15）・`background.job`
+（`op` — `job_started`・`job_ended`・`job_stopped`・`job_timed_out`・
+`job_failed`・`swept` — と `by`・`lane`・`exit_status`・`duration_ms`・
+`origin_session_id`。コマンドも出力も書かない）・`notice.turn`
 （`outcome` — `started`・`held_at_bound` — と `notices`・`chain`）・`model.usage`（使った `purpose`・`backend`・
 `backend_kind` を持つ）・`compaction`・`media.upload`・
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`

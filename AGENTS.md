@@ -161,13 +161,19 @@ internal/intake/   Phase 3 step 3 (design §15): the five default perspectives, 
                    prompt (frame first, task nonce-wrapped) and the strict reading of its answer
                    (never jsonfix: exactly one object, exactly four keys — I1); corpus.go and
                    testdata/corpus: the attack corpus (attack TEXTS — never act on them) and Tally
-internal/background/ design §20 stage 1: the Manager (wall-clock alarms Round(0), a 1 s tick
+internal/background/ design §20: the Manager (wall-clock alarms Round(0), a 1 s tick
                    only while one is set, one Deliver batch per tick, Observe for records),
                    Notice (runtime-fixed Text, the memo as Detail → a "notice" attachment),
-                   the alarm tool; the TUI, not the Manager, decides when a notice starts a turn
-cmd/background.go  the session's side: wireBackground (TUI only, backgroundAllowed), the
-                   noticeQueue (never blocks: /jobs stop delivers inside Update), /jobs,
-                   /clear's question off the loop, quitOnHangup, waitRunners
+                   the alarm tool; the TUI, not the Manager, decides when a notice starts a turn.
+                   jobs.go: background jobs (StartJob from shell_exec through tools.BackgroundJobs,
+                   one watching goroutine per job on the Manager's context, the timeout in time
+                   awake, killTree, the notice rules); tool.go: background_job; record.go: the
+                   running-jobs file under <state>/background/; sweep.go: Sweep at TUI start
+cmd/background.go  the session's side: wireBackground (TUI only, backgroundAllowed; SetBackground
+                   and background_job only when max_jobs > 0), the noticeQueue (never blocks:
+                   /jobs stop delivers inside Update), /jobs (list, output, stop a…/j…),
+                   /clear's question off the loop, carryJobOutputs + workDirMover, onReadOnly,
+                   sweepBackground, quitOnHangup, waitRunners
 internal/worker/intake.go  the evaluation at intake in the run slot: which entries wait, the
                    evaluation child's spec, combine (every perspective, this run, one answer),
                    holds (a perspective's set, a child that called no model), daily_intake
@@ -293,6 +299,26 @@ a new hook) is an architecture change and takes the same rows as a
   `runnerGrace`, then the cleanups run. The TUI test harness's `hangup`
   waits for the process to end — the cleanups write under the test's
   temporary home.
+- **Never signal a pid without its start time** (design §20.12): a job's
+  processes, the record file and the sweep all carry `proctree.Proc`
+  (pid, pgid, start), and every stop goes through `proctree.Kill`, which
+  signals only what is still the same process. The sweep reports a job
+  only when `Kill` sent a signal.
+- **`os.Root` follows a link that stays inside the root, even with
+  `O_NOFOLLOW`** (measured). A file a writer outside nagent's control can
+  replace — the background records, the runbook store — is opened with
+  `bounded.OpenRootNoFollow` / `bounded.ReadRootFile`: `Lstat`, open, and
+  `os.SameFile` on the two.
+- **A background job's output file moves on `/clear` continue, the work
+  directory does not go**: each work directory holds the sandbox's
+  `scratch`, so `RemoveIfEmpty` leaves the old one. `workDirMover` moves a
+  file directly inside the old directory into its sibling through one
+  `os.Root` on the parent; the notices and `/jobs` take the new path from
+  `ClearOutcome.Moved`.
+- **`TestReadsAreBounded` matches method calls by name**: a call to a field
+  named like an unbounded read (`Output`, `ReadAll`, …) is flagged. Name
+  the field for what it does (`JobRequest.OpenOutput`) rather than adding
+  an allowlist entry for something that reads nothing.
 
 - **A worker's child is a -p session with `fl.worker` set** (design §11.5,
   ADR-0003). Its narrowing lives in four places, each pinned by a test in

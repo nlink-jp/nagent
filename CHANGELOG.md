@@ -19,18 +19,38 @@ All notable changes to this project are documented here. The format follows
   between two of the operator's messages. In a turn a notice started, an
   approval dialog opens on deny and takes no letter answers, and the
   auto-mode review reads the operator's last request as an earlier turn's.
-- `/jobs` lists the alarms and `/jobs stop <id>` cancels one; it runs in
-  the middle of a turn too. The footer counts the alarms (`⏱ N`).
-- `/clear` with an alarm set or a notice held asks whether to cancel, keep
-  them for the new conversation, or stop them.
+- **Background jobs** (RFP addendum E, design §20 stage 2). In the TUI,
+  `shell_exec` with `background: true` starts a command and returns its id
+  at once; the command goes through the same lane, sandbox, approval and
+  policy as in the foreground, and its output goes to a file in the
+  session's work directory. When it ends, a notice carries how it ended and
+  the end of its output; what it left running in its process group or seen
+  under it is stopped. The model lists, reads and stops its jobs with
+  `background_job`. Refused in the `operator` lane and without the
+  sandbox. `[background].max_jobs` (default 4; `0` offers none) and
+  `[background].job_timeout_sec` (default 3600, counted while the Mac is
+  awake; the model can ask for less with `timeout_sec`) bound them. Turning
+  read-only mode on stops the `write` lane's jobs.
+- `/jobs` lists the alarms and the background jobs, `/jobs output <id>`
+  shows the last lines of a job's output, and `/jobs stop <id>` cancels an
+  alarm or stops a job; it runs in the middle of a turn too. The footer
+  counts them (`⏱ N · ⚙ M`).
+- `/clear` with a job running, an alarm set or a notice held asks whether to
+  cancel, keep them for the new conversation — the jobs' output files move
+  to the new work directory — or stop them.
+- A TUI session that starts after a nagent was killed stops the background
+  jobs it left running, checking each process's start time, and says how
+  many. Each session keeps the record it reads under
+  `~/.local/state/nagent/background/`.
 - Records and events: `background` and `notice_turn` transcript records,
-  `background.alarm` and `notice.turn` events, and `started_by` on
-  `turn.end`. Metadata only; the memo is never in them.
+  `background.alarm`, `background.job` and `notice.turn` events, and
+  `started_by` on `turn.end`. Metadata only; the memo, the command and the
+  output are never in them.
 
 ### Changed
 
-- With an alarm set, an empty-box Ctrl+C or Ctrl+D asks for a second press
-  within 3 seconds before quitting.
+- With a background job running or an alarm set, an empty-box Ctrl+C or
+  Ctrl+D asks for a second press within 3 seconds before quitting.
 
 ### Fixed
 

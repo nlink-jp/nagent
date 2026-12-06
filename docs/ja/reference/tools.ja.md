@@ -369,6 +369,31 @@ worker の子は `"all"` で動くので、手順書は `mcp_call`（`find_tools
 （[インターフェース](interface.ja.md#知らせ詳細設計-20nagent-adr-0004)）。
 TUI でだけ登録し、`-p`・素の REPL・worker の実行にはありません。
 
+## 裏の仕事（詳細設計 §20.8–§20.9）
+
+TUI で `[background].max_jobs` が 0 より大きいとき、`shell_exec` は引数を
+2 つ多く宣言する。`background: true` はコマンドを裏の仕事として始め、すぐに
+ID（`j1`）・レーン・時間の上限と、待たずにターンを終えるよう促す一言を
+返す。`timeout_sec`（`background: true` のときだけ）は時間の上限を短くする。
+既定は `[background].job_timeout_sec` で、Mac が起きているあいだで数える。
+コマンドは表で動かすときと同じレーン・サンドボックス・承認・方針を通り、
+承認は裏で動かすことを言う。`operator` レーン、サンドボックスなし、作業
+ディレクトリなし、同時に `max_jobs` 件動いているときは断る。ほかでは
+どちらの引数も宣言せず、渡されれば断る。
+
+出力は作業ディレクトリの `background-<id>-<time>-<random>.txt`（0600）に、
+shell_exec の保存の上限（32 MiB）まで入る。ターンを取り消しても仕事は
+止まらない。終わると、グループの中やその下に見えた残りを止め、終わり方・
+コマンド・出力の末尾（4 KB）・ファイルのパスを知らせが運ぶ
+（[インターフェース](interface.ja.md#知らせ詳細設計-20nagent-adr-0004)）。
+
+`background_job` はこのセッションの仕事を扱う。`list`（コマンドの頭、
+レーン、動いた時間、状態 — `running`・`exited`・`stopped`・`timed_out`・
+`failed` — と、終わった仕事の終了と出力ファイル。終わった仕事は最後の
+20 件を残す）、`output`（`id` と、`OutputCap` までの `tail_bytes`、既定
+4,000。ここまでの出力の末尾）、`stop`（`id`。プロセスの木を止めて終わり方を
+言う。知らせは続かない）。書き換えに当たらず、承認も求めない。
+
 ## 残り
 
 `load_skill`（スキル — [統合](integration.ja.md)）、

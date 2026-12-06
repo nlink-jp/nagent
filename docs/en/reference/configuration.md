@@ -126,8 +126,10 @@ notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | o
 # bold_font = "/path/Font.ttc" # entity names, frame titles; default: the body face
 # bold_font_name = "Font-Bold"
 
-[background]               # alarms the model sets (manual 19, design §20); the TUI only
+[background]               # alarms and background jobs (manual 19, design §20); the TUI only
 notice_turns = 20          # turns notices may start between two of your messages; 0 never starts one
+max_jobs = 4               # background jobs at once; 0 offers none (shell_exec has no background argument)
+job_timeout_sec = 3600     # a job's time limit, counted while the Mac is awake
 
 [telemetry.local]          # audit log on this machine (manual 16) — see below
 enabled = true
@@ -567,9 +569,12 @@ abandoned call that returned after all — gem-agent ADR-0065; carries
 `origin_session_id`), `approval.decision` (decision, which layer made it,
 and the lane), `mode.change` (a session setting moved mid-run — which
 setting, to what, by whom), `turn.end` (with `started_by`: `operator`, or
-`notice` for a turn an alarm's notice started), `background.alarm` (`op`
+`notice` for a turn a notice started), `background.alarm` (`op`
 — `alarm_set`, `alarm_fired`, `alarm_cancelled` — `by`, `late_ms`,
-`origin_session_id`; never the memo — design §20.15), `notice.turn`
+`origin_session_id`; never the memo — design §20.15), `background.job`
+(`op` — `job_started`, `job_ended`, `job_stopped`, `job_timed_out`,
+`job_failed`, `swept` — `by`, `lane`, `exit_status`, `duration_ms`,
+`origin_session_id`; never the command or output), `notice.turn`
 (`outcome` — `started`, `held_at_bound` — `notices`, `chain`), `model.usage` (with the `purpose`,
 `backend` and `backend_kind` it was spent on), `compaction`,
 `media.upload`, `integration.reload` (an in-session `/mcp reload` or

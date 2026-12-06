@@ -409,6 +409,34 @@ notice reaches the model ([interface](interface.md#notices-design-20-nagent-adr-
 Registered only in the TUI: `-p`, the plain REPL and the worker's runs do
 not have it.
 
+## Background jobs (design §20.8–§20.9)
+
+In the TUI, with `[background].max_jobs` above 0, `shell_exec` declares two
+more arguments. `background: true` starts the command as a background job
+and answers at once with its id (`j1`), its lane and its time limit, and a
+word to end the turn rather than wait. `timeout_sec` (only with
+`background: true`) shortens the time limit, `[background].job_timeout_sec`
+by default, counted while the Mac is awake. The command goes through the
+same lane, sandbox, approval and policy as in the foreground; the approval
+says it runs in the background. Refused in the `operator` lane, without the
+sandbox, without a work directory, and past `max_jobs` running at once.
+Elsewhere neither argument is declared, and passing one is refused.
+
+The output goes to `background-<id>-<time>-<random>.txt` (0600) in the work
+directory, up to shell_exec's save cap (32 MiB). Cancelling the turn does
+not stop the job. When it ends, what it left running in its group or seen
+under it is stopped, and a notice carries how it ended, the command, the
+end of the output (4 KB) and the file's path
+([interface](interface.md#notices-design-20-nagent-adr-0004)).
+
+`background_job` manages this session's jobs: `list` (the start of the
+command, lane, time run, state — `running`, `exited`, `stopped`,
+`timed_out`, `failed` — and for an ended job its exit and output file; the
+last 20 ended jobs are kept), `output` (`id`, optional `tail_bytes` up to
+`OutputCap`, default 4,000: the end of the output so far) and `stop` (`id`:
+stops the process tree and says how it ended; no notice follows). Not
+mutating and never approval-gated.
+
 ## The rest
 
 `load_skill` (skills — see [integration](integration.md)),

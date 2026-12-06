@@ -325,7 +325,7 @@ reads none of it back: `--resume` starts from the flags and
 `[directories]`, so a directory added during the earlier session is added
 again with `/add-dir` or `/read-dir` — `/dirs` shows what is in force.
 
-## Alarms and notices in the transcript (design §20, nagent ADR-0004)
+## Alarms, background jobs and notices in the transcript (design §20, nagent ADR-0004)
 
 An alarm the model sets, fires or cancels — or you cancel with `/jobs stop`,
 or `/clear` or the session's end stops — writes one record:
@@ -336,7 +336,31 @@ or `/clear` or the session's end stops — writes one record:
 `op` is `alarm_set`, `alarm_fired` or `alarm_cancelled`; `by` is `model`,
 `operator`, `session_end` or `clear`; `late_ms` how late it fired, and
 `origin_session` the session it was set in when `/clear` carried it over.
-Neither record holds the memo: it is in the tool call's `message` record.
+
+A background job writes the same kind of record when it starts, ends, is
+stopped, times out, fails, or is swept by a later session after a killed
+nagent left it:
+
+    {"kind":"background","data":{"op":"job_ended","id":"j1","lane":"write",
+     "exit_status":0,"duration_ms":252000}}
+
+`op` is `job_started`, `job_ended`, `job_stopped`, `job_timed_out`,
+`job_failed` or `swept`; `by` is `model`, `operator`, `session_end`,
+`clear`, `timeout`, `ceiling` (the read-only ceiling stopped a `write`-lane
+job) or `startup_sweep`, and absent when the job ended by itself;
+`exit_status` is there when it exited; `duration_ms` how long it ran.
+
+No record holds the memo or the command, nor any output: they are in the
+tool call's `message` record, and the output in the job's file in the work
+directory.
+
+While jobs run, the session also keeps a file under the state directory's
+`background/`, named by its own process id and start time, that lists
+each job's processes with their start times. It is rewritten from a
+temporary file, at most 64 KiB, and removed when the session ends. When a
+nagent is killed, the next TUI session to start finds the file whose owner
+is gone, stops each recorded process still the same one (pid and start
+time), and removes it (design §20.12).
 
 A notice reaches the model as a user-role `message` record marked
 `"notice":true`, its text starting `note from nagent:` and the memo an
@@ -346,8 +370,8 @@ they reached `[background].notice_turns`, one record says so:
 
     {"kind":"notice_turn","data":{"outcome":"started","notices":1,"chain":1}}
 
-A build without alarms skips both kinds on resume. Alarms do not survive
-the session: a resumed session starts with none.
+A build without alarms skips both kinds on resume. Alarms and jobs do not
+survive the session: a resumed session starts with none.
 
 ## Agent memory (gem-agent ADR-0020)
 
@@ -428,9 +452,12 @@ are reconnected (the same report `/mcp reload` prints), so a server
 that keeps per-session state sees the new id, and telemetry is
 re-resourced with it: the old session's `session.end` and the new
 one's `session.start` carry their own ids (gem-agent ADR-0071 addendum).
-With an alarm set or a notice held, the TUI first asks whether to cancel,
-keep them (notices then say they were set in the previous conversation)
-or stop them (design §20.11).
+With a background job running, an alarm set or a notice held, the TUI
+first asks whether to cancel, keep them (notices then say they were set or
+started in the previous conversation, and the jobs' output files move into
+the new work directory) or stop them (design §20.11). A `/clear` that
+does not keep the jobs forgets the ended ones; their files stay in the old
+work directory.
 
 Before the old transcript closes — at `/clear` and at exit — the
 persistent files under the project are compared with the set the

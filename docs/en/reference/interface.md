@@ -190,8 +190,8 @@ saved — saying "continue" resumes where it left off.
 Enter sends, ↑/↓ navigate input history, Ctrl+C interrupts a running
 turn — at the prompt it clears the input box, or quits when the box is
 already empty — and Ctrl+D quits. All of this is also in
-`/help`. With an alarm set, a quitting Ctrl+C or Ctrl+D only warns; a
-second within 3 seconds quits (design §20.12).
+`/help`. With a background job running or an alarm set, a quitting Ctrl+C
+or Ctrl+D only warns; a second within 3 seconds quits (design §20.12).
 
 **You can keep typing while a turn runs.** The input box stays visible
 and live; Enter queues the message instead of sending it — the agent
@@ -246,8 +246,8 @@ in the input box as one message, never one LLM call per line.
 | `/skills` | installed skills; `/skills reload` re-discovers them (gem-agent ADR-0039) |
 | `/skill <name> [args]` | invoke a skill directly, no extra model round |
 | `/version` | this build's version and platform, one line |
-| `/jobs` | the alarms the model set, with the time left and the memo; `/jobs stop <id>` cancels one. The one command that runs mid-turn. The TUI only — elsewhere it says so (design §20.10) |
-| `/clear` | reset the conversation history; with an alarm set or a notice held, it asks first — cancel (Enter), keep them, or stop them (design §20.11) |
+| `/jobs` | the alarms the model set, with the time left and the memo, and its background jobs, with how long they ran or how they ended; `/jobs output <id>` shows the last lines of a job's output; `/jobs stop <id>` cancels an alarm (`a…`) or stops a job (`j…`). The one command that runs mid-turn. The TUI only — elsewhere it says so (design §20.10) |
+| `/clear` | reset the conversation history; with a background job running, an alarm set or a notice held, it asks first — cancel (Enter), keep them (the jobs' output files move to the new work directory), or stop them (design §20.11) |
 | `/quit` | exit (`/exit` is an alias; Ctrl+D also works) |
 
 Every interactive exit — `/quit`, Ctrl+C, Ctrl+D — ends with a
@@ -374,10 +374,15 @@ nothing is recorded. The plain REPL and `-p` never notify.
 
 ## Notices (design §20, nagent ADR-0004)
 
-An alarm the model set ([tools](tools.md#alarm-design-207)) reaches the
-screen as a notice line, `◇` and the runtime's fixed text, with the memo
-under it on at most three `│` rows; both are made inert. It reaches the
-model as a message starting `note from nagent:`, the memo attached.
+An alarm the model set ([tools](tools.md#alarm-design-207)) or a
+background job it started ([tools](tools.md#background-jobs-design-208209))
+reaches the screen as a notice line, `◇` and the runtime's fixed text, with
+the memo — or the command and the end of the output — under it on at most
+three `│` rows; both are made inert. It reaches the model as a message
+starting `note from nagent:`, with that material attached. A job that ended
+by itself, timed out or failed starts a turn as below; one you stopped with
+`/jobs` or the read-only ceiling stopped is held for your next message; one
+the model, `/clear` or the session's end stopped sends no notice.
 
 A notice starts a turn of its own only from the input phase (no turn,
 dialog or panel), with an empty box and no key for six seconds (the
@@ -394,11 +399,14 @@ have been meant for the input box. The auto-mode review reads your last
 typed request labelled as an earlier turn's, with the notice and memo
 authorising nothing.
 
-The footer shows `⏱ N` while alarms are set. `/clear` with an alarm set
-or a notice held runs off the TUI's loop: a strict question (cancel
-first) whose answer the TUI applies to the held notices — kept ones are
-marked as from the previous conversation, stopped ones dropped. A closed
-terminal (SIGHUP) quits like `/quit`.
+The footer shows `⏱ N · ⚙ M` while alarms are set or jobs run. `/clear`
+with a job running, an alarm set or a notice held runs off the TUI's loop:
+a strict question (cancel first) whose answer the TUI applies to the held
+notices — kept ones are marked as from the previous conversation, with the
+paths of moved output files rewritten; stopped ones dropped. A closed
+terminal (SIGHUP) quits like `/quit`, stopping the jobs. At start, the TUI
+stops the jobs a killed nagent left running and prints one line saying how
+many (design §20.12).
 
 ## `/settings`
 
