@@ -783,6 +783,26 @@ func (s *Sink) BackgroundAlarm(op, by string, late time.Duration, origin string)
 		attribute.String("origin_session_id", origin))
 }
 
+// BackgroundJob records what happened to a background job (design
+// §20.15): op job_started / job_ended / job_stopped / job_timed_out /
+// job_failed / swept, who caused it, the lane, an ended job's exit
+// status (absent when a signal ended it or it had not ended) and how
+// long it ran, and the session that started it when an earlier one.
+// Never the command.
+func (s *Sink) BackgroundJob(op, by, lane string, exit *int, ran time.Duration, origin string) {
+	attrs := []attribute.KeyValue{
+		attribute.String("op", op),
+		attribute.String("by", by),
+		attribute.String("lane", lane),
+		attribute.Int64("duration_ms", ran.Milliseconds()),
+		attribute.String("origin_session_id", origin),
+	}
+	if exit != nil {
+		attrs = append(attrs, attribute.Int("exit_status", *exit))
+	}
+	s.emit("background.job", attrs...)
+}
+
 // NoticeTurn records a notice turn started, or held at the bound
 // (design §20.15): outcome started / held_at_bound, how many notices it
 // carried, and the turns notices had started since the operator's last.

@@ -61,6 +61,7 @@ func TestNopSinkIsSafe(t *testing.T) {
 	s.SessionEnd()
 	s.TurnEnd(1, time.Second, "ok", StartedByOperator)
 	s.BackgroundAlarm("alarm_fired", "model", time.Second, "")
+	s.BackgroundJob("job_ended", "", "read", nil, time.Second, "")
 	s.NoticeTurn("started", 1, 1)
 	s.ToolCall("t", true, "d", "why", time.Second, "ok", "", false)
 	s.Approval("t", "approved", "gate", false, "", "")
@@ -467,5 +468,25 @@ func TestUsageAndCompositionAttributes(t *testing.T) {
 		if c.Attrs[k] != v {
 			t.Errorf("prompt.composition %s = %q, want %q", k, c.Attrs[k], v)
 		}
+	}
+}
+
+// background.job carries metadata only, and the exit status only when
+// there is one (design §20.15).
+func TestBackgroundJobEvent(t *testing.T) {
+	s, rec := recordingSink(t)
+	three := 3
+	s.BackgroundJob("job_ended", "", "write", &three, 4*time.Second, "sess-0")
+	s.BackgroundJob("job_stopped", "operator", "read", nil, time.Second, "")
+	if len(rec.recs) != 2 || rec.recs[0].EventName() != "background.job" {
+		t.Fatalf("%d records", len(rec.recs))
+	}
+	a := attrsOf(rec.recs[0])
+	if a["op"] != "job_ended" || a["by"] != "" || a["lane"] != "write" || a["exit_status"] != "3" || a["duration_ms"] != "4000" || a["origin_session_id"] != "sess-0" {
+		t.Errorf("%v", a)
+	}
+	b := attrsOf(rec.recs[1])
+	if _, ok := b["exit_status"]; ok || b["by"] != "operator" {
+		t.Errorf("%v", b)
 	}
 }
