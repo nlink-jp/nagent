@@ -344,6 +344,13 @@ type BackgroundConfig struct {
 	// the operator's own turns (design §20.6). 0: a notice never starts
 	// a turn; it waits for the operator's next input.
 	NoticeTurns int `toml:"notice_turns"`
+	// MaxJobs is how many background jobs may run at once (design
+	// §20.8). 0: shell_exec has no background form. Read at start: it
+	// decides the declaration, which does not change in a session.
+	MaxJobs int `toml:"max_jobs"`
+	// JobTimeoutSec is a background job's time limit, counted while the
+	// machine is awake (design §20.8).
+	JobTimeoutSec int `toml:"job_timeout_sec"`
 }
 
 // TUIConfig controls the interactive UI appearance.
@@ -693,7 +700,7 @@ func defaults() Config {
 		Agent:      AgentConfig{MaxTurns: 50, ShellTimeoutSec: 120, AutoCompact: true, CompactAtPct: 80},
 		MCP:        MCPConfig{Enabled: true, CallTimeoutSec: 60, StartupTimeoutSec: 30, Advertise: "all"},
 		TUI:        TUIConfig{Theme: "auto", Language: "auto", ShowThoughts: true, Images: "auto", Notify: "bell"},
-		Background: BackgroundConfig{NoticeTurns: 20},
+		Background: BackgroundConfig{NoticeTurns: 20, MaxJobs: 4, JobTimeoutSec: 3600},
 		Telemetry: TelemetryConfig{
 			Local: LocalTelemetry{Enabled: true, MaxFileBytes: 16 << 20, RetainDays: 30},
 			OTLP:  OTLPTelemetry{Protocol: "grpc", Endpoint: "localhost:4317"},
@@ -1205,7 +1212,7 @@ var trackedKeys = []string{
 	"agent.read_only", "agent.read_only_auto",
 	"mcp.enabled", "mcp.call_timeout_sec", "mcp.startup_timeout_sec", "mcp.advertise", "mcp.preload",
 	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify",
-	"background.notice_turns",
+	"background.notice_turns", "background.max_jobs", "background.job_timeout_sec",
 	"tui.diagram.font", "tui.diagram.font_name", "tui.diagram.bold_font", "tui.diagram.bold_font_name",
 	"telemetry.local.enabled", "telemetry.local.max_file_bytes", "telemetry.local.retain_days",
 	"telemetry.otlp.enabled", "telemetry.otlp.protocol", "telemetry.otlp.endpoint",
@@ -1275,6 +1282,12 @@ func (c *Config) validate() error {
 	}
 	if c.Background.NoticeTurns < 0 {
 		return fmt.Errorf("[background].notice_turns must be 0 or more")
+	}
+	if c.Background.MaxJobs < 0 {
+		return fmt.Errorf("[background].max_jobs must be 0 or more")
+	}
+	if c.Background.JobTimeoutSec <= 0 {
+		return fmt.Errorf("[background].job_timeout_sec must be positive")
 	}
 	if c.MCP.StartupTimeoutSec <= 0 {
 		return fmt.Errorf("[mcp].startup_timeout_sec must be positive")

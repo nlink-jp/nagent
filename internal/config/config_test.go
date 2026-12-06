@@ -675,3 +675,41 @@ func TestBackgroundNoticeTurns(t *testing.T) {
 		}
 	}
 }
+
+// [background].max_jobs: 0 turns the background form off; a negative
+// count is not a setting. job_timeout_sec must be positive (design §20.14).
+func TestBackgroundJobs(t *testing.T) {
+	t.Setenv("NAGENT_PROJECT", "test-project")
+	t.Setenv("NAGENT_MODEL", "test-model")
+	for _, tc := range []struct {
+		body             string
+		jobs, timeoutSec int
+		wantErr          bool
+	}{
+		{"", 4, 3600, false},
+		{"[background]\nmax_jobs = 0\n", 0, 3600, false},
+		{"[background]\nmax_jobs = 2\njob_timeout_sec = 60\n", 2, 60, false},
+		{"[background]\nmax_jobs = -1\n", 0, 0, true},
+		{"[background]\njob_timeout_sec = 0\n", 0, 0, true},
+		{"[background]\njob_timeout_sec = -5\n", 0, 0, true},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadWithOverrides(path, Overrides{})
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("%q: accepted", tc.body)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", tc.body, err)
+			continue
+		}
+		if cfg.Background.MaxJobs != tc.jobs || cfg.Background.JobTimeoutSec != tc.timeoutSec {
+			t.Errorf("%q: %+v", tc.body, cfg.Background)
+		}
+	}
+}

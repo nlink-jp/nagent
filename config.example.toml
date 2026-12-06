@@ -471,12 +471,18 @@ notify = "bell"
 # bold_font_name = "Font-Bold"
 
 [background]
-# Alarms the model sets with the alarm tool (manual 19): when one fires,
-# its notice starts a turn by itself once you are idle. This bounds how
-# many turns notices may start between two of your own messages; at the
-# bound the notice waits for your next input. 0: a notice never starts a
-# turn. The TUI only.
+# Alarms the model sets with the alarm tool, and shell commands it runs
+# in the background (manual 19): when one fires or ends, its notice starts
+# a turn by itself once you are idle. This bounds how many turns notices
+# may start between two of your own messages; at the bound the notice
+# waits for your next input. 0: a notice never starts a turn. The TUI only.
 notice_turns = 20
+# Background jobs (shell_exec with background: true) running at once.
+# 0: shell_exec has no background form. Read at start.
+max_jobs = 4
+# A background job is stopped after this many seconds, counted while the
+# machine is awake. The model may ask for less, never more.
+job_timeout_sec = 3600
 
 # Audit logging (manual 16). Every destination gets the
 # same events — sessions, tool calls with outcomes, approval decisions,

@@ -223,7 +223,9 @@ func (s *settingsStore) data() tui.SettingsData {
 	ro("limits", "agent.max_turns", strconv.Itoa(s.cfg.Agent.MaxTurns), "agent.max_turns", "")
 	ro("limits", "agent.shell_timeout_sec", strconv.Itoa(s.cfg.Agent.ShellTimeoutSec), "agent.shell_timeout_sec", "")
 	ro("limits", "background.notice_turns", strconv.Itoa(s.cfg.Background.NoticeTurns), "background.notice_turns",
-		"turns an alarm's notice may start between two of yours; 0 never starts one")
+		"turns a notice may start between two of yours; 0 never starts one")
+	ro("limits", "background.job_timeout_sec", strconv.Itoa(s.cfg.Background.JobTimeoutSec), "background.job_timeout_sec",
+		"a background job's time limit, counted while the machine is awake; restart to change")
 	ro("limits", "agent.compact_at_pct", strconv.Itoa(s.cfg.Agent.CompactAtPct)+"%", "agent.compact_at_pct", "")
 	ro("limits", "mcp.call_timeout_sec", strconv.Itoa(s.cfg.MCP.CallTimeoutSec), "mcp.call_timeout_sec", "")
 	ro("limits", "mcp.startup_timeout_sec", strconv.Itoa(s.cfg.MCP.StartupTimeoutSec), "mcp.startup_timeout_sec", "")
