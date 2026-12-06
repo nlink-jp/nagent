@@ -470,6 +470,14 @@ notify = "bell"
 # bold_font = "/path/Font.ttc"
 # bold_font_name = "Font-Bold"
 
+[background]
+# Alarms the model sets with the alarm tool (manual 19): when one fires,
+# its notice starts a turn by itself once you are idle. This bounds how
+# many turns notices may start between two of your own messages; at the
+# bound the notice waits for your next input. 0: a notice never starts a
+# turn. The TUI only.
+notice_turns = 20
+
 # Audit logging (manual 16). Every destination gets the
 # same events — sessions, tool calls with outcomes, approval decisions,
 # token usage — and METADATA only: prompts, responses, file contents and

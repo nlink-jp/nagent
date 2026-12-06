@@ -40,7 +40,8 @@ func TestExampleConfigLoads(t *testing.T) {
 		cfg.MCP.Enabled != def.MCP.Enabled ||
 		cfg.MCP.CallTimeoutSec != def.MCP.CallTimeoutSec ||
 		cfg.TUI.Theme != def.TUI.Theme ||
-		cfg.TUI.Notify != def.TUI.Notify {
+		cfg.TUI.Notify != def.TUI.Notify ||
+		cfg.Background.NoticeTurns != def.Background.NoticeTurns {
 		t.Errorf("template values drifted from the built-in defaults:\ntemplate %+v\ndefaults %+v", cfg, def)
 	}
 }

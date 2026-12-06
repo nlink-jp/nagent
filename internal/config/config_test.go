@@ -56,6 +56,9 @@ name = "example-model"
 	if !cfg.MCP.Enabled || cfg.MCP.CallTimeoutSec != 60 {
 		t.Errorf("mcp defaults = %+v", cfg.MCP)
 	}
+	if cfg.Background.NoticeTurns != 20 {
+		t.Errorf("background.notice_turns default = %d, want 20", cfg.Background.NoticeTurns)
+	}
 	if cfg.TUI.Theme != "auto" {
 		t.Errorf("tui theme default = %q, want auto", cfg.TUI.Theme)
 	}
@@ -631,5 +634,44 @@ read = ["/Volumes/A"]
 	w, r := cfg.Directories.Paths()
 	if len(w) != 1 || w[0] != filepath.Join(home, "notes") || len(r) != 1 || r[0] != "/Volumes/A" {
 		t.Errorf("Paths() = %v %v", w, r)
+	}
+}
+
+// [background].notice_turns: 0 is a setting (never start a turn), a
+// negative count is not (design §20.14).
+func TestBackgroundNoticeTurns(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		want    int
+		wantErr bool
+	}{
+		{"[background]\nnotice_turns = 0\n", 0, false},
+		{"[background]\nnotice_turns = 3\n", 3, false},
+		{"[background]\nnotice_turns = -1\n", 0, true},
+		{"[background]\nnotice_turn = 3\n", 0, true},
+	} {
+		path := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("NAGENT_PROJECT", "test-project")
+		t.Setenv("NAGENT_MODEL", "test-model")
+		cfg, err := LoadWithOverrides(path, Overrides{})
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("%q: accepted", tc.body)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", tc.body, err)
+			continue
+		}
+		if cfg.Background.NoticeTurns != tc.want {
+			t.Errorf("%q: notice_turns = %d, want %d", tc.body, cfg.Background.NoticeTurns, tc.want)
+		}
+		if got := cfg.Source("background.notice_turns"); got != FromFile {
+			t.Errorf("%q: source = %q", tc.body, got)
+		}
 	}
 }
