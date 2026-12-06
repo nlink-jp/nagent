@@ -272,7 +272,7 @@ func TestShellDoesNotResetTheChain(t *testing.T) {
 
 func TestNoticeBoundZeroNeverStarts(t *testing.T) {
 	m, r := newNoticeModel(t, 0)
-	m = update(m, Notices{Items: []background.Notice{fired("a1")}})
+	_ = update(m, Notices{Items: []background.Notice{fired("a1")}})
 	if len(r.started) != 0 || !strings.Contains(r.c.all(), "notice_turns = 0") {
 		t.Fatalf("started=%v printed=%q", r.started, r.c.all())
 	}

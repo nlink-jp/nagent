@@ -280,7 +280,7 @@ func TestCancelByModelIsSilentByOperatorRidesAlong(t *testing.T) {
 func TestMarkPreviousNamesTheEarlierConversation(t *testing.T) {
 	m, c, s := newTest(t)
 	start := c.Now()
-	m.SetAlarm(time.Minute, "")
+	mustSet(t, m, time.Minute, "")
 	m.MarkPrevious("sess-1")
 	if got := m.Alarms(); len(got) != 1 || got[0].Origin != "sess-1" {
 		t.Fatalf("alarms = %+v", got)
@@ -302,8 +302,8 @@ func TestMarkPreviousNamesTheEarlierConversation(t *testing.T) {
 
 func TestStopAllAndClose(t *testing.T) {
 	m, _, s := newTest(t)
-	m.SetAlarm(time.Minute, "")
-	m.SetAlarm(time.Minute, "")
+	mustSet(t, m, time.Minute, "")
+	mustSet(t, m, time.Minute, "")
 	m.StopAll(ByClear)
 	if m.Busy() || len(s.batches) != 0 {
 		t.Fatalf("busy=%v batches=%v", m.Busy(), s.batches)
@@ -317,7 +317,7 @@ func TestStopAllAndClose(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("cancel events by clear = %d", n)
 	}
-	m.SetAlarm(time.Minute, "")
+	mustSet(t, m, time.Minute, "")
 	m.Close()
 	if m.Busy() {
 		t.Fatal("Close left an alarm")
@@ -438,5 +438,12 @@ func TestFromPrevious(t *testing.T) {
 func TestNoticePrefixMatchesTheSessionList(t *testing.T) {
 	if NoticePrefix != session.RuntimeNotePrefix {
 		t.Fatalf("background %q, session %q", NoticePrefix, session.RuntimeNotePrefix)
+	}
+}
+
+func mustSet(t *testing.T, m *Manager, d time.Duration, memo string) {
+	t.Helper()
+	if _, err := m.SetAlarm(d, memo); err != nil {
+		t.Fatal(err)
 	}
 }
