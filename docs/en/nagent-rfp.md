@@ -589,7 +589,7 @@ RFP §2 Telemetry gives the local log the job of following "what happened when" 
 
 ## Addendum E: telling the model when background work or an alarm fires (2026-12-06)
 
-> Status: draft (2026-12-06, awaiting approval). Decisions E-Q1 to E-Q7 were made by the user (E.5)
+> Status: approved (2026-12-06). Decisions E-Q1 to E-Q7 were made by the user (E.5)
 > Origin: the user's proposal (2026-12-06) and a measurement of the two predecessors' records (2026-12-06)
 
 ### E.1 Problem Statement
@@ -799,3 +799,4 @@ It has two parts (E-Q1).
 22. **Background work and alarms (addendum E, 2026-12-06)**: the user proposed six capabilities: running shell_exec in the background, a notice when background work ends, telling the model about notices while waiting for input, listing and stopping background work, alarms, and managing alarms. The user expected them to help where the model waits for an asynchronous MCP job by sleeping again and again. Measuring the two predecessors' records showed repeated `check_job` calls and waits built from `nohup` and `sleep` in practice, with the loop detector questioning legitimate waits. I recommended splitting the work into alarms and notices (A) and background shell commands (B), building A first. The user asked for the addendum.
 23. **Decisions E-Q1 to E-Q7 (2026-12-06)**: E-Q1 to E-Q6 went to the recommended options. For E-Q7 I recommended keeping things on `/clear` without asking. The user chose to ask whether to stop or continue when an alarm is running. I read background work as covered by the same question.
 24. **Slash commands for the user to see and manage (2026-12-06)**: the user pointed out that slash commands to see and manage the state of alarms and background work are needed too. The draft had only one line in B about a command to list and stop, and alarms were not covered. I made it an item common to A and B, covering showing status, cancelling, stopping and showing the tail of output. I also added that the user's cancelling or stopping is made known to the model, so that it does not keep waiting for a notice that will never come.
+25. **Approval (2026-12-06)**: the user approved addendum E as written and asked to proceed to the design.
