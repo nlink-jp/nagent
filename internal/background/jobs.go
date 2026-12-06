@@ -652,6 +652,28 @@ func (n Notice) Relocated(repl map[string]string) Notice {
 	return n
 }
 
+// ForgetEnded drops the ended jobs from the list and closes their files:
+// /clear began a conversation that is not carrying them (design §20.11).
+// Their files stay where they are.
+func (m *Manager) ForgetEnded() {
+	m.mu.Lock()
+	var files []*os.File
+	kept := m.jobs[:0]
+	for _, j := range m.jobs {
+		if j.state == StateRunning || j.state == StateStarting {
+			kept = append(kept, j)
+			continue
+		}
+		j.evicted = true
+		files = append(files, j.file)
+	}
+	m.jobs = kept
+	m.mu.Unlock()
+	for _, f := range files {
+		_ = f.Close()
+	}
+}
+
 // closeFiles closes every job's output file: the session has ended.
 func (m *Manager) closeFiles() {
 	m.mu.Lock()

@@ -76,6 +76,11 @@ type Event struct {
 	Duration time.Duration // how long an ended job ran
 }
 
+// Alarm reports whether the event is an alarm's rather than a job's.
+func (e Event) Alarm() bool {
+	return e.Op == OpAlarmSet || e.Op == OpAlarmFired || e.Op == OpAlarmCancelled
+}
+
 // Notice is one thing for the model to hear. Text is the runtime's own
 // sentence — ids, counts, durations, fixed words — and never anything
 // from outside; Detail is the outside text (a memo the model wrote), and

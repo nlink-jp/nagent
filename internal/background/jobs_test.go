@@ -133,13 +133,6 @@ func (r *jobRig) info(id string) JobInfo {
 	return JobInfo{}
 }
 
-func (r *jobRig) waitEnded(id string) JobInfo {
-	r.t.Helper()
-	var j JobInfo
-	waitUntil(r.t, func() bool { j = r.info(id); return !j.Running() })
-	return j
-}
-
 // seen is what the watch has recorded for a job: its leader and
 // descendants.
 func (r *jobRig) seen(id string) []proctree.Proc {
@@ -710,6 +703,33 @@ func TestJobState(t *testing.T) {
 	} {
 		if got := JobState(c.j); got != c.want {
 			t.Errorf("%+v: %q", c.j, got)
+		}
+	}
+}
+
+func TestForgetEndedKeepsTheRunning(t *testing.T) {
+	r := newJobRig(t, Options{})
+	r.start("echo done", "read")
+	r.notice()
+	r.start("sleep "+uniqueSleep(), "read")
+	path := r.info("j1").Path
+	r.m.ForgetEnded()
+	list := r.m.Jobs()
+	if len(list) != 1 || list[0].ID != "j2" || !list[0].Running() {
+		t.Fatalf("%+v", list)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("a forgotten job's file was removed")
+	}
+	if r.m.nextJob != 2 {
+		t.Fatal("ids are reused")
+	}
+}
+
+func TestEventAlarm(t *testing.T) {
+	for op, want := range map[string]bool{OpAlarmSet: true, OpAlarmFired: true, OpAlarmCancelled: true, OpJobStarted: false, OpJobEnded: false, OpSwept: false} {
+		if (Event{Op: op}).Alarm() != want {
+			t.Errorf("%s", op)
 		}
 	}
 }
