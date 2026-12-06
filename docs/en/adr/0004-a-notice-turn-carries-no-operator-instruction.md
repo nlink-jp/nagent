@@ -26,6 +26,9 @@ A notice's content is an alarm memo the model wrote and a command's output. Neit
 - In a notice-only turn, the text the operator last typed (the input that reset the chain count) goes to the evaluation and the review under a different name: `operator instruction (an earlier turn; this turn was started by a runtime notice)`. The evaluation's prompt also says that it was not typed in this turn.
 - In a notice-only turn, neither the automatic decision on the read-only ceiling nor the operator's prompt hook (`user_prompt_submit`) runs. The ceiling only ever tightens, so not running it never loosens anything.
 - In a turn carrying both the user's text and notices, only the user's text is `turnInput`, as today.
+- After `/clear`, while the operator has typed nothing in the new conversation, a notice-only turn gets nothing. The old conversation's instruction is not carried over.
+- A notice-only turn does not reset the record of a declined lift (`liftDeclined`). Only the operator's input turns reset it.
+- In the summarizer's input, a notice's attachments are written as the runtime's notices, not as the user's words.
 
 ## Consequences
 
