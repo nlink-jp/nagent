@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Alarms and notices** (RFP addendum E, design §20 stage 1, ADR-0004).
+  In the TUI the model sets, lists and cancels alarms with the `alarm` tool
+  (10 seconds to 24 hours, a memo of up to 200 characters, at most 8), so
+  work that finishes after the turn needs no polling. When an alarm fires,
+  its notice starts a turn by itself once the operator is idle — an empty
+  input box and no key for 6 seconds, the last turn neither interrupted nor
+  failed — and is otherwise held and sent ahead of the next message.
+  `[background].notice_turns` (default 20) bounds the turns notices start
+  between two of the operator's messages. In a turn a notice started, an
+  approval dialog opens on deny and takes no letter answers, and the
+  auto-mode review reads the operator's last request as an earlier turn's.
+- `/jobs` lists the alarms and `/jobs stop <id>` cancels one; it runs in
+  the middle of a turn too. The footer counts the alarms (`⏱ N`).
+- `/clear` with an alarm set or a notice held asks whether to cancel, keep
+  them for the new conversation, or stop them.
+- Records and events: `background` and `notice_turn` transcript records,
+  `background.alarm` and `notice.turn` events, and `started_by` on
+  `turn.end`. Metadata only; the memo is never in them.
+
+### Changed
+
+- With an alarm set, an empty-box Ctrl+C or Ctrl+D asks for a second press
+  within 3 seconds before quitting.
+
+### Fixed
+
+- Closing the terminal window (SIGHUP) killed the TUI session before its
+  cleanups ran: the transcript and audit log were not closed and
+  `session_end` hooks did not run. It now ends like `/quit`.
+- A turn still running when the TUI ended — on a hangup, a SIGTERM or the
+  third Ctrl+C — could leave its `shell_exec` child running. Runners are now
+  cancelled and given 3 seconds to end before the cleanups.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added

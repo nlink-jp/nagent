@@ -22,6 +22,10 @@ With many MCP servers, `[mcp].advertise = "on-request"` keeps their tools out of
 
 nagent writes an audit log on this machine by default: one JSON line per event — sessions, tool calls and their outcomes, approval decisions, token usage — in `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`. Prompts, answers, file contents and thinking are not written, but **a tool call's detail and declared purpose are, cut at 300 characters: for a shell command, its command line**. The directory is owner-only (0700, files 0600), and files older than 30 days are removed at startup. For developing nagent it also records, as sizes, fixed words and times only, what each part of the system prompt weighs, whether the prompt changed and the earlier conversation was sent unchanged since the previous main call, and how long each model call took. `[telemetry.local] enabled = false` turns it off; `[telemetry.otlp]` and `[telemetry.cloud_logging]` also send the same events out. See [the manual, chapter 16](docs/en/manual.md#16-audit-logs).
 
+## Alarms
+
+Work that finishes after the turn — an MCP server's asynchronous job, say — no longer needs the model to wait by polling. In the TUI the model sets an alarm with the `alarm` tool, with a memo saying what to do, and ends its turn. When it fires, a notice reaches the model: it starts a turn by itself once you have left the input box alone for a few seconds, or goes with your next message if you are busy or stopped the last turn. `[background].notice_turns` (default 20) bounds the turns notices may start between two of your messages. `/jobs` lists the alarms and `/jobs stop <id>` cancels one, even mid-turn; `/clear` asks what happens to them. Alarms end with the session. See [the manual, chapter 19](docs/en/manual.md#19-alarms-and-notices).
+
 ## The resident worker
 
 ```bash

@@ -325,6 +325,30 @@ reads none of it back: `--resume` starts from the flags and
 `[directories]`, so a directory added during the earlier session is added
 again with `/add-dir` or `/read-dir` — `/dirs` shows what is in force.
 
+## Alarms and notices in the transcript (design §20, nagent ADR-0004)
+
+An alarm the model sets, fires or cancels — or you cancel with `/jobs stop`,
+or `/clear` or the session's end stops — writes one record:
+
+    {"kind":"background","data":{"op":"alarm_fired","id":"a1","by":"model",
+     "late_ms":4200}}
+
+`op` is `alarm_set`, `alarm_fired` or `alarm_cancelled`; `by` is `model`,
+`operator`, `session_end` or `clear`; `late_ms` how late it fired, and
+`origin_session` the session it was set in when `/clear` carried it over.
+Neither record holds the memo: it is in the tool call's `message` record.
+
+A notice reaches the model as a user-role `message` record marked
+`"notice":true`, its text starting `note from nagent:` and the memo an
+attachment of kind `notice`; the session list's preview skips it, as it
+skips a resume note. Each time notices start a turn, or are held because
+they reached `[background].notice_turns`, one record says so:
+
+    {"kind":"notice_turn","data":{"outcome":"started","notices":1,"chain":1}}
+
+A build without alarms skips both kinds on resume. Alarms do not survive
+the session: a resumed session starts with none.
+
 ## Agent memory (gem-agent ADR-0020)
 
 The agent persists short facts across sessions: decisions, preferences,
@@ -404,6 +428,9 @@ are reconnected (the same report `/mcp reload` prints), so a server
 that keeps per-session state sees the new id, and telemetry is
 re-resourced with it: the old session's `session.end` and the new
 one's `session.start` carry their own ids (gem-agent ADR-0071 addendum).
+With an alarm set or a notice held, the TUI first asks whether to cancel,
+keep them (notices then say they were set in the previous conversation)
+or stop them (design §20.11).
 
 Before the old transcript closes — at `/clear` and at exit — the
 persistent files under the project are compared with the set the

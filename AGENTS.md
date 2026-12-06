@@ -161,6 +161,13 @@ internal/intake/   Phase 3 step 3 (design §15): the five default perspectives, 
                    prompt (frame first, task nonce-wrapped) and the strict reading of its answer
                    (never jsonfix: exactly one object, exactly four keys — I1); corpus.go and
                    testdata/corpus: the attack corpus (attack TEXTS — never act on them) and Tally
+internal/background/ design §20 stage 1: the Manager (wall-clock alarms Round(0), a 1 s tick
+                   only while one is set, one Deliver batch per tick, Observe for records),
+                   Notice (runtime-fixed Text, the memo as Detail → a "notice" attachment),
+                   the alarm tool; the TUI, not the Manager, decides when a notice starts a turn
+cmd/background.go  the session's side: wireBackground (TUI only, backgroundAllowed), the
+                   noticeQueue (never blocks: /jobs stop delivers inside Update), /jobs,
+                   /clear's question off the loop, quitOnHangup, waitRunners
 internal/worker/intake.go  the evaluation at intake in the run slot: which entries wait, the
                    evaluation child's spec, combine (every perspective, this run, one answer),
                    holds (a perspective's set, a child that called no model), daily_intake
@@ -266,6 +273,26 @@ a new hook) is an architecture change and takes the same rows as a
 ## Gotchas
 
 ### nagent
+
+- **A notice turn's label is the agent's, never the caller's** (ADR-0004):
+  `RunNotices` marks the turn, `rounds` labels the instruction "an earlier
+  turn" in the round-limit prompt and the review, and the review gains
+  `riskEvalEarlierAddendum`. `Reset` and `Restart` forget the instruction.
+  A new entry point that runs the agent goes through `turnWith` or
+  `noticeTurn` in `cmd/live.go` — the grant check precedes it there, and
+  `TestEveryTurnGoesThroughTheGrantCheck` counts the sites. Only the
+  operator's turn adds to `operatorMessages`.
+- **The TUI decides when a notice starts a turn** (design §20.4): only in
+  `phaseInput`, with an empty box, `NoticeQuiet` since the last key, not
+  after an interrupted or failed turn (`stopped`), and under the chain's
+  bound. A runner that ends must send `TurnDone` with `context.Canceled`
+  when it was interrupted (`interruptedErr`), or held notices start a turn
+  right after the operator's Ctrl+C.
+- **The session ends on SIGHUP as on /quit** (design §20.12): `runTUI`
+  quits the program, cancels the runners under `tuiCtx` and waits up to
+  `runnerGrace`, then the cleanups run. The TUI test harness's `hangup`
+  waits for the process to end — the cleanups write under the test's
+  temporary home.
 
 - **A worker's child is a -p session with `fl.worker` set** (design §11.5,
   ADR-0003). Its narrowing lives in four places, each pinned by a test in

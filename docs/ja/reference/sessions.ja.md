@@ -300,6 +300,31 @@ transcript を resume するとフィールドを無視し、注記なしで結�
 フラグと `[directories]` から始めるので、前のセッションの途中で足したディレクトリは
 `/add-dir` か `/read-dir` でもう一度足します — 今有効なものは `/dirs` で見られます。
 
+## transcript のアラームと知らせ（詳細設計 §20・nagent ADR-0004）
+
+モデルがアラームを置いた・鳴った・消した、あなたが `/jobs stop` で消した、
+`/clear` かセッションの終わりが止めた、のたびに 1 つ記録を書きます。
+
+    {"kind":"background","data":{"op":"alarm_fired","id":"a1","by":"model",
+     "late_ms":4200}}
+
+`op` は `alarm_set`・`alarm_fired`・`alarm_cancelled`、`by` は `model`・
+`operator`・`session_end`・`clear`、`late_ms` はどれだけ遅れて鳴ったか、
+`origin_session` は `/clear` が引き継いだときに置いたセッションです。
+メモはどの記録にも持たず、ツール呼び出しの `message` の記録にあります。
+
+知らせは、`"notice":true` の付いた user の `message` の記録としてモデルに
+届きます。文は `note from nagent:` で始まり、メモは種類 `notice` の添付です。
+セッションの一覧のプレビューは、再開の注記と同じくこれを飛ばします。知らせが
+ターンを始めたとき、または `[background].notice_turns` に達して取り置いた
+ときに、1 つ記録を書きます。
+
+    {"kind":"notice_turn","data":{"outcome":"started","notices":1,"chain":1}}
+
+アラームを持たないビルドは、再開のときどちらの種類も読み飛ばします。
+アラームはセッションを越えて残らず、再開したセッションは 1 本も持たずに
+始まります。
+
 ## エージェントメモリ（gem-agent ADR-0020）
 
 エージェントは短い事実をセッションを跨いで永続化できます: 決定事項、
@@ -373,7 +398,9 @@ transcript を resume するとフィールドを無視し、注記なしで結�
 （`/mcp reload` と同じ報告が出ます）、セッションごとの状態を持つサーバーは
 新しい id を見ます。テレメトリも新しい id で再構成され、旧セッションの
 `session.end` と新セッションの `session.start` はそれぞれ自分の id を
-運びます（gem-agent ADR-0071 addendum）。
+運びます（gem-agent ADR-0071 addendum）。アラームが置いてあるか知らせを
+取り置いているときは、TUI がまず、取りやめるか、続ける（知らせは前の会話で
+置かれたと言う）か、止めるかを尋ねます（詳細設計 §20.11）。
 
 旧 transcript が閉じる前 — `/clear` と終了時 — に、プロジェクト配下の永続
 ファイルをセッション開始時の集合と比較し、差分があれば注記して transcript に

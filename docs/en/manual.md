@@ -65,6 +65,7 @@ Conventions:
 **Part 5 Running autonomously**
 
 18. [Running autonomously](#18-running-autonomously)
+19. [Alarms and notices](#19-alarms-and-notices)
 
 **Appendices**
 
@@ -739,6 +740,9 @@ window, you notice that nagent is waiting for you.
 | Ctrl+C | While working | Stop the turn |
 | Ctrl+C | Input box | Clear the content. Exit if it is empty |
 | Ctrl+D | Input box (when empty) | Exit |
+
+With an alarm set, an exit by Ctrl+C or Ctrl+D asks for a second press within
+3 seconds ([19.6](#196-clear-quitting-and-resuming)).
 | ←→ / Tab | Dialog | Move between the choices |
 | Enter | Dialog | Confirm the selected answer |
 | `y` `n` `N` `a` `p` | Approval dialog | Confirm that answer ([6.3](#63-the-five-answers)) |
@@ -766,6 +770,7 @@ request to the model. The commonly used ones are below. The full list is in
 | `/usage` | The breakdown of tokens used in this session |
 | `/compact` | Summarise the older part of the conversation to shorten it |
 | `/clear` | Wipe the conversation and start a new session |
+| `/jobs` | The alarms the model set; `/jobs stop <id>` cancels one ([chapter 19](#19-alarms-and-notices)) |
 | `/quit` | Exit |
 
 ### 4.9 What is printed at startup
@@ -1610,6 +1615,8 @@ as restarting nagent.
 - Directories added with `/add-dir` and the like stay as they are.
 - Allows given by answering `a` in a dialog, and the `/usage` totals, also
   stay as they are. These last until you exit nagent.
+- With an alarm set or a notice held, it first asks what happens to them
+  ([19.6](#196-clear-quitting-and-resuming)).
 
 Use it when the subject changes, or when the conversation has grown long and
 things have become slow.
@@ -3130,6 +3137,14 @@ drafts a runbook. nagent prints it plainly and saves it only when you answer
   screen's keys and the rules of saving are in
   [the reference, "Making and managing runbooks in a session"](reference/worker.md#making-and-managing-runbooks-in-a-session).
 
+### 15.16 [background] — alarms
+
+| Key | Default | What it is |
+|---|---|---|
+| `notice_turns` | `20` | The turns an alarm's notice may start between two of your messages. `0` never starts one. The TUI only ([19.3](#193-the-bound-on-turns-notices-start)) |
+
+`/settings` shows it; it cannot be changed there.
+
 ## 16. Audit logs
 
 nagent keeps a record of what was run — "when, which tool, and on whose
@@ -3165,6 +3180,8 @@ What is recorded is a **summary** of each event.
 | `budget.exhausted` | One of the day's limits (`tokens`, `runs`, `intake`) reached for the first time that day, or its count unreadable: used and limit |
 | `breaker.state` | A runbook's failures in a row changed, the breaker tripped, or it was cleared: the runbook, the count and limit, the reason as a code, and whether it tripped |
 | `notify.sent` | A notification to one destination (`desktop`, `command`): its kind, the outcome (`sent`, `failed`, `timeout`) and how many it gathered. Never its text |
+| `background.alarm` | An alarm was set, fired or cancelled (`op`), by whom (`by`: `model`, `operator`, `session_end`, `clear`), how late it fired (`late_ms`), and the session it was set in when that was an earlier conversation. Never its memo ([chapter 19](#19-alarms-and-notices)) |
+| `notice.turn` | Notices started a turn, or were held at the bound (`outcome`: `started`, `held_at_bound`), how many, and the turns notices have started since your last message (`chain`). `turn.end` says who started the turn (`started_by`: `operator`, `notice`) |
 
 **The text of requests, the model's answers, the contents of files read, and
 the model's thinking are not recorded.** The full text remains only in the
@@ -3944,6 +3961,150 @@ looks every hour, once it is 30 days old. Neither is removed after
 For other symptoms and the finer details, see the
 [reference for autonomous runs](reference/worker.md).
 
+## 19. Alarms and notices
+
+Some work finishes after the turn that started it. An MCP server's
+asynchronous job — a transcription, an image, a long query — answers with an
+id and is ready minutes later. Without a way to come back, the model waits by
+asking again and again, or by sleeping in a shell, and the turn runs on the
+whole time.
+
+An **alarm** lets the model end its turn instead. It sets the alarm with a
+memo saying what to do, and stops. When the alarm fires, nagent tells the
+model in a **notice**, and the model picks up where it left off — by itself
+if you are not busy, or together with your next message if you are.
+
+Alarms are offered only in the TUI ([19.7](#197-where-alarms-are-offered)).
+
+### 19.1 What the model can do
+
+The model uses the `alarm` tool. It asks for no approval: an alarm changes
+nothing outside nagent, and it works in read-only mode too.
+
+| Action | What it does |
+|---|---|
+| `set` | Set an alarm that fires in `after_sec` seconds (10 seconds to 24 hours), with a `memo` (up to 200 characters) saying what to do then |
+| `list` | List the alarms that have not fired |
+| `cancel` | Cancel one by its id (`a1`, `a2`, …) |
+
+At most 8 alarms can be set at once. After setting one, the model is told to
+end its turn rather than call tools to wait.
+
+### 19.2 When an alarm fires
+
+The screen shows the notice, and the memo under it:
+
+```
+◇ alarm a1 fired (set 10m0s ago). Its memo is attached.
+│ memo: check the export job
+```
+
+The model receives the same notice as a message from nagent — it starts with
+`note from nagent:` — with the memo attached as outside material, like a file
+you attach. A notice is nagent's note, not your instruction
+([19.4](#194-approvals-in-a-turn-a-notice-started)).
+
+A notice **starts a turn by itself** only when all of these hold:
+
+- no turn is running, and no dialog or screen such as `/settings` is open;
+- the input box is empty and you have not pressed a key for 6 seconds;
+- the last turn was not interrupted or did not fail;
+- notices have not already started as many turns as the bound allows
+  ([19.3](#193-the-bound-on-turns-notices-start)).
+
+Otherwise the notice is **held**. A held notice goes to the model with your
+next message, ahead of it. If you were only typing, it waits until you stop;
+after you press Ctrl+C or a turn fails, it waits for your next message, and
+the screen says so:
+
+```
+◇ 1 notice(s) held — they go to the model with your next message
+```
+
+Alarms that fire together reach the model in one turn. While the Mac sleeps
+nothing fires; an alarm that was due fires when it wakes and says how late it
+is (`alarm a1 fired 1h12m0s late …`).
+
+### 19.3 The bound on turns notices start
+
+A turn a notice started may set another alarm, and that one's notice starts
+another turn. `[background].notice_turns` bounds how many turns notices may
+start between two of your own messages. The default is 20. At the bound,
+notices are held and the screen says so; your next message carries them and
+starts the count again. With `0`, a notice never starts a turn: every notice
+waits for your next message.
+
+### 19.4 Approvals in a turn a notice started
+
+You may be typing, or away, when a notice starts a turn, so its dialogs are
+answered more carefully:
+
+- An approval dialog opens with deny selected and takes no letter answers:
+  move with ←→ or Tab and confirm with Enter. A question from the model
+  (`ask_user`) takes no number keys either.
+- In auto-approve mode, the review judges each call against the request you
+  last typed, marked as coming from an earlier turn. The notice and its memo
+  are not your words and authorize nothing.
+
+### 19.5 Seeing and cancelling alarms: /jobs
+
+`/jobs` lists the alarms that have not fired, with the time left and the
+memo. It works while a turn is running too.
+
+```
+> /jobs
+a1  alarm, fires in 8m12s
+    check the export job
+```
+
+`/jobs stop a1` cancels one. The model hears of it with your next message;
+the cancellation itself starts no turn.
+
+The footer shows the number of alarms set, as `⏱ 2`.
+
+### 19.6 /clear, quitting and resuming
+
+**`/clear`** with an alarm set or a notice held asks what happens to them:
+
+| Answer | What happens |
+|---|---|
+| cancel (keep this conversation) | Nothing; the conversation stays. Enter chooses this |
+| keep them | The conversation is cleared; the alarms stay, and their notices reach the new conversation, saying they were set in the previous one |
+| stop them, then clear | The alarms are cancelled and the held notices dropped, then the conversation is cleared |
+
+`/clear` reconnects the MCP servers, so an asynchronous job an alarm is
+waiting for may be gone in the new conversation; the question says so.
+
+**Quitting.** With an alarm set, the first Ctrl+C or Ctrl+D on an empty box
+only warns; a second within 3 seconds quits. Alarms end with the session:
+they are not carried over to a resumed session. Closing the terminal window
+ends the session as `/quit` does — its records are written and its
+`session_end` hooks run.
+
+### 19.7 Where alarms are offered
+
+Only in the TUI. A one-shot run (`-p`), the plain line mode (standard input
+or output not a terminal) and the worker's runs do not have the `alarm` tool,
+and `/jobs` there says so: in those, nobody is watching the screen when a
+notice arrives, and a dialog would take its answer from the input that
+follows.
+
+### 19.8 Settings and records
+
+| Key | Default | What it is |
+|---|---|---|
+| `[background].notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one ([19.3](#193-the-bound-on-turns-notices-start)) |
+
+The alarm range (10 seconds to 24 hours), the number of alarms (8) and the
+memo's length (200 characters) are fixed.
+
+The session record has a `background` record for each alarm set, fired or
+cancelled — its id, who did it, how late it fired — and a `notice_turn`
+record each time notices start a turn or are held at the bound. Neither holds
+the memo; it is in the tool call's record. The audit log has the matching
+`background.alarm` and `notice.turn` events, and `turn.end` says whether you
+or a notice started the turn ([16.1](#161-what-is-recorded)).
+
 ---
 
 # Appendices
@@ -4023,6 +4184,7 @@ For other symptoms and the finer details, see the
 | `/skills` | List the skills. `/skills reload` looks for them again |
 | `/skill <name> [extra instructions]` | Use a skill by name |
 | `/version` | The version, and the environment it is running in |
+| `/jobs [stop <id>]` | The alarms the model set, with the time left and the memo; `stop` cancels one. Works while a turn is running. The TUI only ([chapter 19](#19-alarms-and-notices)) |
 | `/clear` | Wipe the conversation and start a new session |
 | `/quit` | Exit. `/exit` is the same |
 
@@ -4101,6 +4263,14 @@ Behaviour worth knowing:
 Registered only in a session whose standard input and output are both a
 terminal ([18.3](#183-making-your-first-runbook)); the worker's runs
 cannot use them.
+
+### Alarms (the TUI)
+
+| Tool | What it does |
+|---|---|
+| `alarm` | Set an alarm with a memo, list the alarms, or cancel one. No approval. When one fires, a notice reaches the model ([chapter 19](#19-alarms-and-notices)) |
+
+Registered only in the TUI ([19.7](#197-where-alarms-are-offered)).
 
 ### MCP server tools
 

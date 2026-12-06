@@ -123,6 +123,9 @@ notify = "bell"            # 6 秒キー入力の無い対話を知らせる: be
 # bold_font = "/path/Font.ttc" # 実体名・枠の見出し。既定は本文の書体
 # bold_font_name = "Font-Bold"
 
+[background]               # モデルが置くアラーム（マニュアル 19、詳細設計 §20）。TUI だけ
+notice_turns = 20          # あなたの入力と次の入力のあいだに知らせが始めてよいターンの数。0 は始めない
+
 [telemetry.local]          # この機械の監査ログ（マニュアル 16）— 後述
 enabled = true
 max_file_bytes = 16777216  # 1 日のファイルの上限
@@ -535,7 +538,11 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 `tool.late_return`（放棄された呼び出しが結局戻った — gem-agent ADR-0065。
 `origin_session_id` を持つ）・`approval.decision`（判定とどの層が
 決めたか、レーン）・`mode.change`（実行中に動いたセッション設定 —
-どの設定が、何に、誰の手で）・`turn.end`・`model.usage`（使った `purpose`・`backend`・
+どの設定が、何に、誰の手で）・`turn.end`（`started_by` を持つ。`operator`、
+アラームの知らせが始めたターンなら `notice`）・`background.alarm`（`op` —
+`alarm_set`・`alarm_fired`・`alarm_cancelled` — と `by`・`late_ms`・
+`origin_session_id`。メモは書かない — 詳細設計 §20.15）・`notice.turn`
+（`outcome` — `started`・`held_at_bound` — と `notices`・`chain`）・`model.usage`（使った `purpose`・`backend`・
 `backend_kind` を持つ）・`compaction`・`media.upload`・
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`
 がツール面を変えた — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`

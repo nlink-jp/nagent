@@ -190,7 +190,8 @@ saved — saying "continue" resumes where it left off.
 Enter sends, ↑/↓ navigate input history, Ctrl+C interrupts a running
 turn — at the prompt it clears the input box, or quits when the box is
 already empty — and Ctrl+D quits. All of this is also in
-`/help`.
+`/help`. With an alarm set, a quitting Ctrl+C or Ctrl+D only warns; a
+second within 3 seconds quits (design §20.12).
 
 **You can keep typing while a turn runs.** The input box stays visible
 and live; Enter queues the message instead of sending it — the agent
@@ -245,7 +246,8 @@ in the input box as one message, never one LLM call per line.
 | `/skills` | installed skills; `/skills reload` re-discovers them (gem-agent ADR-0039) |
 | `/skill <name> [args]` | invoke a skill directly, no extra model round |
 | `/version` | this build's version and platform, one line |
-| `/clear` | reset the conversation history |
+| `/jobs` | the alarms the model set, with the time left and the memo; `/jobs stop <id>` cancels one. The one command that runs mid-turn. The TUI only — elsewhere it says so (design §20.10) |
+| `/clear` | reset the conversation history; with an alarm set or a notice held, it asks first — cancel (Enter), keep them, or stop them (design §20.11) |
 | `/quit` | exit (`/exit` is an alias; Ctrl+D also works) |
 
 Every interactive exit — `/quit`, Ctrl+C, Ctrl+D — ends with a
@@ -369,6 +371,34 @@ one. Reading without pressing a key does not put it off, so a dialog you are
 still reading after six seconds rings, as Claude Code's does. A dialog gets
 one notice, never a second, and an answer cancels it. Nothing stops and
 nothing is recorded. The plain REPL and `-p` never notify.
+
+## Notices (design §20, nagent ADR-0004)
+
+An alarm the model set ([tools](tools.md#alarm-design-207)) reaches the
+screen as a notice line, `◇` and the runtime's fixed text, with the memo
+under it on at most three `│` rows; both are made inert. It reaches the
+model as a message starting `note from nagent:`, the memo attached.
+
+A notice starts a turn of its own only from the input phase (no turn,
+dialog or panel), with an empty box and no key for six seconds (the
+dialog bell's measured threshold), not after a turn you interrupted or
+that failed, and while fewer than `[background].notice_turns` turns have
+been started by notices since your last message. Otherwise it is held:
+rechecked every second while only time or the box stands in the way, and
+otherwise sent ahead of your next message, which also resets the count.
+The status line reads `answering a notice…` during such a turn.
+
+In a turn a notice started, the approval dialog opens on deny and takes
+no letter answers, and the ask dialog takes no digit: what you type may
+have been meant for the input box. The auto-mode review reads your last
+typed request labelled as an earlier turn's, with the notice and memo
+authorising nothing.
+
+The footer shows `⏱ N` while alarms are set. `/clear` with an alarm set
+or a notice held runs off the TUI's loop: a strict question (cancel
+first) whose answer the TUI applies to the held notices — kept ones are
+marked as from the previous conversation, stopped ones dropped. A closed
+terminal (SIGHUP) quits like `/quit`.
 
 ## `/settings`
 
