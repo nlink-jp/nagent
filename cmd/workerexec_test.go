@@ -81,7 +81,12 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 // (§14.13.3). Call it after the configuration and .mcp.json are written.
 func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {
 	t.Helper()
-	spec.Project, spec.Config = e.project, e.config
+	// Config stays empty, as the worker leaves it: the worker reads the
+	// default configuration and names none (cmd/worker.go builds the
+	// dispatcher without one), and e.config is at the default location
+	// of the child's HOME. A spec that named it here hid an evaluation
+	// child that could not find the default by itself.
+	spec.Project = e.project
 	if spec.TokenCap == 0 {
 		// The worker always gives one (design §16.2); a test that means
 		// none writes a negative cap.

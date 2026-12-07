@@ -12,6 +12,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/intake"
 	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/tui"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
@@ -409,5 +410,27 @@ func TestOverturnableRejectionsAreFound(t *testing.T) {
 	}
 	if !strings.Contains(log.String(), `"code":"overruled"`) {
 		t.Fatalf("no overturn in the audit log")
+	}
+}
+
+// A spec that names a configuration file names one that must exist, for
+// the evaluation child and the session child alike (design §22). The
+// worker names none — its children find the default one, which every
+// other test here relies on — so this is a spec written by hand.
+func TestWorkerChildrenRefuseANamedConfigThatIsNotThere(t *testing.T) {
+	e := newCharEnvWith(t, "")
+	typo := filepath.Join(e.root, "confg.toml")
+	evaluation := intakeSpec(t, e, "20261130T100000Z-0000ee0a")
+	evaluation.Config = typo
+	session := worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Write out.txt.", Criteria: "out.txt exists",
+		Tools: []string{"read_file"}, MaxTurns: 3, Config: typo}
+	for name, spec := range map[string]worker.Spec{"evaluation": evaluation, "session": session} {
+		r, _ := runWorkerChildProc(t, e, []scriptTurn{{Text: approveJSON}}, spec, "x")
+		if r.status == 0 || strings.TrimSpace(r.calls) != "" {
+			t.Errorf("%s child: status %d, calls %q; want it refused before any call", name, r.status, r.calls)
+		}
+		if !strings.Contains(r.stderr, typo) || !strings.Contains(r.stderr, "does not exist") {
+			t.Errorf("%s child: stderr does not name the missing file:\n%s", name, r.stderr)
+		}
 	}
 }

@@ -72,6 +72,19 @@ All notable changes to this project are documented here. The format follows
   change. `nagent --help` says an OpenAI-compatible server may be a hosted
   endpoint.
 
+### Fixed
+
+- **The worker's evaluation child reads the configuration** (design §22).
+  The worker names no configuration file in the spec it hands a child —
+  empty means the default one — and the evaluation child of the intake
+  handed that empty name to the loader, which read no file. Every
+  evaluation of a queued task stopped on "no backend profile", since
+  v0.6.0. Nothing was approved by it: the worker held the evaluation
+  ("an evaluation child ended before calling a model") and the entries
+  waited at review. The tests put a path in the spec that the worker does
+  not write. The evaluation child now finds the default configuration the
+  way the session child does.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

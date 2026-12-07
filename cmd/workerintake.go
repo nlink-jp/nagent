@@ -61,7 +61,15 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 	}
 	childMeter = func(s llm.Spend) { meter.Add(s.Usage.Amount(), s.Local, s.WebSearch) }
 	defer func() { childMeter = nil }()
-	cfg, err := config.LoadAsWorker(spec.Config)
+	// The worker's spec names no configuration ("" is the default one,
+	// which is all the worker reads), so the path is resolved as the
+	// session child's is. Handing the empty name to the loader read no
+	// file at all: every evaluation stopped on "no backend profile".
+	cfgPath, err := configPath(spec.Config)
+	if err != nil {
+		return fmt.Errorf("the configuration: %w", err)
+	}
+	cfg, err := config.LoadAsWorker(cfgPath)
 	if err != nil {
 		return fmt.Errorf("the configuration: %w", err)
 	}
