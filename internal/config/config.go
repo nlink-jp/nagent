@@ -871,21 +871,32 @@ func decodeFile(path string) (Config, error) {
 	return cfg, nil
 }
 
-// FileTrustsProject reports whether the config file at path lists dir in
-// [approval].trusted_projects. It is what `nagent trust` asks of the
-// configuration, and it reads the file alone: whether the file, the
-// environment and the flags of a start make a whole configuration is the
+// FileTrust is what `nagent trust` reads of a config file.
+type FileTrust struct {
+	// Listed: [approval].trusted_projects lists the project.
+	Listed bool
+	// Pins: [approval].pin_trusted_files. A start compares the trusted
+	// files' content only when it is true, which is the default.
+	Pins bool
+}
+
+// ReadFileTrust reads the config file at path for the two things `nagent
+// trust` asks of the configuration: whether trusted_projects lists dir,
+// and whether a start compares the trusted files' content. It reads the
+// file alone: whether the file, the environment and the flags of a start
+// make a whole configuration, and whether its values are valid, is the
 // start's to say, and `nagent trust` takes none of those flags — a file
 // that leaves the model to --model would otherwise fail here. A file
-// that is not there lists nothing. One that cannot be read or decoded is
-// an error: read as listing nothing, it answered "undecided" for a
-// project the file trusts, without a word.
-func FileTrustsProject(path, dir string) (bool, error) {
+// that is not there is the defaults: nothing listed, content compared.
+// One that cannot be read or decoded is an error: read as listing
+// nothing, it answered "undecided" for a project the file trusts,
+// without a word.
+func ReadFileTrust(path, dir string) (FileTrust, error) {
 	cfg, err := decodeFile(path)
 	if err != nil {
-		return false, err
+		return FileTrust{}, err
 	}
-	return cfg.TrustsProject(dir), nil
+	return FileTrust{Listed: cfg.TrustsProject(dir), Pins: cfg.Approval.PinTrustedFiles}, nil
 }
 
 // decoded finishes a decode of the file at path into c: the keys the

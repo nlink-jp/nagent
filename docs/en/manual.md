@@ -2185,10 +2185,11 @@ nagent trust            # show the trust state, the recorded files and the chang
 nagent trust --accept   # in a trusted project, record the current content afresh
 ```
 
-`nagent trust` reads the configuration file for `trusted_projects` alone.
-When the file cannot be read or decoded (a syntax error, an unknown key), it
-shows that error and stops, and `--accept` records nothing. It does not check
-whether the other things a start needs, the model for one, are there.
+`nagent trust` reads the configuration file for `trusted_projects` and
+`pin_trusted_files` alone. When the file cannot be read or decoded (a syntax
+error, an unknown key), it shows that error and stops, and `--accept` records
+nothing. It does not check whether the other things a start needs, the model
+for one, are there, nor whether the other values are valid.
 
 ```
 project: /Users/you/work/demo
@@ -2212,7 +2213,8 @@ record for that one file is updated automatically. A file that had already
 changed before the edit is not updated, and you are told so.
 
 To stop this comparison and go back to trust per directory, set
-`[approval].pin_trusted_files = false`.
+`[approval].pin_trusted_files = false`. While it is off, `nagent trust` shows
+`trusted files: not compared` in place of the record.
 
 ### 11.4 Projects trusted without asking
 
@@ -4321,7 +4323,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `nagent "<request>"` | Start an interactive session and send that request first |
 | `nagent -p "<request>"` | Run one request and exit ([chapter 10](#10-one-shot-runs-and-pipelines)) |
 | `nagent sessions [--all]` | List the sessions that can be resumed. `--all` for every project |
-| `nagent trust [--accept] [--config <path>]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project |
+| `nagent trust [--accept] [--config <path>]` | Show the trust state of the project. `--accept` records the current content afresh in a trusted project. `--config` refuses a file that does not exist and an empty path |
 | `nagent workdirs` | List this project's work directories of past sessions |
 | `nagent worker install`, `status`, `pause`, `resume`, `stop`, `uninstall`, `preflight [--dir <path>]` | The resident worker ([chapter 18](#18-running-autonomously)). `nagent worker run` is what launchd starts; you do not type it |
 | `nagent worker runbooks` (`confirm <name>`), `reload`, `ledger` (`show`, `approve [--overrule]`, `reject [--reason <text>]`, `cancel`, `retry`) | The runbook set and the ledger ([chapter 18](#18-running-autonomously), [the reference](reference/worker.md)) |

@@ -751,46 +751,76 @@ func TestNamedPathMustExist(t *testing.T) {
 	}
 }
 
-// FileTrustsProject is what `nagent trust` asks of the configuration: the
-// file's own list, whatever else a start would need. A file that cannot
-// be read or decoded is an error — read as listing nothing, it answered
-// for a project the file trusts without a word (design §22).
-func TestFileTrustsProject(t *testing.T) {
+// ReadFileTrust is what `nagent trust` asks of the configuration: the
+// file's own list and whether content is compared, whatever else a start
+// would need. A file that cannot be read or decoded is an error — read
+// as listing nothing, it answered for a project the file trusts without
+// a word (design §22).
+func TestReadFileTrust(t *testing.T) {
 	// Nothing in the environment completes a configuration here.
 	clearEnv(t)
-	// The list alone: no backend, no model. A start would refuse this
-	// file by itself, and a start with --model would not.
-	listed := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n")
-	if _, err := Load(listed); err == nil {
-		t.Fatal("the fixture is a whole configuration; it must not be")
+	// A file that is whole but for the model: a start refuses it by
+	// itself and takes it with --model, a flag `nagent trust` has not.
+	noModel := writeConfig(t, "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
+	if _, err := Load(noModel); err == nil || !strings.Contains(err.Error(), "[model.main].name") {
+		t.Fatalf("the fixture must want only a model: %v", err)
 	}
-	if ok, err := FileTrustsProject(listed, "/work/mine"); err != nil || !ok {
-		t.Errorf("a listed project: %v, %v", ok, err)
+	if _, err := LoadWithOverrides(noModel, Overrides{Model: "a-model"}); err != nil {
+		t.Fatalf("a start with --model must take the fixture: %v", err)
 	}
-	if ok, err := FileTrustsProject(listed, "/work/other"); err != nil || ok {
-		t.Errorf("a project that is not listed: %v, %v", ok, err)
+	if got, err := ReadFileTrust(noModel, "/work/mine"); err != nil || !got.Listed || !got.Pins {
+		t.Errorf("a listed project: %+v, %v", got, err)
 	}
-	// The environment does not reach it: the file alone is read.
+	if got, err := ReadFileTrust(noModel, "/work/other"); err != nil || got.Listed {
+		t.Errorf("a project that is not listed: %+v, %v", got, err)
+	}
+	// A value a start refuses is not this reader's to judge.
+	badValue := writeConfig(t, "[model.main]\nthinking = \"no-such-level\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
+	if got, err := ReadFileTrust(badValue, "/work/mine"); err != nil || !got.Listed {
+		t.Errorf("a file with a value a start refuses: %+v, %v", got, err)
+	}
+	// The environment does not reach it: a variable that stops the whole
+	// load leaves this reading as it was.
+	openai := writeConfig(t, "[backend.local]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\n\n[model.main]\nname = \"m\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
 	t.Setenv("NAGENT_REASONING_EFFORT", "no-such-level")
-	if ok, err := FileTrustsProject(listed, "/work/mine"); err != nil || !ok {
-		t.Errorf("with a bad variable in the environment: %v, %v", ok, err)
+	if _, err := Load(openai); err == nil || !strings.Contains(err.Error(), "NAGENT_REASONING_EFFORT") {
+		t.Fatalf("the variable must stop the whole load: %v", err)
 	}
-	// A file that is not there lists nothing.
-	if ok, err := FileTrustsProject(filepath.Join(t.TempDir(), "config.toml"), "/work/mine"); err != nil || ok {
-		t.Errorf("no file: %v, %v", ok, err)
+	if got, err := ReadFileTrust(openai, "/work/mine"); err != nil || !got.Listed {
+		t.Errorf("with a variable that stops the whole load: %+v, %v", got, err)
+	}
+	t.Setenv("NAGENT_REASONING_EFFORT", "")
+	// pin_trusted_files is read from the file; it is on unless the file
+	// turns it off.
+	pinsOff := writeConfig(t, "[approval]\npin_trusted_files = false\n")
+	if got, err := ReadFileTrust(pinsOff, "/work/mine"); err != nil || got.Pins || got.Listed {
+		t.Errorf("pin_trusted_files = false: %+v, %v", got, err)
+	}
+	// A file that is not there is the defaults.
+	if got, err := ReadFileTrust(filepath.Join(t.TempDir(), "config.toml"), "/work/mine"); err != nil || got.Listed || !got.Pins {
+		t.Errorf("no file: %+v, %v", got, err)
 	}
 	// What cannot be read or decoded is said, naming the file.
 	unknown := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n\n[modle]\nx = 1\n")
 	broken := writeConfig(t, "[approval\ntrusted_projects = [\"/work/mine\"]\n")
 	dir := t.TempDir()
+	loop := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
 	for name, c := range map[string]struct{ path, want string }{
-		"an unknown key": {unknown, "unknown key(s) in " + unknown + ": modle"},
-		"broken TOML":    {broken, "parse " + broken},
-		"a directory":    {dir, dir},
+		"an unknown key":   {unknown, "unknown key(s) in " + unknown + ": modle"},
+		"broken TOML":      {broken, "parse " + broken},
+		"a directory":      {dir, dir},
+		"a link to itself": {loop, "read " + loop},
 	} {
-		ok, err := FileTrustsProject(c.path, "/work/mine")
-		if err == nil || ok || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("%s: %v, %v; want an error holding %q", name, ok, err, c.want)
+		got, err := ReadFileTrust(c.path, "/work/mine")
+		if err == nil || got.Listed || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %+v, %v; want an error holding %q", name, got, err, c.want)
+		}
+		// The whole load says the same of the same file.
+		if _, lerr := Load(c.path); lerr == nil || lerr.Error() != err.Error() {
+			t.Errorf("%s: the whole load says %v, this reading %v", name, lerr, err)
 		}
 	}
 }

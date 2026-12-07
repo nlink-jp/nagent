@@ -1363,12 +1363,15 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   names no configuration (`RunbookDispatcher.Config` is unset in
   `cmd/worker.go`), and the tests' `asTheWorkerWrites` leaves it empty
   for that reason: do not fill it in. `emptyConfigFlag` refuses
-  `--config ""` at the two commands. `nagent trust` asks the file one
-  thing through `config.FileTrustsProject`, which decodes the file alone
-  and returns its error: do not go back to `config.Load*` there and drop
-  the error — a start's flags are not this command's, so a file a start
-  completes with `--model` fails the whole load, and the list was
-  silently lost with it.
+  `--config ""` at the two commands. `nagent trust` asks the file two
+  things through `config.ReadFileTrust` (is the project listed, is
+  content compared), which decodes the file alone and returns its
+  error: do not go back to `config.Load*` there and drop the error — a
+  start's flags are not this command's, so a file a start completes with
+  `--model` fails the whole load, and the list was silently lost with
+  it. A setting that changes what a start does with the trusted files is
+  read there too, or the command describes a start that does not happen
+  (`pin_trusted_files`).
 - **A thinking level is a word in one list** (gem-agent ADR-0118) —
   `backend.ThinkingLevels()` (`config.ThinkingLevels()` passes it on),
   the words every kind takes. The predicate every key, the flag and

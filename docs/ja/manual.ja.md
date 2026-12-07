@@ -2082,10 +2082,11 @@ nagent trust            # 信用の状態と、記録してあるファイル、
 nagent trust --accept   # 信用済みのプロジェクトで、今の中身を記録し直す
 ```
 
-`nagent trust` は、設定ファイルを `trusted_projects` のためだけに読みます。
-ファイルが読めない・解けないとき（書式の誤りや知らない項目）は、その誤りを
-示して止まり、`--accept` も何も記録しません。モデルの指定など、起動に要る
-ほかの項目が揃っているかは確かめません。
+`nagent trust` は、設定ファイルを `trusted_projects` と `pin_trusted_files` の
+ためだけに読みます。ファイルが読めない・解けないとき（書式の誤りや知らない
+項目）は、その誤りを示して止まり、`--accept` も何も記録しません。モデルの
+指定など、起動に要るほかの項目が揃っているか、ほかの値が正しいかは
+確かめません。
 
 ```
 project: /Users/you/work/demo
@@ -2109,7 +2110,8 @@ nagent の中で、あなたが承認して、記録の対象のファイル（�
 ファイルは更新せず、そのことを知らせます。
 
 この照合をやめて、ディレクトリ単位の信用に戻すには、
-`[approval].pin_trusted_files = false` を設定します。
+`[approval].pin_trusted_files = false` を設定します。そのあいだ、
+`nagent trust` は記録の代わりに `trusted files: not compared` と表示します。
 
 ### 11.4 尋ねずに信用するプロジェクトを決めておく
 
@@ -4142,7 +4144,7 @@ TUI でだけ使えます。単発実行（`-p`）、行単位の画面（標準
 | `nagent "<依頼>"` | 対話を始めて、その依頼を最初に送る |
 | `nagent -p "<依頼>"` | 依頼を 1 つ実行して終わる（[10 章](#10-単発実行とパイプライン)） |
 | `nagent sessions [--all]` | 再開できるセッションの一覧。`--all` ですべてのプロジェクト |
-| `nagent trust [--accept] [--config <パス>]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す |
+| `nagent trust [--accept] [--config <パス>]` | プロジェクトの信用の状態を表示。`--accept` は、信用済みのプロジェクトで、今の中身を記録し直す。`--config` は、無いファイルと空のパスを断る |
 | `nagent workdirs` | このプロジェクトの、過去のセッションの作業ディレクトリの一覧 |
 | `nagent worker install`、`status`、`pause`、`resume`、`stop`、`uninstall`、`preflight [--dir <パス>]` | 常駐の worker（[18 章](#18-自律実行を運用する)）。`nagent worker run` は launchd が起こすもので、自分では打ちません |
 | `nagent worker runbooks`（`confirm <名前>`）、`reload`、`ledger`（`show`・`approve [--overrule]`・`reject [--reason <理由>]`・`cancel`・`retry`） | 手順書セットと台帳（[18 章](#18-自律実行を運用する)、[リファレンス](reference/worker.ja.md)） |

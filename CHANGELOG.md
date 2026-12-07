@@ -83,10 +83,17 @@ All notable changes to this project are documented here. The format follows
   model to `--model` — was treated as listing no `trusted_projects`, and
   the command answered (`trust: undecided`, for one) without a word. It
   now reads the file alone for that list. A file that cannot be read or
-  decoded stops the command with the error a start gives, and `--accept`
-  records nothing; a file that decodes is read for its list whatever else
-  a start would need. With no config file it answers from the policy file
-  as before.
+  decoded stops the command with the error a start gives of that file,
+  and `--accept` records nothing; a file that decodes is read for its
+  list whatever else a start would need, and whether or not its other
+  values are ones a start accepts. With no config file it answers from
+  the policy file as before.
+- **`nagent trust` says when content is not compared** (design §22).
+  With `[approval].pin_trusted_files = false` a start compares nothing,
+  and `nagent trust` still listed the files that differ from the record
+  and said "changed files are not loaded until re-trusted". In a trusted
+  project it now says `trusted files: not compared`, in place of the
+  record; `--accept` records as asked and says the same.
 - **The worker's evaluation child reads the configuration** (design §22).
   The worker names no configuration file in the spec it hands a child —
   empty means the default one — and the evaluation child of the intake

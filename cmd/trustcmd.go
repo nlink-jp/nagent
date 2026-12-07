@@ -51,6 +51,10 @@ func runTrust(cmd *cobra.Command, _ []string) error {
 	return trustReport(projectDir, cfgPath, flagTrustAccept, cmd.OutOrStdout())
 }
 
+// pinsOffLine is what `nagent trust` says of the trusted files when the
+// configuration turns the comparison off.
+const pinsOffLine = "trusted files: not compared — [approval].pin_trusted_files is false in the configuration, so a start loads the project's files as they are"
+
 // trustReport is the trust command's body: the trust state, the pins
 // and what differs for projectDir under the config at cfgPath; with
 // accept, the current content is recorded as trusted. Untrusted with
@@ -65,15 +69,16 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 	granted := trust == config.TrustGranted
 	// [approval].trusted_projects is the stronger, hand-written grant
 	// (gem-agent ADR-0023 §4); it counts as trust here as it does at startup.
-	// The file is read for that list alone, and one that cannot be read
-	// or decoded stops the command (design §22): the whole configuration
-	// was loaded here and any error of it dropped, so a broken file, or
-	// one a start completes with --model, answered without the list.
-	listed, err := config.FileTrustsProject(cfgPath, projectDir)
+	// The file is read for that list and for pin_trusted_files alone,
+	// and one that cannot be read or decoded stops the command (design
+	// §22): the whole configuration was loaded here and any error of it
+	// dropped, so a broken file, or one a start completes with --model,
+	// answered without the list.
+	fileTrust, err := config.ReadFileTrust(cfgPath, projectDir)
 	if err != nil {
 		return err
 	}
-	if listed {
+	if fileTrust.Listed {
 		granted = true
 		trust = config.TrustGranted + " (config: trusted_projects)"
 	}
@@ -88,6 +93,13 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 		fmt.Fprintln(out, "trusted files: none — the project is not trusted (start nagent interactively once to decide)")
 		return nil
 	}
+	// With pin_trusted_files off a start compares nothing (checkPins), so
+	// a record of what changed, and "not loaded until re-trusted", would
+	// be false of it (design §22).
+	if !fileTrust.Pins && !accept {
+		fmt.Fprintln(out, pinsOffLine)
+		return nil
+	}
 	current, notes := trustpin.Compute(projectDir)
 	for _, n := range notes {
 		fmt.Fprintf(out, "note: %s\n", n)
@@ -97,6 +109,10 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "%d file(s) recorded as trusted: %s\n", len(current), pinNames(current))
+		if !fileTrust.Pins {
+			// Recorded as asked; a start will not read the record.
+			fmt.Fprintln(out, pinsOffLine)
+		}
 		return nil
 	}
 	if !policyFile.HasPins(projectDir) {
