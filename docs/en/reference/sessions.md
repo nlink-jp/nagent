@@ -208,8 +208,8 @@ from it. On the one destination measured (Amazon Bedrock, 22 answers,
 2026-12-07) it was a share of `prompt` that did not overlap `cached`.
 That is a measured fact about that destination, not a definition: its
 documents do not define the field for Chat Completions. `0` means the
-destination returned 0 or did not return the count. Vertex AI and the
-servers on this machine never return it, so their records always say 0.
+destination returned 0 or did not return the count. Records from Vertex
+AI, and from a server that does not return the count, always say 0.
 
 Transcripts written before this keep their older `usage` records — no
 `source`, main loop only — and their risk-evaluation and compaction

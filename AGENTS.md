@@ -1350,9 +1350,11 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   so run the llm package with `-race` after touching the dial. Both slash
   surfaces share one `reloads` value; add a closure there, not per site.
 - **A thinking level is a word in one list** (gem-agent ADR-0118) —
-  `config.ThinkingLevels()`, the words every kind takes. The predicate
-  every key, the flag and `/thinking` use, the three startup errors, and
-  the /settings cycle all read it. Three places still spell the word by
+  `backend.ThinkingLevels()` (`config.ThinkingLevels()` passes it on),
+  the words every kind takes. The predicate every key, the flag and
+  `/thinking` use, the three startup errors, and the /settings cycle read
+  the words of the profile's kind, built from it in one function (below).
+  Three places still spell the word by
   hand: `llm.ThinkingLevel` (the wire value), the usage and /help lines
   in `uitext` (en and ja), and the `--thinking` flag's help in
   `cmd/root.go`; `TestEveryLevelIsSpelledWhereverItIsRead` fails until

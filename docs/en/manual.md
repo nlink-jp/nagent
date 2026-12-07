@@ -1684,8 +1684,8 @@ What makes the conversation smaller is compaction.
 When the destination reports what it wrote to its prompt cache, the cached
 line of `/usage` ends with `cache written N`, and so does the usage line
 the model reads through `agent_info`. These are the tokens this session's calls put into the cache. Amazon
-Bedrock reports it; Vertex AI and the servers on your Mac do not, and the
-line then ends where it always did. nagent shows the count and does not
+Bedrock reports it. Vertex AI does not, and with a destination that does
+not the line ends where it always did. nagent shows the count and does not
 price it.
 
 What nagent shows is **the number of tokens**; it does not show an amount of
@@ -3187,7 +3187,7 @@ context_window = 1000000
 ```
 
 - `provider = "openai"` and `context_window` go together. This endpoint does
-  not answer the context window, so without it the window stays unknown
+  not answer the context window, so nagent does not start without it
   ([15.2](#152-backendname--where-to-connect)).
 - `name` is the ID of an inference profile. The model's own ID
   (`amazon.ergo-1.0`) cannot be called and gets a 400.
@@ -4338,7 +4338,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `--add-dir <path>` | Add a writable directory. Repeatable |
 | `--read-dir <path>` | Add a read-only directory. Repeatable |
 | `--model <ID>` | For that start only, change the model |
-| `--thinking <value>` | For that start only, change the thinking depth (`none` too on an `openai` profile). `default` cancels the setting |
+| `--thinking <value>` | For that start only, change the thinking depth (`none` and `max` too on an `openai` profile). `default` cancels the setting |
 | `--mcp <on\|off>` | For that start only, change whether MCP servers are used |
 | `--config <path>` | Use a different configuration file |
 | `--no-sandbox` | Turn the sandbox off (for investigating faults. Not for everyday use) |
@@ -4360,7 +4360,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `/auto [on\|off]` | Auto-approve mode. Toggles with no argument |
 | `/readonly [on\|off]` | Read-only mode. Shows the current state with no argument |
 | `/readonly auto [on\|off]` | The read-only watcher |
-| `/thinking [value]` | The thinking depth (`none` too on an `openai` profile). Shows the current value with no argument |
+| `/thinking [value]` | The thinking depth (`none` and `max` too on an `openai` profile). Shows the current value with no argument |
 | `/add-dir <path>` | Add a writable directory |
 | `/read-dir <path>` | Add a read-only directory |
 | `/dirs` | List the project, the work directory and the added directories |

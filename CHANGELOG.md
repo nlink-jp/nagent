@@ -23,8 +23,8 @@ All notable changes to this project are documented here. The format follows
   Bedrock does). It is written always, zero included, like `tool_prompt`:
   a record without the key was written by v0.10.0 or earlier, and what
   that call wrote to a cache is unknown, not zero. `0` means the
-  destination returned 0 or did not return the count — Vertex AI and the
-  servers on this machine never do. The count is kept as it came and is
+  destination returned 0 or did not return the count (Vertex AI never
+  does). The count is kept as it came and is
   not an addend of the checksum `prompt + output + thoughts + tool_prompt
   == total`. `model.usage` carries it as `cache_write_tokens`, always.
   `/usage` adds `cache written N` to its cached figure when it is not

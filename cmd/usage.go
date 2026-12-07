@@ -94,8 +94,8 @@ func logUsage(log sessionLogger, source string, purpose backend.Purpose, model s
 
 // cacheWritten is the tail /usage and agent_info's report add to their cached figure
 // when the destination said the session wrote to its prompt cache (design
-// §21.4). Nothing when it is zero: Vertex AI and the servers on this
-// machine never return the count, and a line of zeros there says nothing.
+// §21.4). Nothing when it is zero: Vertex AI never returns the count and
+// another destination may not, and a line of zeros there says nothing.
 func cacheWritten(tokens int) string {
 	if tokens == 0 {
 		return ""

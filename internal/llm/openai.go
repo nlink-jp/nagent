@@ -382,8 +382,8 @@ type wireUsage struct {
 	PromptDetails    *struct {
 		CachedTokens int `json:"cached_tokens"`
 		// CacheWriteTokens is what the call wrote to the server's prompt
-		// cache. Amazon Bedrock returns it; the servers on this machine
-		// do not (design §21.4).
+		// cache. Amazon Bedrock returns it; with a server that does not,
+		// it stays zero (design §21.4).
 		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionDetails *struct {

@@ -568,9 +568,10 @@ func (m ModelConfig) table(p backend.Purpose) *UseTable {
 // The list lives in internal/backend, which also knows the kind-specific
 // words ("none" and "max", kind=openai only — design §2.3, §21.3).
 
-// ThinkingLevels returns the accepted level words, lowest first. The
-// predicate, the validation errors, and the words /thinking and the
-// /settings row take all come from this one list.
+// ThinkingLevels returns the level words every kind takes, lowest first.
+// The predicate, the validation errors, and the words /thinking and the
+// /settings row take are backend.ThinkingWords(kind): this list, and on
+// kind=openai the two words around it.
 func ThinkingLevels() []string { return backend.ThinkingLevels() }
 
 // ValidThinking reports whether s is an accepted thinking-level value on a
