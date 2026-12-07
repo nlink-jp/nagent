@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,4 +216,65 @@ func TestTrustReport(t *testing.T) {
 		t.Errorf("report = %q", s)
 	}
 	_ = pf
+}
+
+// `nagent trust` reads the config file for trusted_projects alone
+// (design §22). A file it cannot read or decode stops the command — it
+// was read as listing nothing, so the answer came without the list and
+// without a word — and --accept records nothing then. A file that
+// decodes is read for its list even where a start would need more than
+// the file holds (a model named by --model, say).
+func TestTrustReportReadsTheConfigFile(t *testing.T) {
+	for _, k := range []string{"NAGENT_MODEL", "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT"} {
+		t.Setenv(k, "")
+	}
+	// The policy file trusts proj, so --accept would write its pins.
+	_, _, policyPath, proj := pinFixture(t)
+	cfgPath := filepath.Join(filepath.Dir(policyPath), "config.toml")
+	policyBefore, err := os.ReadFile(policyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct{ body, want string }{
+		"an unknown key": {"[modle]\nx = 1\n", "unknown key(s) in " + cfgPath + ": modle"},
+		"broken TOML":    {"[approval\n", "parse " + cfgPath},
+	} {
+		if err := os.WriteFile(cfgPath, []byte(c.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for _, accept := range []bool{false, true} {
+			var out bytes.Buffer
+			err := trustReport(proj, cfgPath, accept, &out)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("%s, accept=%v: %v; want an error holding %q", name, accept, err, c.want)
+			}
+			if out.Len() != 0 {
+				t.Errorf("%s, accept=%v: it answered all the same: %q", name, accept, out.String())
+			}
+		}
+	}
+	if after, err := os.ReadFile(policyPath); err != nil || !bytes.Equal(after, policyBefore) {
+		t.Errorf("--accept wrote the policy file under a config it could not read (%v)", err)
+	}
+
+	// The list of a file that is not a whole configuration counts: the
+	// project is trusted by the file alone, with nothing in the policy.
+	listedOnly := t.TempDir()
+	only := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(only, []byte(fmt.Sprintf("[approval]\ntrusted_projects = [%q]\n", listedOnly)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(only); err == nil {
+		t.Fatal("the fixture is a whole configuration; it must not be")
+	}
+	var out bytes.Buffer
+	if err := trustReport(listedOnly, only, false, &out); err != nil || !strings.Contains(out.String(), "trust: granted (config: trusted_projects)") {
+		t.Errorf("a project the file lists: err=%v out=%q", err, out.String())
+	}
+
+	// No config file at all is not an error: the policy file answers.
+	out.Reset()
+	if err := trustReport(listedOnly, filepath.Join(t.TempDir(), "config.toml"), false, &out); err != nil || !strings.Contains(out.String(), "trust: undecided") {
+		t.Errorf("no config file: err=%v out=%q", err, out.String())
+	}
 }

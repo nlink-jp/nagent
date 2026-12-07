@@ -750,3 +750,47 @@ func TestNamedPathMustExist(t *testing.T) {
 		t.Errorf("NamedPath of a directory: %v", err)
 	}
 }
+
+// FileTrustsProject is what `nagent trust` asks of the configuration: the
+// file's own list, whatever else a start would need. A file that cannot
+// be read or decoded is an error — read as listing nothing, it answered
+// for a project the file trusts without a word (design §22).
+func TestFileTrustsProject(t *testing.T) {
+	// Nothing in the environment completes a configuration here.
+	clearEnv(t)
+	// The list alone: no backend, no model. A start would refuse this
+	// file by itself, and a start with --model would not.
+	listed := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n")
+	if _, err := Load(listed); err == nil {
+		t.Fatal("the fixture is a whole configuration; it must not be")
+	}
+	if ok, err := FileTrustsProject(listed, "/work/mine"); err != nil || !ok {
+		t.Errorf("a listed project: %v, %v", ok, err)
+	}
+	if ok, err := FileTrustsProject(listed, "/work/other"); err != nil || ok {
+		t.Errorf("a project that is not listed: %v, %v", ok, err)
+	}
+	// The environment does not reach it: the file alone is read.
+	t.Setenv("NAGENT_REASONING_EFFORT", "no-such-level")
+	if ok, err := FileTrustsProject(listed, "/work/mine"); err != nil || !ok {
+		t.Errorf("with a bad variable in the environment: %v, %v", ok, err)
+	}
+	// A file that is not there lists nothing.
+	if ok, err := FileTrustsProject(filepath.Join(t.TempDir(), "config.toml"), "/work/mine"); err != nil || ok {
+		t.Errorf("no file: %v, %v", ok, err)
+	}
+	// What cannot be read or decoded is said, naming the file.
+	unknown := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n\n[modle]\nx = 1\n")
+	broken := writeConfig(t, "[approval\ntrusted_projects = [\"/work/mine\"]\n")
+	dir := t.TempDir()
+	for name, c := range map[string]struct{ path, want string }{
+		"an unknown key": {unknown, "unknown key(s) in " + unknown + ": modle"},
+		"broken TOML":    {broken, "parse " + broken},
+		"a directory":    {dir, dir},
+	} {
+		ok, err := FileTrustsProject(c.path, "/work/mine")
+		if err == nil || ok || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, %v; want an error holding %q", name, ok, err, c.want)
+		}
+	}
+}

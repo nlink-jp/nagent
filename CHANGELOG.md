@@ -77,6 +77,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **`nagent trust` no longer answers past a config file it cannot read**
+  (design §22). It loaded the whole configuration and dropped any error,
+  so a file with a syntax error or an unknown key — or one that leaves the
+  model to `--model` — was treated as listing no `trusted_projects`, and
+  the command answered (`trust: undecided`, for one) without a word. It
+  now reads the file alone for that list. A file that cannot be read or
+  decoded stops the command with the error a start gives, and `--accept`
+  records nothing; a file that decodes is read for its list whatever else
+  a start would need. With no config file it answers from the policy file
+  as before.
 - **The worker's evaluation child reads the configuration** (design §22).
   The worker names no configuration file in the spec it hands a child —
   empty means the default one — and the evaluation child of the intake

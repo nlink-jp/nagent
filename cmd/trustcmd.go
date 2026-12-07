@@ -65,7 +65,15 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 	granted := trust == config.TrustGranted
 	// [approval].trusted_projects is the stronger, hand-written grant
 	// (gem-agent ADR-0023 §4); it counts as trust here as it does at startup.
-	if cfg, err := config.LoadWithOverrides(cfgPath, config.Overrides{}); err == nil && cfg.TrustsProject(projectDir) {
+	// The file is read for that list alone, and one that cannot be read
+	// or decoded stops the command (design §22): the whole configuration
+	// was loaded here and any error of it dropped, so a broken file, or
+	// one a start completes with --model, answered without the list.
+	listed, err := config.FileTrustsProject(cfgPath, projectDir)
+	if err != nil {
+		return err
+	}
+	if listed {
 		granted = true
 		trust = config.TrustGranted + " (config: trusted_projects)"
 	}

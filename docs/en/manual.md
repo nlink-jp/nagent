@@ -2185,6 +2185,11 @@ nagent trust            # show the trust state, the recorded files and the chang
 nagent trust --accept   # in a trusted project, record the current content afresh
 ```
 
+`nagent trust` reads the configuration file for `trusted_projects` alone.
+When the file cannot be read or decoded (a syntax error, an unknown key), it
+shows that error and stops, and `--accept` records nothing. It does not check
+whether the other things a start needs, the model for one, are there.
+
 ```
 project: /Users/you/work/demo
 trust: granted

@@ -796,15 +796,9 @@ func WorkerGetenv(getenv func(string) string) func(string) string {
 }
 
 func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, error) {
-	cfg := defaults()
-
-	if _, err := os.Stat(path); err == nil {
-		md, err := toml.DecodeFile(path, &cfg)
-		if err := cfg.decoded(md, err, path); err != nil {
-			return nil, err
-		}
-	} else if !os.IsNotExist(err) {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+	cfg, err := decodeFile(path)
+	if err != nil {
+		return nil, err
 	}
 
 	cfg.applyProfileDefaults()
@@ -858,6 +852,40 @@ func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, e
 		return nil, err
 	}
 	return &cfg, nil
+}
+
+// decodeFile is the defaults with the file at path decoded over them,
+// strictly. A file that is not there is the defaults; one that cannot
+// be read or decoded, or holds a key nagent does not know, is an error.
+// Nothing else is applied: no environment, no flag, no validation.
+func decodeFile(path string) (Config, error) {
+	cfg := defaults()
+	if _, err := os.Stat(path); err == nil {
+		md, err := toml.DecodeFile(path, &cfg)
+		if err := cfg.decoded(md, err, path); err != nil {
+			return Config{}, err
+		}
+	} else if !os.IsNotExist(err) {
+		return Config{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// FileTrustsProject reports whether the config file at path lists dir in
+// [approval].trusted_projects. It is what `nagent trust` asks of the
+// configuration, and it reads the file alone: whether the file, the
+// environment and the flags of a start make a whole configuration is the
+// start's to say, and `nagent trust` takes none of those flags — a file
+// that leaves the model to --model would otherwise fail here. A file
+// that is not there lists nothing. One that cannot be read or decoded is
+// an error: read as listing nothing, it answered "undecided" for a
+// project the file trusts, without a word.
+func FileTrustsProject(path, dir string) (bool, error) {
+	cfg, err := decodeFile(path)
+	if err != nil {
+		return false, err
+	}
+	return cfg.TrustsProject(dir), nil
 }
 
 // decoded finishes a decode of the file at path into c: the keys the

@@ -2082,6 +2082,11 @@ nagent trust            # 信用の状態と、記録してあるファイル、
 nagent trust --accept   # 信用済みのプロジェクトで、今の中身を記録し直す
 ```
 
+`nagent trust` は、設定ファイルを `trusted_projects` のためだけに読みます。
+ファイルが読めない・解けないとき（書式の誤りや知らない項目）は、その誤りを
+示して止まり、`--accept` も何も記録しません。モデルの指定など、起動に要る
+ほかの項目が揃っているかは確かめません。
+
 ```
 project: /Users/you/work/demo
 trust: granted
