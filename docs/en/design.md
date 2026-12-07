@@ -3284,7 +3284,7 @@ The three points of §21.8 were checked on Amazon Ergo 1.0 on Amazon Bedrock (`g
 
 ## 23. Design for RFP addendum F: taking the model settings out of the system settings (2026-12-08)
 
-> Status: draft (2026-12-08, with the findings of the one independent verification applied, before approval). The points for decision are in §23.16, and what the verification changed is in §23.17
+> Status: approved (2026-12-08). The user approved all 8 points for decision, each in its recommended form (§23.16). What the one independent verification changed is in §23.17
 > For: RFP addendum F (approved, 2026-12-08). Decisions F-D1 to F-D3, F-Q1 to F-Q8
 > Version the code was checked in: v0.11.0 (f387601)
 
@@ -3400,11 +3400,11 @@ What the loading functions (`config.Load` and its kin) do, in order:
   - The worker under launchd has none of these variables. `[worker].env` takes names from a fixed list only (checked in the code: `worker.MergeEnv`), and the `NAGENT_` variables are removed from the environment of the children the worker starts (checked in the code: `worker.ExecEnv`, `sandbox.ChildEnv`). So a child never meets the error.
   - `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are not read, without a word.
   - The list of nagent's own variables removed from child processes (`runtimeOwnEnv`) does not change. nagent goes on looking at these names, to refuse them.
-- **`GOOGLE_VERTEX_BASE_URL`** (point for decision 8; it is not among addendum F's 10):
+- **`GOOGLE_VERTEX_BASE_URL`** (point for decision 8; it was not among addendum F's 10, and the user approved it after the design's verification, which added it to F-Q2):
   - The Vertex SDK uses this variable as the destination of a client made without an explicit URL (checked in the code: `base_url.go` of genai v1.77.0; nagent gives no explicit URL). It is already removed from the environment of the children the worker starts (D2 in §14.3), but it still takes effect in an interactive session and with `-p`. Addendum F.3's "a variable left set by mistake no longer changes where the data goes" does not hold while this variable remains.
-  - **Recommended**: where a kind=vertex client is made, a variable that is not empty is an error. The text names the variable and says that nagent does not take Vertex's destination from the environment (never a value).
+  - **Decided**: where a kind=vertex client is made, a variable that is not empty is an error. The text names the variable and says that nagent does not take Vertex's destination from the environment (never a value).
   - It is not made silently unread, as the 2 `GOOGLE_CLOUD_` variables are, because this one is not left behind after being set for another tool: it is set for the one purpose of changing the destination. Ignoring it in silence would leave whoever set it with no way to tell why it has no effect.
-  - Once approved, it is added to F-Q2 and F.3 of RFP addendum F.
+  - It was added to F-Q2 and F.3 of RFP addendum F (2026-12-08).
 - **`NAGENT_STATE_DIR` and `NAGENT_MCP_STDERR`** do not change.
 - **The texts that recommend a removed variable are changed** (checked in the code):
   - Three in `internal/backend/backend.go` (no profile, no model name for main, no profile for a set). Two in `internal/config/config.go`, for a missing project. The text in `cmd/worker.go` that says the configuration "does not load without the shell's variables". Three in `internal/importer` (§23.9).
@@ -3533,7 +3533,7 @@ What the loading functions (`config.Load` and its kin) do, in order:
   - The fingerprint: with the same name and the same destinations, what resolves from the old shape and from the new is the same. An approved entry that is waiting does not go back to review at the load after the move.
   - The check of the removed variables takes effect at the command's entry: a command that passes one of the four places that drop a configuration's loading error (`nagent worker runbooks confirm`, say) stops on the same error.
   - The worker: started on a `config.toml` in the old shape, it does not use the runbook set, starts nothing, and its reason carries the line about `nagent migrate`.
-  - With `GOOGLE_VERTEX_BASE_URL` set, making a kind=vertex client stops, with the name and without the value (once point for decision 8 is approved).
+  - With `GOOGLE_VERTEX_BASE_URL` set, making a kind=vertex client stops, with the name and without the value.
   - A test that reads the source: the 8 removed names appear in the code and the examples only in the lists that refuse them and in their tests.
 - **`nagent migrate`**:
   - For three inputs (one backend and the uses; two backends and four uses; two sets), what was written resolves to the original's assignments and destinations.
@@ -3592,7 +3592,7 @@ What the loading functions (`config.Load` and its kin) do, in order:
 
 Between step 3 and step 6 the shape of `config.toml` has changed and the tool that moves it is not there yet. No release is made before step 10.
 
-**Points for decision**:
+**Points for decision** (2026-12-08: the user approved all 8, each in its recommended form):
 
 1. **Another model settings file is read when it is named** (§23.3). This revises decision Q14-3 (one set that does not resolve is a configuration error). This form is the recommendation. Not to be chosen: resolving everything in `models/` at loading (an error in a file nothing uses stops every start).
 2. **A child reads only the model settings file its run uses. When it cannot read or resolve that file, it is handled as `model_set_missing`** (§23.4; a `default` child too). This revises D7 in §14.6. This form is the recommendation. Not to be chosen: ending with `exit_<n>` as now (the entry is counted as an attempt and does not go back to review).
@@ -3601,7 +3601,7 @@ Between step 3 and step 6 the shape of `config.toml` has changed and the tool th
 5. **The command that moves**: its name is `nagent migrate`. The default name of main's file is the name of main's backend. It shows before writing and asks on the terminal, and has `--dry-run` and `--yes` (§23.10).
 6. **The name is not added to the transcript header or the telemetry** (§23.8).
 7. **Where the examples go**: `examples/models/` (§23.11).
-8. **With `GOOGLE_VERTEX_BASE_URL` set, making a Vertex client stops** (§23.5). The variable is not among the 10 that addendum F removes, so this is outside what was approved. This form is the recommendation. Not to be chosen, two: leaving it silently unread (whoever set it cannot tell why; and nagent would have to follow the default URL the SDK decides). Leaving it as it is and correcting addendum F.3's sentence to "but for this variable" (in an interactive session, a variable left set by mistake can still change where the data goes).
+8. **With `GOOGLE_VERTEX_BASE_URL` set, making a Vertex client stops** (§23.5). The variable was not among the 10 that addendum F removes, so it was raised as outside what had been approved. On approval it was added to F-Q2 and F.3 of addendum F. This form is the recommendation. Not to be chosen, two: leaving it silently unread (whoever set it cannot tell why; and nagent would have to follow the default URL the SDK decides). Leaving it as it is and correcting addendum F.3's sentence to "but for this variable" (in an interactive session, a variable left set by mistake can still change where the data goes).
 
 ### 23.17 What the first independent verification changed (2026-12-08)
 
