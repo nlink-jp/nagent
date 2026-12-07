@@ -3284,7 +3284,7 @@ The three points of §21.8 were checked on Amazon Ergo 1.0 on Amazon Bedrock (`g
 
 ## 23. Design for RFP addendum F: taking the model settings out of the system settings (2026-12-08)
 
-> Status: draft (2026-12-08, before the independent verification and approval). The points for decision are in §23.16
+> Status: draft (2026-12-08, with the findings of the one independent verification applied, before approval). The points for decision are in §23.16, and what the verification changed is in §23.17
 > For: RFP addendum F (approved, 2026-12-08). Decisions F-D1 to F-D3, F-Q1 to F-Q8
 > Version the code was checked in: v0.11.0 (f387601)
 
@@ -3343,43 +3343,48 @@ thinking = "low"
 What the loading functions (`config.Load` and its kin) do, in order:
 
 1. Decode `config.toml` strictly (as now: the file at the default location may be absent, and then the defaults stand).
-2. Stop here if a removed environment variable is set (§23.5).
+2. Stop here if a removed environment variable is set (§23.5; the same check is made at the command's entry too).
 3. Validate the system settings (today's checks without those of the model settings; Cloud Logging is §23.6).
 4. Read `set` in `[model]`.
-   - Not written is an error: it says the place and the list of names there, and to write `set`. When the list is empty it says where a model settings file goes and where the examples are.
+   - Not written is an error: it says the place and the list of names there, and to write `set`. Where `config.toml` itself is not there, it says that too. When the list is empty it says where a model settings file goes and where the examples are.
    - A name that does not fit the form, or `default`, is an error.
+   - **What it gives as the place of the examples**: `examples/models/` in the repository, and the manual's chapter on models. The release zip and Homebrew install the binary, the README and the LICENSE only (checked in the code: `package` in the `Makefile`), so no path on the machine can be given.
+   - **When there is a `models/default.toml`**: the error that lists the names adds that `default` is reserved and that the file is not read.
 5. Decode `models/<set>.toml` strictly.
    - Not there is an error: it says the path and the list of names there.
    - A file that cannot be read or decoded, or holds an unknown key, is an error naming the file's path.
-6. Apply the backends' defaults, validate the backends, and resolve the uses (today's `applyProfileDefaults`, `validateProfiles`, `backend.Resolve` and `checkContextWindow`, as they are). The error texts name the tables and keys as now, with the model settings file's path beside them.
-7. Apply the flags (`--thinking` and the rest; there is no `--model`).
+6. Apply the backends' defaults (today's `applyProfileDefaults`).
+7. Apply the flags (`--thinking` and the rest; there is no `--model`). As now, they are applied before the uses are resolved. The word given to `--thinking` is checked against the kind of main's backend, and the same level is carried to the uses that follow main (checked in the code: `backend.Resolve`).
+8. Validate the backends and resolve the uses (today's `validateProfiles`, `backend.Resolve` and `checkContextWindow`, as they are). The error texts name the tables and keys as now, with the model settings file's path beside them.
 
 - **Nothing falls back to another file**: on any error of steps 4 and 5, no other model settings file is read.
-- **Another model settings file is read when it is named** (point for decision 1): a model settings file `config.toml` does not name is not read at loading. It is read when a runbook or a perspective names it, by the same steps 5 and 6 (§23.4). Today every set is resolved at loading, and one that does not resolve stops the start (decision Q14-3). With the files apart, a start stopped by an error in a file the run does not use makes no sense.
+- **Another model settings file is read when it is named** (point for decision 1): a model settings file `config.toml` does not name is not read at loading. It is read when a runbook or a perspective names it, by the same steps 5, 6 and 8 (§23.4). Today every set is resolved at loading, and one that does not resolve stops the start (decision Q14-3). With the files apart, a start stopped by an error in a file the run does not use makes no sense.
+- **Loading is in two parts**: the part that reads the system settings (steps 1 to 4), and the part that resolves the model settings file of a name (steps 5, 6 and 8). An ordinary load does the first, and then the second with the name in `set` (the flags of step 7 are applied in between). A worker's child and the intake's evaluation child do the first alone, and then the second for each name the run uses (`default` is the name in `set`) (§23.4). A file the run does not use is not read. This division is not made into a command's flag (F-Q1).
 - **Rules that go away**:
   - Making an implicit kind=vertex profile from the environment variables when no profile is written (§2.2).
   - Applying the environment (`applyEnv`), and the notes it left ("set but not used").
   - Resolving a set against a copy of the backends from before the environment (D2 in §14.2), and reading the key file again for a set. Nothing applies the environment, so no copy is needed.
-  - The separate way of loading as the worker does (`LoadAsWorker` and its kin, §14.3). Every load gives the same result, so there is one.
+  - The separate way of loading as the worker does (`LoadAsWorker` and its kin, §14.3). Every load gives the same result, so there is one. Removing the variables from the environment of the children the worker starts (D2 in §14.3, `worker.ExecEnv`) does not go away.
 - **A rule that stays**: where main writes no `backend`, the only backend of that model settings file is used (§2.2). It is a matter inside a model settings file, and stays.
 - **`nagent trust`**: the function that decodes `config.toml` alone (`config.ReadFileTrust`) does step 1 only, and none of the later steps. A `config.toml` in the old shape stops on step 1's unknown-key error (with the line of §23.10).
-- **The importer's check** (`config.CheckText`): takes two texts, a `config.toml` and a model settings file, and does steps 1 and 3 to 6. It looks at neither the environment nor the flags (as now).
+- **The importer's check** (`config.CheckText`): takes two texts, a `config.toml` and a model settings file, and does steps 1, 3 to 6 and 8. It looks at neither the environment nor the flags (as now).
 
 ### 23.4 Runbooks, perspectives and the worker's children
 
 - **The names accepted**: a runbook's `model_set` and a perspective's `model_set` take `default`, and a name in the list of names of `models/` of the configuration the worker reads (the default configuration file).
   - `default` means the model settings file named by `set` in `[model]` of the configuration the worker reads. What loading resolved is used as it is.
-  - Any other name is resolved by reading that model settings file with steps 5 and 6 of §23.3. What was resolved is kept for the length of one load.
+  - Any other name is resolved by reading that model settings file with steps 5, 6 and 8 of §23.3. What was resolved is kept for the length of one load.
 - **Loading a runbook set** (the worker, `nagent worker runbooks`, `nagent worker install`, `/runbook`):
   - A name not in the list is a fault in the declaration, as now, and the whole runbook set is invalid. The error says the place and the names that can be written (the list and `default`).
   - A name whose file cannot be read or does not resolve makes the whole runbook set invalid too. The error says the file's path and the loading error.
 - **The drafting tool** (§14.8): where it returns the sets' names and contents, it resolves each name of the list, in order, and returns it. A file that does not resolve is returned as its name and the error (the tool as a whole does not fail).
 - **The worker's child** (§14.6):
-  - A child loads the configuration with the function every session uses. It then resolves the set the spec names and compares the destinations with the spec's (as now).
-  - A name whose file is not there stops with `model_set_missing`, as now.
-  - A name whose file cannot be read or does not resolve stops with `model_set_missing` too (point for decision 2). The error carries the file's path and the loading error. The worker treats it the same: not counted as an attempt, the entry back at review, the runbook set loaded again. The set loaded again is invalid by the rule above, and the worker says why. Today the whole configuration does not load, so the child ends with `exit_<n>` (D7 in §14.6).
-  - When the model settings file `config.toml` names cannot be read, the child ends on the loading error, as now.
-- **The intake's evaluation child** (§15.4): resolves each perspective's set by the same rules.
+  - A child reads only the model settings file its run uses. For a runbook whose `model_set` is `default` that is the file `set` in `[model]` names, and for any other name it is the file of that name ("Loading is in two parts" in §23.3). A child that runs on a named set does not read the file `set` names, so an error in that file does not stop it.
+  - It then compares the destinations with the spec's (as now).
+  - Where the file it uses is not there, it stops with `model_set_missing`, as now.
+  - Where the file it uses cannot be read or does not resolve (an error of steps 5, 6 and 8 of §23.3), it stops with `model_set_missing` too (point for decision 2). This holds for a `default` child as well. The error carries the file's path and the loading error. The worker treats it the same: not counted as an attempt, the entry back at review, the runbook set loaded again. What the reload gives follows from the rules above (for a named file the runbook set is invalid; for the file `set` names the worker's own configuration does not load), and the worker says why and does not start that runbook. Today the whole configuration does not load, so the child ends with `exit_<n>` (D7 in §14.6).
+  - On an error of `config.toml` itself (steps 1 to 4 of §23.3), the child ends on the loading error, as now.
+- **The intake's evaluation child** (§15.4): reads each perspective's set by the same rules. A file it uses that is not there, cannot be read or does not resolve is handled the same way.
 - **The fingerprint**: the set's name and each use's destination go in (§14.5), unchanged. The version string does not change. With the same name and the same destinations, the fingerprint is the same before and after the migration.
 - **Error and display texts**: the texts that name `[models.<set>]` and `[model.*]` (the runbook checks, the rendering, `nagent worker runbooks`) are changed to say the model settings file's name and place, in Japanese and in English.
 
@@ -3388,11 +3393,24 @@ What the loading functions (`config.Load` and its kin) do, in order:
 - **`--model`** (F-Q1): the flag stays defined and is not shown in the help. When it is given, the command ends with an error before any configuration is read (point for decision 3). The text says that `--model` was removed, that the model settings file named by `set` in `[model]` of `config.toml` decides the models, and the path of the configuration file in effect. Removing the definition leaves "unknown flag" alone, which does not say what to do next.
 - **The environment variables** (F-Q2):
   - No longer read: `NAGENT_MODEL`, `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE`, `NAGENT_REASONING_EFFORT`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`.
-  - **When a removed `NAGENT_` variable is set**: if any of the 8 `NAGENT_` variables above is not empty, step 2 of §23.3 is an error. It names every variable that is set (never a value), and says which key of the model settings file each one corresponds to.
-  - The check lives in the loading function. It applies to an interactive session, to `-p`, to a worker started by hand, to a worker's child and to the `nagent worker` commands. `nagent trust` does step 1 only, so it does not apply there. The worker under launchd has none of these variables, and `[worker].env` takes names from a fixed list only (checked in the code: `worker.MergeEnv`), so a child never meets the error.
+  - **When a removed `NAGENT_` variable is set**: if any of the 8 `NAGENT_` variables above is not empty, it is an error. It names every variable that is set (never a value), and says which key of the model settings file each one corresponds to.
+  - **Where the check lives**: it is one function, called from two places.
+    - **The command's entry**: every command calls it once, before it starts its work. A command that reads no configuration stops on the same error, and so does a place that drops a configuration's loading error and goes on. There are four such places (checked in the code: the default target of `nagent worker runbooks`, the language of the ledger commands, the worker's notifier, the import's record). Without the stop at the entry, `nagent worker runbooks confirm`, for one, would go on with no configuration and give an error beside the point. It applies to `nagent trust` and `nagent migrate` too.
+    - **The loading function** (step 2 of §23.3): what loads a configuration without passing a command's entry (the tools in `tools/`, the tests) gets the same answer.
+  - The worker under launchd has none of these variables. `[worker].env` takes names from a fixed list only (checked in the code: `worker.MergeEnv`), and the `NAGENT_` variables are removed from the environment of the children the worker starts (checked in the code: `worker.ExecEnv`, `sandbox.ChildEnv`). So a child never meets the error.
   - `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are not read, without a word.
   - The list of nagent's own variables removed from child processes (`runtimeOwnEnv`) does not change. nagent goes on looking at these names, to refuse them.
+- **`GOOGLE_VERTEX_BASE_URL`** (point for decision 8; it is not among addendum F's 10):
+  - The Vertex SDK uses this variable as the destination of a client made without an explicit URL (checked in the code: `base_url.go` of genai v1.77.0; nagent gives no explicit URL). It is already removed from the environment of the children the worker starts (D2 in §14.3), but it still takes effect in an interactive session and with `-p`. Addendum F.3's "a variable left set by mistake no longer changes where the data goes" does not hold while this variable remains.
+  - **Recommended**: where a kind=vertex client is made, a variable that is not empty is an error. The text names the variable and says that nagent does not take Vertex's destination from the environment (never a value).
+  - It is not made silently unread, as the 2 `GOOGLE_CLOUD_` variables are, because this one is not left behind after being set for another tool: it is set for the one purpose of changing the destination. Ignoring it in silence would leave whoever set it with no way to tell why it has no effect.
+  - Once approved, it is added to F-Q2 and F.3 of RFP addendum F.
 - **`NAGENT_STATE_DIR` and `NAGENT_MCP_STDERR`** do not change.
+- **The texts that recommend a removed variable are changed** (checked in the code):
+  - Three in `internal/backend/backend.go` (no profile, no model name for main, no profile for a set). Two in `internal/config/config.go`, for a missing project. The text in `cmd/worker.go` that says the configuration "does not load without the shell's variables". Three in `internal/importer` (§23.9).
+  - The order of precedence at the head of `config.example.toml`, and the comments on its keys.
+  - Texts that reach the model: the account of `default` in `cmd/runbookdesk.go`, and the texts in `internal/uitext` that name `[model.*]`.
+  - After the change, the 8 removed names appear in the code and the examples only in the lists that refuse them (the checking function and `runtimeOwnEnv`) and in their tests. A test that reads the source holds this (§23.12).
 - **Where a value came from** (`/settings`): a key of the model settings comes from a file or from a default, and from nowhere else. Main's thinking level alone also moves with the flag and with `/thinking` (as now).
 
 ### 23.6 Cloud Logging
@@ -3411,7 +3429,7 @@ What the loading functions (`config.Load` and its kin) do, in order:
 ### 23.8 What is shown
 
 - **The startup display**: one line before the lines of the uses (§2.5): the model settings file's name and path.
-- **`/settings`**: before the rows of the backends and the uses, a row for `model.set` (the value is the name, the source is `config.toml`) and a row for the model settings file's path.
+- **`/settings`**: before the rows of the backends and the uses, a row for `model.set` (the value is the name, the source is `config.toml`) and a row for the model settings file's path. The source of the rows of the backends and the uses becomes the model settings file's name (`models/<name>.toml`) in place of today's `config.toml`.
 - **Around runbooks** (the rendering, the `/runbook` list, `/worker`, `nagent worker runbooks`, the ledger): the same name appears where it does today.
 - **The transcript header and the telemetry**: the name is not added (point for decision 6). Each use's backend name and kind are already there (§6.3). `model_set` in `run.start` stays as it is.
 
@@ -3422,10 +3440,19 @@ What the loading functions (`config.Load` and its kin) do, in order:
   - A model settings file of the same name is not written, and the plan says so.
   - A `config.toml` that is there is not written, and the plan says so. The model settings file can still be written, so the plan says to change `set` to use it. Today's way of adding `[backend.<name>]` alone to a `config.toml` that is there goes away.
 - **The check**: before writing, the two texts go through `config.CheckText` (the idea is today's).
+  - **When a value the older runtime took from its environment is missing**: as now, where only such values are missing, the files are written without them and the plan says what to write (checked in the code: `envSupplied`, `loadsWith`). The values that may be missing are a backend's `project`, main's model name, and Cloud Logging's `project` (where gem-agent's `[gcp]` has no `project` and `backend = "gcp"`). The guidance says where to write (the file and the key) and nothing else: it recommends no environment variable.
+  - **When the new `config.toml` names a model settings file the import did not write** (an import run again after `config.toml` was deleted, with the earlier model settings file still there): the pair of the new `config.toml`'s text and the text of the model settings file that is there is checked. The plan says that the model settings file is not the import's and was not replaced. Where the pair does not load, `config.toml` is still written, and the plan gives the loading error.
 
 ### 23.10 A `config.toml` in the old shape, and `nagent migrate`
 
 **When the old shape is read**: a line is added to the unknown-key error (`oldShapeHint`). It answers keys that begin with `backend.` or `models.`, and keys that begin with `model.main.`, `model.risk.`, `model.summary.` or `model.librarian.`. The line says that the model settings are in a file of their own now, and that `nagent migrate` moves them (and that `--dry-run` shows it first).
+
+**The worker between the update and the move**:
+
+- After an update with Homebrew, the worker sees that the binary was replaced, starts nothing new, waits for the running child to end, and then starts again in the new version (§10.9; checked in the code: `internal/worker/run.go`). A worker in the old version does not go on starting children in the new one.
+- The worker in the new version cannot load a `config.toml` in the old shape. The runbook set is not in use, and nothing starts (checked in the code: a loading error at start becomes the reason "the runbook set is not in use"). Approved entries wait in the ledger, and no attempt is spent.
+- The worker's reasons (the notices of the heartbeat and of `nagent worker status`) and `nagent worker runbooks` carry the line above as it is.
+- After the move, `nagent worker reload` reads the set again. The order (update, `nagent migrate`, `nagent worker reload`, `nagent worker status`) is written in the manual's "After updating nagent" and in the migration guide.
 
 **The command**: `nagent migrate [--config <path>] [--set <name>] [--dry-run] [--yes]`
 
@@ -3437,9 +3464,15 @@ What the loading functions (`config.Load` and its kin) do, in order:
 
 1. **Read**: read the file's text and decode the tables of the old shape in the shape that knows them. With none of them there, say "nothing to migrate" and end.
 2. **Resolve today's meaning**: resolve main's assignment and each set's by today's rules (no environment applied). Where Cloud Logging is enabled and `project` is empty, find the project that follows by today's rule.
-3. **Divide the text into blocks**: read the lines from the top and find the table header lines. A line inside a multi-line string (`"""`, `'''`) is not read as a header.
-   - **A block that moves**: a table whose header's first segment is `backend`, `model` or `models`. It runs from the header line to just before the next table's block begins.
-   - **Which table a comment goes with**: comment lines that follow a table's last key line with no blank line between go with that table. From the first blank line on, the lines go with the next table. Comment lines directly above a table's header, with no blank line between, go with that table.
+   - **When it does not resolve** (a configuration that leaned on the environment, whose file has no `project` for a backend or no model name for main): it stops with nothing written. The text names the missing key, and says to write it in today's `config.toml` and run the command again. It recommends no environment variable.
+   - **"Today's meaning" here is the meaning of what the file says**. In a shell where `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_LOCATION` is set, the sessions started from that shell have used the variable's value for main's backend, and for the Cloud Logging project that follows from it. After the move they use the file's value. Where one is set, step 6 names the variable and says this (never a value).
+3. **Divide the text into blocks**: read the lines from the top and find the table header lines. A line inside a multi-line string (`"""`, `'''`) is not read as a header. The header of an array of tables (`[[hooks.pre_tool_use]]`, say) is read as a header too.
+   - **A block that moves**: a table whose header is exactly of the form `[backend.<name>]`, `[model.<use>]` or `[models.<set>.<use>]`. It runs from the header line to just before the next header's block begins.
+   - **A header that cannot move**: a header whose first segment is `backend`, `model` or `models` and that is not of the three forms above (a bare `[backend]`, `[model]`, `[models]` or `[models.<set>]`, a quoted segment, an array of tables) stops the command with nothing written. From the dotted keys or inline tables under it, the text of one backend cannot be cut out.
+   - **Which table a comment goes with**:
+     - Comment lines directly above a header, with no blank line between, go with that header's table. This rule is applied before the next.
+     - Comment lines that follow a table's last key line with no blank line between go with that table.
+     - Comments after a blank line go with the next header's table. Comments with no next header (at the end of the file) do not move, and stay in `config.toml`.
 4. **Compose what is written**:
    - **The model settings file `config.toml` names**: every `[backend.*]` block and the `[model.*]` blocks, in their original order, their text unchanged. Its name is `--set`'s value, or without it the name of the backend main resolved to.
    - **A model settings file per set**: named as the set is. It holds a copy of the `[backend.*]` blocks the set's uses point at, and the set's blocks. In a set's block the header's `models.<set>` is rewritten to `model`, and nothing else changes.
@@ -3451,11 +3484,14 @@ What the loading functions (`config.Load` and its kin) do, in order:
    - Where a model settings file to be written is already there, the step goes on without writing it only when not one byte differs. Otherwise it stops (and says to give another name with `--set`).
    - The name of main's file is not a set's name. It fits the form and is not `default`.
 6. **Show**: the paths of the files to write, the tables each one gets, the lines that change in the new `config.toml`, where the copy of the original file goes, and that the assignments and the destinations do not change.
-7. **Write**: make `models/`. Write the model settings files (with the original configuration file's permissions). Keep the original configuration file as a copy in the same folder (its name with `.before-migrate` added; stop if that is there). Write the new `config.toml` to a temporary file and put it in place. Where the configuration file is a link, what the link leads to is replaced.
+7. **Write**: make `models/`. Write the model settings files (with the original configuration file's permissions). Keep the original configuration file as a copy in the same folder (its name with `.before-migrate` added; where that is there already, the step goes on without writing it when not one byte differs from the original configuration file, and stops otherwise). Write the new `config.toml` to a temporary file and put it in place. Where the configuration file is a link, what the link leads to is replaced.
 
-- **A failure midway**: a stop after the model settings files were written is settled by running it again: a file with the same contents is not written, and the steps go on.
-- **Writings it does not handle**: step 3 moves only what is written under table headers. Dotted keys outside a header (`model.main.name = …` before the first table), and inline tables under `[backend]`, do not pass step 5 and stop. The command then says to move them by hand.
-- **When a removed environment variable is set**: `nagent migrate` goes through the loading function, so it stops on the same error. Unset the variable and run it again.
+- **A failure midway**: a stop after a model settings file or the copy was written is settled by running it again: a file with the same contents is not written, and the steps go on. Once the new `config.toml` is in place, no table of the old shape is left, so step 1 says "nothing to migrate" and ends.
+- **Writings it does not handle**: step 3 moves only what is written under table headers.
+  - A header that cannot move (step 3) stops at step 3.
+  - Dotted keys outside a header (`model.main.name = …` before the first table) and a top-level inline table (`backend = { … }`) stay in `config.toml`. The new `config.toml` then does not load, for its unknown keys, and step 5's check stops it.
+  - Either way nothing is written, and the command says to move them by hand.
+- **When a removed environment variable is set**: the check at the command's entry (§23.5) stops it. Unset the variable and run it again. A file in the old shape cannot pass the loading function, so the check inside that function is not what this relies on.
 
 ### 23.11 Examples and documents
 
@@ -3463,8 +3499,13 @@ What the loading functions (`config.Load` and its kin) do, in order:
 - **Documents**:
   - The manual: the chapter on the configuration, the chapter on models (15.3 included), the table of environment variables, the table of flags, the worker chapter's account of sets, a migration guide (a new section).
   - The configuration reference, the README (both languages), `AGENTS.md`, the CHANGELOG.
-  - The design's earlier sections (§2.1, §2.2, §2.4, §6.1, §14.2, §14.3) each get one line saying what §23 revised. That is done in the commit of the implementation.
-  - The working material's coverage table: the rows of the environment variables and of `--model`, carried from the two predecessors, say that addendum F removed them.
+  - The design's earlier sections each get one line saying what §23 revised. That is done in the commit of the implementation. They are §2.1, §2.2 and §2.4; §4.2 and §4.3 (what a second import adds); §6.1; §12.7; §14.2, §14.3, §14.4, §14.6 (D7), §14.8 and §14.12 (Q14-3); and §22 (the case where the environment variables alone make a configuration, and how `tools/work` loads).
+  - The manual's "After updating nagent" says that the worker starts nothing until the move, and gives the order of the commands (§23.10).
+  - The working material's coverage table: the rows of the environment variables and of `--model`, carried from the two predecessors, say that addendum F removed them. The script that builds the table looks for the statement that assigns `--model` (checked in the code: `tools/work/coverage/expect.py`), so the script is changed too.
+- **The tools in `tools/`**:
+  - `tools/work/intakemeasure` and `tools/work/mcpgroup-pick`: `config.LoadAsWorker` and the way they read a set are replaced by the new loading. The names `-sets` takes become names of model settings files.
+  - `tools/work/telemetry-bench`: it runs two versions on one `-config`. A version from before addendum F and one from after cannot read the same configuration file, so the baseline's configuration can be given separately (left out, there is one, as now). The estimate is made from the configuration the working tree's loading can read.
+  - `tools/resizeprobe`: the configuration it writes for nagent takes the new shape (a `config.toml` and one file in `models/`).
 
 ### 23.12 Test design
 
@@ -3474,6 +3515,10 @@ What the loading functions (`config.Load` and its kin) do, in order:
   - A broken model settings file `config.toml` does not name does not stop the load.
   - A `config.toml` in the old shape stops with the line (for each of the three kinds of table).
   - Each of the 8 removed `NAGENT_` variables stops the load, with its name and without its value. The 2 `GOOGLE_CLOUD_` variables do not stop it, and the resolved assignment does not change.
+  - A load given `--thinking`: the word is checked against the kind of main's backend, and the same level is carried to the uses that follow main. The lines of the startup display do not split.
+  - With a `models/default.toml` there, the list of names does not hold it, and the error that lists the names adds that it is not read.
+  - With no `config.toml` at the default location, the error says that the file is not there and where to write it.
+  - The load of an interactive session and the load the worker reads give the same assignment from the same files.
   - Cloud Logging: enabled without `project` stops. Changing the model settings file does not change `project`.
   - Resolving a set by name: there, not there, broken. `default` is the file of `set`.
   - `ReadFileTrust` answers the same with no `models/` and with a broken one.
@@ -3482,31 +3527,41 @@ What the loading functions (`config.Load` and its kin) do, in order:
   - `--model` is refused before any configuration is read, with the same text under an empty HOME.
   - The list of protected places holds the two `models/` folders and the links in them.
   - The startup display and `/settings` show the name and the path.
-  - The worker's child: a name whose file is not there or is broken stops with `model_set_missing` and calls no backend. Destinations that differ give `model_set_changed`.
+  - The worker's child: where the file it uses is not there or is broken, it stops with `model_set_missing` and calls no backend (both a `default` child and a child on a named set). Destinations that differ give `model_set_changed`. A child on a named set runs even when the file `set` names is broken.
+  - The intake's evaluation child: where the file of a perspective's set is not there or is broken, it stops with `model_set_missing` and says which perspective's it was.
   - A runbook set: a name not in the list, and the name of a broken file, each make the whole set invalid.
-  - The fingerprint: with the same name and the same destinations, what resolves from the old shape and from the new is the same.
+  - The fingerprint: with the same name and the same destinations, what resolves from the old shape and from the new is the same. An approved entry that is waiting does not go back to review at the load after the move.
+  - The check of the removed variables takes effect at the command's entry: a command that passes one of the four places that drop a configuration's loading error (`nagent worker runbooks confirm`, say) stops on the same error.
+  - The worker: started on a `config.toml` in the old shape, it does not use the runbook set, starts nothing, and its reason carries the line about `nagent migrate`.
+  - With `GOOGLE_VERTEX_BASE_URL` set, making a kind=vertex client stops, with the name and without the value (once point for decision 8 is approved).
+  - A test that reads the source: the 8 removed names appear in the code and the examples only in the lists that refuse them and in their tests.
 - **`nagent migrate`**:
   - For three inputs (one backend and the uses; two backends and four uses; two sets), what was written resolves to the original's assignments and destinations.
   - The text that does not move is unchanged to the byte (comments, blank lines, the order of the tables).
-  - The rules for comments (directly under a table, after a blank line, directly above a header).
+  - The rules for comments (directly under a table, after a blank line, directly above a header). Where the last key of a table that stays, a comment and the header of a table that moves follow one another with no blank line, the comment goes with the table that moves. A comment at the end of the file stays.
   - A line inside a multi-line string that looks like a header is not moved.
+  - In a configuration with an array of tables (`[[hooks.pre_tool_use]]`) after the tables that move, the array of tables stays in `config.toml`.
   - Cloud Logging's `project` is added. A writing with no header line stops.
-  - A writing it does not handle (dotted keys outside a header, inline tables) stops with nothing written.
-  - A file already there with the same contents is passed over, and one with other contents stops. A copy already there stops.
+  - A writing it does not handle stops with nothing written: a header that cannot move (a bare `[backend]`, `[model]`, `[models]` or `[models.<set>]`), dotted keys outside a header, a top-level inline table.
+  - A configuration step 2 cannot resolve (a backend with no `project`) stops with nothing written, and the text recommends no environment variable. With `GOOGLE_CLOUD_PROJECT` set, the lines shown carry its name and not its value.
+  - A file already there with the same contents is passed over, and one with other contents stops. The copy is treated the same. From the state left by a stop right after the copy was written, running it again finishes.
   - `--dry-run` writes nothing. With standard input not a terminal, nothing is written without `--yes`.
   - With a configuration file that is a link, the link stays and what it leads to is replaced.
-- **`nagent import`**: writes the new shape, and what it wrote loads. A file that is there is not replaced. gem-agent's Cloud Logging gets its `project`.
-- **Checked by mutation**: drop the check of the removed variables. Use the only file when `set` is not written. Fall back to another file. Take Cloud Logging's project from a backend. Leave `models/` out of the protected places. Drop the checks `nagent migrate` makes before writing. For each, the test that guards it is seen to fail.
+- **`nagent import`**: writes the new shape, and what it wrote loads. A file that is there is not replaced. gem-agent's Cloud Logging gets its `project`. Where a value the older runtime took from its environment is missing (a backend's `project`, main's model name, Cloud Logging's `project`), the files are written without it and the plan says so, and the text recommends no environment variable. Where the new `config.toml` names a model settings file the import did not write, the plan says so.
+- **Checked by mutation**: drop the check of the removed variables (the one in the loading function, and the one at the command's entry, each). Use the only file when `set` is not written. Fall back to another file. Take Cloud Logging's project from a backend. Leave `models/` out of the protected places. Drop the checks `nagent migrate` makes before writing. Apply the flags after the uses are resolved. Have a child read the file `set` names too. For each, the test that guards it is seen to fail.
 
 ### 23.13 What is checked at the start of the implementation (ADR-023)
 
-- **The Vertex client does not read the environment variables by itself**: that a client made with an explicit project and location does not use `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` is checked in the SDK's code and by a test with false values set. If it uses them, the side that makes the client prevents it.
-- **The user's two configuration files divide by the reading of step 3**: `--dry-run` is run on copies, and step 5's checks are seen to hold (no value is displayed).
+- **The Vertex client does not read the environment variables by itself**: that a client made with an explicit project and location does not use `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` is checked by a test with false values set. If it uses them, the side that makes the client prevents it.
+  - By a reading of the SDK's code it does not (`client.go` of genai v1.77.0: a value from the environment is taken only where the explicit one is empty). The test is there to confirm that reading.
+  - The same reading showed that `GOOGLE_VERTEX_BASE_URL` is used (§23.5, point for decision 8).
+- **The user's two configuration files divide by the reading of step 3**: the reading of step 3, and the check that "the tables the divided blocks decode to are the tables the original text decodes to", are built before the command. They are run on copies of the user's two files and seen to hold (no value is displayed). The `nagent migrate` command is made in step 6 of the plan, so here they are run from a test.
 
 ### 23.14 What is checked on the real machine (RFP addendum F.4)
 
 - The user's two configuration files are moved with `nagent migrate`, and each of the cloud and the local one starts with the same assignment on the startup display as before the move.
-- The worker under launchd loads the configuration after the move (`nagent worker runbooks`).
+- After the update and before the move, the worker under launchd starts nothing, and `nagent worker status` carries the line about `nagent migrate`. Approved entries that are waiting go on waiting.
+- The worker under launchd loads the configuration after the move (`nagent worker reload`, `nagent worker runbooks`). A confirmed runbook is not asked to be confirmed again.
 - A check that calls a paid model shows its cost and gets consent before it runs. Up to the startup display, no model is called.
 
 ### 23.15 Gaps and limits that remain
@@ -3517,15 +3572,17 @@ What the loading functions (`config.Load` and its kin) do, in order:
 - **A blank line decides which table a comment goes with**. It can go with a side the writer did not mean. The settings' meaning does not change. An old table left as a comment (`# [models.local.main]`, say) stays in `config.toml`.
 - **A file that changes between the check and the read** is not guarded, as in §22.
 - **Ways of use carried from the two predecessors go away**: starting from the environment variables alone, replacing the model with `--model`, handing over an API key in an environment variable.
+- **In a shell that has leaned on the `GOOGLE_CLOUD_` variables, main's project and location after the move can differ from those of the sessions so far** (step 2 of §23.10). `nagent migrate` names the variables and says so, but making the file's values right is the operator's.
+- **A firing just before the worker sees the replacement**: the check for a replaced binary and the firing follow one another in the same turn of the loop, but where the link is repointed between them, a child in the new version reads the configuration in the old shape and ends, and one attempt is counted. On the next turn the worker sees the replacement and stops firing, so there is no second. Every release that changes the configuration's shape has this window, and it is left unguarded as in §10.9.
 
 ### 23.16 The plan and the points for decision
 
 **Steps** (each ends with its tests and both languages' documents in the same commit, and `make check` passing):
 
 1. Cloud Logging's project decided by the written value alone (§23.6). Cloud Logging in `nagent import`.
-2. The two checks of §23.13.
+2. The two checks of §23.13. The reading of step 3 of `nagent migrate` and the check of the divided blocks are built here.
 3. The model settings file and `set` in `[model]`, the line for the old shape, resolving a set from the file of its name, the worker's child (§23.2 to §23.4). The examples.
-4. Removing `--model` and the environment variables. One way of loading (§23.5).
+4. Removing `--model` and the environment variables. One way of loading. The texts that recommend a removed variable are changed. The tools in `tools/` are brought in line (§23.5, §23.11).
 5. The protected places (§23.7) and what is shown (§23.8).
 6. `nagent migrate` (§23.10).
 7. `nagent import` (§23.9).
@@ -3538,9 +3595,29 @@ Between step 3 and step 6 the shape of `config.toml` has changed and the tool th
 **Points for decision**:
 
 1. **Another model settings file is read when it is named** (§23.3). This revises decision Q14-3 (one set that does not resolve is a configuration error). This form is the recommendation. Not to be chosen: resolving everything in `models/` at loading (an error in a file nothing uses stops every start).
-2. **When a child cannot read or resolve the file it was given the name of**, it is handled as `model_set_missing` (§23.4). This revises D7 in §14.6. This form is the recommendation. Not to be chosen: ending with `exit_<n>` as now (the entry is counted as an attempt and does not go back to review).
+2. **A child reads only the model settings file its run uses. When it cannot read or resolve that file, it is handled as `model_set_missing`** (§23.4; a `default` child too). This revises D7 in §14.6. This form is the recommendation. Not to be chosen: ending with `exit_<n>` as now (the entry is counted as an attempt and does not go back to review).
 3. **`--model` stays defined, and answers with a line of guidance when given** (§23.5). This form is the recommendation. Not to be chosen: removing the definition.
 4. **The names of the key and the tables**: `set` in `[model]` for `config.toml`. Today's `[backend.<name>]` and `[model.<use>]` for a model settings file (§23.2).
 5. **The command that moves**: its name is `nagent migrate`. The default name of main's file is the name of main's backend. It shows before writing and asks on the terminal, and has `--dry-run` and `--yes` (§23.10).
 6. **The name is not added to the transcript header or the telemetry** (§23.8).
 7. **Where the examples go**: `examples/models/` (§23.11).
+8. **With `GOOGLE_VERTEX_BASE_URL` set, making a Vertex client stops** (§23.5). The variable is not among the 10 that addendum F removes, so this is outside what was approved. This form is the recommendation. Not to be chosen, two: leaving it silently unread (whoever set it cannot tell why; and nagent would have to follow the default URL the SDK decides). Leaving it as it is and correcting addendum F.3's sentence to "but for this variable" (in an interactive session, a variable left set by mistake can still change where the data goes).
+
+### 23.17 What the first independent verification changed (2026-12-08)
+
+The one independent verification of the design (its match with addendum F, its correctness against the code, contradictions inside the design, safety) gave 15 findings (2 medium, 12 low, 1 of small points; none high). Each was checked against the code and then sorted. Thirteen were taken; one (1) rested on a premise the code does not bear out and was taken in another form; one (10) is outside what was approved and became point for decision 8. The record is `docs/en/work/verification-model-settings-design-2026-12-08.md`.
+
+The verifier found no new way for data to go somewhere else in silence, no new way for a setting to sit where the model can write, and no new way past the fingerprint or the child's comparison of destinations.
+
+- **The worker between the update and the move** (medium): the finding was that "a worker in the old version goes on running, and children in the new version use up the attempts on a configuration in the old shape". In the code, the worker sees the replacement and starts again by itself in the new version (§10.9), and the worker in the new version starts nothing on a configuration in the old shape. No attempt is spent. That the design did not say so was true, so this behaviour, the order of the commands, the tests and the check on the real machine were added. The brief window that remains is written as a limit (§23.10, §23.14, §23.15).
+- **`nagent import`** (medium): the way for a value the older runtime took from its environment stays, and the guidance no longer names an environment variable. Cloud Logging's `project` joined the values that may be missing. The check and the notice for a new `config.toml` that names a model settings file the import did not write were decided (§23.9).
+- **A worker's child reads only the file it uses**: loading was divided into the part for the system settings and the part that resolves the file of a name. A child on a named set no longer stops on an error in the file `set` names, which it does not use. The `default` child is handled alike (§23.3, §23.4, point for decision 2).
+- **The flags are applied before the uses are resolved**: the draft had the order reversed, so the word given to `--thinking` went unchecked and was not carried to the uses that follow main (§23.3).
+- **The check of the removed variables is made at the command's entry too**: in the four places that drop a configuration's loading error, the check inside the loading function alone did not stop the command (§23.5).
+- **`GOOGLE_VERTEX_BASE_URL`**: in an interactive session it still moves Vertex's destination. This is how it is today, but addendum F.3's sentence does not hold, so it became point for decision 8 (§23.5, §23.13).
+- **The texts that recommend a removed variable** were listed, and a test was decided to hold that none remains (§23.5, §23.12).
+- **`nagent migrate`**: the headers that move were fixed to three forms, and anything else is said to stop. The order of the rules for comments, the header of an array of tables and a comment at the end of the file were decided. The copy too goes on "when the contents are the same". The notices for a configuration step 2 cannot resolve, and for a `GOOGLE_CLOUD_` variable that is set, were decided. The check of the removed variables was corrected to rely on the command's entry (§23.10).
+- **The tools in `tools/`** have their handling written (§23.11).
+- **The order of the plan**: the check of step 2 relied on the command of step 6, so the reading and the check of the blocks are built in step 2 (§23.13, §23.16).
+- **Tests that were missing**: the intake's evaluation child, the loads of an interactive session and of the worker being the same, an approved entry that is waiting (§23.12).
+- **Small points**: the source shown by `/settings`, what is given as the place of the examples, the notice when there is a `models/default.toml`, the text when there is no `config.toml`, the list of sections that get one line, and the ground for a worker's child not receiving the variables (§23.3, §23.5, §23.8, §23.11).
