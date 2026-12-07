@@ -81,7 +81,7 @@ All notable changes to this project are documented here. The format follows
   The worker names no configuration file in the spec it hands a child —
   empty means the default one — and the evaluation child of the intake
   handed that empty name to the loader, which read no file. Every
-  evaluation of a queued task stopped on "no backend profile", since
+  evaluation at the intake stopped on "no backend profile", since
   v0.6.0. Nothing was approved by it: the worker held the evaluation
   ("an evaluation child ended before calling a model") and the entries
   waited at review. The tests put a path in the spec that the worker does

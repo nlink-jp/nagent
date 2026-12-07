@@ -457,7 +457,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `--resume <id>` | resume a specific session |
 | `--model <id>` | override the configured model |
 | `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` or `max` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
-| `--config <path>` | use another config file. A named file that does not exist stops the start (only the file at the default location may be absent) |
+| `--config <path>` | use another config file. A named file that does not exist stops the start (only the file at the default location may be absent), and so does an empty path (`--config ""`) |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
 | `--add-dir <path>` | add a directory outside the project as a `write` root (repeatable; joins `[directories].write`): the file tools and the write and operator lanes write it like the project, with its persistent names (`AGENTS.md`, `.mcp.json`, `.git/hooks`, …) protected the same way. Nothing in it is loaded — not its instruction files, MCP servers or skills (gem-agent ADR-0099) |
@@ -465,7 +465,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `sessions` | list resumable sessions |
 | `workdirs` | list this project's session work directories; `workdirs clean [session-id]...` deletes them after asking (gem-agent ADR-0058, see [sessions](sessions.md)) |
 | `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker runbooks` checks the runbook set `[worker].runbooks` names and `worker runbooks confirm <name>` confirms one, `worker reload` has the worker read it again, `worker ledger` lists the ledger and `show`, `approve` (`--overrule` overturns the evaluators' rejection), `reject` (`--reason`), `cancel` and `retry` act on one entry (design §11); `worker run` is what launchd starts, and `worker exec` is what the worker starts for each child (the `-p` session narrowed to a runbook, ADR-0003); see [Autonomous runs](worker.md) |
-| `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (a file that does not exist is an error; gem-agent ADR-0074) |
+| `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (a file that does not exist and an empty path are errors; gem-agent ADR-0074) |
 | `import gem-agent\|lagent` | copy the older runtime's configuration and state into nagent's; `--dry-run` lists and writes nothing; `--project` copies this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` (see [below](#importing-from-gem-agent-or-lagent)) |
 
 ## Importing from gem-agent or lagent
