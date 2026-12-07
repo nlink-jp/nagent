@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -110,16 +111,25 @@ func NewVertex(ctx context.Context, project, location, model, safety, thinking s
 	if err != nil {
 		return nil, fmt.Errorf("vertex AI client: %w", err)
 	}
-	client, err := genai.NewClient(ctx, &genai.ClientConfig{
-		Project:    project,
-		Location:   location,
-		Backend:    genai.BackendVertexAI,
-		HTTPClient: hc,
-	})
+	client, err := genai.NewClient(ctx, vertexClientConfig(project, location, hc))
 	if err != nil {
 		return nil, fmt.Errorf("vertex AI client: %w", err)
 	}
 	return newVertex(client, model, safety, thinking, includeThoughts), nil
+}
+
+// vertexClientConfig is what the Vertex client is made from: the project
+// and the location the model settings name, both explicit. Given
+// explicitly, the SDK takes neither from GOOGLE_CLOUD_PROJECT nor
+// GOOGLE_CLOUD_LOCATION (design §23.13; held by a test, since it is the
+// SDK's behaviour and not nagent's).
+func vertexClientConfig(project, location string, hc *http.Client) *genai.ClientConfig {
+	return &genai.ClientConfig{
+		Project:    project,
+		Location:   location,
+		Backend:    genai.BackendVertexAI,
+		HTTPClient: hc,
+	}
 }
 
 // newVertex wraps an existing client; tests hand it one aimed at a
