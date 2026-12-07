@@ -40,7 +40,7 @@ func runTrust(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	cfgPath, err := configPath()
+	cfgPath, err := configPath(flagConfig)
 	if err != nil {
 		return err
 	}
@@ -131,11 +131,14 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 	return nil
 }
 
-// configPath resolves the config file the way the root command does:
-// --config when given, the default location otherwise.
-func configPath() (string, error) {
-	if flagConfig != "" {
-		return flagConfig, nil
+// configPath resolves the config file for the root command and for
+// `nagent trust`: the file --config named, which must exist, and the
+// default location otherwise, which need not. One function for both: the
+// policy file, the trust records and the protected places are all found
+// beside the path it returns.
+func configPath(named string) (string, error) {
+	if named != "" {
+		return config.NamedPath(named)
 	}
 	return config.DefaultPath()
 }

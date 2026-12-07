@@ -694,6 +694,22 @@ func DefaultPath() (string, error) {
 	return filepath.Join(home, ".config", "nagent", "config.toml"), nil
 }
 
+// NamedPath returns path, the config file an operator named (--config),
+// after checking that it is there. Only the default location may be
+// absent — env vars alone can carry a complete config — because nobody
+// named it. A named file that is not there is a mistyped path. Read as
+// an empty file, it started the session on the defaults and the
+// environment without a word, or stopped it far from the cause ("no
+// backend profile"), and `nagent trust --accept` recorded its trust
+// beside a file that did not exist.
+func NamedPath(path string) (string, error) {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return "", fmt.Errorf("config file %s does not exist: a config file that is named must exist (only the default location may be absent)", path)
+	}
+	// Any other failure to read it is the loader's to report.
+	return path, nil
+}
+
 func defaults() Config {
 	return Config{
 		Sandbox:    SandboxConfig{Enabled: true, ScratchCaches: map[string]string{"GOCACHE": "go-build"}},
@@ -745,7 +761,8 @@ func Load(path string) (*Config, error) {
 }
 
 // LoadWithOverrides reads the config file at path (missing file is not an
-// error — env vars alone can carry a complete config), applies env and
+// error — env vars alone can carry a complete config; a path the operator
+// named goes through NamedPath first, which is one), applies env and
 // flag overrides, and validates. Unknown keys in the file are an error
 // (strict decode): a typo like [modle] silently ignored would surface as
 // a confusing runtime failure far from its cause.

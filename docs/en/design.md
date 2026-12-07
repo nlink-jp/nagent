@@ -3252,3 +3252,21 @@ The three points of §21.8 were checked on Amazon Ergo 1.0 on Amazon Bedrock (`g
 - **The measured fact, continued**: in these two calls too, `prompt_tokens = cached_tokens + cache_write_tokens + 4` (§21.4). Again no call had `cache_write_tokens` at 0.
 - **Cost**: about $0.01 at the prices of the measurement record (nearly all of it the first call's cache write). The estimate was about $0.05, with a ceiling of $0.50. It was not checked against the bill.
 - **Not checked**: whether a cache write nobody asked for is billed at the higher price. Whether Bedrock ever returns `cache_write_tokens: 0`. A call that uses MCP, and `max` with `-p`.
+
+## 22. When the config file named with `--config` is not there (2026-12-08)
+
+> Status: decided by the operator (2026-12-08). It was found during the check of §21.13, and the decision was that it must be an error.
+
+- **Now**: the functions that read the configuration read a file that is not there as an empty one. That is for the default location (`~/.config/nagent/config.toml`), because the environment alone can be a complete configuration. A path named with `--config` went straight to the same functions.
+- **What happens**: a mistyped `--config` path ends in one of these.
+  - With `NAGENT_PROJECT` and `NAGENT_MODEL` set, the session starts on the defaults and the environment and says nothing. The settings the operator chose (models, sandbox, approval, MCP) are not in use.
+  - Without them, it stops on "no backend profile". The cause is the path, and the message points at the contents.
+  - `nagent trust --accept --config <typo>` writes its trust record beside a config file that does not exist.
+- **The change**: a named file that is not there is an error, before anything is read. The sentence is `config file <path> does not exist: a config file that is named must exist (only the default location may be absent)`.
+- **The entrances**: two commands take `--config`, the root command and `nagent trust`. Both go through `configPath` in `cmd`, where `config.NamedPath` checks. A worker's child receives the path of the configuration the worker read by the same road, so it passes the same check.
+- **Unchanged**:
+  - The file at the default location may be absent. The functions that read the configuration (`config.Load` and its kin) behave as before.
+  - A file that is there and cannot be read or decoded is reported by the reading function, as before.
+  - `-config` of the measurement tools under `tools/work`. `intakemeasure` and `mcpgroup-pick` read as the worker does (without the environment variables), so a file that is not there does not run silently; it stops on the missing profile. `telemetry-bench` runs its children with `--config`, so the children refuse.
+- **Compatibility**: a use that passed a file that is not there to `--config` and ran on the environment alone no longer starts. An empty file, or dropping the flag, makes it run. The CHANGELOG says so.
+- **Tests**: `NamedPath` (absent, present, a directory). `configPath` (named, default). With an environment that is a complete configuration, the root command refuses a mistyped `--config` without loading a configuration, and `nagent trust` refuses and creates no policy file beside it. Removing the check fails them.

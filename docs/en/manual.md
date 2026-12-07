@@ -2799,7 +2799,9 @@ order is used.
 4. The configuration file
 5. The default value
 
-- To use a different configuration file, add `--config <path>`.
+- To use a different configuration file, add `--config <path>`. If that file
+  does not exist, nagent does not start. Only the file at the default
+  location may be absent.
 - An unknown key in the configuration file is an error at startup. When a
   value is not valid, too, it names the key and stops.
 - `/settings` shows the settings in effect now and where each was decided
@@ -4340,7 +4342,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `--model <ID>` | For that start only, change the model |
 | `--thinking <value>` | For that start only, change the thinking depth (`none` and `max` too on an `openai` profile). `default` cancels the setting |
 | `--mcp <on\|off>` | For that start only, change whether MCP servers are used |
-| `--config <path>` | Use a different configuration file |
+| `--config <path>` | Use a different configuration file. A file that does not exist stops the start |
 | `--no-sandbox` | Turn the sandbox off (for investigating faults. Not for everyday use) |
 | `-h`, `--help` | Show usage |
 | `-v`, `--version` | Show the version |

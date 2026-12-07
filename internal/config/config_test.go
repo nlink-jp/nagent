@@ -713,3 +713,40 @@ func TestBackgroundJobs(t *testing.T) {
 		}
 	}
 }
+
+// A config file that is named must exist; only the default location may
+// be absent. Loading a missing path is still not an error — that is how
+// the default location is read — so the check is NamedPath's.
+func TestNamedPathMustExist(t *testing.T) {
+	dir := t.TempDir()
+	there := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(there, []byte("[tui]\nlanguage = \"en\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := NamedPath(there); err != nil || got != there {
+		t.Errorf("NamedPath(%s) = %q, %v", there, got, err)
+	}
+	typo := filepath.Join(dir, "confg.toml")
+	got, err := NamedPath(typo)
+	if err == nil || got != "" {
+		t.Fatalf("NamedPath of a missing file = %q, %v; want an error", got, err)
+	}
+	for _, want := range []string{typo, "does not exist", "named"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not say %q", err, want)
+		}
+	}
+	// The loader itself still reads a missing file as an empty one.
+	// With a project and a model in the environment that is a complete
+	// config: the session a mistyped --config used to start.
+	t.Setenv("NAGENT_PROJECT", "from-the-environment")
+	t.Setenv("NAGENT_MODEL", "a-model")
+	if cfg, err := Load(typo); err != nil || cfg.Model.Main.Name != "a-model" {
+		t.Errorf("Load of a missing path: %v", err)
+	}
+	// A path that is there and cannot be decoded is the loader's error,
+	// not this check's.
+	if _, err := NamedPath(dir); err != nil {
+		t.Errorf("NamedPath of a directory: %v", err)
+	}
+}

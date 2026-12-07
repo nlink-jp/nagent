@@ -129,13 +129,9 @@ type assembled struct {
 func resolveRun(sess *liveSession, cmd *cobra.Command, fl runFlags, args []string) (runSettings, error) {
 	var err error
 	// --- config ---
-	cfgPath := fl.config
-	if cfgPath == "" {
-		p, err := config.DefaultPath()
-		if err != nil {
-			return runSettings{}, err
-		}
-		cfgPath = p
+	cfgPath, err := configPath(fl.config)
+	if err != nil {
+		return runSettings{}, err
 	}
 	oneShot := fl.prompt != ""
 	roFlag, roAutoFlag, err := readOnlyOverride(fl.writable, fl.readOnly, fl.autoRO, oneShot)

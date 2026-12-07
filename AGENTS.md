@@ -1349,6 +1349,14 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   proves anything under `go test -race` — `make test` does not pass it,
   so run the llm package with `-race` after touching the dial. Both slash
   surfaces share one `reloads` value; add a closure there, not per site.
+- **A config file that is named must exist** (design §22) —
+  `config.NamedPath`, reached through `configPath` in `cmd` by both
+  commands that take `--config` (the root command and `nagent trust`).
+  The loader itself still reads a missing path as an empty file: that is
+  how the default location is read, where the environment alone may be
+  the whole configuration. A new flag or command that takes a config
+  path goes through `configPath`; passing the flag's value straight to
+  `config.Load*` brings the silent start back.
 - **A thinking level is a word in one list** (gem-agent ADR-0118) —
   `backend.ThinkingLevels()` (`config.ThinkingLevels()` passes it on),
   the words every kind takes. The predicate every key, the flag and

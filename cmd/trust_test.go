@@ -184,3 +184,57 @@ func TestLoadInstructionsExcludesUntrustedProject(t *testing.T) {
 		t.Error("trusted project's instructions missing")
 	}
 }
+
+// --config names a file that must exist, for the root command and for
+// `nagent trust` alike (both resolve it here). Nothing named is the
+// default location, which may be absent.
+func TestConfigPathNamedMustExist(t *testing.T) {
+	dir := t.TempDir()
+	there := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(there, []byte("[tui]\nlanguage = \"en\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := configPath(there); err != nil || got != there {
+		t.Errorf("configPath(%s) = %q, %v", there, got, err)
+	}
+	typo := filepath.Join(dir, "confg.toml")
+	if got, err := configPath(typo); err == nil || !strings.Contains(err.Error(), typo) {
+		t.Errorf("configPath of a missing file = %q, %v; want an error naming it", got, err)
+	}
+	t.Setenv("HOME", t.TempDir()) // no config.toml there
+	def, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := configPath(""); err != nil || got != def {
+		t.Errorf("configPath(\"\") = %q, %v; want the default %q, absent or not", got, err, def)
+	}
+}
+
+// The session does not start on a mistyped --config, even when the
+// environment alone is a complete config: it would have run on that,
+// saying nothing. And `nagent trust --accept` records nothing beside a
+// config file that is not there.
+func TestMistypedConfigStartsNothing(t *testing.T) {
+	typo := filepath.Join(t.TempDir(), "confg.toml")
+	t.Setenv("NAGENT_PROJECT", "from-the-environment")
+	t.Setenv("NAGENT_MODEL", "a-model")
+	sess := &liveSession{}
+	_, err := resolveRun(sess, rootCmd, runFlags{config: typo, prompt: "hi"}, nil)
+	if err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("resolveRun with a mistyped --config: %v; want it refused", err)
+	}
+	if sess.cfg != nil {
+		t.Error("a config was loaded for a file that does not exist")
+	}
+
+	old := flagConfig
+	flagConfig = typo
+	defer func() { flagConfig = old }()
+	if err := runTrust(trustCmd, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
+		t.Errorf("trust with a mistyped --config: %v; want it refused", err)
+	}
+	if _, err := os.Stat(config.PolicyPath(typo)); !os.IsNotExist(err) {
+		t.Errorf("a policy file appeared beside the mistyped config: %v", err)
+	}
+}

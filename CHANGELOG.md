@@ -47,6 +47,17 @@ All notable changes to this project are documented here. The format follows
   every count of a call, `tool_prompt` and `total` included. A test reads
   the source for a copy written by hand, and a second holds that test to
   each shape such a copy takes.
+- **`--config` names a file that must exist** (design §22). A path that
+  was not there was read as an empty file. With `NAGENT_PROJECT` and
+  `NAGENT_MODEL` set, a mistyped `--config` started the session on the
+  defaults and the environment without a word; without them it stopped on
+  "no backend profile", far from the cause; and `nagent trust --accept
+  --config <typo>` recorded its trust beside a file that did not exist.
+  Both commands now stop with `config file <path> does not exist`. The
+  file at the default location may still be absent: the environment alone
+  can carry a complete configuration. **If you relied on `--config`
+  pointing at a file that is not there, create the file (it may be
+  empty) or drop the flag.**
 - **The note for risk evaluation on a `kind = "openai"` profile says what
   was measured** (design §21.2). It read "local models have been measured
   approving MCP writes they should not have", which is false of a hosted
