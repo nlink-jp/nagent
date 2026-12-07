@@ -78,7 +78,7 @@ nagent (one Go module, one binary, macOS arm64)
   - A use with any item written becomes a slot of its own, and a thinking level left unwritten becomes the model's default (design §2.2).
 - **Contract**: shows each use's assignment in the same form at startup, in `/settings`, in the transcript header and in telemetry, together with where each value came from (configuration, flag, environment variable, default).
 - **Never returns**: a silent switch. When the named profile cannot be reached, it does not fall back to another one. As with gem-agent's `[model].risk`, evaluation fails closed (gem-agent ADR-0082).
-- **Thinking level**: the configuration vocabulary is gem-agent's (minimal, low, medium, high, xhigh) plus `none` for kind=openai. `default`, as in gem-agent, is accepted only by the flag and the slash command. On a kind=openai profile the backend maps the level to reasoning_effort (design §2.3).
+- **Thinking level**: the configuration vocabulary is gem-agent's (minimal, low, medium, high, xhigh) plus `none` and `max` for kind=openai (design §21.3). `default`, as in gem-agent, is accepted only by the flag and the slash command. On a kind=openai profile the backend maps the level to reasoning_effort (design §2.3).
 
 ### 3.2 internal/llm (neutral types and the two backends)
 

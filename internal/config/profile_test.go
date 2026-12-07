@@ -150,9 +150,21 @@ func TestReasoningEffortEnvSetsAnOpenAIMain(t *testing.T) {
 		t.Errorf("vertex main: thinking %q notes %q", cfg.Uses.Main.Thinking, cfg.Notes)
 	}
 
+	// "max" is a kind=openai word like "none" (design §21.3).
 	t.Setenv("NAGENT_REASONING_EFFORT", "max")
-	if _, err := Load(openai); err == nil || !strings.Contains(err.Error(), "NAGENT_REASONING_EFFORT") {
-		t.Errorf("an unknown level: err = %v, want it to name the variable", err)
+	cfg, err = Load(openai)
+	if err != nil || cfg.Uses.Main.Thinking != "max" {
+		t.Errorf("max on an openai main: thinking %q, err %v", cfg.Uses.Main.Thinking, err)
+	}
+
+	t.Setenv("NAGENT_REASONING_EFFORT", "turbo")
+	_, err = Load(openai)
+	if err == nil || !strings.Contains(err.Error(), "NAGENT_REASONING_EFFORT") {
+		t.Fatalf("an unknown level: err = %v, want it to name the variable", err)
+	}
+	// One of the four texts that read the kind's list.
+	if !strings.Contains(err.Error(), "must be one of none, minimal, low, medium, high, xhigh, max, or unset") {
+		t.Errorf("the error does not list kind=openai's words: %v", err)
 	}
 }
 

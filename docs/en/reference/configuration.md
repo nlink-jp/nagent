@@ -53,7 +53,7 @@ name = "<gemini model id>"
 # backend = "gemini"       # optional with one profile; required with more
 # context_window = 1048576  # optional; exact window for the footer and compaction
 # thinking = "high"         # optional; thinking level: minimal|low|medium|high|xhigh
-#                           # (none too on an openai profile; unset = model default; supported
+#                           # (none and max too on an openai profile; unset = model default; supported
 #                           #  levels are model-dependent — e.g. Gemini 4 Hydrogen takes xhigh;
 #                           #  /thinking changes it for the session — manual 15.3)
 
@@ -456,7 +456,7 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `-c` / `--continue` | resume this project's most recent session |
 | `--resume <id>` | resume a specific session |
 | `--model <id>` | override the configured model |
-| `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
+| `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` or `max` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
 | `--config <path>` | use another config file |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
@@ -674,7 +674,7 @@ where it happens:
 |---|---|
 | `web_search` / `web_fetch` | Registered only when main's (`web_search`) or summary's (`web_fetch`) profile is kind=vertex. A startup note names each one left out and the MCP server that can stand in (brave-search, web-fetch) |
 | PDF, audio, video | Not sent: an `@` reference to one and `read_document` on a PDF are refused with the reason. Images and the extracted text of Office files work as on Vertex |
-| `thinking` | Sent as `reasoning_effort`, verbatim; `none` is accepted here only (design §2.3) |
+| `thinking` | Sent as `reasoning_effort`, verbatim; `none` and `max` are accepted here only (design §2.3, §21.3) |
 | The context window | Asked of the server. Unanswered, nothing is assumed (Vertex assumes 1M): the window is unknown, the gauge and automatic compaction are off, and a notice names `[model.main].context_window` |
 | Unparsed tool arguments | A call whose arguments are not a JSON object is answered with the reason and not run — no hook, approval or tool sees it. A call the output limit cut is told how to split the work without dropping content |
 | `[model.risk]` on mlx-serve | A model name the server does not list stops the start: mlx-serve answers any name with the model it has loaded |

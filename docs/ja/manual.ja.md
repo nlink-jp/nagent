@@ -2734,7 +2734,7 @@ main の考える深さで使い、`/thinking` にも従います。どの表も
 |---|---|---|
 | `name` | （`main` では必須） | 使うモデルの ID |
 | `backend` | （main のプロファイル） | その用途が使うプロファイル。main と kind の違うプロファイルにするときは、`name` も書きます |
-| `thinking` | （モデルの既定） | モデルが考える深さ。`minimal`、`low`、`medium`、`high`、`xhigh`。`openai` のプロファイルでは `none` も使えます。使える値はモデルによって違います |
+| `thinking` | （モデルの既定） | モデルが考える深さ。`minimal`、`low`、`medium`、`high`、`xhigh`。`openai` のプロファイルでは `none` と `max` も使えます。使える値はモデルによって違います |
 | `context_window` | （自動） | モデルが一度に扱える大きさ（トークン。`main` のもの）。普通は書きません |
 
 main 以外の用途で何も書かなかったものは、main と同じもの（同じプロファイル、
@@ -4535,7 +4535,7 @@ note     not imported: transcripts, work directories, usage records, caches
 | GCS のバケット経由のメディア | `bucket` を書けば | なし |
 | 文脈の窓 | 書かなければ 1M と仮定 | サーバーに問い合わせる。書かなければ答えが来るまで不明 |
 | 接続が切れたとき | 約 46 秒で名指す | 90 秒黙ると進み具合の行で知らせる |
-| 考える深さ | `minimal` 〜 `xhigh` | 同じものと `none` |
+| 考える深さ | `minimal` 〜 `xhigh` | 同じものと `none`・`max` |
 
 ### gem-agent を使っていた人へ
 

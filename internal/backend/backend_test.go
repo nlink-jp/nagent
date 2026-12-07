@@ -155,7 +155,7 @@ func TestThinkingPerKind(t *testing.T) {
 		{Vertex, "", true}, {Vertex, "minimal", true}, {Vertex, "xhigh", true},
 		{Vertex, "none", false}, {Vertex, "default", false}, {Vertex, "max", false},
 		{OpenAI, "", true}, {OpenAI, "none", true}, {OpenAI, "high", true},
-		{OpenAI, "default", false},
+		{OpenAI, "max", true}, {OpenAI, "default", false}, {OpenAI, "turbo", false},
 	} {
 		p := vertexProfile("x")
 		if tc.kind == OpenAI {
@@ -166,9 +166,47 @@ func TestThinkingPerKind(t *testing.T) {
 			t.Errorf("kind=%s thinking=%q: err = %v, want ok=%v", tc.kind, tc.level, err, tc.ok)
 		}
 	}
-	_, err := Resolve(profiles(vertexProfile("g")), map[Purpose]UseConfig{Main: {Name: "m"}, Risk: {Thinking: "none"}})
-	if err == nil || !strings.Contains(err.Error(), "[model.risk].thinking") || !strings.Contains(err.Error(), "Gemini has no such level") {
-		t.Errorf("risk none on vertex: err = %v", err)
+	// A kind=openai-only word on a Vertex profile: the error names the key
+	// and says whose word it is (design §2.3, §21.3).
+	for _, word := range []string{"none", "max"} {
+		_, err := Resolve(profiles(vertexProfile("g")), map[Purpose]UseConfig{Main: {Name: "m"}, Risk: {Thinking: word}})
+		if err == nil || !strings.Contains(err.Error(), "[model.risk].thinking") ||
+			!strings.Contains(err.Error(), `"`+word+`" is an OpenAI-compatible level; Gemini has no such level`) ||
+			!strings.Contains(err.Error(), "must be one of minimal, low, medium, high, xhigh on a kind=vertex profile") {
+			t.Errorf("risk %s on vertex: err = %v", word, err)
+		}
+	}
+	// The configuration error on a kind=openai profile lists that kind's
+	// words: one of the four texts that read the list.
+	_, err := Resolve(profiles(openaiProfile("l")), map[Purpose]UseConfig{Main: {Name: "m", Thinking: "turbo"}})
+	if err == nil || !strings.Contains(err.Error(), "must be one of none, minimal, low, medium, high, xhigh, max on a kind=openai profile") {
+		t.Errorf("an unknown word on openai: err = %v", err)
+	}
+	if strings.Contains(err.Error(), "OpenAI-compatible level") {
+		t.Errorf("an unknown word is called an OpenAI-compatible level: %v", err)
+	}
+}
+
+// The vocabulary per kind, in the order the /settings row turns through
+// (design §21.3): the common words on Vertex, and "none" below and "max"
+// above them on kind=openai.
+func TestThinkingWordsPerKind(t *testing.T) {
+	if got, want := strings.Join(ThinkingWords(Vertex), " "), "minimal low medium high xhigh"; got != want {
+		t.Errorf("vertex words = %q, want %q", got, want)
+	}
+	if got, want := strings.Join(ThinkingWords(OpenAI), " "), "none minimal low medium high xhigh max"; got != want {
+		t.Errorf("openai words = %q, want %q", got, want)
+	}
+	// The caller owns what it gets: appending to it must not reach the list.
+	w := ThinkingWords(Vertex)
+	_ = append(w[:1], "changed")
+	if ThinkingWords(Vertex)[1] != "low" {
+		t.Error("ThinkingWords handed out the list itself")
+	}
+	for word, want := range map[string]bool{"none": true, "max": true, "minimal": false, "xhigh": false, "": false, "turbo": false} {
+		if got := OpenAIOnlyThinking(word); got != want {
+			t.Errorf("OpenAIOnlyThinking(%q) = %v, want %v", word, got, want)
+		}
 	}
 }
 
@@ -246,5 +284,20 @@ func TestRiskOnOpenAINote(t *testing.T) {
 	}
 	if n := RiskOnOpenAINote(a); !strings.Contains(n, `thinking = "none" too`) {
 		t.Errorf("risk at none: note %q does not say none must change with the backend", n)
+	}
+	// Every word only kind=openai takes fails the start on Vertex, so the
+	// remark rides each of them, and none of the common ones.
+	for word, remark := range map[string]bool{"max": true, "none": true, "high": false, "xhigh": false, "minimal": false} {
+		a, err = Resolve(ps, map[Purpose]UseConfig{Main: {Backend: "gemini", Name: "m"}, Risk: {Backend: "local", Name: "gemma", Thinking: word}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := RiskOnOpenAINote(a)
+		if got := strings.Contains(n, `(change thinking = "`+word+`" too; Gemini has no such level)`); got != remark {
+			t.Errorf("risk at %s: remark = %v, want %v in %q", word, got, remark, n)
+		}
+		if !remark && strings.Contains(n, "change thinking") {
+			t.Errorf("risk at %s: a remark that does not apply: %q", word, n)
+		}
 	}
 }

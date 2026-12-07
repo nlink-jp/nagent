@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The thinking level `max` on a `kind = "openai"` profile** (design
+  §21.3). Like `none`, it is a word only an OpenAI-compatible destination
+  takes, and it goes to the server as `reasoning_effort: "max"`. Every
+  place that takes a level takes it there: the `thinking` keys,
+  `--thinking`, `/thinking`, the /settings row (whose cycle now ends on
+  it), `NAGENT_REASONING_EFFORT`, and `nagent import` from lagent. On a
+  Vertex AI profile it is a startup error that names the key. Which words
+  a model takes is still the server's call: a server that does not know
+  `max` answers as it does for any other word.
+
 ### Changed
 
 - **The note for risk evaluation on a `kind = "openai"` profile says what

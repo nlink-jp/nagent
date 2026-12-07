@@ -77,10 +77,34 @@ func TestThinkingCmdRejectsWithoutChanging(t *testing.T) {
 // Every word the panel cycles through is one /thinking accepts, and
 // each maps to a level config accepts.
 func TestThinkingValuesAllParse(t *testing.T) {
-	for _, w := range thinkingValues {
-		level, ok := parseThinking(backend.Vertex, w)
-		if !ok || !config.ValidThinking(backend.Vertex, level) || thinkingWord(level) != w {
-			t.Errorf("%q: level %q ok %v", w, level, ok)
+	for _, kind := range []backend.Kind{backend.Vertex, backend.OpenAI} {
+		for _, w := range thinkingValuesFor(kind) {
+			level, ok := parseThinking(kind, w)
+			if !ok || !config.ValidThinking(kind, level) || thinkingWord(level) != w {
+				t.Errorf("kind=%s %q: level %q ok %v", kind, w, level, ok)
+			}
+		}
+	}
+}
+
+// /thinking takes a kind=openai-only word on a kind=openai main and
+// answers with the usage line on a Vertex one, changing nothing (design
+// §21.3): the choices come from the kind's list, not from a list of every
+// word nagent knows.
+func TestThinkingTakesMaxOnAnOpenAIMainOnly(t *testing.T) {
+	en := uitext.For(uitext.EN)
+	for _, word := range []string{"none", "max"} {
+		cfg := thinkingCfg("medium", "")
+		cfg.Uses.Main.Profile.Kind = backend.OpenAI
+		dial := &fakeDial{level: "medium"}
+		if out, isErr := thinkingCmd([]string{word}, dial, cfg, en); isErr || dial.level != word {
+			t.Errorf("kind=openai /thinking %s: out %q err %v level %q", word, out, isErr, dial.level)
+		}
+		cfg = thinkingCfg("medium", "")
+		cfg.Uses.Main.Profile.Kind = backend.Vertex
+		dial = &fakeDial{level: "medium"}
+		if out, isErr := thinkingCmd([]string{word}, dial, cfg, en); !isErr || out != en.ThinkingUsage || dial.level != "medium" {
+			t.Errorf("kind=vertex /thinking %s: out %q err %v level %q", word, out, isErr, dial.level)
 		}
 	}
 }
@@ -162,6 +186,36 @@ func TestXHighTurnsTheDial(t *testing.T) {
 	}
 }
 
+// The /settings row turns through the words of main's kind (design §21.3):
+// on a kind=openai main its cycle ends on max and max turns the dial; on a
+// Vertex main the cycle ends on xhigh and max is ignored, as any value
+// outside the cycle is.
+func TestSettingsThinkingRowEndsOnMaxForOpenAIOnly(t *testing.T) {
+	s := newStore(t)
+	s.cfg.Uses.Main.Profile.Kind = backend.OpenAI
+	dial := &fakeDial{level: "high"}
+	s.thinking = dial
+	row, ok := rowFor(s.data(), "model.main.thinking")
+	if !ok || strings.Join(row.Values, " ") != "default none minimal low medium high xhigh max" {
+		t.Fatalf("kind=openai row cycle = %v", row.Values)
+	}
+	if _, note := s.Apply(tui.SettingChange{Label: "model.main.thinking", Value: "max"}); dial.level != "max" || !strings.Contains(note, "max") {
+		t.Errorf("kind=openai apply max: level %q note %q", dial.level, note)
+	}
+
+	s = newStore(t)
+	s.cfg.Uses.Main.Profile.Kind = backend.Vertex
+	dial = &fakeDial{level: "high"}
+	s.thinking = dial
+	row, ok = rowFor(s.data(), "model.main.thinking")
+	if !ok || strings.Join(row.Values, " ") != "default minimal low medium high xhigh" {
+		t.Fatalf("kind=vertex row cycle = %v", row.Values)
+	}
+	if s.Apply(tui.SettingChange{Label: "model.main.thinking", Value: "max"}); dial.level != "high" {
+		t.Errorf("kind=vertex stored max: level %q", dial.level)
+	}
+}
+
 // A level is a word in config's one list; everything else that spells
 // it is held here, so a level added to the list fails this test until
 // the wire value, the usage and help lines in both languages, and the
@@ -202,8 +256,36 @@ func TestEveryLevelIsSpelledWhereverItIsRead(t *testing.T) {
 			}
 		}
 	}
-	if thinkingValues[0] != "default" || len(thinkingValues) != len(config.ThinkingLevels())+1 {
-		t.Errorf("the cycle is not default plus every level: %v", thinkingValues)
+	// The words only kind=openai takes ("none", "max" — design §21.3) are
+	// spelled where the operator is told what to type for that kind: the
+	// flag's help and the usage line in both languages. They have no Vertex
+	// wire value, and the /help line names only the words every kind takes.
+	var only []string
+	for _, level := range backend.ThinkingWords(backend.OpenAI) {
+		if !backend.OpenAIOnlyThinking(level) {
+			continue
+		}
+		only = append(only, level)
+		if llm.ThinkingLevel(level) != "" {
+			t.Errorf("%q is a kind=openai word and has a Vertex wire value", level)
+		}
+		if !slices.Contains(flagHelp, level) {
+			t.Errorf("--thinking help does not list %q: %v", level, flagHelp)
+		}
+		for _, lang := range []uitext.Lang{uitext.EN, uitext.JA} {
+			if !slices.Contains(words(uitext.For(lang).ThinkingUsage), level) {
+				t.Errorf("%v usage line does not list %q", lang, level)
+			}
+		}
+	}
+	if strings.Join(only, " ") != "none max" {
+		t.Errorf("the kind=openai-only words are %v; this test was written for none and max", only)
+	}
+	for _, kind := range []backend.Kind{backend.Vertex, backend.OpenAI} {
+		cycle := thinkingValuesFor(kind)
+		if cycle[0] != "default" || len(cycle) != len(backend.ThinkingWords(kind))+1 {
+			t.Errorf("kind=%s: the cycle is not default plus every word of the kind: %v", kind, cycle)
+		}
 	}
 }
 
@@ -218,11 +300,16 @@ func TestTheThinkingCycleFollowsTheKind(t *testing.T) {
 		}
 		return false
 	}
-	if !has(thinkingValuesFor(backend.OpenAI), "none") {
-		t.Error("kind=openai cannot cycle to none")
+	if got, want := strings.Join(thinkingValuesFor(backend.OpenAI), " "), "default none minimal low medium high xhigh max"; got != want {
+		t.Errorf("kind=openai cycle = %q, want %q", got, want)
 	}
-	if has(thinkingValuesFor(backend.Vertex), "none") {
-		t.Error("kind=vertex cycles to none, which it refuses")
+	if got, want := strings.Join(thinkingValuesFor(backend.Vertex), " "), "default minimal low medium high xhigh"; got != want {
+		t.Errorf("kind=vertex cycle = %q, want %q", got, want)
+	}
+	for _, w := range []string{"none", "max"} {
+		if has(thinkingValuesFor(backend.Vertex), w) {
+			t.Errorf("kind=vertex cycles to %s, which it refuses", w)
+		}
 	}
 	for _, w := range thinkingValuesFor(backend.OpenAI) {
 		if _, ok := parseThinking(backend.OpenAI, w); !ok {

@@ -275,7 +275,7 @@ func (c *conversion) lagent() {
 func (c *conversion) effort(v any, from, use string, into map[string]any) {
 	s, _ := v.(string)
 	if !config.ValidThinking(backend.OpenAI, s) {
-		c.say("%s = %s not carried: nagent's thinking levels are %s", from, shown("", v), strings.Join(append([]string{"none"}, config.ThinkingLevels()...), ", "))
+		c.say("%s = %s not carried: nagent's thinking levels are %s", from, shown("", v), strings.Join(backend.ThinkingWords(backend.OpenAI), ", "))
 		return
 	}
 	into["thinking"] = s

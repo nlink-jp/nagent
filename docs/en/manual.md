@@ -2853,7 +2853,7 @@ takes the same keys:
 |---|---|---|
 | `name` | (required for `main`) | The ID of the model to use |
 | `backend` | (main's profile) | The profile the use runs on. A profile of another kind than main's needs `name` too |
-| `thinking` | (the model's default) | How deeply the model thinks. `minimal`, `low`, `medium`, `high`, `xhigh`; on an `openai` profile also `none`. The values available differ by model |
+| `thinking` | (the model's default) | How deeply the model thinks. `minimal`, `low`, `medium`, `high`, `xhigh`; on an `openai` profile also `none` and `max`. The values available differ by model |
 | `context_window` | (automatic) | The size the model can handle at once (tokens), for `main`. Normally not written |
 
 A use other than main with nothing written is the same as main — the same
@@ -4712,7 +4712,7 @@ How each configuration key is converted is in the
 | Media through a GCS bucket | With `bucket` | No |
 | The context window | Assumed 1M unless written | Asked of the server; unknown until it answers, unless written |
 | A lost connection | Named after about 46 seconds | The progress line warns after 90 seconds of silence |
-| Thinking depth | `minimal` to `xhigh` | The same, and `none` |
+| Thinking depth | `minimal` to `xhigh` | The same, and `none` and `max` |
 
 ### For a gem-agent operator
 

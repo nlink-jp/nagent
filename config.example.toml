@@ -109,7 +109,7 @@ name = "gemini-3.8-flash"
 #backend = "gemini"
 
 # Thinking level for main-model calls:
-#   minimal | low | medium | high | xhigh   (kind = "openai" also: none)
+#   minimal | low | medium | high | xhigh   (kind = "openai" also: none, max)
 # Unset means the model's own default. Thought tokens are billed and
 # shown in the footer and /usage; lower levels answer faster and
 # cheaper, higher levels reason more (measured on one arithmetic prompt:

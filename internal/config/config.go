@@ -565,8 +565,8 @@ func (m ModelConfig) table(p backend.Purpose) *UseTable {
 // first (gem-agent ADR-0025, gem-agent ADR-0118). Which of them a model takes is the API's
 // call, so there is no table of models here.
 //
-// The list lives in internal/backend, which also knows the one kind-
-// specific word ("none", kind=openai only — design §2.3).
+// The list lives in internal/backend, which also knows the kind-specific
+// words ("none" and "max", kind=openai only — design §2.3, §21.3).
 
 // ThinkingLevels returns the accepted level words, lowest first. The
 // predicate, the validation errors, and the words /thinking and the
@@ -574,8 +574,8 @@ func (m ModelConfig) table(p backend.Purpose) *UseTable {
 func ThinkingLevels() []string { return backend.ThinkingLevels() }
 
 // ValidThinking reports whether s is an accepted thinking-level value on a
-// profile of kind k: one of ThinkingLevels (or "none" on kind=openai), or
-// empty for the model's own default.
+// profile of kind k: one of backend.ThinkingWords(k), or empty for the
+// model's own default.
 func ValidThinking(k backend.Kind, s string) bool { return backend.ValidThinking(k, s) }
 
 // SandboxConfig controls the sandbox-exec wrapper for shell_exec.
@@ -1179,7 +1179,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 			}
 			cfg.Notes = append(cfg.Notes, fmt.Sprintf("NAGENT_REASONING_EFFORT is set but not used: it sets main's level on a kind=openai profile, and %s", what))
 		case !backend.ValidThinking(backend.OpenAI, v):
-			return fmt.Errorf("NAGENT_REASONING_EFFORT = %q: the level must be one of %s, or unset", v, strings.Join(append([]string{"none"}, ThinkingLevels()...), ", "))
+			return fmt.Errorf("NAGENT_REASONING_EFFORT = %q: the level must be one of %s, or unset", v, strings.Join(backend.ThinkingWords(backend.OpenAI), ", "))
 		default:
 			cfg.Model.Main.Thinking = v
 			cfg.note("model.main.thinking", FromEnv+":NAGENT_REASONING_EFFORT")

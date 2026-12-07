@@ -78,7 +78,7 @@ nagent（1 つの Go モジュール、1 つのバイナリ、macOS arm64）
   - 項目を書いた用途は専用の枠になり、書かなかった思考の段階はモデルの既定になる（詳細設計 §2.2）。
 - **約束**：用途ごとの割り当てを、起動の表示、`/settings`、transcript の見出し、テレメトリに同じ形で出す。割り当てを「どこから来た値か」（設定・フラグ・環境変数・既定）と一緒に返す。
 - **返さないもの**：黙った切り替え。指定されたプロファイルに繋がらないとき、別のプロファイルへ逃がさない。gem-agent の `[model].risk` と同じく、評価は閉じる側に倒れる（gem-agent ADR-0082）。
-- **思考の段階**：設定の語彙は gem-agent のもの（minimal・low・medium・high・xhigh）に、kind=openai のための `none` を足したものにする。`default` は、gem-agent と同じく、フラグとスラッシュコマンドでだけ使える。kind=openai のプロファイルでは、バックエンドが reasoning_effort に写す（詳細設計 §2.3）。
+- **思考の段階**：設定の語彙は gem-agent のもの（minimal・low・medium・high・xhigh）に、kind=openai のための `none` と `max` を足したものにする（詳細設計 §21.3）。`default` は、gem-agent と同じく、フラグとスラッシュコマンドでだけ使える。kind=openai のプロファイルでは、バックエンドが reasoning_effort に写す（詳細設計 §2.3）。
 
 ### 3.2 internal/llm（中立の型と 2 つのバックエンド）
 

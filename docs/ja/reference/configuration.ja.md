@@ -52,7 +52,7 @@ name = "<gemini model id>"
 # backend = "gemini"       # プロファイルが 1 つなら任意、2 つ以上なら必須
 # context_window = 1048576  # 任意; フッター表示と圧縮判定に使う厳密値
 # thinking = "high"         # 任意; 思考レベル: minimal|low|medium|high|xhigh
-#                           # (openai のプロファイルでは none も。未設定 = モデル既定。対応レベルは
+#                           # (openai のプロファイルでは none と max も。未設定 = モデル既定。対応レベルは
 #                           #  モデル依存 — たとえば Gemini 4 Hydrogen は xhigh を受け付ける。
 #                           #  /thinking でセッション中に変えられる — マニュアル 15.3)
 
@@ -440,7 +440,7 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `-c` / `--continue` | このプロジェクトの最新セッションを再開 |
 | `--resume <id>` | 特定セッションを再開 |
 | `--model <id>` | 設定モデルの上書き |
-| `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`（kind=openai の main では `none` も）、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
+| `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`（kind=openai の main では `none` と `max` も）、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
 | `--config <path>` | 別の設定ファイルを使う |
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |
@@ -639,7 +639,7 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 |---|---|
 | `web_search` / `web_fetch` | main（`web_search`）か summary（`web_fetch`）のプロファイルが kind=vertex のときだけ登録します。登録しなかったものは、起動時の注記で、代わりになる MCP サーバ（brave-search、web-fetch）と一緒に挙げます |
 | PDF・音声・動画 | 送りません。`@` での参照と、PDF への `read_document` は、理由を付けて断ります。画像と、Office のファイルから取り出した文字は、Vertex と同じく使えます |
-| `thinking` | `reasoning_effort` として、そのままの語で送ります。`none` を受け付けるのはここだけです（設計 §2.3） |
+| `thinking` | `reasoning_effort` として、そのままの語で送ります。`none` と `max` を受け付けるのはここだけです（設計 §2.3・§21.3） |
 | 文脈の窓 | サーバに聞きます。答えが無ければ何も仮定しません（Vertex は 1M と仮定します）。窓は不明のままで、ゲージと自動の要約は止まり、`[model.main].context_window` を名指す知らせを出します |
 | 解析できないツールの引数 | 引数が JSON の object でない呼び出しは、理由を返して動かしません。フックも承認もツールも、その呼び出しを見ません。出力の上限で切れた呼び出しには、内容を落とさずに作業を分ける道を返します |
 | mlx-serve 上の `[model.risk]` | サーバが一覧に載せていないモデル名なら、起動を止めます。mlx-serve は、どんな名前にも、読み込んでいるモデルで答えるためです |

@@ -86,6 +86,15 @@ func TestReasoningEffortRidesTheRequestWhenSet(t *testing.T) {
 	if !strings.Contains(bodies[1], `"reasoning_effort":"none"`) {
 		t.Errorf("set effort must ride the request verbatim: %s", bodies[1])
 	}
+	// "max" goes as it is too: nothing maps or clamps a word on the way
+	// (design §21.3).
+	o.SetThinking("max")
+	if _, err := o.ChatStream(context.Background(), "s", []Message{{Role: RoleUser, Content: "hi"}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(bodies[2], `"reasoning_effort":"max"`) {
+		t.Errorf("max must ride the request verbatim: %s", bodies[2])
+	}
 }
 
 // The trace is the whole conversation as sent, reasoning deltas

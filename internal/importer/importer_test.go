@@ -325,8 +325,33 @@ func TestImportLagentRefusesAnUnknownEffort(t *testing.T) {
 	if cfg.Uses.Main.Thinking != "" {
 		t.Errorf("thinking = %q", cfg.Uses.Main.Thinking)
 	}
-	if out := rendered(p, false); !strings.Contains(out, `reasoning_effort = "turbo" not carried`) {
+	out := rendered(p, false)
+	if !strings.Contains(out, `reasoning_effort = "turbo" not carried`) {
 		t.Errorf("the refusal is not listed:\n%s", out)
+	}
+	// One of the four texts that read the kind's list.
+	if !strings.Contains(out, "nagent's thinking levels are none, minimal, low, medium, high, xhigh, max") {
+		t.Errorf("the refusal does not list kind=openai's words:\n%s", out)
+	}
+}
+
+// lagent's reasoning_effort = "max" is carried: it is a word a kind=openai
+// profile takes (design §21.3), where the importer once said it was not.
+func TestImportLagentCarriesMaxEffort(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(Lagent)
+	put(t, filepath.Join(from.Config, "config.toml"), "[llm]\nmodel = \"m\"\nreasoning_effort = \"max\"\n\n[model]\ncontext_window = 8192\n")
+	p := Build(Lagent, from, w.to, w.home, noEnv)
+	apply(t, p)
+	cfg, err := config.Load(filepath.Join(w.to.Config, "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Uses.Main.Thinking != "max" {
+		t.Errorf("thinking = %q, want max", cfg.Uses.Main.Thinking)
+	}
+	if out := rendered(p, false); strings.Contains(out, "not carried: nagent's thinking levels") {
+		t.Errorf("max was refused:\n%s", out)
 	}
 }
 

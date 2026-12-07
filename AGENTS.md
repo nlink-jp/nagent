@@ -1350,12 +1350,21 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   so run the llm package with `-race` after touching the dial. Both slash
   surfaces share one `reloads` value; add a closure there, not per site.
 - **A thinking level is a word in one list** (gem-agent ADR-0118) —
-  `config.ThinkingLevels()`. The predicate every key, the flag and
-  `/thinking` use, the three startup errors, and the /settings cycle all
-  read it. Three places still spell the word by hand: `llm.ThinkingLevel`
-  (the wire value), the usage and /help lines in `uitext` (en and ja),
-  and the `--thinking` flag's help in `cmd/root.go`;
-  `TestEveryLevelIsSpelledWhereverItIsRead` fails until they do. No test
+  `config.ThinkingLevels()`, the words every kind takes. The predicate
+  every key, the flag and `/thinking` use, the three startup errors, and
+  the /settings cycle all read it. Three places still spell the word by
+  hand: `llm.ThinkingLevel` (the wire value), the usage and /help lines
+  in `uitext` (en and ja), and the `--thinking` flag's help in
+  `cmd/root.go`; `TestEveryLevelIsSpelledWhereverItIsRead` fails until
+  they do. **The words of one kind come from `backend.ThinkingWords(kind)`**
+  (design §21.3): the common ones, and on kind=openai `none` below and
+  `max` above them. Never rebuild that list where it is read — the
+  configuration error, the `/thinking` and /settings choices, the
+  `NAGENT_REASONING_EFFORT` error and the importer's "not carried" line
+  each call it, and each has a test that reads its text for `max`. A
+  kind=openai-only word (`backend.OpenAIOnlyThinking`) has no Vertex wire
+  value and is not in the /help line; the same test asks for it in the
+  flag's help and the usage line only. No test
   holds the documents that list the words — `config.example.toml`,
   configuration.md and interface.md (en and ja) — or the live test's
   default list; grep for the last word in the list when adding one. `xhigh`

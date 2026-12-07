@@ -118,30 +118,49 @@ func (a Assignment) Get(p Purpose) Use {
 }
 
 // thinkingLevels are the configuration words for every kind, lowest first
-// (gem-agent's vocabulary). "none" is accepted for kind=openai only.
+// (gem-agent's vocabulary).
 var thinkingLevels = []string{"minimal", "low", "medium", "high", "xhigh"}
 
 // ThinkingLevels returns the words a thinking key takes on every kind.
 func ThinkingLevels() []string { return slices.Clone(thinkingLevels) }
 
+// ThinkingWords returns the words a thinking key takes on a profile of kind
+// k, lowest first (design §2.3, §21.3). A kind=openai profile takes two
+// more than the common ones, below and above them: "none" and "max", which
+// go to the server as reasoning_effort like every other word. Which words a
+// given model takes is the server's call; there is no table of models.
+//
+// This is the one place the kind's vocabulary is written. The check, the
+// error that names the words, the choices of /thinking and the /settings
+// row, NAGENT_REASONING_EFFORT and the importer all read it, so a word
+// added here reaches each of them; when "none" was added by hand in four
+// places, the next word would have had to find all four.
+func ThinkingWords(k Kind) []string {
+	words := slices.Clone(thinkingLevels)
+	if k == OpenAI {
+		words = append(append([]string{"none"}, words...), "max")
+	}
+	return words
+}
+
+// OpenAIOnlyThinking reports whether level is a word only a kind=openai
+// profile takes: written there, it fails the start once the use is pointed
+// at a Vertex AI profile.
+func OpenAIOnlyThinking(level string) bool {
+	return slices.Contains(ThinkingWords(OpenAI), level) && !slices.Contains(thinkingLevels, level)
+}
+
 // ValidThinking reports whether level is accepted on a profile of kind k.
 // Empty is the model's own default.
 func ValidThinking(k Kind, level string) bool {
-	if level == "" || slices.Contains(thinkingLevels, level) {
-		return true
-	}
-	return k == OpenAI && level == "none"
+	return level == "" || slices.Contains(ThinkingWords(k), level)
 }
 
 // thinkingError names the key, the value and what the kind takes.
 func thinkingError(key string, k Kind, got string) error {
-	words := ThinkingLevels()
-	if k == OpenAI {
-		words = append([]string{"none"}, words...)
-	}
-	msg := fmt.Sprintf("%s must be one of %s on a kind=%s profile (got %q; leave it unset for the model default)", key, strings.Join(words, ", "), k, got)
-	if k == Vertex && got == "none" {
-		msg += ` — "none" is an OpenAI-compatible level; Gemini has no such level`
+	msg := fmt.Sprintf("%s must be one of %s on a kind=%s profile (got %q; leave it unset for the model default)", key, strings.Join(ThinkingWords(k), ", "), k, got)
+	if k == Vertex && OpenAIOnlyThinking(got) {
+		msg += fmt.Sprintf(" — %q is an OpenAI-compatible level; Gemini has no such level", got)
 	}
 	return fmt.Errorf("%s", msg)
 }
@@ -315,10 +334,11 @@ func RiskOnOpenAINote(a Assignment) string {
 		return ""
 	}
 	note := fmt.Sprintf("risk evaluation runs on %q (kind=openai): the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured — [model.risk].backend and name can point it at a Vertex AI model", a.Risk.Profile.Name)
-	if a.Risk.Thinking == "none" {
-		// Only then: moving the slot to Vertex with "none" written would
-		// fail the start, and the operator should hear it here first.
-		note += " (change thinking = \"none\" too; Gemini has no such level)"
+	if OpenAIOnlyThinking(a.Risk.Thinking) {
+		// Only then: moving the slot to Vertex with a kind=openai-only
+		// word written would fail the start, and the operator should hear
+		// it here first.
+		note += fmt.Sprintf(" (change thinking = %q too; Gemini has no such level)", a.Risk.Thinking)
 	}
 	return note
 }
