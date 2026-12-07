@@ -700,8 +700,8 @@ func DefaultPath() (string, error) {
 // named it. A named file that is not there is a mistyped path. Read as
 // an empty file, it started the session on the defaults and the
 // environment without a word, or stopped it far from the cause ("no
-// backend profile"), and `nagent trust --accept` recorded its trust
-// beside a file that did not exist.
+// backend profile"), and `nagent trust` answered from the policy file
+// beside that path alone.
 func NamedPath(path string) (string, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return "", fmt.Errorf("config file %s does not exist: a config file that is named must exist (only the default location may be absent)", path)
