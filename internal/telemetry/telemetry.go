@@ -718,6 +718,8 @@ func (s *Sink) Usage(u session.UsageRecord) {
 		attribute.Int("output_tokens", u.Output),
 		attribute.Int("thought_tokens", u.Thoughts),
 		attribute.Int("cached_tokens", u.Cached),
+		// Always, zero included, like cached_tokens (design §21.4).
+		attribute.Int("cache_write_tokens", u.CacheWrite),
 		attribute.Int("tool_prompt_tokens", u.ToolPrompt),
 		attribute.Int("total_tokens", u.Total),
 	}

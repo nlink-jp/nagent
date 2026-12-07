@@ -93,8 +93,8 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 			rejected = j.Verdict == intake.Rejected
 			if log != nil && !usage.Empty() {
 				rec := session.UsageRecord{Source: session.UsageIntake, Purpose: string(backend.Risk),
-					Backend: ev.use.Profile.Name, BackendKind: string(ev.use.Profile.Kind), Model: ev.model,
-					Prompt: usage.Prompt, Output: usage.Output, Thoughts: usage.Thoughts, Cached: usage.Cached, ToolPrompt: usage.ToolPrompt, Total: usage.Total}
+					Backend: ev.use.Profile.Name, BackendKind: string(ev.use.Profile.Kind), Model: ev.model}
+				rec.SetTokens(usage)
 				rec.SetTiming(timing)
 				_ = log.Log(session.KindUsage, rec)
 			}

@@ -86,13 +86,21 @@ func logUsage(log sessionLogger, source string, purpose backend.Purpose, model s
 	if log == nil || u.Empty() {
 		return
 	}
-	rec := session.UsageRecord{
-		Source: source, Purpose: string(purpose), Model: model,
-		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
-		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
-	}
+	rec := session.UsageRecord{Source: source, Purpose: string(purpose), Model: model}
+	rec.SetTokens(u)
 	rec.SetTiming(t)
 	_ = log.Log(session.KindUsage, rec)
+}
+
+// cacheWritten is the tail /usage and /info add to their cached figure
+// when the destination said the session wrote to its prompt cache (design
+// §21.4). Nothing when it is zero: Vertex AI and the servers on this
+// machine never return the count, and a line of zeros there says nothing.
+func cacheWritten(tokens int) string {
+	if tokens == 0 {
+		return ""
+	}
+	return " · cache written " + humanTok(tokens)
 }
 
 // usageReport renders the /usage statement. dropped is what the local
@@ -111,8 +119,8 @@ func usageReport(ag *agent.Agent, tally *usageTally, mainModel, riskModel string
 		if s.Prompt > 0 {
 			cachePct = 100 * float64(s.Cached) / float64(s.Prompt)
 		}
-		fmt.Fprintf(&b, "  cached %s of prompt (%.0f%%)\n",
-			humanTok(s.Cached), cachePct)
+		fmt.Fprintf(&b, "  cached %s of prompt (%.0f%%)%s\n",
+			humanTok(s.Cached), cachePct, cacheWritten(s.CacheWrite))
 		window := "unknown window"
 		if s.Window > 0 {
 			window = fmt.Sprintf("%s window (%.0f%%)", humanTok(s.Window), 100*float64(s.LastPrompt)/float64(s.Window))

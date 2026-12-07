@@ -248,9 +248,9 @@ func TestAgenticSearchDescriptionCarriesTheTrustContract(t *testing.T) {
 func TestSearchAgentSumsEveryBucketIntoOneRecord(t *testing.T) {
 	sb := &scriptBackend{responses: []*llm.Response{
 		{ToolCalls: []llm.ToolCall{{ID: "1", Name: "search_files", Args: map[string]any{"pattern": "heron"}}},
-			PromptTokens: 100, OutputTokens: 10, ThoughtTokens: 4, CachedTokens: 50, ToolPromptTokens: 5, TotalTokens: 119,
+			PromptTokens: 100, OutputTokens: 10, ThoughtTokens: 4, CachedTokens: 50, CacheWriteTokens: 3, ToolPromptTokens: 5, TotalTokens: 119,
 			Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}},
-		{Content: "pond.txt:1", PromptTokens: 120, OutputTokens: 30, ThoughtTokens: 6, CachedTokens: 60, ToolPromptTokens: 7, TotalTokens: 163,
+		{Content: "pond.txt:1", PromptTokens: 120, OutputTokens: 30, ThoughtTokens: 6, CachedTokens: 60, CacheWriteTokens: 4, ToolPromptTokens: 7, TotalTokens: 163,
 			Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}},
 	}}
 	reg, err := tools.New(t.TempDir(), nil, 0)
@@ -280,7 +280,7 @@ func TestSearchAgentSumsEveryBucketIntoOneRecord(t *testing.T) {
 	// The record is a sum of rounds, and a sum of times is no call's
 	// time: it carries none, though every round was timed (design §19.5).
 	want := session.UsageRecord{Source: session.UsageFileSearch, Purpose: "main", Model: "main-model",
-		Prompt: 220, Output: 40, Thoughts: 10, Cached: 110, ToolPrompt: 12, Total: 282}
+		Prompt: 220, Output: 40, Thoughts: 10, Cached: 110, CacheWrite: 7, ToolPrompt: 12, Total: 282}
 	if recs[0] != want {
 		t.Errorf("record = %+v, want %+v", recs[0], want)
 	}

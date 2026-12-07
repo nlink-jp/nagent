@@ -381,6 +381,10 @@ type wireUsage struct {
 	TotalTokens      int `json:"total_tokens"`
 	PromptDetails    *struct {
 		CachedTokens int `json:"cached_tokens"`
+		// CacheWriteTokens is what the call wrote to the server's prompt
+		// cache. Amazon Bedrock returns it; the servers on this machine
+		// do not (design §21.4).
+		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionDetails *struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
@@ -773,6 +777,9 @@ func (a *accumulator) response() (*Response, error) {
 		r.TotalTokens = u.TotalTokens
 		if u.PromptDetails != nil {
 			r.CachedTokens = u.PromptDetails.CachedTokens
+			// As it came: nothing here is corrected against the prompt
+			// count, and nothing computes with it (design §21.4).
+			r.CacheWriteTokens = u.PromptDetails.CacheWriteTokens
 		}
 		if u.CompletionDetails != nil {
 			r.ThoughtTokens = u.CompletionDetails.ReasoningTokens

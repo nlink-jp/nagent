@@ -290,11 +290,22 @@ func TestUsageEventCarriesEveryBucket(t *testing.T) {
 		"prompt_tokens": "1200", "output_tokens": "900", "thought_tokens": "40",
 		"cached_tokens": "0", "tool_prompt_tokens": "7000", "total_tokens": "9140",
 		"purpose": "risk", "backend": "local", "backend_kind": "openai",
+		// Attached always, zero included, like cached_tokens (design
+		// §21.4): absent would read as "not measured" on a stream whose
+		// every other count is there.
+		"cache_write_tokens": "0",
 	}
 	for k, v := range want {
-		if attrs[k] != v {
-			t.Errorf("%s = %q, want %q", k, attrs[k], v)
+		if got, ok := attrs[k]; !ok || got != v {
+			t.Errorf("%s = %q (present %v), want %q", k, got, ok, v)
 		}
+	}
+	s.Usage(session.UsageRecord{Purpose: "main", Backend: "bedrock", BackendKind: "openai", Prompt: 8715, Output: 50, Cached: 8606, CacheWrite: 105, Total: 8765})
+	if len(rec.recs) != 2 {
+		t.Fatalf("records = %d, want 2", len(rec.recs))
+	}
+	if got := attrsOf(rec.recs[1])["cache_write_tokens"]; got != "105" {
+		t.Errorf("cache_write_tokens = %q, want 105", got)
 	}
 }
 

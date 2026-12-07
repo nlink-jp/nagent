@@ -180,12 +180,7 @@ func registerAgenticSearch(registry *tools.Registry, opts agenticSearchOptions) 
 				NoMentions: true,
 				OnUsage: func(u session.UsageRecord) {
 					rounds++
-					childUsage.Prompt += u.Prompt
-					childUsage.Output += u.Output
-					childUsage.Thoughts += u.Thoughts
-					childUsage.Cached += u.Cached
-					childUsage.ToolPrompt += u.ToolPrompt
-					childUsage.Total += u.Total
+					childUsage = childUsage.Add(u.Tokens())
 					u.Backend, u.BackendKind = opts.mainUse.Profile.Name, string(opts.mainUse.Profile.Kind)
 					subSink.Usage(u)
 				},

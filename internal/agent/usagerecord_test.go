@@ -37,10 +37,10 @@ func TestRiskEvaluationLeavesAnAccountingRecord(t *testing.T) {
 		// Baseline and aligned, both side-calls (gem-agent ADR-0081 §1).
 		{Content: `{"approve": true, "confidence": 0.95, "reason": "benign"}`,
 			PromptTokens: 777, OutputTokens: 30, ThoughtTokens: 11, CachedTokens: 100,
-			ToolPromptTokens: 9, TotalTokens: 827},
+			CacheWriteTokens: 61, ToolPromptTokens: 9, TotalTokens: 827},
 		{Content: `{"approve": true, "confidence": 0.95, "reason": "benign"}`,
 			PromptTokens: 777, OutputTokens: 30, ThoughtTokens: 11, CachedTokens: 100,
-			ToolPromptTokens: 9, TotalTokens: 827},
+			CacheWriteTokens: 61, ToolPromptTokens: 9, TotalTokens: 827},
 		{Content: "done", PromptTokens: 5000, OutputTokens: 100, TotalTokens: 5100},
 	}}
 	_, reg := newAgent(t, mb, &approveAll{}, 5)
@@ -84,7 +84,7 @@ func TestRiskEvaluationLeavesAnAccountingRecord(t *testing.T) {
 	// built-in tool), but the record must carry whatever the backend
 	// reported (gem-agent ADR-0066) — the agent is not the place to know that.
 	if risk.Prompt != 777 || risk.Output != 30 || risk.Thoughts != 11 ||
-		risk.Cached != 100 || risk.ToolPrompt != 9 || risk.Total != 827 || risk.Model != "gemini-test" {
+		risk.Cached != 100 || risk.CacheWrite != 61 || risk.ToolPrompt != 9 || risk.Total != 827 || risk.Model != "gemini-test" {
 		t.Errorf("risk record = %+v", *risk)
 	}
 }
@@ -126,5 +126,39 @@ func TestZeroSpendWritesNoRecord(t *testing.T) {
 	a.logUsage(session.UsageMain, llm.Usage{}, llm.Timing{})
 	if len(usageRecords(t, log)) != 0 {
 		t.Error("a zero-token call wrote an accounting record")
+	}
+}
+
+// A main call's tokens written to the destination's prompt cache reach its
+// usage record, the OnUsage callback and the session's running total
+// (design §21.4): /usage and /info read only the total, so a count the
+// total leaves out is a line that never shows. Every count of the response
+// is in the total, since the total grows by llm.Usage.Add.
+func TestMainCallCacheWriteReachesTheRecordAndTheRunningTotal(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{
+		{Content: "one", PromptTokens: 8715, OutputTokens: 50, ThoughtTokens: 3, CachedTokens: 8606, CacheWriteTokens: 105, ToolPromptTokens: 2, TotalTokens: 8770},
+		{Content: "two", PromptTokens: 8800, OutputTokens: 40, ThoughtTokens: 4, CachedTokens: 8711, CacheWriteTokens: 33, ToolPromptTokens: 1, TotalTokens: 8845},
+	}}
+	_, reg := newAgent(t, mb, &approveAll{}, 5)
+	log := &capturingLog{}
+	var seen []int
+	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, Log: log, System: "s", MaxTurns: 5,
+		OnUsage: func(u session.UsageRecord) { seen = append(seen, u.CacheWrite) }})
+	for _, q := range []string{"q1", "q2"} {
+		if _, err := a.Run(context.Background(), q, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recs := usageRecords(t, log)
+	if len(recs) != 2 || recs[0].CacheWrite != 105 || recs[1].CacheWrite != 33 {
+		t.Fatalf("records = %+v, want cache_write 105 then 33", recs)
+	}
+	if len(seen) != 2 || seen[0] != 105 || seen[1] != 33 {
+		t.Errorf("OnUsage cache_write = %v, want [105 33]", seen)
+	}
+	got := a.Usage()
+	want := llm.Usage{Prompt: 17515, Output: 90, Thoughts: 7, Cached: 17317, CacheWrite: 138, ToolPrompt: 3, Total: 17615}
+	if got.Usage != want || got.Rounds != 2 || got.LastPrompt != 8800 {
+		t.Errorf("running total = %+v rounds %d last %d, want %+v rounds 2 last 8800", got.Usage, got.Rounds, got.LastPrompt, want)
 	}
 }

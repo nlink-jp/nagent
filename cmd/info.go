@@ -137,8 +137,8 @@ func renderInfo(s infoSnapshot) string {
 		fmt.Fprintf(&b, "context: %s (window unknown)\n", humanTok(u.LastPrompt))
 	}
 	if u.Rounds > 0 {
-		fmt.Fprintf(&b, "usage so far: %d rounds · prompt %s · output %s · thoughts %s · cached %s\n",
-			u.Rounds, humanTok(u.Prompt), humanTok(u.Output), humanTok(u.Thoughts), humanTok(u.Cached))
+		fmt.Fprintf(&b, "usage so far: %d rounds · prompt %s · output %s · thoughts %s · cached %s%s\n",
+			u.Rounds, humanTok(u.Prompt), humanTok(u.Output), humanTok(u.Thoughts), humanTok(u.Cached), cacheWritten(u.CacheWrite))
 	}
 
 	fmt.Fprintf(&b, "limits: max %d turns per run · shell timeout %ds\n", s.MaxTurns, s.ShellTimeout)

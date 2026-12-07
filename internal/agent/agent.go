@@ -34,9 +34,14 @@ import (
 // Main-loop numbers feed the footer; risk and compaction are side-calls
 // that must NOT touch the footer's context gauge — a risk check stomping
 // "ctx" with its own prompt size was the bug that shaped this split.
+//
+// The embedded llm.Usage is the main loop's running total — Prompt, Output,
+// Thoughts, Cached and CacheWrite are read from it by /usage and /info. It
+// grows by llm.Usage.Add only, so a token count added to llm.Usage is in
+// the total without an edit here (design §21.4).
 type UsageStats struct {
-	Rounds                                     int
-	Prompt, Output, Thoughts, Cached           int
+	Rounds int
+	llm.Usage
 	LastPrompt, Window                         int
 	RiskCalls, RiskPrompt, RiskOutput          int
 	CompactCalls, CompactPrompt, CompactOutput int
@@ -1333,10 +1338,7 @@ func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int
 		if resp.PromptTokens > 0 || resp.OutputTokens > 0 {
 			a.mu.Lock()
 			a.stats.Rounds++
-			a.stats.Prompt += resp.PromptTokens
-			a.stats.Output += resp.OutputTokens
-			a.stats.Thoughts += resp.ThoughtTokens
-			a.stats.Cached += resp.CachedTokens
+			a.stats.Usage = a.stats.Add(resp.Usage())
 			a.stats.LastPrompt = resp.PromptTokens
 			a.mu.Unlock()
 			rec := a.usageRecord(session.UsageMain, backend.Main, a.model, resp.Usage())
@@ -2685,11 +2687,9 @@ func (a *Agent) logUsageAs(source string, purpose backend.Purpose, model string,
 // usageRecord is the accounting record of one call, before the facts
 // only some calls carry (design §19.4, §19.5) are added.
 func (a *Agent) usageRecord(source string, purpose backend.Purpose, model string, u llm.Usage) session.UsageRecord {
-	return session.UsageRecord{
-		Source: source, Purpose: string(purpose), Model: model,
-		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
-		Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total,
-	}
+	rec := session.UsageRecord{Source: source, Purpose: string(purpose), Model: model}
+	rec.SetTokens(u)
+	return rec
 }
 
 // logUsageRecord writes rec unless the call spent nothing.

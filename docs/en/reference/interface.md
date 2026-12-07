@@ -260,7 +260,8 @@ of pausing silently (gem-agent ADR-0065), and then prints the summary, which
 stays last.
 
 `/usage` breaks the session down: main-loop rounds with the cache hit
-rate, risk-check and compaction side-calls, and per-tool lines
+rate (and `cache written N` when the destination reports what it wrote
+to its prompt cache — design §21.4), risk-check and compaction side-calls, and per-tool lines
 (summaries, web, the file-search agent) naming the model that spent
 the tokens. A web line adds `tool results N` — the page or search
 results the provider fed back to the model, billed as input and

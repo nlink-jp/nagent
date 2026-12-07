@@ -173,8 +173,8 @@ Every model call therefore writes one `usage` record:
 
     {"kind":"usage","data":{"source":"risk","purpose":"risk","backend":"gemini",
      "backend_kind":"vertex","model":"gemini-…",
-     "prompt":4183,"output":42,"thoughts":81,"cached":0,"tool_prompt":0,
-     "total":4306}}
+     "prompt":4183,"output":42,"thoughts":81,"cached":0,"cache_write":0,
+     "tool_prompt":0,"total":4306}}
 
 `source` is one of `main`, `risk`, `progress_review`, `compact`,
 `summarize_file`, `web_search`, `web_fetch`, `agentic_file_search`,
@@ -200,12 +200,27 @@ input, never cached, and non-zero only on `web_search` and `web_fetch`
 `prompt + output + thoughts + tool_prompt == total` catches a sum that
 forgot any of them, instead of undercounting quietly.
 
+`cache_write` is what the call wrote to the destination's prompt cache:
+the count a `kind = "openai"` server returns as
+`prompt_tokens_details.cache_write_tokens`, recorded as it came (design
+§21.4). It is not an addend of the checksum, and nagent computes nothing
+from it. On the one destination measured (Amazon Bedrock, 22 answers,
+2026-12-07) it was a share of `prompt` that did not overlap `cached`.
+That is a measured fact about that destination, not a definition: its
+documents do not define the field for Chat Completions. `0` means the
+destination returned 0 or did not return the count. Vertex AI and the
+servers on this machine never return it, so their records always say 0.
+
 Transcripts written before this keep their older `usage` records — no
 `source`, main loop only — and their risk-evaluation and compaction
 spend was never written at all. An aggregator should count them and
 report those files as partial. A record without the `tool_prompt` key
 predates gem-agent ADR-0066: derive the bucket as the non-negative remainder of
-the checksum, rather than treating the record as broken.
+the checksum, rather than treating the record as broken. A record
+without the `cache_write` key was written by v0.10.0 or earlier: what
+that call wrote to a cache is unknown, not zero. Those versions wrote to
+Amazon Bedrock's cache and kept no count. The key is written always,
+zero included, so that its absence means only this.
 
 ## Auto-mode decisions in the transcript (gem-agent ADR-0045 §7)
 

@@ -16,7 +16,6 @@ import (
 	"github.com/nlink-jp/nagent/internal/background"
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/hooks"
-	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mcp"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
 	"github.com/nlink-jp/nagent/internal/memory"
@@ -772,7 +771,7 @@ func (sess *liveSession) slash(input string, ld loaded, md models, as assembled)
 func (sess *liveSession) mainUsage(u session.UsageRecord) {
 	u.Backend, u.BackendKind = sess.cfg.Uses.Main.Profile.Name, string(sess.cfg.Uses.Main.Profile.Kind)
 	sess.sink.Usage(u)
-	sess.surf.usage(llm.Usage{Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts, Cached: u.Cached, ToolPrompt: u.ToolPrompt, Total: u.Total})
+	sess.surf.usage(u.Tokens())
 }
 
 // usageEvent is model.usage for a call the transcript records and the

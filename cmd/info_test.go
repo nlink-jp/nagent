@@ -153,6 +153,19 @@ func TestRenderInfoFields(t *testing.T) {
 	}
 }
 
+// /info's usage line adds what was written to the destination's prompt
+// cache when there is any, and nothing when there is none (design §21.4).
+func TestRenderInfoCacheWritten(t *testing.T) {
+	s := infoFixture()
+	if out := renderInfo(s); !strings.Contains(out, "· cached 30.1k\n") || strings.Contains(out, "cache written") {
+		t.Errorf("no cache writes:\n%s", out)
+	}
+	s.Usage.CacheWrite = 2500
+	if out := renderInfo(s); !strings.Contains(out, "· cached 30.1k · cache written 2.5k\n") {
+		t.Errorf("cache writes are not on the usage line:\n%s", out)
+	}
+}
+
 // TestRenderInfoQuietStates covers the degraded shapes: fresh session
 // (no rounds), no window, no session log, no MCP, no bucket.
 func TestRenderInfoQuietStates(t *testing.T) {

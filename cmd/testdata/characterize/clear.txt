@@ -1269,7 +1269,7 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi","attachments":[{"ref":"session_start","kind":"hook","content":"context from the session_start hook"}]}}
 {"ts":"<TIME>","kind":"prompt_composition","data":{"causes":["start"],"prefix":"first","system_bytes":<BYTES>,"parts":{"base":<BYTES>,"mcp_forms":0,"mcp_servers":0,"mcp_trigger":0,"memory":1041,"other":0,"project_instructions":225,"security":777,"skills":407},"decl":{"builtin":22,"builtin_bytes":22489,"mcp":0,"mcp_bytes":0}}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"start"}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"cache_write":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"start"}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello."}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"I ran this shell command myself:\n$ env | grep '^NAGENT_' | sort","attachments":[{"ref":"!","kind":"shell output","content":"NAGENT_CHARACTERIZE_ARGS=[\"--config\",\"<HOME>/.config/nagent/config.toml\",\"--no-sandbox\"]\nNAGENT_CHARACTERIZE_CHILD=1\nNAGENT_CHARACTERIZE_EXIT=<ROOT>/exit.txt\nNAGENT_CHARACTERIZE_RECORD=<ROOT>/calls.jsonl\nNAGENT_CHARACTERIZE_SCRIPT=<ROOT>/script.json\nNAGENT_PROJECT_DIR=<PROJECT>\nNAGENT_SESSION_ID=<ID1>\nNAGENT_WORK_DIR=<HOME>/.local/state/nagent/<PROJECT-ESCAPED>/work/<ID1>\n"}]}}
 --- transcript 2
@@ -1279,7 +1279,7 @@ session <ID2> — resume: nagent -c (or --resume <ID2>)
 {"ts":"<TIME>","kind":"mode_start","data":{"auto_approve":false,"read_only":false,"read_only_auto":false}}
 {"ts":"<TIME>","kind":"message","data":{"role":"user","content":"hi again","attachments":[{"ref":"session_start","kind":"hook","content":"context from the session_start hook"}]}}
 {"ts":"<TIME>","kind":"prompt_composition","data":{"causes":["clear","mcp_reload"],"prefix":"first","system_bytes":<BYTES>,"parts":{"base":<BYTES>,"mcp_forms":0,"mcp_servers":0,"mcp_trigger":0,"memory":1041,"other":0,"project_instructions":225,"security":777,"skills":407},"decl":{"builtin":22,"builtin_bytes":22489,"mcp":0,"mcp_bytes":0}}}
-{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"clear"}}
+{"ts":"<TIME>","kind":"usage","data":{"source":"main","purpose":"main","backend":"gemini","backend_kind":"vertex","model":"scripted-main","prompt":100,"output":10,"thoughts":0,"cached":0,"cache_write":0,"tool_prompt":0,"total":110,"prefix":"first","history":"first","history_cause":"clear"}}
 {"ts":"<TIME>","kind":"message","data":{"role":"assistant","content":"Hello again."}}
 === session_start hook payloads
 {"hook_event_name":"SessionStart","session_id":"<ID1>","transcript_path":"<HOME>/.local/state/nagent/sessions/projects/<PROJECT-ESCAPED>/<ID1>.jsonl","cwd":"<PROJECT>","source":"startup"}

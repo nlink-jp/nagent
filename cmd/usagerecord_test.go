@@ -105,14 +105,14 @@ func TestWebToolsLeaveAccountingRecords(t *testing.T) {
 func TestUsageRecordShapeIsShared(t *testing.T) {
 	log := &capturingLog{}
 	logUsage(log, session.UsageSummarizeFile, purposeSummary, "light-model",
-		llm.Usage{Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20},
+		llm.Usage{Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, CacheWrite: 6, ToolPrompt: 5, Total: 20},
 		llm.Timing{Call: 3 * time.Millisecond, Attempt: 2 * time.Millisecond, FirstChunk: time.Millisecond})
 	recs := log.usage(t)
 	if len(recs) != 1 {
 		t.Fatalf("got %d records", len(recs))
 	}
 	want := session.UsageRecord{Source: session.UsageSummarizeFile, Purpose: "summary", Model: "light-model",
-		Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, ToolPrompt: 5, Total: 20, CallMS: 3, AttemptMS: 2, FirstChunkMS: 1}
+		Prompt: 10, Output: 2, Thoughts: 3, Cached: 4, CacheWrite: 6, ToolPrompt: 5, Total: 20, CallMS: 3, AttemptMS: 2, FirstChunkMS: 1}
 	if recs[0] != want {
 		t.Errorf("record = %+v, want %+v", recs[0], want)
 	}

@@ -33,8 +33,8 @@ func TestUsageReportStatement(t *testing.T) {
 		t.Fatal(err)
 	}
 	mb := &usageMock{responses: []*llm.Response{
-		{Content: "a", PromptTokens: 10000, OutputTokens: 200, ThoughtTokens: 50, CachedTokens: 8000},
-		{Content: "b", PromptTokens: 12000, OutputTokens: 300, CachedTokens: 11000},
+		{Content: "a", PromptTokens: 10000, OutputTokens: 200, ThoughtTokens: 50, CachedTokens: 8000, CacheWriteTokens: 1900},
+		{Content: "b", PromptTokens: 12000, OutputTokens: 300, CachedTokens: 11000, CacheWriteTokens: 600},
 	}}
 	ag := agent.New(agent.Options{Backend: mb, Registry: reg, Gate: nil, System: "s", MaxTurns: 5})
 	ag.SetContextWindow(1_000_000)
@@ -57,8 +57,9 @@ func TestUsageReportStatement(t *testing.T) {
 	for _, want := range []string{
 		"main loop (main-model):",
 		"rounds 2 · prompt 22.0k · output 500",
-		"cached 19.0k of prompt (86%)",
-		"cached 19.0k of prompt (86%)",
+		// What the destination said it wrote to its cache rides the cached
+		// figure when there is any (design §21.4).
+		"  cached 19.0k of prompt (86%) · cache written 2.5k\n",
 		"context now 12.0k of 1.0M window (1%)",
 		"summarize_file (light-model): 2 calls · prompt 1.0k · output 70\n",
 		"web_fetch (light-model): 1 calls · prompt 900 · output 60 · tool results 1.1k\n",
@@ -71,6 +72,18 @@ func TestUsageReportStatement(t *testing.T) {
 	// Categories with no activity stay silent — a statement, not a form.
 	if strings.Contains(out, "risk checks") || strings.Contains(out, "compaction") {
 		t.Errorf("empty categories rendered:\n%s", out)
+	}
+
+	// Nothing written, nothing said: Vertex AI and the servers on this
+	// machine never return the count, and the line ends at the percentage.
+	plain := agent.New(agent.Options{Backend: &usageMock{responses: []*llm.Response{
+		{Content: "a", PromptTokens: 10000, OutputTokens: 200, CachedTokens: 8000},
+	}}, Registry: reg, System: "s", MaxTurns: 5})
+	if _, err := plain.Run(context.Background(), "one", nil); err != nil {
+		t.Fatal(err)
+	}
+	if out := usageReport(plain, newUsageTally(), "m", "j", 0); !strings.Contains(out, "  cached 8.0k of prompt (80%)\n") || strings.Contains(out, "cache written") {
+		t.Errorf("a session that wrote nothing to a cache:\n%s", out)
 	}
 
 	// A fresh session is honest about having nothing to report.

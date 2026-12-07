@@ -17,9 +17,26 @@ All notable changes to this project are documented here. The format follows
   Vertex AI profile it is a startup error that names the key. Which words
   a model takes is still the server's call: a server that does not know
   `max` answers as it does for any other word.
+- **`cache_write` in the usage record** (design §21.4): the tokens a call
+  wrote to the destination's prompt cache, as a `kind = "openai"` server
+  returns them in `prompt_tokens_details.cache_write_tokens` (Amazon
+  Bedrock does). It is written always, zero included, like `tool_prompt`:
+  a record without the key was written by v0.10.0 or earlier, and what
+  that call wrote to a cache is unknown, not zero. `0` means the
+  destination returned 0 or did not return the count — Vertex AI and the
+  servers on this machine never do. The count is kept as it came and is
+  not an addend of the checksum `prompt + output + thoughts + tool_prompt
+  == total`. `model.usage` carries it as `cache_write_tokens`, always.
+  `/usage` and `/info` add `cache written N` to their cached figure when
+  it is not zero; the footer is unchanged.
 
 ### Changed
 
+- **Token counts are copied in one place each.** To a usage record, back
+  from one, and added together: three functions, where seven places
+  named the counts one by one. The main loop's running total now holds
+  every count of a call, `tool_prompt` and `total` included. A test reads
+  the source for a copy written by hand.
 - **The note for risk evaluation on a `kind = "openai"` profile says what
   was measured** (design §21.2). It read "local models have been measured
   approving MCP writes they should not have", which is false of a hosted

@@ -58,7 +58,7 @@ func readIntakeLines(t *testing.T, runDir string) []worker.IntakeLine {
 // §15.7, I8).
 func TestIntakeChildEvaluates(t *testing.T) {
 	e := newCharEnvWith(t, "")
-	turns := []scriptTurn{{Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}, {Text: approveJSON, Usage: 10, CallMS: 9}}
+	turns := []scriptTurn{{Text: approveJSON, Usage: 10, CallMS: 9, CacheWrite: 41}, {Text: approveJSON, Usage: 10, CallMS: 9, CacheWrite: 41}, {Text: approveJSON, Usage: 10, CallMS: 9, CacheWrite: 41}, {Text: approveJSON, Usage: 10, CallMS: 9, CacheWrite: 41}, {Text: approveJSON, Usage: 10, CallMS: 9, CacheWrite: 41}}
 	r, runDir := runWorkerChildProc(t, e, turns, intakeSpec(t, e, "20261130T100000Z-0000ee01"), "Login fails with HTTP 500. SECRET-BODY-MARK")
 	if r.status != 0 {
 		t.Fatalf("status %d\n%s", r.status, r.stderr)
@@ -88,6 +88,12 @@ func TestIntakeChildEvaluates(t *testing.T) {
 	// Each evaluation's record carries its call's times (design §19.5).
 	if n := strings.Count(r.transcripts, `"call_ms":9,"attempt_ms":8}`); n != 5 {
 		t.Fatalf("%d records with times, want 5:\n%s", n, r.transcripts)
+	}
+	// And what the call wrote to the destination's cache (design §21.4):
+	// this record is built here, not by the agent, so it is one of the
+	// places the count could be left out.
+	if n := strings.Count(r.transcripts, `"source":"intake"`); n != 5 || strings.Count(r.transcripts, `"cache_write":41,`) != 5 {
+		t.Fatalf("%d intake records, %d with cache_write 41, want 5 and 5:\n%s", n, strings.Count(r.transcripts, `"cache_write":41,`), r.transcripts)
 	}
 }
 

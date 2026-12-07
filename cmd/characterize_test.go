@@ -214,6 +214,11 @@ type scriptTurn struct {
 	// §19.5). Unset, the answer carries no times, as the recorded
 	// references expect.
 	CallMS int `json:"call_ms,omitempty"`
+	// CacheWrite answers with this many tokens written to the
+	// destination's prompt cache (design §21.4): over the wire as
+	// prompt_tokens_details.cache_write_tokens, which is left out when
+	// unset, as a server on this machine leaves it out.
+	CacheWrite int `json:"cache_write,omitempty"`
 }
 
 type script struct {
@@ -314,6 +319,7 @@ func (m *scriptedModel) ChatStream(ctx context.Context, system string, messages 
 	if t.CallMS > 0 {
 		resp.Timing = llm.Timing{Call: time.Duration(t.CallMS) * time.Millisecond, Attempt: time.Duration(t.CallMS-1) * time.Millisecond}
 	}
+	resp.CacheWriteTokens = t.CacheWrite
 	if fn := m.meter.Load(); fn != nil {
 		(*fn)(llm.Spend{Usage: resp.Usage()})
 	}
@@ -400,7 +406,11 @@ func scriptedWire(s *script, rec *scriptRecorder) http.Handler {
 		}
 		chunk(delta(map[string]any{}, finish))
 		if !t.NoUsage {
-			chunk(map[string]any{"choices": []any{}, "usage": map[string]int{"prompt_tokens": u, "completion_tokens": 10, "total_tokens": u + 10}})
+			usage := map[string]any{"prompt_tokens": u, "completion_tokens": 10, "total_tokens": u + 10}
+			if t.CacheWrite > 0 {
+				usage["prompt_tokens_details"] = map[string]int{"cached_tokens": 0, "cache_write_tokens": t.CacheWrite, "audio_tokens": 0}
+			}
+			chunk(map[string]any{"choices": []any{}, "usage": usage})
 		}
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	})

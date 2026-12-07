@@ -159,8 +159,8 @@ API が返すのはトークン数であって金額ではない。したがっ�
 
     {"kind":"usage","data":{"source":"risk","purpose":"risk","backend":"gemini",
      "backend_kind":"vertex","model":"gemini-…",
-     "prompt":4183,"output":42,"thoughts":81,"cached":0,"tool_prompt":0,
-     "total":4306}}
+     "prompt":4183,"output":42,"thoughts":81,"cached":0,"cache_write":0,
+     "tool_prompt":0,"total":4306}}
 
 `source` は `main` / `risk` / `progress_review` / `compact` /
 `summarize_file` / `web_search` / `web_fetch` / `agentic_file_search` /
@@ -185,11 +185,25 @@ summary で動く。nagent より前に書かれたレコードには 3 つと�
 == total` がどれかを忘れた集計を捕まえる — 静かに過小計上されるのでは
 なく。
 
+`cache_write` は、その呼び出しが送り先のプロンプトキャッシュに書いた分で
+ある。`kind = "openai"` のサーバーが `prompt_tokens_details.cache_write_tokens`
+として返す数を、返ってきたとおりに記録する（詳細設計 §21.4）。検算の式には
+入らず、nagent はこの数で何も計算しない。測った 1 つの送り先（Amazon
+Bedrock、答えが返った 22 回、2026-12-07）では、`prompt` の内数で、`cached` と
+重ならなかった。これはその送り先について測った事実で、定義ではない。資料は
+Chat Completions のこの項目を定めていない。`0` は、送り先が 0 と返したか、
+この数を返さなかったことを意味する。Vertex AI と手元のサーバーは返さないので、
+その記録はいつも 0 になる。
+
 これ以前に書かれた transcript は古い `usage` レコード（`source` 無し・
 主ループのみ）のままで、リスク評価と圧縮の消費はそもそも書かれていない。
 集計側はそれらを数えたうえで、そのファイルは部分的だと報告すべきである。
 `tool_prompt` キーの無いレコードは gem-agent ADR-0066 以前のもの: 壊れたレコード
 として扱うのではなく、チェックサムの非負の残差としてバケツを導出する。
+`cache_write` キーの無いレコードは、v0.10.0 までの版が書いたものである。
+その呼び出しがキャッシュに書いた分は、0 ではなく、分からない。それらの版は
+Amazon Bedrock のキャッシュに書いていたが、数を残していない。このキーは 0 の
+ときも必ず書く。キーが無いことが、このことだけを意味するようにするためである。
 
 ## transcript の auto モード判定（gem-agent ADR-0045 §7）
 

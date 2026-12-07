@@ -159,17 +159,48 @@ type ToolDef struct {
 // everywhere but the web side calls. Total is the API's own
 // totalTokenCount, kept so an aggregator can check itself instead of
 // undercounting quietly: prompt + output + thoughts + tool_prompt.
+//
+// CacheWrite is what the call wrote to the destination's prompt cache
+// (design §21.4): the count a kind=openai server returns as
+// prompt_tokens_details.cache_write_tokens, kept as it came. On the one
+// destination measured (Amazon Bedrock, 22 answers) it was a share of
+// Prompt that did not overlap Cached; that is a measured fact, not a
+// definition, and nothing here computes with it — the checksum above is
+// unchanged. Zero means the destination returned 0 or did not return the
+// count: Vertex AI never does.
+//
+// Every field is a token count. The three operations on them — to a usage
+// record, back from one, and adding two — are session.UsageRecord's
+// SetTokens and Tokens, and Add below; a count added here reaches every
+// record through them, and a test walks the fields by reflection so that
+// one left out of any of the three fails.
 type Usage struct {
 	Prompt     int `json:"prompt"`
 	Output     int `json:"output"`
 	Thoughts   int `json:"thoughts"`
 	Cached     int `json:"cached"`
+	CacheWrite int `json:"cache_write"`
 	ToolPrompt int `json:"tool_prompt"`
 	Total      int `json:"total"`
 }
 
 // Empty reports a call that spent nothing — nothing to account for.
 func (u Usage) Empty() bool { return u.Prompt == 0 && u.Output == 0 && u.Thoughts == 0 }
+
+// Add returns the sum of two spends, count by count: the one place token
+// counts are added (the main loop's running total and the sum of a child
+// agent's rounds).
+func (u Usage) Add(v Usage) Usage {
+	return Usage{
+		Prompt:     u.Prompt + v.Prompt,
+		Output:     u.Output + v.Output,
+		Thoughts:   u.Thoughts + v.Thoughts,
+		Cached:     u.Cached + v.Cached,
+		CacheWrite: u.CacheWrite + v.CacheWrite,
+		ToolPrompt: u.ToolPrompt + v.ToolPrompt,
+		Total:      u.Total + v.Total,
+	}
+}
 
 // Response is the parsed result of one model turn.
 type Response struct {
@@ -182,6 +213,11 @@ type Response struct {
 	// CachedTokens counts prompt tokens served from the implicit cache
 	// (gem-agent ADR-0018) — the measured answer to "is caching actually firing".
 	CachedTokens int
+	// CacheWriteTokens counts prompt tokens the call wrote to the
+	// destination's prompt cache (design §21.4): read only from a
+	// kind=openai usage object's prompt_tokens_details.cache_write_tokens,
+	// and 0 when the destination does not return it.
+	CacheWriteTokens int
 	// FinishReason and BlockReason explain a response that carries no
 	// text — without them, "the model returned nothing" is untriageable
 	// (MAX_TOKENS spent on thinking reads exactly like a safety block).
@@ -252,6 +288,7 @@ func (r *Response) Usage() Usage {
 	}
 	return Usage{Prompt: r.PromptTokens, Output: r.OutputTokens,
 		Thoughts: r.ThoughtTokens, Cached: r.CachedTokens,
+		CacheWrite: r.CacheWriteTokens,
 		ToolPrompt: r.ToolPromptTokens, Total: r.TotalTokens}
 }
 

@@ -1674,6 +1674,13 @@ longer the session, the higher this share and the lower the cost and the wait.
 Note that a high share does not reduce the size of the conversation (`ctx`).
 What makes the conversation smaller is compaction.
 
+When the destination reports what it wrote to its prompt cache, the cached
+line of `/usage` ends with `cache written N`, and so does the usage line of
+`/info`. These are the tokens this session's calls put into the cache. Amazon
+Bedrock reports it; Vertex AI and the servers on your Mac do not, and the
+line then ends where it always did. nagent shows the count and does not
+price it.
+
 What nagent shows is **the number of tokens**; it does not show an amount of
 money. To see it as money, use a separate tool that totals the cost from the
 session records, [gem-usage-lens](https://github.com/nlink-jp/gem-usage-lens),

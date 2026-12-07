@@ -121,6 +121,17 @@ const (
 // prompt + output + thoughts + tool_prompt (gem-agent ADR-0057 §2 as amended).
 // tool_prompt is written always, zero included: a missing key marks a
 // pre-0066 record, which an aggregator must derive rather than trust.
+//
+// cache_write is what the call wrote to the destination's prompt cache
+// (design §21.4), and is written always too, zero included, for the same
+// reason: a missing key marks a record from before the field, whose writes
+// are unknown — versions up to v0.10.0 wrote to Amazon Bedrock's cache and
+// kept no count. Zero means the destination returned 0 or did not return
+// the count. It is not an addend of the checksum.
+//
+// The token counts are copied to and from llm.Usage by SetTokens and
+// Tokens only. A record built by naming the counts one by one writes a zero
+// nobody measured for the count it forgot.
 type UsageRecord struct {
 	Source string `json:"source"`
 	// Purpose is the use the call ran on — main, risk, summary or
@@ -136,6 +147,7 @@ type UsageRecord struct {
 	Output      int    `json:"output"`
 	Thoughts    int    `json:"thoughts"`
 	Cached      int    `json:"cached"`
+	CacheWrite  int    `json:"cache_write"`
 	ToolPrompt  int    `json:"tool_prompt"`
 	Total       int    `json:"total"`
 	// The call's times in milliseconds, rounded up, so a measured value
@@ -159,6 +171,24 @@ type UsageRecord struct {
 // that does not stream leaves FirstChunk 0, which is written as absent.
 func (u *UsageRecord) SetTiming(t llm.Timing) {
 	u.CallMS, u.AttemptMS, u.FirstChunkMS = CeilMS(t.Call), CeilMS(t.Attempt), CeilMS(t.FirstChunk)
+}
+
+// SetTokens writes a call's token counts into the record: the one place
+// they go from llm.Usage to a usage record (design §21.4).
+func (u *UsageRecord) SetTokens(t llm.Usage) {
+	u.Prompt, u.Output, u.Thoughts = t.Prompt, t.Output, t.Thoughts
+	u.Cached, u.CacheWrite = t.Cached, t.CacheWrite
+	u.ToolPrompt, u.Total = t.ToolPrompt, t.Total
+}
+
+// Tokens returns the record's token counts: the one place they go back
+// from a usage record to llm.Usage.
+func (u UsageRecord) Tokens() llm.Usage {
+	return llm.Usage{
+		Prompt: u.Prompt, Output: u.Output, Thoughts: u.Thoughts,
+		Cached: u.Cached, CacheWrite: u.CacheWrite,
+		ToolPrompt: u.ToolPrompt, Total: u.Total,
+	}
 }
 
 // CeilMS is d in milliseconds, rounded up: a positive duration is at
