@@ -263,8 +263,9 @@ func handCopies(fset *token.FileSet, f *ast.File, rel string, counts, allowed, s
 
 // The reader above is only worth what it sees. Each shape of a copy by
 // hand is given to it as source, and each shape that is not one. The
-// first three are what three of the seven places looked like before
-// design §21.4, which the first version of this reader let through.
+// first is what main's running total looked like before design §21.4;
+// the first version of this reader let it through, and the next two with
+// it.
 func TestHandCopiesSeesEveryShape(t *testing.T) {
 	const imports = `import (
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -326,6 +327,14 @@ var _ session.UsageRecord
 			"package cmd\n" + imports + "func f(u llm.Usage) int { n := u.Prompt; n += u.Output; return n }", 0},
 		{"a string is no count", "internal/tui/x.go",
 			"package tui\nfunc f(ti *input) { ti.Prompt = \"> \" }", 0},
+		{"another module's package of the same name", "cmd/x.go",
+			"package cmd\nimport \"example.com/other/llm\"\nfunc f(n int) any { return llm.Usage{Prompt: n} }", 0},
+
+		// Counted once each, and read without a right side to pair with.
+		{"elements that name their type", "cmd/x.go",
+			"package cmd\n" + imports + "func f(n int) any { return []llm.Usage{llm.Usage{Prompt: n}} }", 1},
+		{"a tuple from one call", "cmd/x.go",
+			"package cmd\n" + imports + "func f(rec *session.UsageRecord) { rec.Prompt, rec.Output = g() }", 2},
 	}
 	counts := usageCounts()
 	allowed := map[string]bool{"internal/session/session.go:SetTokens": true}
