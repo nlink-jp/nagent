@@ -143,7 +143,7 @@ insecure = false
 # headers_file = "~/.config/nagent/auth.json"  # auth headers, mode 0600
 [telemetry.cloud_logging]  # Cloud Logging through the Vertex ADC
 enabled = false
-# project = "..."          # default: main's vertex profile's, or the one vertex profile's
+# project = "..."          # required when enabled; it does not follow from the model settings
 
 [worker]                   # the resident worker (manual 15.13 and chapter 18, worker.md); read from this file alone
 # runbooks = "~/worker/runbooks"   # the runbook set; absolute or ~/ (a relative path is refused); default ~/.config/nagent/runbooks
@@ -553,7 +553,7 @@ in its own table, all getting the same events:
 |---|---|---|
 | `[telemetry.local]` | on | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`: one JSON line per event (`time`, `event`, `session_id`, `attributes`, `resource` — version, project, main's profile and kind); the directory 0700, the files 0600. `max_file_bytes` (16 MiB) caps a day's file, `retain_days` (30) is how many days of files the startup keeps; only files named like a day are removed |
 | `[telemetry.otlp]` | off | OpenTelemetry log records to your collector: `protocol` `grpc` or `http`, `endpoint`, `insecure`, `headers_file` |
-| `[telemetry.cloud_logging]` | off | **Cloud Logging** via the same ADC Vertex uses — zero collector infrastructure, log name `nagent` in the Logs Explorer (needs `logging.googleapis.com` enabled and `roles/logging.logWriter`). `project` defaults to main's profile's when it is kind=vertex, else the one vertex profile's; with neither, the start stops and names the key |
+| `[telemetry.cloud_logging]` | off | **Cloud Logging** via the same ADC Vertex uses — zero collector infrastructure, log name `nagent` in the Logs Explorer (needs `logging.googleapis.com` enabled and `roles/logging.logWriter`). `project` is required when it is enabled: without it the start stops and names the key. Where it writes is decided by the written `project` alone, and does not follow the model settings |
 
 The local log never waits: a line goes to one writer through a queue, and
 a full queue, a full day's file or a failed write drops it and counts it.
@@ -615,8 +615,8 @@ silently; shutdown flushes with a 3s cap.
 gem-agent's one-table `[telemetry]` (`enabled`, `backend`, `endpoint`,
 `insecure`, `headers_file`) is refused at load with the tables to write;
 `nagent import gem-agent` converts it (`backend = "gcp"` to
-`[telemetry.cloud_logging]`, the otlp backends to `[telemetry.otlp]` with
-their protocol).
+`[telemetry.cloud_logging]`, with `[gcp]`'s `project` written as its
+`project`; the otlp backends to `[telemetry.otlp]` with their protocol).
 
 ## Content filters
 

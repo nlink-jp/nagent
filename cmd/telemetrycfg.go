@@ -12,13 +12,13 @@ import (
 
 // telemetryConfig is the sink's configuration from [telemetry] (design
 // §6.1): the local log under the state root, the collector, and Cloud
-// Logging with its project resolved by config.
+// Logging with the project its table names.
 func telemetryConfig(cfg *config.Config) (telemetry.Config, error) {
 	t := cfg.Telemetry
 	out := telemetry.Config{
 		OTLP: telemetry.OTLPConfig{Enabled: t.OTLP.Enabled, Protocol: t.OTLP.Protocol, Endpoint: t.OTLP.Endpoint,
 			Insecure: t.OTLP.Insecure, HeadersFile: t.OTLP.HeadersFile},
-		CloudLogging: telemetry.CloudLoggingConfig{Enabled: t.CloudLogging.Enabled, Project: t.CloudLogging.ResolvedProject},
+		CloudLogging: telemetry.CloudLoggingConfig{Enabled: t.CloudLogging.Enabled, Project: t.CloudLogging.Project},
 	}
 	if t.Local.Enabled {
 		root, err := statedir.Root()

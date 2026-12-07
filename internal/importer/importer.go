@@ -400,7 +400,8 @@ type envValue struct {
 
 // envSupplied lists the required values absent from the converted
 // document that the older runtime could take from a variable: the vertex
-// profile's project and main's model name.
+// profile's project, Cloud Logging's, which followed it, and main's model
+// name.
 func envSupplied(rt Runtime, doc map[string]any) []envValue {
 	var out []envValue
 	name := rt.Profile()
@@ -409,6 +410,12 @@ func envSupplied(rt Runtime, doc map[string]any) []envValue {
 	if rt == GemAgent && be["project"] == nil {
 		out = append(out, envValue{[]string{"backend", name, "project"},
 			"[backend.gemini].project is not written: gem-agent's config.toml did not name it (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT) — nagent starts once you write it or set NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT"})
+	}
+	tl, _ := doc["telemetry"].(map[string]any)
+	cl, _ := tl["cloud_logging"].(map[string]any)
+	if on, _ := cl["enabled"].(bool); rt == GemAgent && on && cl["project"] == nil {
+		out = append(out, envValue{[]string{"telemetry", "cloud_logging", "project"},
+			"[telemetry.cloud_logging].project is not written: gem-agent's Cloud Logging followed [gcp].project, which its config.toml did not name — nagent starts once you write it"})
 	}
 	if main["name"] == nil {
 		v := "GEMAGENT_MODEL"

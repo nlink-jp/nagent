@@ -25,6 +25,9 @@ type conversion struct {
 	// telemetryDone is set when [telemetry] was converted rather than
 	// carried as written.
 	telemetryDone bool
+	// gcpProject is gem-agent's [gcp].project, which its Cloud Logging
+	// followed and nagent's names for itself (design §23.6).
+	gcpProject any
 }
 
 func (c *conversion) say(format string, a ...any) {
@@ -102,6 +105,9 @@ func (c *conversion) gemAgent() {
 			switch k {
 			case "project", "location", "bucket":
 				be[k] = gcp[k]
+				if k == "project" {
+					c.gcpProject = gcp[k]
+				}
 				c.say("[gcp].%s → [backend.%s].%s = %s", k, name, k, shown(k, gcp[k]))
 			default:
 				c.say("[gcp].%s not carried: nagent has no such key", k)
@@ -138,9 +144,9 @@ func (c *conversion) gemAgent() {
 
 // telemetry maps gem-agent's one-destination [telemetry] to the table of
 // the destination it chose (design §4.2, §6.1): backend = "gcp" (or none)
-// is [telemetry.cloud_logging], whose project then follows main's
-// profile as gem-agent's followed [gcp]; an otlp backend is
-// [telemetry.otlp] with its protocol.
+// is [telemetry.cloud_logging] with [gcp]'s project written in it, since
+// nagent's Cloud Logging follows no profile (design §23.6); an otlp
+// backend is [telemetry.otlp] with its protocol.
 func (c *conversion) telemetry() {
 	t, ok := table(c.doc, "telemetry")
 	if !ok {
@@ -151,8 +157,13 @@ func (c *conversion) telemetry() {
 	be, _ := t["backend"].(string)
 	switch be {
 	case "", "gcp":
-		out["cloud_logging"] = map[string]any{"enabled": enabled}
-		c.say("[telemetry] backend = \"gcp\" → [telemetry.cloud_logging].enabled = %v (the project follows main's profile, as it followed [gcp])", enabled)
+		cl := map[string]any{"enabled": enabled}
+		out["cloud_logging"] = cl
+		c.say("[telemetry] backend = \"gcp\" → [telemetry.cloud_logging].enabled = %v", enabled)
+		if c.gcpProject != nil {
+			cl["project"] = c.gcpProject
+			c.say("[gcp].project → [telemetry.cloud_logging].project = %s (gem-agent's Cloud Logging followed [gcp]; nagent's names its own project)", shown("project", c.gcpProject))
+		}
 		for _, k := range []string{"endpoint", "insecure", "headers_file"} {
 			if _, ok := t[k]; ok {
 				c.say("[telemetry].%s not carried: it is for an otlp backend", k)

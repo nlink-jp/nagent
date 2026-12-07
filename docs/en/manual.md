@@ -2924,8 +2924,8 @@ name = "google/gemma-4-26b-a4b"
   resolve stops nagent from starting, as a fault in `[model.*]` does.
 - The environment variables ([15.11](#1511-settings-from-the-environment))
   never reach a set, even one that names main's profile.
-- Cloud Logging's project ([16.3](#163-sending-to-cloud-logging)) follows
-  `[model.*]`, never a set.
+- Cloud Logging's project ([16.3](#163-sending-to-cloud-logging)) is the one
+  written in `[telemetry.cloud_logging]`, and a set does not change it.
 - A session always runs on `[model.*]`; `/settings` and the banner show that.
 
 ### 15.4 [sandbox] — the sandbox
@@ -3325,12 +3325,14 @@ retain_days    = 30
 ```toml
 [telemetry.cloud_logging]
 enabled = true
+project = "my-project"
 ```
 
-This sends to Cloud Logging in main's profile's project (when main's profile
-is not `vertex`, in the project of the one `vertex` profile; with neither,
-write `project`). It uses the same authentication as Vertex AI, so nothing
-extra is needed.
+This sends to Cloud Logging in the project `project` names. `project` is
+required when it is enabled: without it nagent does not start, and names the
+key. The destination does not follow from the model settings, so it stays
+where it is when the models change. It uses the same authentication as
+Vertex AI, so nothing extra is needed.
 
 - Enable the Cloud Logging API (`logging.googleapis.com`) and give the account
   the permission to write logs (`roles/logging.logWriter`).

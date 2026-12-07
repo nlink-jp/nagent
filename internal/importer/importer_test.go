@@ -671,8 +671,8 @@ func TestAConfigChangedAfterThePlanIsLeftAlone(t *testing.T) {
 	}
 }
 
-// gem-agent's telemetry on Cloud Logging becomes [telemetry.cloud_logging],
-// its project following main's profile as it followed [gcp] (design §4.2).
+// gem-agent's telemetry on Cloud Logging becomes [telemetry.cloud_logging]
+// with [gcp]'s project written in it (design §23.6).
 func TestImportGemAgentCloudLoggingTelemetry(t *testing.T) {
 	w := newWorld(t)
 	from := w.from(GemAgent)
@@ -683,11 +683,36 @@ func TestImportGemAgentCloudLoggingTelemetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cl := cfg.Telemetry.CloudLogging; !cl.Enabled || cl.Project != "" || cl.ResolvedProject != "p" || cfg.Telemetry.OTLP.Enabled {
+	if cl := cfg.Telemetry.CloudLogging; !cl.Enabled || cl.Project != "p" || cfg.Telemetry.OTLP.Enabled {
 		t.Errorf("telemetry = %+v", cfg.Telemetry)
 	}
-	if out := rendered(p, false); !strings.Contains(out, "[telemetry].endpoint not carried: it is for an otlp backend") {
+	out := rendered(p, false)
+	if !strings.Contains(out, "[telemetry].endpoint not carried: it is for an otlp backend") {
 		t.Errorf("the dropped key is not listed:\n%s", out)
+	}
+	if !strings.Contains(out, `[gcp].project → [telemetry.cloud_logging].project = "p"`) {
+		t.Errorf("the project's new place is not listed:\n%s", out)
+	}
+}
+
+// gem-agent could take its project from the environment, and its Cloud
+// Logging followed it: with neither written, the file is still converted
+// and the list names both keys to write (design §23.9).
+func TestImportGemAgentCloudLoggingWithoutAProject(t *testing.T) {
+	w := newWorld(t)
+	from := w.from(GemAgent)
+	put(t, filepath.Join(from.Config, "config.toml"), "[model]\nname = \"m\"\n\n[telemetry]\nenabled = true\n")
+	p := Build(GemAgent, from, w.to, w.home, noEnv)
+	apply(t, p)
+	text := read(t, filepath.Join(w.to.Config, "config.toml"))
+	if !strings.Contains(text, "[telemetry.cloud_logging]") || strings.Contains(text, "placeholder") {
+		t.Errorf("the converted file:\n%s", text)
+	}
+	out := rendered(p, false)
+	for _, want := range []string{"[telemetry.cloud_logging].project is not written", "[backend.gemini].project is not written"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list does not say %q:\n%s", want, out)
+		}
 	}
 }
 

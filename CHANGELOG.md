@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Cloud Logging writes to the project its own table names** (design
+  §23.6, RFP addendum F). `[telemetry.cloud_logging].project` is required
+  when the table is enabled; nagent no longer takes the project from main's
+  profile or from the one Vertex AI profile. **A configuration that enabled
+  Cloud Logging without `project` stops at the start**, naming the key to
+  write. `nagent import gem-agent` writes gem-agent's `[gcp].project` there.
+
 ## [0.11.0] - 2026-12-08
 
 ### Added

@@ -38,7 +38,8 @@ func TestLanguageValidation(t *testing.T) {
 
 // [telemetry] validation (design §6.1): the local log is on by default
 // within its bounds, OTLP needs a protocol and an endpoint, Cloud Logging
-// finds its project from the profiles or names the key to write, and
+// writes to the project its own table names and to no other (design
+// §23.6), and
 // gem-agent's flat shape is refused with the way to convert it.
 func TestTelemetryValidation(t *testing.T) {
 	dir := t.TempDir()
@@ -60,26 +61,30 @@ func TestTelemetryValidation(t *testing.T) {
 		vertex + "[telemetry.otlp]\nenabled = true\nprotocol = \"udp\"\n": "protocol",
 		vertex + "[telemetry.otlp]\nenabled = true\nendpoint = \"\"\n":    "endpoint",
 		local + "[telemetry.cloud_logging]\nenabled = true\n":             "write [telemetry.cloud_logging].project",
-		vertex + "[telemetry]\nenabled = true\nbackend = \"gcp\"\n":       "nagent import gem-agent",
+		// A vertex main no longer lends its project (design §23.6).
+		vertex + "[telemetry.cloud_logging]\nenabled = true\n":      "write [telemetry.cloud_logging].project",
+		vertex + "[telemetry]\nenabled = true\nbackend = \"gcp\"\n": "nagent import gem-agent",
 	} {
 		if _, err := load(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want it to name %q\n%s", err, want, text)
 		}
 	}
-	if cfg, err := load(vertex + "[telemetry.cloud_logging]\nenabled = true\n"); err != nil || cfg.Telemetry.CloudLogging.ResolvedProject != "p" {
-		t.Errorf("main's vertex project: %+v err=%v", cfg.Telemetry.CloudLogging, err)
-	}
 	two := "[backend.local]\nkind = \"openai\"\n[backend.g]\nkind = \"vertex\"\nproject = \"q\"\n" +
 		"[model.main]\nbackend = \"local\"\nname = \"m\"\n[model.risk]\nbackend = \"g\"\nname = \"r\"\n"
-	if cfg, err := load(two + "[telemetry.cloud_logging]\nenabled = true\n"); err != nil {
-		t.Errorf("the one vertex profile: %v", err)
-	} else if cfg.Telemetry.CloudLogging.ResolvedProject != "q" {
-		t.Errorf("the one vertex profile: %+v", cfg.Telemetry.CloudLogging)
+	if _, err := load(two + "[telemetry.cloud_logging]\nenabled = true\n"); err == nil || !strings.Contains(err.Error(), "write [telemetry.cloud_logging].project") {
+		t.Errorf("the one vertex profile lent its project: err = %v", err)
 	}
-	if cfg, err := load(vertex + "[telemetry.cloud_logging]\nenabled = true\nproject = \"elsewhere\"\n"); err != nil || cfg.Telemetry.CloudLogging.ResolvedProject != "elsewhere" {
-		t.Errorf("a written project: %+v err=%v", cfg.Telemetry.CloudLogging, err)
+	// The written project is the one used, whatever the profiles hold.
+	for _, base := range []string{vertex, local, two} {
+		if cfg, err := load(base + "[telemetry.cloud_logging]\nenabled = true\nproject = \"elsewhere\"\n"); err != nil || cfg.Telemetry.CloudLogging.Project != "elsewhere" {
+			t.Errorf("a written project: %+v err=%v\n%s", cfg.Telemetry.CloudLogging, err, base)
+		}
 	}
-	if cfg, err := load(vertex + "[telemetry.otlp]\nenabled = true\nprotocol = \"http\"\nendpoint = \"c:4318\"\n[telemetry.cloud_logging]\nenabled = true\n"); err != nil ||
+	// Off, it needs none.
+	if _, err := load(vertex + "[telemetry.cloud_logging]\nenabled = false\n"); err != nil {
+		t.Errorf("disabled without a project: %v", err)
+	}
+	if cfg, err := load(vertex + "[telemetry.otlp]\nenabled = true\nprotocol = \"http\"\nendpoint = \"c:4318\"\n[telemetry.cloud_logging]\nenabled = true\nproject = \"elsewhere\"\n"); err != nil ||
 		!cfg.Telemetry.OTLP.Enabled || !cfg.Telemetry.CloudLogging.Enabled {
 		t.Errorf("both outside destinations: %+v err=%v", cfg.Telemetry, err)
 	}

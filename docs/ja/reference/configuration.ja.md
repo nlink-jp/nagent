@@ -140,7 +140,7 @@ insecure = false
 # headers_file = "~/.config/nagent/auth.json"  # 認証ヘッダ・mode 0600
 [telemetry.cloud_logging]  # Vertex と同じ ADC で Cloud Logging へ
 enabled = false
-# project = "..."          # 既定: main の vertex プロファイルの、または唯一の vertex プロファイルの
+# project = "..."          # 有効にするなら必須。モデルの設定からは決まらない
 
 [worker]                   # 常駐の worker（manual 15.13・18 章、worker.ja.md）。このファイルからだけ読む
 # runbooks = "~/worker/runbooks"   # 手順書セット。絶対パスか ~/ で始まるパス（相対パスは断る）。既定は ~/.config/nagent/runbooks
@@ -525,7 +525,7 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 |---|---|---|
 | `[telemetry.local]` | 有効 | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`。イベントごとに 1 行の JSON（`time`・`event`・`session_id`・`attributes`・`resource` — 版・プロジェクト・main のプロファイルと種類）。ディレクトリは 0700、ファイルは 0600。`max_file_bytes`（16 MiB）が 1 日のファイルの上限、`retain_days`（30）が起動のときに残す日数。消すのは日付の名前のファイルだけ |
 | `[telemetry.otlp]` | 無効 | 自前のコレクタへ OpenTelemetry のログレコードを送る。`protocol`（`grpc` か `http`）・`endpoint`・`insecure`・`headers_file` |
-| `[telemetry.cloud_logging]` | 無効 | Vertex と同じ ADC で **Cloud Logging** に直接書く — コレクタ基盤ゼロ、Logs Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化と `roles/logging.logWriter` が必要）。`project` の既定は、main のプロファイルが kind=vertex ならその project、そうでなければ唯一の vertex プロファイルの project。どちらも無ければ起動を止めてキーを名指す |
+| `[telemetry.cloud_logging]` | 無効 | Vertex と同じ ADC で **Cloud Logging** に直接書く — コレクタ基盤ゼロ、Logs Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化と `roles/logging.logWriter` が必要）。`project` は有効にするなら必須で、書かなければ起動を止めてキーを名指す。書き込み先は書かれた `project` だけで決まり、モデルの設定には従わない |
 
 ローカルのログは待ちません。1 行はキューを通って 1 つの書き手に渡り、キューが
 満ちたとき、その日のファイルが上限に達したとき、書き込みに失敗したときは、落として
@@ -580,7 +580,8 @@ OTLP の認証ヘッダは `[telemetry.otlp].headers_file` — モード 0600 �
 gem-agent の 1 つの表の `[telemetry]`（`enabled`・`backend`・`endpoint`・`insecure`・
 `headers_file`）は、読み込みのときに、代わりに書く表を示して拒みます。
 `nagent import gem-agent` が変換します（`backend = "gcp"` は `[telemetry.cloud_logging]`
-に、otlp の 2 つは protocol を付けて `[telemetry.otlp]` に）。
+に、`[gcp]` の `project` をその `project` に書いて。otlp の 2 つは protocol を付けて
+`[telemetry.otlp]` に）。
 
 ## コンテンツフィルタ
 

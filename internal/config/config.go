@@ -449,10 +449,11 @@ type OTLPTelemetry struct {
 // Vertex (gem-agent's backend = "gcp").
 type CloudLoggingTelemetry struct {
 	Enabled bool `toml:"enabled"`
-	// Project is the project written; empty resolves from the profiles
-	// (design §6.1) into ResolvedProject.
-	Project         string `toml:"project"`
-	ResolvedProject string `toml:"-"`
+	// Project is the project written to, and nothing else decides it
+	// (design §23.6): required when Enabled. It does not follow from the
+	// model settings, so another model settings file, or a worker's child
+	// on another one, writes to the same place.
+	Project string `toml:"project"`
 }
 
 // MCPConfig controls the MCP client. Server definitions live in the
@@ -1047,8 +1048,7 @@ func (c *Config) ModelSet(name string) (backend.Assignment, bool) {
 }
 
 // UseModelSet puts the set's uses in place of [model.*]'s (design §14.6).
-// Everything else stays as loaded, Cloud Logging's project included
-// (decision Q14-5b); "default" changes nothing.
+// Everything else stays as loaded; "default" changes nothing.
 func (c *Config) UseModelSet(name string) error {
 	a, ok := c.ModelSet(name)
 	if !ok {
@@ -1401,6 +1401,9 @@ func (c *Config) validate() error {
 			return fmt.Errorf("[telemetry.otlp].endpoint is required when it is enabled")
 		}
 	}
+	if cl := c.Telemetry.CloudLogging; cl.Enabled && cl.Project == "" {
+		return errors.New("[telemetry.cloud_logging] is enabled and names no project — write [telemetry.cloud_logging].project (the project no longer follows from the model settings)")
+	}
 	for _, p := range backend.Purposes() {
 		if c.Model.table(p).ContextWindow < 0 {
 			return fmt.Errorf("[model.%s].context_window must not be negative", p)
@@ -1496,10 +1499,7 @@ func (c *Config) validateUses() error {
 	// context length, so main's window must be written (lagent 8c9ad65
 	// internal/config/config.go:708). Only main's: the window is what
 	// compaction and the gauge measure, and they measure main.
-	if err := checkContextWindow("model", c.Uses); err != nil {
-		return err
-	}
-	return c.resolveCloudLogging()
+	return checkContextWindow("model", c.Uses)
 }
 
 // checkContextWindow is validateUses's rule for one table's uses: each
@@ -1509,35 +1509,6 @@ func checkContextWindow(table string, a backend.Assignment) error {
 		return fmt.Errorf("[%s.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", table, m.Profile.Name)
 	}
 	return nil
-}
-
-// resolveCloudLogging finds the project Cloud Logging writes to when
-// [telemetry.cloud_logging].project is not written (design §6.1): main's
-// profile's when it is kind=vertex, else the one vertex profile's.
-func (c *Config) resolveCloudLogging() error {
-	cl := &c.Telemetry.CloudLogging
-	if !cl.Enabled {
-		return nil
-	}
-	if cl.Project != "" {
-		cl.ResolvedProject = cl.Project
-		return nil
-	}
-	if m := c.Uses.Main.Profile; m.Kind == backend.Vertex && m.Project != "" {
-		cl.ResolvedProject = m.Project
-		return nil
-	}
-	var vertex []string
-	for name, b := range c.Backend {
-		if b.Kind == string(backend.Vertex) {
-			vertex = append(vertex, name)
-		}
-	}
-	if len(vertex) == 1 && c.Backend[vertex[0]].Project != "" {
-		cl.ResolvedProject = c.Backend[vertex[0]].Project
-		return nil
-	}
-	return fmt.Errorf("[telemetry.cloud_logging] is enabled and names no project, and none follows from the profiles (main is not kind=vertex, and there is not exactly one vertex profile) — write [telemetry.cloud_logging].project")
 }
 
 // ProjectFileCap bounds a project-supplied config file (.nagent.toml,

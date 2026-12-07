@@ -111,9 +111,9 @@ func TestOpenAIProfileTakesNone(t *testing.T) {
 	}
 }
 
-// TestCloudLoggingNeedsAProject pins design §6.1: with no project
-// written and no vertex profile to take one from, enabling Cloud Logging
-// is an error at load rather than an empty project at runtime.
+// TestCloudLoggingNeedsAProject pins design §23.6: with no project
+// written, enabling Cloud Logging is an error at load rather than an
+// empty project at runtime.
 func TestCloudLoggingNeedsAProject(t *testing.T) {
 	clearEnv(t)
 	_, err := Load(writeProfileCfg(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"http://x\"\n[model.main]\nname = \"m\"\n[telemetry.cloud_logging]\nenabled = true\n"))

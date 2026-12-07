@@ -326,6 +326,7 @@ project = ""
 
 - Both outward destinations (OTLP and Cloud Logging) may be enabled at once. gem-agent today allows only one, so this is an addition; telemetry falls within the Phase 2 exception RFP §4 allows.
 - If Cloud Logging's `project` is not written, it is looked for in this order: main's backend's `project` if that backend is kind=vertex; otherwise the `project` of the only kind=vertex profile, if there is exactly one. If neither applies, it is a startup error that asks for `[telemetry.cloud_logging].project` (gem-agent today uses `[gcp].project`; `internal/config/config.go:271-278`).
+  - **Revised by §23.6 (2026-12-08)**: nothing is looked for. `project` is required when it is enabled, and the written value alone decides where it writes.
 - Setting up the destinations does not delay startup, as in gem-agent today.
 
 ### 6.2 The local log
@@ -1280,7 +1281,7 @@ origin, and `/learn`'s past records).
 - A set's name takes lowercase letters, digits and `-`, at most 32. `default` is reserved and refused as a set's name.
 - Every set is resolved when the configuration loads; a set that does not resolve is a configuration error naming the set and the use, as a fault in `[model.*]` is (decision Q14-3).
 - **The environment variables never reach a set (D2)**. `applyEnv` overrides main's model and rewrites main's *profile* — its project, location, base URL, provider, API key and trace (confirmed in the code). A set naming the same profile would take those values. So sets are resolved against the profiles as written, copied before `applyEnv` runs; `[model.*]` alone is resolved against the profiles after it.
-- **Where telemetry goes does not follow a set (D4)**. Cloud Logging's project is derived from main's profile (confirmed in the code: `resolveCloudLogging`). It is decided once from `[model.*]` and is not re-derived when a child applies its set (decision Q14-5b).
+- **Where telemetry goes does not follow a set (D4)**. Cloud Logging's project is derived from main's profile (confirmed in the code: `resolveCloudLogging`). It is decided once from `[model.*]` and is not re-derived when a child applies its set (decision Q14-5b). Revised by §23.6: the written value alone decides the project, and the function that derived it is gone.
 - `/settings` and the startup lines are unchanged: an interactive session runs on `[model.*]`.
 
 ### 14.3 Reading the configuration as the worker does

@@ -2800,7 +2800,7 @@ name = "google/gemma-4-26b-a4b"
 - 環境変数（[15.11](#1511-環境変数で設定する)）は、main のプロファイルを名指す
   組にも、決して届きません。
 - Cloud Logging のプロジェクト（[16.3](#163-cloud-logging-へ送る)）は
-  `[model.*]` に従い、組には従いません。
+  `[telemetry.cloud_logging]` に書いたもので、組を替えても変わりません。
 - セッションはいつも `[model.*]` で動きます。`/settings` と起動時の表示も
   それを示します。
 
@@ -3184,12 +3184,13 @@ retain_days    = 30
 ```toml
 [telemetry.cloud_logging]
 enabled = true
+project = "my-project"
 ```
 
-main のプロファイルのプロジェクトの Cloud Logging に送ります（main のプロファイルが
-`vertex` でなければ、`vertex` のプロファイルが 1 つだけならそのプロジェクト。
-どちらでもなければ `project` を書きます）。Vertex AI と同じ認証を使うので、追加の
-用意は要りません。
+`project` に書いたプロジェクトの Cloud Logging に送ります。有効にするなら
+`project` は必ず書きます。書かなければ nagent は起動せず、この鍵を名指します。
+送り先はモデルの設定からは決まらないので、モデルを替えても変わりません。
+Vertex AI と同じ認証を使うので、追加の用意は要りません。
 
 - Cloud Logging の API（`logging.googleapis.com`）を有効にし、アカウントに
   ログを書く権限（`roles/logging.logWriter`）を与えてください。

@@ -260,9 +260,8 @@ func (s *settingsStore) data() tui.SettingsData {
 	ro("telemetry", "telemetry.cloud_logging.enabled", strconv.FormatBool(tl.CloudLogging.Enabled), "telemetry.cloud_logging.enabled",
 		"audit events to Cloud Logging; applies at next start")
 	if tl.CloudLogging.Enabled {
-		// The project in use, whether written or found from the profiles.
-		ro("telemetry", "telemetry.cloud_logging.project", tl.CloudLogging.ResolvedProject, "telemetry.cloud_logging.project",
-			"unwritten: main's vertex profile's project, or the one vertex profile's")
+		ro("telemetry", "telemetry.cloud_logging.project", tl.CloudLogging.Project, "telemetry.cloud_logging.project",
+			"the project written here, whatever the models are")
 	}
 	// Read-only by design (gem-agent ADR-0029 §1): the chrome is built with the
 	// resolved language at startup; a live switch would bisect the

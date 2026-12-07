@@ -124,7 +124,8 @@ name = "m"
 
 // The environment variables change [model.*] and its profile, and never
 // a set, even one naming main's profile (D2); Cloud Logging's project
-// does not follow a set (decision Q14-5b).
+// is the written one, which neither the environment nor a set moves
+// (design §23.6).
 func TestEnvironmentNeverReachesASet(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("NAGENT_MODEL", "env-model")
@@ -137,6 +138,7 @@ name = "set-model"
 
 [telemetry.cloud_logging]
 enabled = true
+project = "log-project"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -151,8 +153,8 @@ enabled = true
 	if err := cfg.UseModelSet("same"); err != nil {
 		t.Fatal(err)
 	}
-	if got := cfg.Telemetry.CloudLogging.ResolvedProject; got != "env-project" {
-		t.Fatalf("Cloud Logging's project %q followed the set", got)
+	if got := cfg.Telemetry.CloudLogging.Project; got != "log-project" {
+		t.Fatalf("Cloud Logging's project %q is not the written one", got)
 	}
 }
 

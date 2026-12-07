@@ -519,7 +519,7 @@ insecure = false            # plaintext for a local collector
 [telemetry.cloud_logging]
 # Cloud Logging through the same ADC as Vertex; log name "nagent" in the
 # Logs Explorer. Needs logging.googleapis.com enabled and
-# roles/logging.logWriter. Without project, main's vertex profile's
-# project is used, or the one vertex profile's.
+# roles/logging.logWriter. project is required when enabled: it is the
+# project written to, whatever the models are.
 enabled = false
 #project = "your-project-id"
