@@ -334,10 +334,14 @@ func RiskOnOpenAINote(a Assignment) string {
 		return ""
 	}
 	note := fmt.Sprintf("risk evaluation runs on %q (kind=openai): the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured — [model.risk].backend and name can point it at a Vertex AI model", a.Risk.Profile.Name)
-	if OpenAIOnlyThinking(a.Risk.Thinking) {
+	if a.Risk.Own && OpenAIOnlyThinking(a.Risk.Thinking) {
 		// Only then: moving the slot to Vertex with a kind=openai-only
-		// word written would fail the start, and the operator should hear
-		// it here first.
+		// word written in [model.risk] would fail the start, and the
+		// operator should hear it here first. A risk slot that rides main
+		// has main's level, from [model.main], --thinking or
+		// NAGENT_REASONING_EFFORT; a [model.risk] written to point at
+		// Vertex does not take that level over, so there is nothing to
+		// change and the remark would send the operator to main's.
 		note += fmt.Sprintf(" (change thinking = %q too; Gemini has no such level)", a.Risk.Thinking)
 	}
 	return note

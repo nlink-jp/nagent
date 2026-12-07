@@ -53,8 +53,12 @@ All notable changes to this project are documented here. The format follows
   that measurement. The startup note and the line in a runbook's plan now
   say that the local models measured as the judge approved such writes and
   that no other model on this kind has been measured. When it appears and
-  that it stops nothing are unchanged. `nagent --help` says an
-  OpenAI-compatible server may be a hosted endpoint.
+  that it stops nothing are unchanged. Its remark that `thinking` must
+  change too now covers `max` as well as `none`, and appears only when the
+  word is written in `[model.risk]`: a risk evaluation that follows main
+  carried it although pointing `[model.risk]` at Vertex AI left nothing to
+  change. `nagent --help` says an OpenAI-compatible server may be a hosted
+  endpoint.
 
 ## [0.10.0] - 2026-12-07
 

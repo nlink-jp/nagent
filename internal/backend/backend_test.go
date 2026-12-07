@@ -300,4 +300,37 @@ func TestRiskOnOpenAINote(t *testing.T) {
 			t.Errorf("risk at %s: a remark that does not apply: %q", word, n)
 		}
 	}
+	// The remark is about a word written in [model.risk]. A risk slot that
+	// rides main has main's level, and pointing [model.risk] at Vertex
+	// does not take it over: there is nothing to change, and the start
+	// that follows the note's advice succeeds.
+	for _, word := range []string{"max", "none"} {
+		main := UseConfig{Backend: "local", Name: "gemma", Thinking: word}
+		a, err = Resolve(ps, map[Purpose]UseConfig{Main: main})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Risk.Thinking != word {
+			t.Fatalf("risk riding main at %s has thinking %q", word, a.Risk.Thinking)
+		}
+		if n := RiskOnOpenAINote(a); n != want {
+			t.Errorf("risk riding main at %s: note = %q\nwant   %q", word, n, want)
+		}
+		a, err = Resolve(ps, map[Purpose]UseConfig{Main: main, Risk: {Backend: "gemini", Name: "m"}})
+		if err != nil {
+			t.Errorf("main at %s, [model.risk] pointed at Vertex as the note says: %v", word, err)
+		}
+		if a.Risk.Thinking != "" {
+			t.Errorf("main at %s: risk on Vertex took thinking %q", word, a.Risk.Thinking)
+		}
+		// Written in [model.risk] alone, on main's profile, it is the
+		// slot's own word and the remark applies.
+		a, err = Resolve(ps, map[Purpose]UseConfig{Main: {Backend: "local", Name: "gemma"}, Risk: {Thinking: word}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := RiskOnOpenAINote(a); !strings.Contains(n, `(change thinking = "`+word+`" too; Gemini has no such level)`) {
+			t.Errorf("[model.risk].thinking = %s alone: no remark in %q", word, n)
+		}
+	}
 }
