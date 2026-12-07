@@ -212,6 +212,10 @@ internal/importer/ nagent import (design §4): converts gem-agent's / lagent's
                    config.toml (tomlwrite.go writes it back; config.CheckText
                    checks it), copies the rest, never replaces nagent's files;
                    project.go is --project and the startup notice
+internal/migrate/  nagent migrate (design §23.10): moves an old-shape config.toml's
+                   model tables to model settings files as the text the operator
+                   wrote. split.go cuts the file into tables with their comments
+                   and holds the cut to the file (Check) before anything is written
 internal/trustpin/ content pins for the agent-facing files and the persistent-file
                    snapshot (gem-agent ADR-0074); cmd/pins.go applies them to the grant
 internal/sandbox/  SBPL profile generation per lane (read/write/operator), the
