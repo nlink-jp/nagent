@@ -12,7 +12,9 @@ import (
 	"github.com/nlink-jp/nagent/internal/tools"
 )
 
-// summarize_file's record carries the call's times (design §19.5).
+// summarize_file's record carries the call's times (design §19.5) and
+// what the answer said it wrote to the prompt cache (design §21.4): the
+// side calls' copy, from an answer to the record.
 func TestSummarizeFileRecordCarriesItsTimes(t *testing.T) {
 	reg, err := tools.New(t.TempDir(), nil, 0)
 	if err != nil {
@@ -22,7 +24,7 @@ func TestSummarizeFileRecordCarriesItsTimes(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := &capturingLog{}
-	fb := &fakeBackend{resp: &llm.Response{Content: "herons", PromptTokens: 50, OutputTokens: 5, TotalTokens: 55,
+	fb := &fakeBackend{resp: &llm.Response{Content: "herons", PromptTokens: 50, OutputTokens: 5, TotalTokens: 55, CacheWriteTokens: 44,
 		Timing: llm.Timing{Call: 9 * time.Millisecond, Attempt: 8 * time.Millisecond, FirstChunk: 2 * time.Millisecond}}}
 	if err := registerSummarizeTool(reg, fb, "light-model", log, newUsageTally()); err != nil {
 		t.Fatal(err)
@@ -35,6 +37,9 @@ func TestSummarizeFileRecordCarriesItsTimes(t *testing.T) {
 	if len(recs) != 1 || recs[0].Source != session.UsageSummarizeFile ||
 		recs[0].CallMS != 9 || recs[0].AttemptMS != 8 || recs[0].FirstChunkMS != 2 {
 		t.Fatalf("records = %+v, want one summarize_file record with 9/8/2", recs)
+	}
+	if recs[0].CacheWrite != 44 || recs[0].Prompt != 50 {
+		t.Errorf("record = %+v, want prompt 50 and cache_write 44", recs[0])
 	}
 }
 

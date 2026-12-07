@@ -3179,7 +3179,11 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
 
 - **3 つの関数の置き場所**：記録へ写すのは `session.UsageRecord` の `SetTokens`、戻すのは同じ型の `Tokens`、足すのは `llm.Usage` の `Add`。`internal/session` は `internal/llm` を読むので、この向きにした。
 - **main の積み上げ**：`agent.UsageStats` は `llm.Usage` を埋め込み、`Add` で足す。そのため、積み上げは `tool_prompt` と `total` も持つようになった。表示は変わらない。`/usage` と `agent_info` の報告が読む項目の名前（`Prompt`・`Cached` など）も変わらない。
-- **それぞれの箇所が関数を通っていること**：ソースを読む試験（`TestTokenCountsAreCopiedInOnePlaceEach`）で押さえた。`llm.Usage` か `session.UsageRecord` を、トークンの項目を名指して組み立てる所と、`x.項目 += y.項目` の形を見つけると落ちる。読むのは構文だけで、型は読まない。次の 2 つは、名指しで外した。
+- **それぞれの箇所が関数を通っていること**：ソースを読む試験（`TestTokenCountsAreCopiedInOnePlaceEach`）で押さえた。`cmd`・`internal`・`main.go` を読み、次の 2 つを見つけると落ちる。読むのは構文だけで、型は読まない。
+  - トークンの項目と同じ名前の項目への代入（`=`、`+=`、組の代入、`++`）。右辺が文字列のものは数ではないので見ない（入力欄の `ti.Prompt = "> "`）。
+  - `llm.Usage` か `session.UsageRecord` を、項目を名指して、または値を位置で並べて組み立てる所。型は、修飾の先の import のパスで見分けるので、別名でも見える。スライスやマップの中で型を省いた要素も見る。
+- **その試験が見る形**：見る形と見ない形の 1 つずつを、`TestHandCopiesSeesEveryShape` が確かめる。最初の版は、名指しの組み立てと、同じ名前どうしの `+=` だけを見ていた。リリース前の検証が、直す前の 7 か所のうち 3 か所を元の形（別の名前の項目からの `+=`、代入、組の代入）に戻しても、どの試験も落ちないことを示したので、広げた。
+- **名指しで外したもの**：次の 2 つ。
   - `sideUsage`（`internal/llm/web.go`）：Vertex AI の使用量を `llm.Usage` に写す。写す元の `Response` が無い。Vertex は `cache_write` に何も入れないので、変えていない。
   - `intake.Tally`（`internal/intake/corpus.go`）：測定の材料の集計で、別の型を足している。
 - **フッター**：`tui.Usage`（入力・出力・キャッシュの 3 つ）は別の型で、変えていない。試験は、型の修飾で見分ける。

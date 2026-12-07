@@ -3208,7 +3208,11 @@ The nine findings of the design's independent verification (one pass: correctnes
 
 - **Where the three functions live**: to a record is `SetTokens` on `session.UsageRecord`, back from one is `Tokens` on the same type, and adding is `Add` on `llm.Usage`. `internal/session` reads `internal/llm`, so this is the direction.
 - **Main's running total**: `agent.UsageStats` embeds `llm.Usage` and grows by `Add`. The total therefore holds `tool_prompt` and `total` too. Nothing shown changes, and neither do the names `/usage` and `agent_info`'s report read (`Prompt`, `Cached` and the rest).
-- **That each place goes through the functions**: held by a test that reads the source (`TestTokenCountsAreCopiedInOnePlaceEach`). It fails on a literal of `llm.Usage` or `session.UsageRecord` that names a token field, and on the shape `x.Field += y.Field`. It reads syntax only, not types. Two functions are exempted by name.
+- **That each place goes through the functions**: held by a test that reads the source (`TestTokenCountsAreCopiedInOnePlaceEach`). It reads `cmd`, `internal` and `main.go` and fails on the two things below. It reads syntax only, not types.
+  - An assignment to a field that has a token field's name (`=`, `+=`, a tuple assignment, `++`). One with a string on the right is no count and is not looked at (the input line's `ti.Prompt = "> "`).
+  - A literal of `llm.Usage` or `session.UsageRecord` that names a token field or lists the values by position. The type is told by the import path behind its qualifier, so an alias is seen. An element inside a slice or a map that leaves its type out is seen too.
+- **The shapes that test sees**: `TestHandCopiesSeesEveryShape` checks each shape it sees and each it does not. The first version saw only the keyed literal and `+=` between fields of the same name. The verification before release showed that putting three of the seven places back into their old shapes (`+=` from a field of another name, an assignment, a tuple assignment) made no test fail, so it was widened.
+- **Exempted by name**: these two.
   - `sideUsage` (`internal/llm/web.go`): copies Vertex AI's usage into `llm.Usage`. There is no `Response` to copy from. Vertex puts nothing in `cache_write`, so it is unchanged.
   - `intake.Tally` (`internal/intake/corpus.go`): the tally of the measurement corpus, which adds another type.
 - **The footer**: `tui.Usage` (input, output and cached, three figures) is another type and is unchanged. The test tells it apart by the type's qualifier.

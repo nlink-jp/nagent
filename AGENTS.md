@@ -1488,19 +1488,27 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   kind=openai destination says the call wrote to its prompt cache, read
   from `prompt_tokens_details.cache_write_tokens` and kept as it came —
   not an addend of the checksum, never corrected against `prompt`.
-- **Token counts are copied in three functions and nowhere else**
+- **Token counts are copied in four functions and nowhere else**
   (design §21.4) — `llm.Response.Usage()` and `llm.Usage.Add` in
   `internal/llm`, `session.UsageRecord`'s `SetTokens` and `Tokens`.
+  One more names the counts: `sideUsage` (`internal/llm/web.go`) reads
+  Vertex AI's own usage metadata, which has no `Response` to copy from.
   Seven places once named the counts one by one, and a count added to
   `llm.Usage` had to find all seven; since every count is written always,
   the one that missed wrote a zero nobody measured.
   `agent.UsageStats` embeds `llm.Usage` as the main loop's running total
   and grows by `Add`. `TestTokenCountsAreCopiedInOnePlaceEach` reads the
-  source and fails on a literal of either type that names a count, or on
-  `x.Count += y.Count`; three reflection tests walk `llm.Usage`'s fields
-  so that a new count left out of any of the functions fails. To add a
-  count: the field in `llm.Usage` and `session.UsageRecord`, the three
-  functions, the read in the backend, the telemetry attribute.
+  source of `cmd`, `internal` and `main.go` and fails, outside those
+  functions, on an assignment to a field named as a count (`=`, `+=`, a
+  tuple, `++`) and on a literal of either type that names a count or
+  lists them by position; `TestHandCopiesSeesEveryShape` holds it to
+  each shape. It reads syntax, not types: another type's field that
+  shares a count's name needs an exemption by function, with its reason
+  (`intake.Tally` has one). Three reflection tests walk `llm.Usage`'s
+  fields so that a new count left out of any of the functions fails. To
+  add a count: the field in `llm.Usage` and `session.UsageRecord`, the
+  four functions (`sideUsage` too if Vertex AI reports it), the read in
+  the backend, the telemetry attribute.
 - **A silent stream is not a dead stream** (gem-agent ADR-0056, gem-agent ADR-0100) — the wire
   carries nothing while the model composes a function call (one whole
   part: 40s for 21KB) or the server reads a long context (79–205s

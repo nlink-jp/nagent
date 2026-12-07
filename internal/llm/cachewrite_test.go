@@ -100,10 +100,12 @@ func TestUsageAddSumsEveryCount(t *testing.T) {
 	}
 }
 
-// Response.Usage carries every token count of the response: every record
-// of a call passes through it, so a count it leaves out is zero in all of
-// them. The response's counts are its fields named …Tokens; each is set to
-// a distinct value and must come out, and Usage must have nothing else.
+// Response.Usage carries every token count of the response, each to the
+// count of its own name: every record of a call passes through it, so a
+// count it leaves out is zero in all of them, and two it swaps are wrong in
+// all of them. The response's counts are its fields named …Tokens; each is
+// set to a distinct value and must come out in the Usage field of that
+// name (Thoughts is ThoughtTokens there), and Usage must have nothing else.
 func TestResponseUsageCarriesEveryTokenCount(t *testing.T) {
 	var r Response
 	rv := reflect.ValueOf(&r).Elem()
@@ -122,9 +124,12 @@ func TestResponseUsageCarriesEveryTokenCount(t *testing.T) {
 		t.Errorf("Usage has %d counts and Response has %d …Tokens fields", uv.NumField(), len(want))
 	}
 	for i := 0; i < uv.NumField(); i++ {
-		n := uv.Field(i).Int()
-		if _, ok := want[n]; !ok {
-			t.Errorf("Usage.%s = %d, which is no token count of the response", uv.Type().Field(i).Name, n)
+		n, name := uv.Field(i).Int(), uv.Type().Field(i).Name
+		from, ok := want[n]
+		if !ok {
+			t.Errorf("Usage.%s = %d, which is no token count of the response", name, n)
+		} else if from != name+"Tokens" && from != strings.TrimSuffix(name, "s")+"Tokens" {
+			t.Errorf("Usage.%s holds Response.%s", name, from)
 		}
 		delete(want, n)
 	}

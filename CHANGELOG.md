@@ -45,7 +45,8 @@ All notable changes to this project are documented here. The format follows
   from one, and added together: three functions, where seven places
   named the counts one by one. The main loop's running total now holds
   every count of a call, `tool_prompt` and `total` included. A test reads
-  the source for a copy written by hand.
+  the source for a copy written by hand, and a second holds that test to
+  each shape such a copy takes.
 - **The note for risk evaluation on a `kind = "openai"` profile says what
   was measured** (design §21.2). It read "local models have been measured
   approving MCP writes they should not have", which is false of a hosted
