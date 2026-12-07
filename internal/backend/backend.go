@@ -300,14 +300,21 @@ func GroupLines(a Assignment) []string {
 	return out
 }
 
-// RiskOnLocalNote is the startup note for risk evaluation assigned to a
-// kind=openai profile (design §2.2, architecture §4 item 1): the fact, why
-// it matters, and what to do next. It informs; it stops nothing.
-func RiskOnLocalNote(a Assignment) string {
+// RiskOnOpenAINote is the startup note for risk evaluation assigned to a
+// kind=openai profile (design §2.2 as §21.2 revised it, architecture §4
+// item 1): the fact, what was measured and what was not, and what to do
+// next. It informs; it stops nothing.
+//
+// One sentence for every destination: a kind=openai profile may be a server
+// on this machine, one on another machine of the LAN or a hosted endpoint,
+// and the address tells them apart only unreliably (a LAN server is not
+// loopback; a tunnel to a hosted endpoint is). The sentence says only what
+// is true of all three.
+func RiskOnOpenAINote(a Assignment) string {
 	if a.Risk.Profile.Kind != OpenAI {
 		return ""
 	}
-	note := fmt.Sprintf("risk evaluation runs on %q (kind=openai): local models have been measured approving MCP writes they should not have — [model.risk].backend and name can point it at a Vertex AI model", a.Risk.Profile.Name)
+	note := fmt.Sprintf("risk evaluation runs on %q (kind=openai): the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured — [model.risk].backend and name can point it at a Vertex AI model", a.Risk.Profile.Name)
 	if a.Risk.Thinking == "none" {
 		// Only then: moving the slot to Vertex with "none" written would
 		// fail the start, and the operator should hear it here first.

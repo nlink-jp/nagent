@@ -19,3 +19,19 @@ func TestWorkerHelpListsEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// `nagent --help` says an OpenAI-compatible server need not be on this
+// machine (design §21.2): the three it names are examples of one kind of
+// destination, and an operator reading only them takes a hosted endpoint
+// to be out of reach.
+func TestRootHelpNamesAHostedEndpoint(t *testing.T) {
+	long := strings.Join(strings.Fields(rootCmd.Long), " ")
+	for _, want := range []string{
+		"one on this machine (LM Studio, mlx-serve, Ollama)",
+		"or a hosted endpoint",
+	} {
+		if !strings.Contains(long, want) {
+			t.Errorf("`nagent --help` lacks %q:\n%s", want, rootCmd.Long)
+		}
+	}
+}

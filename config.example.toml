@@ -139,8 +139,9 @@ name = "gemini-3.8-flash"
 # still but approved writes it should not have, so it is not the answer
 # here. A model the endpoint rejects makes every evaluation fail closed,
 # with the error in the escalation's reason — there is no silent
-# fallback. Local models have been measured approving MCP writes they
-# should not have; startup says so when this use is on kind = "openai".
+# fallback. The local models measured as the judge approved MCP writes
+# they should not have, and no other model on a kind = "openai" profile
+# has been measured; startup says so when this use is on one.
 #name = "gemini-3.7-flash"
 #thinking = "low"
 

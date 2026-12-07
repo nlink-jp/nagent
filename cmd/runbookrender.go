@@ -708,7 +708,7 @@ func (r runbookRenderer) modelLines(rb runbook.Runbook) []string {
 		out = append(out, fmt.Sprintf(m.RbUseFmt, r.useName(d.Use), whole(d.Profile), whole(d.Kind), whole(d.Model), thinking, r.destText(d)))
 	}
 	if d, ok := useDest(rb, "risk"); ok && d.Kind == "openai" {
-		out = append(out, m.RbRiskLocal)
+		out = append(out, m.RbRiskOpenAI)
 	}
 	// Judged on the resolved tools, as item 5 is (D9): the web tools are
 	// built only on Vertex AI.

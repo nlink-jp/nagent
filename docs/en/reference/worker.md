@@ -601,8 +601,9 @@ A `discovery` child gets `submit_task`. Its arguments, all UTF-8:
   shown). The model's name, the thinking level, the context window, the
   profile's name, the API key, `safety`, `trace` and `provider` are not in it.
 - The printout and `nagent worker runbooks` show each use's profile, kind,
-  model, thinking level and destination, with a notice when the risk use is a
-  local model, when `web_search` is there and main is not Vertex, and when
+  model, thinking level and destination, with a notice when the risk use is on a
+  `kind = "openai"` profile (only local models were measured as the judge),
+  when `web_search` is there and main is not Vertex, and when
   `web_fetch` is there and summary is not Vertex. librarian is not used in a
   worker's child, but its destination stays in the fingerprint.
 

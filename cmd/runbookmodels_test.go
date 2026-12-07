@@ -50,7 +50,7 @@ func TestRenderModelSets(t *testing.T) {
 		m.RbModels + "\n  model set local\n",
 		"main (the work): profile local (openai), model local-model, thinking the model's default — the OpenAI-compatible server http://localhost:1234",
 		"librarian (not used by a worker's child): profile local (openai)",
-		m.RbRiskLocal,
+		m.RbRiskOpenAI,
 		"web_search is not available on this set: it needs main on Vertex AI",
 		"web_fetch is not available on this set: it needs summary on Vertex AI",
 		"\n  models: model set local — the OpenAI-compatible server http://localhost:1234\n",
@@ -83,7 +83,7 @@ func TestRenderModelSets(t *testing.T) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, m.RbRiskLocal) || strings.Contains(out, "is not available on this set") {
+	if strings.Contains(out, m.RbRiskOpenAI) || strings.Contains(out, "is not available on this set") {
 		t.Errorf("a notice that does not apply:\n%s", out)
 	}
 	item6 := out[strings.Index(out, m.RbFeeds):strings.Index(out, m.RbLimits)]
@@ -105,7 +105,7 @@ func TestRenderModelSets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out = r.render(p); strings.Contains(out, "is not available on this set") || !strings.Contains(out, m.RbRiskLocal) {
+	if out = r.render(p); strings.Contains(out, "is not available on this set") || !strings.Contains(out, m.RbRiskOpenAI) {
 		t.Errorf("the web notice without the web tools:\n%s", out)
 	}
 

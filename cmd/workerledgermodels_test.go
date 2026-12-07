@@ -30,7 +30,7 @@ func TestListingsAndTheLedgerShowTheModelSet(t *testing.T) {
 	for _, want := range []string{
 		"\n  models:  model set local\n",
 		"\n             main (the work): profile local (openai), model local-model, thinking the model's default — the OpenAI-compatible server http://localhost:1234\n",
-		"tool calls are judged by a local model",
+		"tool calls are judged by a model on an OpenAI-compatible server",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

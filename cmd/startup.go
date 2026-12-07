@@ -728,12 +728,12 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	uses := sess.cfg.Uses
 	// What configuration found and nothing else will say (design §2.2,
 	// §2.4): an environment variable that did not apply, and risk
-	// evaluation on a local model. Written to the startup stream, so they
+	// evaluation on a kind=openai profile. Written to the startup stream, so they
 	// ride the banner too.
 	for _, n := range sess.cfg.Notes {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
-	if n := backend.RiskOnLocalNote(uses); n != "" {
+	if n := backend.RiskOnOpenAINote(uses); n != "" {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
 	sess.backend, err = newMeteredClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)

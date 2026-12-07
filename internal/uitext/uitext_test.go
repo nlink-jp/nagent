@@ -119,3 +119,19 @@ func TestHelpListsEveryCommand(t *testing.T) {
 		}
 	}
 }
+
+// The runbook plan's line for risk evaluation on a kind=openai profile
+// (design §21.2), sentence for sentence in both catalogs: it is what the
+// operator confirms a runbook against, and "a local model" was false of a
+// hosted endpoint.
+func TestRbRiskOpenAISaysWhatWasMeasured(t *testing.T) {
+	want := map[Lang]string{
+		EN: "tool calls are judged by a model on an OpenAI-compatible server: the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured",
+		JA: "道具の呼び出しは OpenAI 互換のサーバーのモデルが判定する：判定役として測ったローカルモデルは、承認すべきでない MCP の書き込みを承認した。この種類のほかのモデルは測っていない",
+	}
+	for lang, w := range want {
+		if got := For(lang).RbRiskOpenAI; got != w {
+			t.Errorf("%v: RbRiskOpenAI = %q\nwant %q", lang, got, w)
+		}
+	}
+}

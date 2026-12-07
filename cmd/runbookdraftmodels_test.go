@@ -25,7 +25,7 @@ func TestRunbookOptionsListsModelSets(t *testing.T) {
 		"- model set local\n  - main (the work): profile local (openai), model local-model, thinking the model's default — the OpenAI-compatible server http://localhost:1234",
 		"  - web_search is not available on this set: it needs main on Vertex AI",
 		"- model set mixed\n",
-		"tool calls are judged by a local model",
+		"tool calls are judged by a model on an OpenAI-compatible server",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

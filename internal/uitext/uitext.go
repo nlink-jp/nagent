@@ -614,7 +614,7 @@ type Messages struct {
 	RbDestVertexFmt       string // %s project, %s location
 	RbDestBucketFmt       string // %s bucket
 	RbDestOpenAIFmt       string // %s origin
-	RbRiskLocal           string
+	RbRiskOpenAI          string
 	RbIntake              string
 	RbIntakeQueuesNote    string
 	RbIntakeDefaultFmt    string // %s set, %s model, %s thinking, %s destination
@@ -1113,7 +1113,7 @@ keys:
 	RbDestVertexFmt:             "Vertex AI, project %s, location %s",
 	RbDestBucketFmt:             "; attachments are uploaded to the bucket %s",
 	RbDestOpenAIFmt:             "the OpenAI-compatible server %s",
-	RbRiskLocal:                 "tool calls are judged by a local model: local models have been measured approving MCP writes they should not have",
+	RbRiskOpenAI:                "tool calls are judged by a model on an OpenAI-compatible server: the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured",
 	RbIntake:                    "The evaluation at intake (tasks a discovery finds, before they run)",
 	RbIntakeQueuesNote:          "tasks a discovery finds enter the queue once every evaluator at intake passes them: set.toml [intake] operator_review is off",
 	RbIntakeDefaultFmt:          "the perspectives evaluate on %s's risk use: %s, thinking %s → %s",
@@ -1596,7 +1596,7 @@ var ja = Messages{
 	RbDestVertexFmt:             "Vertex AI・プロジェクト %s・ロケーション %s",
 	RbDestBucketFmt:             "・添付はバケット %s へアップロード",
 	RbDestOpenAIFmt:             "OpenAI 互換サーバ %s",
-	RbRiskLocal:                 "道具の呼び出しはローカルモデルが判定する：ローカルモデルは、承認すべきでない MCP の書き込みを承認したことが測られている",
+	RbRiskOpenAI:                "道具の呼び出しは OpenAI 互換のサーバーのモデルが判定する：判定役として測ったローカルモデルは、承認すべきでない MCP の書き込みを承認した。この種類のほかのモデルは測っていない",
 	RbIntake:                    "取り込み時の評価（発見したタスクを、動く前に）",
 	RbIntakeQueuesNote:          "発見したタスクは、取り込み時の評価器がすべて通せば待ちに入る：set.toml の [intake] operator_review は外れている",
 	RbIntakeDefaultFmt:          "観点は %s の risk の用途で評価する：%s、思考 %s → %s",

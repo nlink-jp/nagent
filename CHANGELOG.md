@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **The note for risk evaluation on a `kind = "openai"` profile says what
+  was measured** (design §21.2). It read "local models have been measured
+  approving MCP writes they should not have", which is false of a hosted
+  endpoint such as Amazon Bedrock: its model is not local and was not in
+  that measurement. The startup note and the line in a runbook's plan now
+  say that the local models measured as the judge approved such writes and
+  that no other model on this kind has been measured. When it appears and
+  that it stops nothing are unchanged. `nagent --help` says an
+  OpenAI-compatible server may be a hosted endpoint.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

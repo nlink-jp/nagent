@@ -216,24 +216,26 @@ func TestGroupLinesMergeUsesThatResolveAlike(t *testing.T) {
 	}
 }
 
-func TestRiskOnLocalNote(t *testing.T) {
+// The note for risk evaluation on a kind=openai profile (design §21.2): the
+// sentence itself, since it is the operator's only word on what was
+// measured, and it must stay true of a hosted endpoint as of a local server.
+func TestRiskOnOpenAINote(t *testing.T) {
 	ps := profiles(vertexProfile("gemini"), openaiProfile("local"))
 	a, err := Resolve(ps, map[Purpose]UseConfig{Main: {Backend: "gemini", Name: "m"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := RiskOnLocalNote(a); n != "" {
+	if n := RiskOnOpenAINote(a); n != "" {
 		t.Errorf("vertex risk: note = %q, want none", n)
 	}
 	a, err = Resolve(ps, map[Purpose]UseConfig{Main: {Backend: "gemini", Name: "m"}, Risk: {Backend: "local", Name: "gemma"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := RiskOnLocalNote(a)
-	for _, want := range []string{`"local"`, "kind=openai", "approving MCP writes", "[model.risk].backend"} {
-		if !strings.Contains(n, want) {
-			t.Errorf("note %q lacks %q", n, want)
-		}
+	n := RiskOnOpenAINote(a)
+	const want = `risk evaluation runs on "local" (kind=openai): the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured — [model.risk].backend and name can point it at a Vertex AI model`
+	if n != want {
+		t.Errorf("note = %q\nwant   %q", n, want)
 	}
 	if strings.Contains(n, `"none"`) {
 		t.Errorf("note %q speaks of a none level the slot does not have", n)
@@ -242,7 +244,7 @@ func TestRiskOnLocalNote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := RiskOnLocalNote(a); !strings.Contains(n, `thinking = "none" too`) {
+	if n := RiskOnOpenAINote(a); !strings.Contains(n, `thinking = "none" too`) {
 		t.Errorf("risk at none: note %q does not say none must change with the backend", n)
 	}
 }
