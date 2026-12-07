@@ -3013,3 +3013,193 @@ The 20 findings of the design's first independent verification (conformance to R
 - Moving across work directories goes through `os.Root`, and the order of removing the empty directory is fixed (§20.11).
 - Ctrl+C and Ctrl+D in an empty box end on the second press while there is background work (§20.12).
 - Notices are never chosen as the session list's heading (§20.11).
+
+## 21. When a kind=openai destination is not a server on this machine (2026-12-07)
+
+The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's OpenAI-compatible Chat Completions and ran it on Amazon Ergo 1.0 (`docs/en/work/measurements-bedrock-ergo-2026-12-07.md`) found that it works with configuration alone, and four mismatches. All of them come from having designed a `kind = "openai"` destination as a server on this machine (LM Studio, mlx-serve, Ollama). Three are fixed, and one is left as it is and written as a limit (the user's request, 2026-12-07). The RFP does not change: this is inside RFP §2's "OpenAI-compatible server".
+
+> Status: approved (2026-12-07, after the first independent verification; §21.11). The three points for decision were all approved with the recommended options.
+
+### 21.1 What is built and what is not
+
+- **Built**:
+  - The wording of the note for risk evaluation running on kind=openai (§21.2; amends §2.2 and architecture §4 item 1).
+  - The thinking-level word `max` (§21.3; amends §2.3).
+  - The usage record's field `cache_write` (§21.4; added to §6.3).
+  - The manual's section on a destination that is not on this machine (§21.6).
+- **Not built**:
+  - Receiving the reasoning text (§21.5). Support for the Responses API or Converse.
+  - A `provider` value for Bedrock, signing with AWS credentials, or a check of an inference profile's name. Bedrock works with today's `provider = "openai"` and `api_key_file`.
+  - Cost arithmetic. nagent still only records tokens and holds no rates.
+  - A new way of telling whether a destination is on this machine (§21.2). The worker's budget already splits how it treats a call that returns no usage by whether the destination is loopback (§16.2, Q16-6). That does not change (§21.9).
+  - Measuring the quality of Ergo's risk evaluation, or changing how a 429 is handled (the measurement's §6; that the retry gets past it was confirmed).
+
+### 21.2 The note for risk evaluation running on kind=openai
+
+- **Today**: the condition is that the risk use's profile is kind=openai. The sentence says that local models have been measured approving MCP writes they should not have. A model on Bedrock is not local, and it was not a subject of that measurement.
+- **What changes**: the wording only. The condition, where it is shown, and that it stops nothing do not change.
+- **Why it does not tell them apart**: the only clue to whether a destination is on this machine is its address. LM Studio on another machine on the same LAN is a local model, and its address is not loopback. A hosted endpoint at the far end of a tunnel looks like loopback. So it is one sentence that is true of every destination.
+- **The three things the sentence carries** (§2.2's three, amended as follows):
+  1. The fact (which profile it runs on).
+  2. That the models measured were local ones and approved MCP writes they should not have, and that no other model on this kind has been measured.
+  3. What to type next (`[model.risk].backend` and `name` can point it at a Vertex model).
+- **The sentences** (two places):
+  - The startup note (`internal/backend`): `risk evaluation runs on "<profile>" (kind=openai): the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured — [model.risk].backend and name can point it at a Vertex AI model`
+  - The runbook's plan display (`RbRiskLocal` in `uitext`): `tool calls are judged by a model on an OpenAI-compatible server: the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured`
+  - The same display in the catalog's Japanese: `道具の呼び出しは OpenAI 互換のサーバーのモデルが判定する：判定役として測ったローカルモデルは、承認すべきでない MCP の書き込みを承認した。この種類のほかのモデルは測っていない`
+- **Names**: the function `RiskOnLocalNote` and the catalog key `RbRiskLocal` are renamed to match what they hold: `RiskOnOpenAINote` and `RbRiskOpenAI`.
+- **The remark for pointing it back at Vertex**: today "change it too" is added only for `thinking = "none"`. It widens to every word that only kind=openai takes (`none` and `max`; §21.3).
+- **Other operator-facing text**: the catalog (English and Japanese) and `cmd`'s notes, errors and help were searched for `local`, `ローカル` and `手元`. The two sentences above were the only ones that call kind=openai local outright. `nagent --help` names only LM Studio, mlx-serve and Ollama as examples of an OpenAI-compatible server; that a hosted endpoint works too is added there. Import's notes (`internal/importer`) that say something was not measured with a local model as main are sentences for taking in a lagent configuration, and say what was measured as it was, so they do not change. The places in the documents are in §21.6.
+
+### 21.3 The thinking-level word `max`
+
+- **Today**: the vocabulary is the five words every kind takes (`minimal` to `xhigh`) and `none`, which only kind=openai takes (§2.3). Ergo takes `low`, `medium`, `high`, `xhigh` and `max`, and the configuration check refuses `max` before anything is sent.
+- **What changes**: `max` is added as a word only kind=openai takes, as `none` is.
+
+| Value | kind=vertex | kind=openai |
+|---|---|---|
+| `max` | startup error, naming the key and saying it is an OpenAI-compatible word (the same shape as `none`) | `reasoning_effort: "max"` |
+
+- **Order**: lowest first, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. The `/settings` row and `/thinking` cycle in this order when main is kind=openai.
+- **The list of words in one place**: today the way `none` is added (`append([]string{"none"}, …)`) is written in four places (the error text in `internal/backend`, `cmd/thinking.go`, the environment variable's error in `internal/config`, and `internal/importer`). One function in `internal/backend` returns the words for a kind, and the check, the error text, the choices, the environment variable and import all read it, so that adding a word is a change in one place.
+- **Where the words are spelled by hand**: `--thinking`'s help (`cmd/root.go`) and `/thinking`'s usage (`ThinkingUsage` in `uitext`, English and Japanese) name `none` as a kind=openai word today. `max` is added there. The `/help` line names only the five words every kind takes and `default` today, and does not name `none`. It does not change.
+- **The spelling test**: `TestEveryLevelIsSpelledWhereverItIsRead` today asks, for each word every kind takes, for a value sent to Vertex and for three spellings. For the words only kind=openai takes (`none`, `max`) it asks only that they are spelled in `--thinking`'s help and in `ThinkingUsage` (English and Japanese). It does not ask for a value sent to Vertex or for the `/help` line. The length of the `/settings` cycle is checked as the number of words for the kind plus one for `default`.
+- **How it is sent**: as today, the word goes into `reasoning_effort` as it is. Nothing is translated.
+- **A word the model does not take**: unchanged. There is no table of which model takes which word (§2.3, gem-agent ADR-0118). Sending Ergo `none` or `minimal` gives a 400 whose message names the values it accepts, and nagent shows it as it is (the measurement's §3, B). A server that does not know `max` is the same.
+- **What does not change**:
+  - `NAGENT_REASONING_EFFORT` still applies only to a kind=openai main. `max` joins the words it takes.
+  - import now carries lagent's `reasoning_effort = "max"` across (today it says it is not carried).
+  - The runbook display's handling of risk evaluation without thinking (it counts `thinking = "none"`) does not change.
+- **Not built**: passing any string through on kind=openai. A typo could no longer be refused at startup, and `/thinking` would have no choices to offer.
+
+### 21.4 Recording the tokens written to the cache
+
+- **What was measured** (counted again from the measurement's traces; all 22 requests that were answered):
+  - The reply's `usage.prompt_tokens_details` holds `cached_tokens`, `cache_write_tokens` and `audio_tokens`.
+  - In every one, `prompt_tokens = cached_tokens + cache_write_tokens + 4`. What was written to the cache is a share of the input, and does not overlap what was read from the cache.
+  - In every one, `total_tokens = prompt_tokens + completion_tokens`.
+  - `cache_write_tokens` was never 0. Almost all of the input that was not read from the cache was written.
+- **The fields added**:
+  - `CacheWriteTokens` on `llm.Response`, and `CacheWrite` on `llm.Usage` (`cache_write` in JSON).
+  - `cache_write` on the usage record (`session.UsageRecord`). Written when 0 too.
+  - `cache_write_tokens` on telemetry's `model.usage`. Attached when 0 too (as `cached_tokens` is). The attributes are built in one place, so all three destinations get the same ones.
+- **Meaning**: in the 22 answers measured, `cache_write` was a share of `prompt` and did not overlap `cached`. Bedrock's documents do not define this field for Chat Completions (the pages read show no whole `usage`; the Responses API example puts the same two counts under the input's details). So this is written as a measured fact, not as a definition. What the remaining 4 is, and what `audio_tokens` counts, is not known. nagent only records the counts that came back and does no arithmetic that leans on this relation. The checksum (`prompt + output + thoughts + tool_prompt == total`) does not change.
+- **Why it is written when 0 too**: a field added to a record is always written, zero included (knowledge llm-integration and config-and-io; the same rule as `tool_prompt`, in `AGENTS.md`). A missing key is the only thing that tells a record written by a version from before the field apart. The records that versions up to v0.10.0 sent to Bedrock (the measurement's two H sessions among them) have no such key: the cache was written there, and the count was not kept. Left unwritten at 0, those records and a record whose write really was 0 would have the same shape.
+- **How to read it**: a record with no key was written before this version, and what was written is not known. `cache_write: 0` means the destination returned 0 or did not return this count. The records of Vertex's Gemini, and of a server that does not return this count, are always 0.
+- **Where it is read**: only `prompt_tokens_details.cache_write_tokens` in a kind=openai `usage`. kind=vertex sets nothing. The value is not corrected: if `cached + cache_write` exceeds `prompt`, it is recorded as it came.
+- **The copying in one place**: today the token counts are copied by listing the fields by hand, in these seven places.
+  - From the reply to `llm.Usage`: `Response.Usage()` (`internal/llm/types.go`). Every record passes through it.
+  - From `llm.Usage` to the usage record: `usageRecord` in `internal/agent`, `logUsage` in `cmd/usage.go`, and `cmd/workerintake.go`.
+  - From the usage record back to `llm.Usage`: `cmd/live.go` (for the footer).
+  - Adding up: the sum of a child's records (`cmd/agentsearch.go`), and main's running total (`agent.UsageStats`, in `internal/agent`). The `/usage` and `/info` lines are made from that running total alone.
+- Adding a field can drop it in any of them. Because it is always written, a place that drops it writes an unmeasured 0 into the record. So the three operations (copy to the record, copy back, add) each become one function, and the places above call them. `UsageStats` gains `CacheWrite`, and the running total includes it. Tests hold that every field of `llm.Usage` arrives, and that each place goes through the functions (§21.7). Where the functions live is settled in the implementation, by the direction of the package dependencies.
+- **What is left alone**: the measurement tools under `tools/work` (`intakemeasure`, `mcpgroup-pick`) build their own records and write only some of the fields today. They are tools whose tables are finished, and they do not change.
+- **Display**:
+  - `/usage`'s main line: after `cached … of prompt (NN%)`, `· cache written …` is added only when it is not 0.
+  - `/info`'s `usage so far` line: the same, only when it is not 0.
+  - The footer's `cache NN%` does not change.
+  - The risk-evaluation and compaction lines show only input and output today and do not change.
+- **What does not change**: the worker's budget (it counts the same tokens as today). The record of whether the prefix and the conversation changed (§19.4).
+- **On the rate**: whether a cache write nobody asked for is charged at the cache-write rate ($1.25 per million tokens on Global; input is $1.00) was not checked against a bill. Recording this field does not depend on the answer: the count exists only in the reply and cannot be rebuilt later.
+
+### 21.5 The reasoning text (unchanged)
+
+- **The fact**: the reasoning tokens are counted, and show in `/usage` and `/info` (the footer shows input and output and no reasoning tokens, on every kind). The reasoning text does not come in the Chat Completions deltas (the delta's fields are only `role`, `content`, `refusal` and `tool_calls`).
+- **The documents**: Bedrock's model card lists "summarized reasoning" among the supported features. Which API returns it, and with which argument, is written on none of the pages for the model card, Chat Completions, the Responses API or prompt caching (read on 2026-12-07).
+- **Handling**: nagent does not change. The thinking display shows nothing when no text comes, and that is how it behaves today. It is written as a limit in the manual (§21.6).
+- **Why it is not looked into**: finding out means trying an argument the documents do not have, or an API nagent does not speak (the Responses API, Converse). Even if the latter were found to return it, taking it in would mean one more wire layer, which is beyond this revision.
+
+### 21.6 Documents
+
+- **The manual**: a section on an OpenAI-compatible destination that is not on this machine, with Amazon Bedrock as the example. It holds the following.
+  - The configuration (`provider = "openai"` and `context_window` written together; the model name is an inference profile's ID; the key in `api_key_file`).
+  - That the conversation goes out to that destination (paired with the manual's present "if that server is on this machine, nothing leaves the Mac").
+  - The limits: no reasoning text is shown; Ergo refuses `none` and `minimal`; `web_search` and `web_fetch` are not registered (MCP stands in); a short-term API key expires within 12 hours and works only in the Region it was made in.
+  - That the quality of its risk evaluation has not been measured, and that the note appears (§21.2).
+- **The lists of words in the manual, the reference volumes and the sample**: the `thinking` table (the manual), the `configuration` and `interface` volumes, and `config.example.toml` gain `max`. The glossary's "OpenAI-compatible server" gains that some are not on this machine.
+- **The `sessions` volume**: `cache_write` joins the usage record's fields, and "the facts the arithmetic depends on" gains a fourth (`cache_write` is a share of `prompt` and does not overlap `cached`; when it is missing the destination did not return it).
+- **The `interface` volume**: the `/usage` line.
+- **README.md and README.ja.md**: one sentence in the description of an OpenAI-compatible server, that a hosted endpoint works too.
+- **`AGENTS.md`**: the caution on thinking levels (the function that lists the words, the words only kind=openai takes), and the functions that copy usage.
+- **Architecture §3.1 and §4 item 1**: `max` joins §3.1's sentence on the vocabulary. The sentence in §4 item 1 giving the note's reason is brought in line with §21.2.
+- **The places that write kind=openai as a local model**: the manual's "with a local model as main (`kind = "openai"`)" and the places that say it the same way, the `worker` volume's description of the runbook's plan display ("when the risk use is a local model"), the matching place in the `configuration` volume, and the comment on `[model.risk]` in `config.example.toml` are rewritten so that the condition reads as a `kind = "openai"` profile and what was measured reads as local models. Both the Japanese and the English are found by searching for `ローカル` and `local model`.
+- **Left as records**: the sentences in design §14.7 and the RFP that set what the runbook's plan display holds stay as the record of that time. Today's sentence is §21.2.
+- **The measurement record's §5.3**: the caching conditions the documents give (a minimum of 1,024 tokens, kept for 30 minutes, stored on the server that processed the request and readable only by a request that server handles) are added. They agree with the observation that nothing was read between runs started separately. The same record's §5.2 says the reasoning tokens "show in the footer and in `/usage`", which was wrong; it was corrected to "show in `/usage`" (2026-12-07; §21.5).
+- CHANGELOG: the entry for the release.
+
+### 21.7 Test design
+
+- **The note**:
+  - Empty on kind=vertex. On kind=openai, §21.2's sentence itself, with the profile's name in it.
+  - When the risk use's `thinking` is `none` or `max`, the remark about changing it is added. For any other word it is not.
+  - The runbook's plan display shows §21.2's sentence. The key is in both the English and the Japanese catalog (the pair test that exists today).
+  - `nagent --help`'s description holds the sentence on a hosted endpoint.
+- **`max`**:
+  - The check's table (kind × word): `max` passes on kind=openai and is refused on kind=vertex. The error names the key and says it is an OpenAI-compatible word.
+  - The function that lists a kind's words returns §21.3's order. The `/settings` row cycles through to `max` on kind=openai and does not on kind=vertex.
+  - `NAGENT_REASONING_EFFORT=max` applies to a kind=openai main. import carries `reasoning_effort = "max"` across.
+  - Each of the four texts that list the words (the configuration error, `/thinking`'s choices, the environment variable's error, and import's "not carried" note) holds `max` on kind=openai. Not the listing function alone: the four places that read it are checked one by one.
+  - `max` is in the request body's `reasoning_effort` (checked against a stand-in on this machine).
+  - `TestEveryLevelIsSpelledWhereverItIsRead` fails when `max` or `none` is missing from any of §21.3's three spellings (`--thinking`'s help, and `ThinkingUsage` in English and in Japanese).
+  - Mutation: taking `max` out of the list fails one of the above.
+- **`cache_write`**:
+  - A `usage` that came back in the measurement (for example `prompt_tokens` 8,715, `cached_tokens` 8,606, `cache_write_tokens` 105) is fed in, and the three counts on the `Response` agree.
+  - For a reply whose `prompt_tokens_details` has no `cache_write_tokens`, and for one with no `prompt_tokens_details` at all, it is 0 and the usage record's JSON holds `"cache_write":0`. Adding `omitempty` fails the test.
+  - A `usage` whose `cached + cache_write` exceeds `prompt` is fed in, and the record holds the counts as they came.
+  - Every field of `llm.Usage` is given a non-zero value and passed through the three functions (copy to the record, copy back, add), and every field arrives (the fields are counted from the type, not listed by name). Every token count on the `Response` arrives in `Response.Usage()`.
+  - From the reply to the record: against a stand-in that returns a non-zero `cache_write_tokens`, the count is in the usage record of a main call, of a side call (one that goes through `logUsage`), of an evaluation at intake, and of a child's sum. Each place that copies is checked by what the record holds.
+  - It is added to main's running total (`UsageStats`), and the `/usage` and `/info` lines show `cache written` only when it is not 0.
+  - The telemetry attribute `cache_write_tokens` is attached both when it is 0 and when it is not.
+  - Mutation: deleting the line that reads it, dropping the field from a copy, or leaving it out of the running total, fails.
+- Done when these pass and `make check` passes.
+
+### 21.8 What is checked on a real machine
+
+- One request with `--thinking max` is answered. The documents and the 400's message say `max` is accepted, but nagent has never sent it.
+- Two requests are sent in one session, and the usage record's `cache_write` and `cached`, and the `/usage` line, agree with the trace.
+- The startup note appears with §21.2's sentence (this costs nothing).
+- The estimate is about four requests, about $0.05 (with a ceiling of $0.50, allowing for longer reasoning at `max`). A new short-term API key is needed. The estimate is shown and consent obtained before the run.
+
+### 21.9 Remaining holes and limits
+
+- **The note does not tell destinations apart**: it also tells a measured model on this machine that no other model on this kind has been measured.
+- **A server that does not know `max`**: one that validates (LM Studio) returns a 400. One that does not (mlx-serve) may ignore it silently. This is the same as for the other words.
+- **An imported `thinking = "none"` pointed at Ergo**: importing a lagent configuration puts `none` on risk evaluation. Pointed at Ergo as it is, the evaluation's call is a 400 and the evaluation falls to the closed side (it asks the person; under `-p` it refuses).
+- **The name `cache_write`**: only the name Bedrock returned is read. A destination that returns the same count under another name has it recorded as 0.
+- **Records from earlier versions**: the records that versions up to v0.10.0 sent to Bedrock have no `cache_write`, and what was written is not known.
+- **The worker's budget and loopback**: for a call that returns no usage, the worker only counts it and says so when the destination is loopback, and stops the run when it is outside (§16.2, Q16-6). A hosted endpoint that returns no usage, behind a tunnel or a proxy that looks like loopback, is treated as costing nothing. It happens only when the operator has set it up that way. It does not change. Bedrock returned usage in all 22 answers measured.
+- **The reasoning text**: §21.5.
+- **The 429s**: 6 of the measurement's 33 requests came back as a 429, and the reason was not found. The retry gets past it. The handling does not change.
+
+### 21.10 Plan and points for decision
+
+**Plan** (each stage brings its tests and documents with it):
+
+1. **Stage 1: the note's wording** (§21.2). Done when §21.7's tests for the note pass.
+2. **Stage 2: `max`** (§21.3). Done when §21.7's tests for `max` pass, confirmed by mutation.
+3. **Stage 3: `cache_write`** (§21.4). Done when §21.7's tests for `cache_write` pass, confirmed by mutation.
+4. **Stage 4: the manual's section and the rest of the documents** (§21.6). §21.8's real-machine checks.
+
+Before the release, one independent verification of the whole diff, and one of the diff that fixes its findings.
+
+**Dependencies (other repositories' decisions; not stages of this plan)**: whether the aggregating tools (gem-usage-lens, agent-report) read the usage record's `cache_write`, and what rate they apply, is each repository's decision.
+
+**Points for decision**:
+
+1. **Not telling destinations apart in the note** (§21.2): the recommendation is one sentence that is true of every destination. The other option is to split the sentence by whether the address is loopback (it mistakes a server on another machine nearby, and the far end of a tunnel).
+2. **How `max` goes in** (§21.3): the recommendation is to add it as a word only kind=openai takes, as `none` is. The other option is to pass any string through on kind=openai (a typo can no longer be refused at startup).
+3. **When `cache_write` is 0** (§21.4): the recommendation is to write it always, as `tool_prompt` is. It is the organization's recorded rule, and it tells the records of earlier versions apart. The first draft recommended not writing it, and the verification changed that (§21.11). The other option is not to write it when 0 (no 0 goes into the records of Vertex and of a server that does not return this count, and in exchange a record an earlier version sent to Bedrock cannot be told from one whose write really was 0).
+
+### 21.11 What the first independent verification changed (2026-12-07)
+
+The nine findings of the design's independent verification (one pass: correctness against the code, mismatches with the design's earlier sections and with the measurement record, and the organization's recorded lessons) were checked against the code and the records and then sorted. All nine held; eight were taken, and one (3) was left unchanged and written as a limit. The record is `docs/en/work/verification-openai-hosted-design-2026-12-07.md`.
+
+- `cache_write` is written when 0 too (high). It went against the organization's recorded rule that a field added to a record is always written, and what a missing key was said to mean did not hold for the records of earlier versions (§21.4, §21.10 point 3).
+- `Response.Usage()` and main's running total (`UsageStats`) were added to the places that copy token counts by hand. The `/usage` and `/info` lines cannot be shown without that running total (§21.4).
+- That the worker's budget already tells destinations apart by loopback was written down and added to the limits. It does not change (§21.1, §21.9).
+- Gaps in the tests: from the reply to the record, the running total, each place going through the functions, recording a count that exceeds as it came, the four texts that list the words, and the `--help` sentence (§21.7).
+- The reasoning tokens do not show in the footer. The same sentence in the measurement record is corrected too (§21.5, §21.6).
+- What the spelling test asks of the words only kind=openai takes was settled. The `/help` line does not change (§21.3).
+- The places in the documents that hold the old vocabulary, and that write kind=openai as a local model, were added (§21.6).
+- The relation between `cache_write` and `prompt` is written as a measured fact, not as a definition (§21.4).
+- The Japanese sentence of the runbook's plan display in the catalog was written (§21.2).

@@ -143,7 +143,7 @@ Ergo takes low, medium, high, xhigh and max. nagent takes none, minimal, low, me
 
 ### 5.2 The reasoning text does not arrive
 
-The reasoning tokens are counted, and show in the footer and in `/usage`. The reasoning text did not come in the Chat Completions deltas, on the `-p` runs or on the TUI runs. There is no text for the thinking display to show. The model card lists "summarized reasoning" among the supported features. Whether there is a way to receive it over Chat Completions was not looked into.
+The reasoning tokens are counted, and show in `/usage` (not in the footer; the first version said "in the footer and in `/usage`", which was wrong, and was corrected on 2026-12-07). The reasoning text did not come in the Chat Completions deltas, on the `-p` runs or on the TUI runs. There is no text for the thinking display to show. The model card lists "summarized reasoning" among the supported features. Whether there is a way to receive it over Chat Completions was not looked into.
 
 ### 5.3 Tokens written to the cache are not recorded
 
