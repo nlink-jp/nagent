@@ -775,6 +775,142 @@ It has two parts (E-Q1).
 - **`setsid` escapees**: only what the watch saw is stopped (a departure from E.4's completion condition).
 - **Additions**: write-lane background work is stopped when the read-only ceiling comes into force. After nagent dies, the next interactive session's start stops background work whose owner is gone. In a notice-only turn, the operator's last text goes to the evaluation as an earlier turn's instruction (ADR-0004).
 
+## Addendum F: taking the model settings out of the system settings (2026-12-08)
+
+> Status: draft (2026-12-08, awaiting approval). What the user decided, F-D1 to F-D3, and the open decisions F-Q1 to F-Q8 are in F.5
+> Origin: the user's proposal and observations (2026-12-08), a reading of the code that loads the configuration (v0.11.0), and a comparison of the user's two configuration files (2026-12-08)
+
+### F.1 Problem Statement
+
+Today's `config.toml` holds two kinds of thing in one file.
+
+- **How nagent behaves and what it may do**: approval, the sandbox, MCP, hooks, the display, telemetry.
+- **Which models are used, and where the data is sent**: the backends (`[backend.<name>]`), the assignment of the four uses (`[model.<use>]`), and the named model sets (`[models.<set>.<use>]`).
+
+Checked in the code and in the field (2026-12-08):
+
+- **One thing has two notations, under different rules**: `[model.*]` and `[models.<set>.*]` are both an assignment of the four uses. The environment variables reach the first only, and the second is resolved against a copy of the backends taken before the environment is applied (design §14.2). The note shown when risk evaluation runs on kind=openai says `[model.risk]`, while in a child running on a set the table is `[models.<set>.risk]` (left open by the verification of design §21).
+- **How a model is chosen differs by how nagent is run**: a worker's runbook and an intake perspective choose a set by name. An interactive session cannot choose a set, and swaps the whole configuration file (addendum B.3 left this out of scope: "today's `--config` is enough").
+- **A model definition is closed inside one configuration file**: the backends and the assignment live in each `config.toml`. For two configuration files to use the same definition, the same tables are written in both. The worker reads the default configuration file only, so a set a runbook names has to be in that file, and is a different thing from the assignment of a session talking under another configuration file (what happened in addendum B.1).
+- **Parts of the settings can be rewritten from outside**:
+  - `--model` and `NAGENT_MODEL` replace the name of main's model only. The backend stays, so a local model's name is sent to Vertex when main's backend is Vertex.
+  - `NAGENT_PROJECT`, `GOOGLE_CLOUD_PROJECT`, `NAGENT_LOCATION`, `GOOGLE_CLOUD_LOCATION`, `NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY` and `NAGENT_LLM_TRACE` rewrite keys of "the backend main points at". `NAGENT_REASONING_EFFORT` rewrites main's thinking level. This is the shape of the two predecessors, which had one backend each, fitted onto nagent, which can have several (design §2.4).
+  - So what a variable rewrites moves with the configuration. Another use on the same backend moves with it. A variable of the other kind is not used, and a note says "set but not used".
+  - The worker reads the configuration without the environment variables (design §14.3). The same file gives a session and the worker different results. To keep the environment from reaching a set, a copy of the backends from before the environment is kept beside them.
+  - None of these variables was set in the user's environment (the names alone were looked for).
+- **The system settings lean on the model settings**: where Cloud Logging's project is not written, main's backend's project is used, and failing that the one Vertex backend's (design §6.1). In the code this is the only place where a setting takes a value from a model's backend.
+
+The user keeps the configuration for the cloud models and the one for the local models as two separate `config.toml` files. Compared, of the 35 keys outside the model settings, 2 differ in value and 5 are in one file only. This addendum does not remove that overlap (out of scope, F.3). It takes the model definitions out of the system settings, and brings them to one notation and one way of choosing.
+
+### F.2 Functional Specification
+
+- **Two kinds of file**:
+  - **The system settings** (`config.toml`): everything it holds today except `[backend.*]`, `[model.*]` and `[models.*]`.
+  - **A model settings file**: the backends and the assignment of the four uses. The keys are those of today's `[backend.<name>]` and `[model.<use>]`, and the rules of assignment (design §2.2) and the thinking levels (design §2.3) do not change. The tables' names and shape are left to the design.
+  - A model settings file is complete in itself. A backend the assignment points at is written in the same file. Nothing is taken from another model settings file or from `config.toml`.
+- **`config.toml` names a model settings file**:
+  - A name takes lowercase letters, digits and `-`, at most 32 (as a set's name does today). The key's name is left to the design. Where the file is and how it is named is F-Q4; what happens when no name is written is F-Q5.
+  - A named file that is not there, cannot be read or does not resolve is an error at the start. Nothing falls back to another file.
+  - There can be several `config.toml` files and several model settings files. Several `config.toml` files can name the same model settings file.
+- **Runbooks and perspectives**:
+  - A runbook's `model_set` and an intake perspective's `model_set` name a model settings file. What is accepted is a name present where the configuration the worker reads (the default configuration file) keeps them, and the reserved name `default`. `default` means the model settings file the worker's configuration names. No model settings file may be named `default`.
+  - `[models.<set>.*]` goes away.
+  - Unchanged: the destinations in a runbook's fingerprint (design §14.5); a child not running on model settings whose destinations differ from those the worker loaded (design §14.6); binding a run to what the operator confirmed (design §14.13); never falling back from a backend that cannot be reached to another.
+- **Rewriting from outside**: decided by F-Q1 to F-Q3. The recommendation is to remove `--model` and the 10 environment variables listed in F.1, and to keep `--thinking` and `/thinking`.
+- **Cloud Logging**: when it is enabled, `[telemetry.cloud_logging].project` is written. Without it the start is an error naming the key to write (F-D3). Changing the model settings file does not change where it writes.
+- **Where the model cannot write**: the place of the model settings files joins the places the model cannot write (design §12.7), and so does that of a configuration file named with `--config`. A model that could rewrite them could change where the data is sent. A project's `.nagent.toml` cannot carry model settings, as now.
+- **What is shown**:
+  - The startup display and `/settings` show the model settings file's name and path. The display of each use's backend, model and thinking level (design §2.5) does not change.
+  - The rendering before a save, the `/runbook` list and `nagent worker runbooks` show the name where they do today.
+  - Whether the transcript header and the telemetry gain the name is left to the design.
+- **A `config.toml` in the old shape**: one holding `[backend.*]`, `[model.*]` or `[models.*]` stops on the unknown-key error, with a line on how to fix it (the mechanism that answers gem-agent's `[telemetry]` today). The means of migration is F-Q7.
+- **`nagent import`**: what it writes from gem-agent's and lagent's configuration takes the new shape (`config.toml` and a model settings file).
+- **`nagent trust`**: reads `config.toml` alone (design §22). Its answer does not change when the model settings file is absent or cannot be read.
+- **Documents**: the manual, the configuration reference, the example configuration, the migration guide, the CHANGELOG.
+
+### F.3 Design Decisions
+
+- **The files are divided by what they decide** (F-D1): `config.toml` decides how nagent behaves and what it may do. A model settings file decides which models are used and where the data is sent. An operator who wants other behaviour swaps `config.toml`; one who wants other models changes the name `config.toml` holds.
+- **A model settings file holds all four uses**: a switch is always whole. A switch in which main alone moves to another backend, and risk evaluation and the summary stay on the old one, does not happen.
+- **Complete in itself**: the same backend is then written in several model settings files, and in exchange one file says every place the data is sent. Today's sets follow the same rule (design §14.2).
+- **Nothing is rewritten from outside**: the files alone decide the models. The same file gives a session and the worker the same assignment. An environment variable is not on the screen, so a forgotten one no longer changes where the data is sent.
+- **Against decision B-Q1 of addendum B**: B-Q1 did not choose giving `[worker]` a configuration file for the children. The reason was that a whole configuration, with the sandbox, the approval policy and the hooks, would be in another file. A model settings file holds the models only, so the reason does not apply. Choosing per runbook, and the binding of the destinations to approval, stay as they are.
+- **Earlier decisions this revises**:
+  - Where "backend profiles" are written, in §2 Configuration. The prefix `NAGENT_` stays for the environment variables; those of the model settings are decided by F-Q2.
+  - Addendum B.2's "the configuration can hold sets of models with names", and B.3's out-of-scope item "a flag to choose a set in an interactive session (today's `--config` is enough)". An interactive session chooses a model settings file by the same name. Where it is chosen is `config.toml`.
+  - Design §2.1, §2.2, §2.4, §6.1, §14.2 and §14.3, and decision Q14-5b (Cloud Logging follows `[model.*]`).
+  - Making an implicit kind=vertex profile from the environment variables alone when no profile is written (design §2.2; kept for upward compatibility with gem-agent).
+- **Out of scope**:
+  - Changing a system setting, such as the MCP servers shown from the start, along with the model (F-D2). To change it, swap `config.toml`.
+  - A way for several `config.toml` files to share system settings. To change the model alone under the same system settings, keep another `config.toml` that differs in the name it holds (F-Q1).
+  - A layer that names models one by one (a model catalog). The model settings file is the unit that has a name.
+  - Switching the model settings file in the middle of a session.
+  - A way to replace a model's name alone for one run.
+
+### F.4 Development Plan
+
+- Write the design (concept, detail, plan), put it through one independent verification, and implement after approval (ADR-029). One independent verification before the release.
+- This is a breaking change to the shape of the configuration. It takes a 0.x minor version, and the CHANGELOG and the migration guide say so. There is a public release and a Homebrew tap, so it is handled as if others than the operator use it.
+- **Done when**:
+  - Tests hold that:
+    - the four uses resolve from the model settings file `config.toml` names; a file that is not there, cannot be read or does not resolve stops with an error, and nothing falls back to another file;
+    - two `config.toml` files can name the same model settings file;
+    - a `config.toml` in the old shape stops with an error that says how to fix it;
+    - `model_set` in a runbook and in a perspective names a model settings file, and `default` is the one the worker's configuration names;
+    - with the same names and the same destinations, a runbook's fingerprint is the same before and after the migration, and no approved, waiting entry goes back to review (if F-Q8 keeps the key's name);
+    - the assignment does not change when the environment variables of F.1 are set; a session and the worker get the same assignment from the same file;
+    - Cloud Logging enabled without a project stops with an error; changing the model settings file does not change where it writes;
+    - the model cannot write where the model settings files are (the default place, and that of a configuration file named with `--config`);
+    - the files the conversion writes resolve to the same assignment and the same destinations as before it; the text it does not move (comments included) is unchanged;
+    - `nagent trust` answers the same without a model settings file.
+  - Checked on the real machine:
+    - the user's two configuration files are migrated, and each of the cloud and the local one starts with the same assignment on the startup display as before the migration;
+    - the worker under launchd loads the migrated configuration (`nagent worker runbooks`);
+    - a check that uses a paid model shows its cost and gets consent before it runs.
+
+### F.5 Decisions and open decisions
+
+**Decisions (2026-12-08, by the user)**:
+
+- **F-D1 The division** (the user's proposal): the model settings go in a model settings file. The system settings go in `config.toml`. `config.toml` names a model settings file. There can be several of each.
+  - Not chosen (each was mine): a profile that names a set of the four uses, chosen with `--model`; a profile that says "the other uses when this is main"; a catalog that names models one by one, with the configuration naming an entry.
+- **F-D2 Nothing changes MCP along with the model**: in the user's two configuration files the MCP servers shown from the start differ because the local model's preprocessing is slow on that machine, which is not a property of the model. To change it, swap `config.toml`.
+  - Not chosen (mine): letting a profile say which MCP servers are shown from the start.
+- **F-D3 Cloud Logging's project**: written as a key of the logging settings. Today it merely happens to point at main's project.
+
+**Open decisions**:
+
+- **F-Q1 `--model`**:
+  - Remove it (recommended). One rule remains: the model settings file `config.toml` names decides the models. To change the model alone under the same system settings, keep another `config.toml` that differs in the name it holds.
+  - Make it a flag that chooses a model settings file by name for one run. It chooses a whole file, so it rewrites no key, and one `config.toml` is enough. Adding it later breaks nothing, so it can be added once it is known to be needed. That is why the recommendation is to remove it.
+- **F-Q2 The environment variables**:
+  - Remove all 10 listed in F.1 (recommended). An API key is written in the model settings file's `api_key_file` or `api_key`. Starting from the environment variables alone, with no configuration file, goes away.
+  - A removed `NAGENT_` variable that is set is an error at the start, naming the variable (recommended). Ignoring it silently would send the data of an operator who pointed nagent at a local server with that variable to the configuration's destination. A `GOOGLE_CLOUD_` variable belongs to other tools, and is not read, without a word.
+  - `NAGENT_STATE_DIR` and `NAGENT_MCP_STDERR` are not about models, and stay.
+  - Not to be chosen: adding one environment variable that chooses a model settings file by name (it is not on the screen, and it does not reach the worker).
+- **F-Q3 Adjusting the thinking level**: keep `--thinking` and `/thinking` (recommended). They are a dial turned during a session, and change neither the model nor the destination. `NAGENT_REASONING_EFFORT` is removed.
+  - Not to be chosen: removing `--thinking` too, so that the model settings file alone decides the thinking level.
+- **F-Q4 Where the files are and how they are named**:
+  - By name, read from `models/<name>.toml` beside the configuration file (recommended). A runbook can use the same name. One folder is the place to protect.
+  - By path. The place is free, but a runbook cannot name a file the same way, and there is no one place to protect.
+- **F-Q5 When `config.toml` writes no name**:
+  - An error at the start, listing the names that are there (recommended).
+  - Use the file when there is exactly one. This is the shape of today's "the only profile is used", but the start stops as soon as a second file is put there.
+- **F-Q6 Giving out the models in common use**: the user proposed carrying the models mainly used as a standard catalog (2026-12-08). F-D1 leaves no catalog layer, so whether it stays in another form is to be decided.
+  - Give out model settings files as examples (recommended). Nothing is built into the binary. The backends (a project, a base URL) differ per operator, so the binary cannot carry a model settings file that is complete.
+  - Carry model names in the binary. That revises nagent's rule that model names come from the configuration and are never built in.
+- **F-Q7 Migration**:
+  - Do not read the old shape; stop, and point at a conversion command (recommended). The conversion moves `[backend.*]` and `[model.*]` into one model settings file, and each `[models.<set>.*]` into a model settings file of its own (named as the set is). It removes those tables from `config.toml` and writes the name. Where Cloud Logging is enabled and no project is written, it writes the project that follows today. It shows what it will write and asks before writing. The original file is kept.
+  - Read the old shape too for a while. The two notations exist side by side again, and a rule is needed for when both are written.
+  - No conversion; the guide only.
+- **F-Q8 The runbook key's name, `model_set`**:
+  - Keep it (recommended). What it names becomes a model settings file; a runbook's text does not change, and neither does its fingerprint.
+  - Rename it. Every runbook's fingerprint changes once, and approved, waiting entries go back to review.
+
+**Dependencies (decisions of other repositories; not steps of this plan)**:
+
+- If the transcript header gains the model settings file's name, whether gem-usage-lens and agent-report read it is theirs to decide.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -808,3 +944,4 @@ It has two parts (E-Q1).
 24. **Slash commands for the user to see and manage (2026-12-06)**: the user pointed out that slash commands to see and manage the state of alarms and background work are needed too. The draft had only one line in B about a command to list and stop, and alarms were not covered. I made it an item common to A and B, covering showing status, cancelling, stopping and showing the tail of output. I also added that the user's cancelling or stopping is made known to the model, so that it does not keep waiting for a notice that will never come.
 25. **Approval (2026-12-06)**: the user approved addendum E as written and asked to proceed to the design.
 26. **Design approval (2026-12-06)**: design §20 found an error in E-Q6's premise: plain is not an interactive form but the fallback when input or output is not a terminal. I recommended offering the tools only in the TUI. The user approved the six points for decision, this one included, with the recommended options, and approved the design.
+27. **Taking the model settings out (addendum F, 2026-12-08)**: the user said that writing everything about models in `config.toml` was getting unwieldy, and proposed keeping the model definitions in another file and naming them. I went on to propose more machinery, one piece after another: named profiles, "the other uses" written in a profile, a model catalog, a new reading of `--model`. Each time the user went back to a simpler division. There were four observations. Is writing model settings in `config.toml` not wrong in itself? Wanting other MCP servers along with a model has an incidental reason: the local model's preprocessing is slow on that machine. Cloud Logging's project merely happens to point at main's project, so it should be written in the logging settings. Are `--model`, and taking some keys from the environment variables, not what causes the confusion? The user then gave the four points of F-D1. I had read the difference in MCP as a property of the model and twice recommended letting a profile carry it; that is withdrawn. Whether to remove `--model` and the environment variables is put as open decisions (F-Q1, F-Q2), as a recommendation that follows the user's observation.
