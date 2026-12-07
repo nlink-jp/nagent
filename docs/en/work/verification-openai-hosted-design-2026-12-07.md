@@ -28,3 +28,5 @@ The verifier checked these facts the design states, and they were right.
 | F9 | low | Only the English sentence of the runbook's plan display is set | The catalog's Japanese sentence was written (§21.2) |
 
 What the verifier could not check: what Bedrock's documents say (it was given no network: the short-term key's lifetime, the caching conditions, "summarized reasoning", and the statement that `max` is accepted). These were read in the documents on 2026-12-07 by the side that wrote the design. That a server on this machine does not return `cache_write_tokens`, and whether Bedrock ever returns 0 for a short input, were not checked either.
+
+Found while implementing (2026-12-07): what this record and the design's draft call the `/info` line is a line in the report of `agent_info`, a tool the model calls. There is no `/info` command. The design was corrected (§21.12). What the findings say is unchanged.

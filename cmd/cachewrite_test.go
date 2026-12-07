@@ -16,9 +16,9 @@ import (
 // From the wire to the record and to the operator, on a kind=openai main
 // (design §21.4): the production client reads
 // prompt_tokens_details.cache_write_tokens, the main call's usage record
-// carries it, and /usage shows the session's total (/info's line reads the
-// same total and has a test of its own; the plain REPL has no /info). The
-// first figure is one Amazon Bedrock returned in the measurement of
+// carries it, and /usage shows the session's total (the line of the
+// agent_info tool's report reads the same total and has a test of its own).
+// The first figure is one Amazon Bedrock returned in the measurement of
 // 2026-12-07.
 func TestCacheWriteFromTheWireToTheRecordAndUsage(t *testing.T) {
 	e := newCharEnvOn(t, openaiCharProfile, "")

@@ -92,7 +92,7 @@ func logUsage(log sessionLogger, source string, purpose backend.Purpose, model s
 	_ = log.Log(session.KindUsage, rec)
 }
 
-// cacheWritten is the tail /usage and /info add to their cached figure
+// cacheWritten is the tail /usage and agent_info's report add to their cached figure
 // when the destination said the session wrote to its prompt cache (design
 // §21.4). Nothing when it is zero: Vertex AI and the servers on this
 // machine never return the count, and a line of zeros there says nothing.

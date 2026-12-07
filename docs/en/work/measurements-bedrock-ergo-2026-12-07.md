@@ -155,6 +155,13 @@ The reply's `usage` has `prompt_tokens_details.cache_write_tokens`. nagent's usa
 
 If a cache write is charged at a higher rate, a cost worked out from nagent's record comes out lower by that much.
 
+The caching conditions the documents give (Bedrock's prompt-caching page, read on 2026-12-07) are these. They agree with what was observed: nothing was read across separately started runs.
+
+- The minimum is 1,024 tokens. An entry is kept for 30 minutes.
+- The cache entry is stored on the server that processed the request, and only a request the same server receives can read it.
+
+Versions after v0.10.0 record this field as `cache_write` (design §21.4). The records of this measurement do not have it.
+
 ### 5.4 The startup note treats the destination as a local model
 
 When the risk evaluation runs on a `kind = "openai"` destination, the startup note says that local models have been measured approving MCP writes they should not have. A model on Bedrock is not local, and it was not a subject of that measurement. The command's description also names only LM Studio, mlx-serve and Ollama as OpenAI-compatible destinations.

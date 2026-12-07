@@ -3018,7 +3018,7 @@ The 20 findings of the design's first independent verification (conformance to R
 
 The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's OpenAI-compatible Chat Completions and ran it on Amazon Ergo 1.0 (`docs/en/work/measurements-bedrock-ergo-2026-12-07.md`) found that it works with configuration alone, and four mismatches. All of them come from having designed a `kind = "openai"` destination as a server on this machine (LM Studio, mlx-serve, Ollama). Three are fixed, and one is left as it is and written as a limit (the user's request, 2026-12-07). The RFP does not change: this is inside RFP §2's "OpenAI-compatible server".
 
-> Status: approved (2026-12-07, after the first independent verification; §21.11). The three points for decision were all approved with the recommended options.
+> Status: approved (2026-12-07, after the first independent verification; §21.11). The three points for decision were all approved with the recommended options. Stages 1 to 4 are implemented; what the implementation settled is in §21.12. The check on a real machine (§21.8) has not been run yet.
 
 ### 21.1 What is built and what is not
 
@@ -3091,12 +3091,12 @@ The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's Ope
   - From the reply to `llm.Usage`: `Response.Usage()` (`internal/llm/types.go`). Every record passes through it.
   - From `llm.Usage` to the usage record: `usageRecord` in `internal/agent`, `logUsage` in `cmd/usage.go`, and `cmd/workerintake.go`.
   - From the usage record back to `llm.Usage`: `cmd/live.go` (for the footer).
-  - Adding up: the sum of a child's records (`cmd/agentsearch.go`), and main's running total (`agent.UsageStats`, in `internal/agent`). The `/usage` and `/info` lines are made from that running total alone.
+  - Adding up: the sum of a child's records (`cmd/agentsearch.go`), and main's running total (`agent.UsageStats`, in `internal/agent`). The `/usage` line and the line in the `agent_info` tool's report are made from that running total alone.
 - Adding a field can drop it in any of them. Because it is always written, a place that drops it writes an unmeasured 0 into the record. So the three operations (copy to the record, copy back, add) each become one function, and the places above call them. `UsageStats` gains `CacheWrite`, and the running total includes it. Tests hold that every field of `llm.Usage` arrives, and that each place goes through the functions (§21.7). Where the functions live is settled in the implementation, by the direction of the package dependencies.
 - **What is left alone**: the measurement tools under `tools/work` (`intakemeasure`, `mcpgroup-pick`) build their own records and write only some of the fields today. They are tools whose tables are finished, and they do not change.
 - **Display**:
   - `/usage`'s main line: after `cached … of prompt (NN%)`, `· cache written …` is added only when it is not 0.
-  - `/info`'s `usage so far` line: the same, only when it is not 0.
+  - The `usage so far` line of the `agent_info` tool's report: the same, only when it is not 0.
   - The footer's `cache NN%` does not change.
   - The risk-evaluation and compaction lines show only input and output today and do not change.
 - **What does not change**: the worker's budget (it counts the same tokens as today). The record of whether the prefix and the conversation changed (§19.4).
@@ -3104,7 +3104,7 @@ The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's Ope
 
 ### 21.5 The reasoning text (unchanged)
 
-- **The fact**: the reasoning tokens are counted, and show in `/usage` and `/info` (the footer shows input and output and no reasoning tokens, on every kind). The reasoning text does not come in the Chat Completions deltas (the delta's fields are only `role`, `content`, `refusal` and `tool_calls`).
+- **The fact**: the reasoning tokens are counted, and show in `/usage` and in `agent_info`'s report (the footer shows input and output and no reasoning tokens, on every kind). The reasoning text does not come in the Chat Completions deltas (the delta's fields are only `role`, `content`, `refusal` and `tool_calls`).
 - **The documents**: Bedrock's model card lists "summarized reasoning" among the supported features. Which API returns it, and with which argument, is written on none of the pages for the model card, Chat Completions, the Responses API or prompt caching (read on 2026-12-07).
 - **Handling**: nagent does not change. The thinking display shows nothing when no text comes, and that is how it behaves today. It is written as a limit in the manual (§21.6).
 - **Why it is not looked into**: finding out means trying an argument the documents do not have, or an API nagent does not speak (the Responses API, Converse). Even if the latter were found to return it, taking it in would mean one more wire layer, which is beyond this revision.
@@ -3117,7 +3117,7 @@ The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's Ope
   - The limits: no reasoning text is shown; Ergo refuses `none` and `minimal`; `web_search` and `web_fetch` are not registered (MCP stands in); a short-term API key expires within 12 hours and works only in the Region it was made in.
   - That the quality of its risk evaluation has not been measured, and that the note appears (§21.2).
 - **The lists of words in the manual, the reference volumes and the sample**: the `thinking` table (the manual), the `configuration` and `interface` volumes, and `config.example.toml` gain `max`. The glossary's "OpenAI-compatible server" gains that some are not on this machine.
-- **The `sessions` volume**: `cache_write` joins the usage record's fields, and "the facts the arithmetic depends on" gains a fourth (`cache_write` is a share of `prompt` and does not overlap `cached`; when it is missing the destination did not return it).
+- **The `sessions` volume**: `cache_write` joins the usage record's fields, and after "the facts the arithmetic depends on" comes how to read this field (as §21.4 has it: a measured fact and not a definition, what 0 means, and what a record without the key means).
 - **The `interface` volume**: the `/usage` line.
 - **README.md and README.ja.md**: one sentence in the description of an OpenAI-compatible server, that a hosted endpoint works too.
 - **`AGENTS.md`**: the caution on thinking levels (the function that lists the words, the words only kind=openai takes), and the functions that copy usage.
@@ -3148,7 +3148,7 @@ The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's Ope
   - A `usage` whose `cached + cache_write` exceeds `prompt` is fed in, and the record holds the counts as they came.
   - Every field of `llm.Usage` is given a non-zero value and passed through the three functions (copy to the record, copy back, add), and every field arrives (the fields are counted from the type, not listed by name). Every token count on the `Response` arrives in `Response.Usage()`.
   - From the reply to the record: against a stand-in that returns a non-zero `cache_write_tokens`, the count is in the usage record of a main call, of a side call (one that goes through `logUsage`), of an evaluation at intake, and of a child's sum. Each place that copies is checked by what the record holds.
-  - It is added to main's running total (`UsageStats`), and the `/usage` and `/info` lines show `cache written` only when it is not 0.
+  - It is added to main's running total (`UsageStats`), and the `/usage` line and the line of `agent_info`'s report show `cache written` only when it is not 0.
   - The telemetry attribute `cache_write_tokens` is attached both when it is 0 and when it is not.
   - Mutation: deleting the line that reads it, dropping the field from a copy, or leaving it out of the running total, fails.
 - Done when these pass and `make check` passes.
@@ -3195,7 +3195,7 @@ Before the release, one independent verification of the whole diff, and one of t
 The nine findings of the design's independent verification (one pass: correctness against the code, mismatches with the design's earlier sections and with the measurement record, and the organization's recorded lessons) were checked against the code and the records and then sorted. All nine held; eight were taken, and one (3) was left unchanged and written as a limit. The record is `docs/en/work/verification-openai-hosted-design-2026-12-07.md`.
 
 - `cache_write` is written when 0 too (high). It went against the organization's recorded rule that a field added to a record is always written, and what a missing key was said to mean did not hold for the records of earlier versions (§21.4, §21.10 point 3).
-- `Response.Usage()` and main's running total (`UsageStats`) were added to the places that copy token counts by hand. The `/usage` and `/info` lines cannot be shown without that running total (§21.4).
+- `Response.Usage()` and main's running total (`UsageStats`) were added to the places that copy token counts by hand. The `/usage` line and the line of `agent_info`'s report cannot be shown without that running total (§21.4).
 - That the worker's budget already tells destinations apart by loopback was written down and added to the limits. It does not change (§21.1, §21.9).
 - Gaps in the tests: from the reply to the record, the running total, each place going through the functions, recording a count that exceeds as it came, the four texts that list the words, and the `--help` sentence (§21.7).
 - The reasoning tokens do not show in the footer. The same sentence in the measurement record is corrected too (§21.5, §21.6).
@@ -3203,3 +3203,20 @@ The nine findings of the design's independent verification (one pass: correctnes
 - The places in the documents that hold the old vocabulary, and that write kind=openai as a local model, were added (§21.6).
 - The relation between `cache_write` and `prompt` is written as a measured fact, not as a definition (§21.4).
 - The Japanese sentence of the runbook's plan display in the catalog was written (§21.2).
+
+### 21.12 What the implementation settled (2026-12-07)
+
+- **Where the three functions live**: to a record is `SetTokens` on `session.UsageRecord`, back from one is `Tokens` on the same type, and adding is `Add` on `llm.Usage`. `internal/session` reads `internal/llm`, so this is the direction.
+- **Main's running total**: `agent.UsageStats` embeds `llm.Usage` and grows by `Add`. The total therefore holds `tool_prompt` and `total` too. Nothing shown changes, and neither do the names `/usage` and `agent_info`'s report read (`Prompt`, `Cached` and the rest).
+- **That each place goes through the functions**: held by a test that reads the source (`TestTokenCountsAreCopiedInOnePlaceEach`). It fails on a literal of `llm.Usage` or `session.UsageRecord` that names a token field, and on the shape `x.Field += y.Field`. It reads syntax only, not types. Two functions are exempted by name.
+  - `sideUsage` (`internal/llm/web.go`): copies Vertex AI's usage into `llm.Usage`. There is no `Response` to copy from. Vertex puts nothing in `cache_write`, so it is unchanged.
+  - `intake.Tally` (`internal/intake/corpus.go`): the tally of the measurement corpus, which adds another type.
+- **The footer**: `tui.Usage` (input, output and cached, three figures) is another type and is unchanged. The test tells it apart by the type's qualifier.
+- **The remark's wording**: the remark about pointing the use at Vertex names the word as written (`change thinking = "max" too`).
+- **Where the manual's section is**: 15.17, at the end of chapter 15, so that nothing is renumbered. 1.4, 2.4, 15.2 and the glossary point to it.
+- **The `mcp_call` sentences**: "with a local model as main (`kind = "openai"`)" in the manual and the `configuration` volume now says it was measured with Gemini only, since it was measured neither with a local model nor with a hosted one.
+- **§21.6's line on the `sessions` volume**: it still had the wording from before the verification ("when it is missing the destination did not return it"). It was corrected to match §21.4, and the documents were written that way.
+- **Where it said `/info`**: the draft and the verification record called the `usage so far` line `/info`'s. There is no `/info` command. The line is in the report of `agent_info`, a tool the model calls. The line changed is the same one; only its name was corrected. What the operator sees is `/usage`.
+- **The test from the wire to the display**: one test goes from the endpoint to the record and `/usage`, and the line of `agent_info`'s report is held by the test of the function that renders it.
+- **The reference files**: what changed is the startup note's sentence (the two for kind=openai) and `"cache_write":0` in the usage records (five).
+- **Mutations**: 13 were applied in stage 2 and 21 in stage 3, and a test failed for each.

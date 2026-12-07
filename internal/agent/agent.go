@@ -36,7 +36,8 @@ import (
 // "ctx" with its own prompt size was the bug that shaped this split.
 //
 // The embedded llm.Usage is the main loop's running total — Prompt, Output,
-// Thoughts, Cached and CacheWrite are read from it by /usage and /info. It
+// Thoughts, Cached and CacheWrite are read from it by /usage and the
+// agent_info tool's report. It
 // grows by llm.Usage.Add only, so a token count added to llm.Usage is in
 // the total without an edit here (design §21.4).
 type UsageStats struct {

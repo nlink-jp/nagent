@@ -6,7 +6,7 @@ The design is in [docs/en/INDEX.md](docs/en/INDEX.md).
 
 ## Backends
 
-A `[backend.<name>]` profile in `~/.config/nagent/config.toml` names a server: `kind = "vertex"` for Vertex AI Gemini, `kind = "openai"` for an OpenAI-compatible server (LM Studio, mlx-serve, Ollama). Each use — `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]` — runs on one; see [the manual, 15.2–15.3](docs/en/manual.md#152-backendname--where-to-connect) and the [configuration reference](docs/en/reference/configuration.md#openai-compatible-profiles).
+A `[backend.<name>]` profile in `~/.config/nagent/config.toml` names a server: `kind = "vertex"` for Vertex AI Gemini, `kind = "openai"` for an OpenAI-compatible server (LM Studio, mlx-serve, Ollama). The same kind points at a hosted endpoint that answers that API, such as Amazon Bedrock ([the manual, 15.17](docs/en/manual.md#1517-an-openai-compatible-destination-that-is-not-on-your-mac)). Each use — `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]` — runs on one; see [the manual, 15.2–15.3](docs/en/manual.md#152-backendname--where-to-connect) and the [configuration reference](docs/en/reference/configuration.md#openai-compatible-profiles).
 
 On a kind=openai profile, `web_search` and `web_fetch` are not registered (MCP servers can stand in), a PDF, audio or video cannot be given to the model, and a context window the server does not report is left unknown.
 

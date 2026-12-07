@@ -153,7 +153,7 @@ func TestRenderInfoFields(t *testing.T) {
 	}
 }
 
-// /info's usage line adds what was written to the destination's prompt
+// agent_info's usage line adds what was written to the destination's prompt
 // cache when there is any, and nothing when there is none (design §21.4).
 func TestRenderInfoCacheWritten(t *testing.T) {
 	s := infoFixture()

@@ -161,11 +161,14 @@ The terms are collected in [Appendix G](#appendix-g-glossary).
   of files the model reads, and the output of commands are sent to the server
   the model runs on: Vertex AI in your Google Cloud project for a `vertex`
   profile, or the OpenAI-compatible server you configured for an `openai`
-  profile — which stays on your Mac when that server is local. Each use (the
+  profile — which stays on your Mac when that server is local, and goes to
+  the provider when it is a hosted one such as Amazon Bedrock
+  ([15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac)). Each use (the
   conversation, risk review, summaries) goes to the profile it is assigned
   ([15.3](#153-modeluse--the-models)).
 - **Vertex AI is charged to your Google Cloud project.** It charges according
-  to the number of tokens used; a local server costs nothing but time.
+  to the number of tokens used; a local server costs nothing but time, and a
+  hosted OpenAI-compatible server is on its provider's bill.
   `/usage` shows how much you have used ([8.5](#85-usage)).
 - **It runs only on macOS on Apple Silicon.** The safety model depends on the
   macOS sandbox, so there is no Linux or Windows version.
@@ -264,6 +267,10 @@ name = "<model id the server lists>"
 ```
 
 What differs on such a profile is in [15.2](#152-backendname--where-to-connect).
+The same kind points at a server that is not on your Mac too — a hosted
+endpoint that answers the same API, such as Amazon Bedrock. Its settings and
+limits are in
+[15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac).
 
 A template with a comment on every key is in the repository as
 [config.example.toml](../../config.example.toml). The list of keys is in
@@ -287,8 +294,8 @@ adds its server as a second profile (`[backend.gemini]` and
 `[backend.local]`). The list also says what changes: for lagent, the risk
 model keeps `thinking = "none"`, `[approval].model_tier` has no nagent key,
 and `advertise = "deferred"` becomes `"on-request"`, under which nagent has
-the model call MCP tools through `mcp_call` — not measured with a local model
-as main, where `"all"` is the setting to use
+the model call MCP tools through `mcp_call` — measured with Gemini only, so
+with main on an `openai` profile `"all"` is the setting to use
 ([12.5](#125-when-there-are-many-tools)). The comments of the
 older file are not carried. In a project with `.gem-agent.toml` or
 `.lagent.toml`, `nagent import --project` copies it to `.nagent.toml`. The
@@ -1675,8 +1682,8 @@ Note that a high share does not reduce the size of the conversation (`ctx`).
 What makes the conversation smaller is compaction.
 
 When the destination reports what it wrote to its prompt cache, the cached
-line of `/usage` ends with `cache written N`, and so does the usage line of
-`/info`. These are the tokens this session's calls put into the cache. Amazon
+line of `/usage` ends with `cache written N`, and so does the usage line
+the model reads through `agent_info`. These are the tokens this session's calls put into the cache. Amazon
 Bedrock reports it; Vertex AI and the servers on your Mac do not, and the
 line then ends where it always did. nagent shows the count and does not
 price it.
@@ -2441,9 +2448,10 @@ the system prompt's server list and of its forms shown from the start; under
 your screen only: they are written to neither the session record nor the audit
 log.
 
-**With a local model as main** (`kind = "openai"`): whether a local model
-writes the arguments correctly from a form it reads as text has not been
-measured. There, use `advertise = "all"`.
+**With main on a `kind = "openai"` profile**: whether a model writes the
+arguments correctly from a form it reads as text was measured with Gemini
+only — not with a local model, and not with a hosted one. There, use
+`advertise = "all"`.
 
 ### 12.6 Large results and saved results
 
@@ -2840,6 +2848,9 @@ few places, each said at startup or where it happens:
 - After 90 seconds with no data, the progress line warns that the stream may
   have stalled.
 
+The settings and limits of a server that is not on your Mac are in
+[15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac).
+
 ### 15.3 [model.<use>] — the models
 
 Four uses each name their model, and every piece of work that calls a model
@@ -3155,6 +3166,72 @@ drafts a runbook. nagent prints it plainly and saves it only when you answer
 
 `/settings` shows `notice_turns` and `job_timeout_sec`; they cannot be
 changed there.
+
+### 15.17 An OpenAI-compatible destination that is not on your Mac
+
+A `kind = "openai"` profile can point at a hosted endpoint that answers the
+chat API in OpenAI's form, as well as at a server on this machine. nagent has
+no special setting for it. The example here is Amazon Ergo 1.0 on Amazon
+Bedrock (the combination checked on 2026-12-07).
+
+```toml
+[backend.bedrock]
+kind         = "openai"
+provider     = "openai"
+base_url     = "https://bedrock-runtime.ap-northeast-1.amazonaws.com/openai/v1"
+api_key_file = "~/.config/nagent/keys/bedrock.key"
+
+[model.main]
+name           = "global.amazon.ergo-1.0"
+context_window = 1000000
+```
+
+- `provider = "openai"` and `context_window` go together. This endpoint does
+  not answer the context window, so without it the window stays unknown
+  ([15.2](#152-backendname--where-to-connect)).
+- `name` is the ID of an inference profile. The model's own ID
+  (`amazon.ergo-1.0`) cannot be called and gets a 400.
+- The key goes in `api_key_file` or `NAGENT_API_KEY`. A Bedrock short-term API
+  key expires within 12 hours and works only in the region it was made in;
+  the region in `base_url` has to match.
+
+**The conversation goes to that provider.** Your requests, the contents of
+files the model reads, and the output of commands are sent. "Stays on your
+Mac when that server is local" in [1.4](#14-before-you-use-it) does not apply
+to this destination. The cost is on that provider's bill.
+
+**Limits.**
+
+- **The reasoning text is not shown.** Reasoning tokens are counted and show
+  in `/usage`. The reasoning text does not come in the answer, so
+  the thinking display shows nothing.
+- **`thinking` takes only the words the model takes.** Ergo takes `low`,
+  `medium`, `high`, `xhigh` and `max`, and answers `none` and `minimal` with a
+  400, which nagent shows as it is. A configuration imported from lagent has
+  `[model.risk].thinking = "none"`. Pointed at Ergo as it is, the risk
+  review's calls fail and the review falls to the safe side (it asks you; in
+  `-p` it refuses). Change it before you point the use there.
+- **`web_search` and `web_fetch` are not registered**
+  ([15.2](#152-backendname--where-to-connect)). The MCP servers (brave-search,
+  web-fetch) stand in.
+- **A PDF, audio or video cannot be given**
+  ([15.2](#152-backendname--where-to-connect)). Ergo 1.0 does not take images
+  either: attaching one gets a 400.
+- **A request may come back 429.** nagent sends it again. When this was
+  checked, 6 of 33 requests came back 429 and every one passed on the resend.
+  The reason is not known.
+
+**When the risk review runs on this destination.** With `[model.risk]` on an
+`openai` profile, startup shows a note. Only local models were measured as the
+judge, and they approved MCP writes they should not have. How well a hosted
+model judges has not been measured. The note stops nothing. To point the use
+at a Vertex AI model, write `[model.risk].backend` and `name`
+([15.3](#153-modeluse--the-models)).
+
+**Usage.** Bedrock returns the number of tokens written to its prompt cache.
+It goes into the usage record's `cache_write`, and `/usage` shows it as
+`cache written N` ([8.5](#85-usage)). nagent records the count and computes
+no amount of money.
 
 ## 16. Audit logs
 
@@ -4586,7 +4663,7 @@ The worker's symptoms and their fixes are gathered in
 | Lane | The level of privilege given to a shell command |
 | MCP | Model Context Protocol. The contract for adding external tools to an agent |
 | Memory | Short facts that the model is made to remember across sessions |
-| OpenAI-compatible server | A server that answers the chat API in OpenAI's form — LM Studio, mlx-serve, Ollama and others |
+| OpenAI-compatible server | A server that answers the chat API in OpenAI's form — LM Studio, mlx-serve, Ollama and others on this machine, or a hosted endpoint such as Amazon Bedrock ([15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac)) |
 | `operator` lane | The widest of the shell command lanes. You always approve it |
 | Project | The directory nagent was started in |
 | `read` lane | The shell command lane that only reads. It runs without approval |

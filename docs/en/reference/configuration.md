@@ -520,7 +520,8 @@ config.toml unwritten, with the reason.
   `[model.risk].thinking = "none"`. `[mcp].advertise = "deferred"` becomes
   `"on-request"`, and the list says that nagent then has the model call MCP
   tools through `mcp_call`, not measured with a local model as main (use
-  `"all"` there); left unwritten, it is nagent's default `"all"`, and the
+  `"all"` there; it was measured with Gemini only, so not with a hosted
+  model either); left unwritten, it is nagent's default `"all"`, and the
   list says so. `[approval].model_tier` has no nagent key and is not carried:
   with `--auto` the model judges every Review call.
 - The list prints every moved value; an `api_key` is named, never printed.
@@ -659,7 +660,8 @@ Transient Vertex failures (429/5xx) retry with exponential backoff.
 
 A `kind = "openai"` profile reaches any server that speaks the
 OpenAI-compatible chat/completions API — LM Studio, mlx-serve, Ollama
-or another — over the standard library's HTTP client (no SDK; lagent's
+or another on this machine, or a hosted endpoint such as Amazon Bedrock
+(manual 15.17) — over the standard library's HTTP client (no SDK; lagent's
 client, design §3.3). `provider` decides only where the context window
 is asked: LM Studio's `/api/v0/models/<id>`, mlx-serve's `/v1/models`,
 Ollama's `/api/show`; a plain `openai` server has none, so
@@ -675,6 +677,7 @@ where it happens:
 | `web_search` / `web_fetch` | Registered only when main's (`web_search`) or summary's (`web_fetch`) profile is kind=vertex. A startup note names each one left out and the MCP server that can stand in (brave-search, web-fetch) |
 | PDF, audio, video | Not sent: an `@` reference to one and `read_document` on a PDF are refused with the reason. Images and the extracted text of Office files work as on Vertex |
 | `thinking` | Sent as `reasoning_effort`, verbatim; `none` and `max` are accepted here only (design §2.3, §21.3) |
+| Tokens written to the prompt cache | Read from the usage object's `prompt_tokens_details.cache_write_tokens` into the usage record's `cache_write`, as they come; 0 when the server does not return the count (design §21.4) |
 | The context window | Asked of the server. Unanswered, nothing is assumed (Vertex assumes 1M): the window is unknown, the gauge and automatic compaction are off, and a notice names `[model.main].context_window` |
 | Unparsed tool arguments | A call whose arguments are not a JSON object is answered with the reason and not run — no hook, approval or tool sees it. A call the output limit cut is told how to split the work without dropping content |
 | `[model.risk]` on mlx-serve | A model name the server does not list stops the start: mlx-serve answers any name with the model it has loaded |

@@ -27,8 +27,17 @@ All notable changes to this project are documented here. The format follows
   servers on this machine never do. The count is kept as it came and is
   not an addend of the checksum `prompt + output + thoughts + tool_prompt
   == total`. `model.usage` carries it as `cache_write_tokens`, always.
-  `/usage` and `/info` add `cache written N` to their cached figure when
-  it is not zero; the footer is unchanged.
+  `/usage` adds `cache written N` to its cached figure when it is not
+  zero, and so does the usage line of the `agent_info` tool's report; the
+  footer is unchanged.
+- **The manual says how to point nagent at a hosted OpenAI-compatible
+  endpoint** (15.17, with Amazon Ergo 1.0 on Amazon Bedrock as the
+  example): the settings, that the conversation goes to that provider,
+  and the limits — no reasoning text, which thinking words the model
+  takes, no `web_search` or `web_fetch`, and that the risk review's
+  quality there is not measured. `kind = "openai"` already worked there
+  with configuration alone; the documents described it as a local server
+  only.
 
 ### Changed
 

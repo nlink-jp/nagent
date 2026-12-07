@@ -131,7 +131,7 @@ func TestZeroSpendWritesNoRecord(t *testing.T) {
 
 // A main call's tokens written to the destination's prompt cache reach its
 // usage record, the OnUsage callback and the session's running total
-// (design §21.4): /usage and /info read only the total, so a count the
+// (design §21.4): /usage and agent_info's report read only the total, so a count the
 // total leaves out is a line that never shows. Every count of the response
 // is in the total, since the total grows by llm.Usage.Add.
 func TestMainCallCacheWriteReachesTheRecordAndTheRunningTotal(t *testing.T) {

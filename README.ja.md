@@ -6,7 +6,7 @@ macOS で動くエージェントランタイム。Vertex AI Gemini と、OpenAI
 
 ## バックエンド
 
-`~/.config/nagent/config.toml` の `[backend.<name>]` のプロファイルが、つなぐ先のサーバを名指す。Vertex AI Gemini なら `kind = "vertex"`、OpenAI 互換のサーバ（LM Studio、mlx-serve、Ollama）なら `kind = "openai"`。用途（`[model.main]`・`[model.risk]`・`[model.summary]`・`[model.librarian]`）は、それぞれどれか 1 つで動く。[操作の手引きの 15.2〜15.3](docs/ja/manual.ja.md#152-backendname--接続先) と[設定のリファレンス](docs/ja/reference/configuration.ja.md#openai-互換のプロファイル)を参照。
+`~/.config/nagent/config.toml` の `[backend.<name>]` のプロファイルが、つなぐ先のサーバを名指す。Vertex AI Gemini なら `kind = "vertex"`、OpenAI 互換のサーバ（LM Studio、mlx-serve、Ollama）なら `kind = "openai"`。同じ kind は、その API で答えるホストされた口（Amazon Bedrock など）にも向けられる（[操作の手引きの 15.17](docs/ja/manual.ja.md#1517-手元でない-openai-互換の送り先)）。用途（`[model.main]`・`[model.risk]`・`[model.summary]`・`[model.librarian]`）は、それぞれどれか 1 つで動く。[操作の手引きの 15.2〜15.3](docs/ja/manual.ja.md#152-backendname--接続先) と[設定のリファレンス](docs/ja/reference/configuration.ja.md#openai-互換のプロファイル)を参照。
 
 kind=openai のプロファイルでは、`web_search` と `web_fetch` は登録しない（MCP サーバで補える）。PDF・音声・動画はモデルに渡せない。サーバが文脈の窓を答えなければ、窓は不明のままにする。
 

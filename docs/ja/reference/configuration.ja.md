@@ -496,7 +496,7 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
   `[model.main].context_window` になります。lagent の評価器の既定は明示します:
   `[model.risk].thinking = "none"`。`[mcp].advertise = "deferred"` は `"on-request"` に
   なり、一覧は、そのとき nagent がモデルに MCP のツールを `mcp_call` で呼ばせることと、
-  メインがローカルのモデルでは測っていないこと（そこでは `"all"` を使う）を知らせます。書いていなければ nagent の既定の `"all"` になり、一覧がそう知らせます。
+  メインがローカルのモデルでは測っていないこと（そこでは `"all"` を使う）を知らせます（測ったのは Gemini だけで、ホストされたモデルでも測っていません）。書いていなければ nagent の既定の `"all"` になり、一覧がそう知らせます。
   `[approval].model_tier` には nagent のキーが無く、写しません。`--auto` のときは、Review の
   呼び出しすべてをモデルが判定します。
 - 一覧には、移した値をすべて出します。`api_key` は名前だけで、値は出しません。
@@ -624,7 +624,8 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 ## OpenAI 互換のプロファイル
 
 `kind = "openai"` のプロファイルは、OpenAI 互換の chat/completions API を
-話すサーバ（LM Studio、mlx-serve、Ollama ほか）に、標準ライブラリの HTTP
+話すサーバ（手元の機械の LM Studio、mlx-serve、Ollama ほか。Amazon Bedrock の
+ような、ホストされた口も — マニュアル 15.17）に、標準ライブラリの HTTP
 クライアントでつなぎます（SDK は使いません。lagent のクライアント、設計
 §3.3）。`provider` が決めるのは、文脈の窓をどこに聞くかだけです。LM Studio
 は `/api/v0/models/<id>`、mlx-serve は `/v1/models`、Ollama は `/api/show`
@@ -640,6 +641,7 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 | `web_search` / `web_fetch` | main（`web_search`）か summary（`web_fetch`）のプロファイルが kind=vertex のときだけ登録します。登録しなかったものは、起動時の注記で、代わりになる MCP サーバ（brave-search、web-fetch）と一緒に挙げます |
 | PDF・音声・動画 | 送りません。`@` での参照と、PDF への `read_document` は、理由を付けて断ります。画像と、Office のファイルから取り出した文字は、Vertex と同じく使えます |
 | `thinking` | `reasoning_effort` として、そのままの語で送ります。`none` と `max` を受け付けるのはここだけです（設計 §2.3・§21.3） |
+| プロンプトキャッシュに書いたトークン | usage の `prompt_tokens_details.cache_write_tokens` を、返ってきたとおりに、使用の記録の `cache_write` に入れます。サーバがこの数を返さなければ 0 です（設計 §21.4） |
 | 文脈の窓 | サーバに聞きます。答えが無ければ何も仮定しません（Vertex は 1M と仮定します）。窓は不明のままで、ゲージと自動の要約は止まり、`[model.main].context_window` を名指す知らせを出します |
 | 解析できないツールの引数 | 引数が JSON の object でない呼び出しは、理由を返して動かしません。フックも承認もツールも、その呼び出しを見ません。出力の上限で切れた呼び出しには、内容を落とさずに作業を分ける道を返します |
 | mlx-serve 上の `[model.risk]` | サーバが一覧に載せていないモデル名なら、起動を止めます。mlx-serve は、どんな名前にも、読み込んでいるモデルで答えるためです |

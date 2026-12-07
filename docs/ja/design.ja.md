@@ -2989,7 +2989,7 @@ shell_exec を裏で動かすのは、同期の呼び出しを非同期に変え
 
 v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Completions に向け、Amazon Ergo 1.0 で動かした測定（`docs/ja/work/measurements-bedrock-ergo-2026-12-07.ja.md`）で、設定だけで動くことと、食い違いが 4 つあることが分かった。どれも、`kind = "openai"` の送り先を手元のサーバー（LM Studio・mlx-serve・Ollama）として設計したことから来ている。3 つを直し、1 つは変えずに限界として書く（利用者の依頼、2026-12-07）。RFP は変えない。RFP §2 の「OpenAI 互換のサーバー」の範囲の中である。
 
-> 状態: 承認済み（2026-12-07。独立した検証の 1 回目の後。§21.11）。判断を仰いだ 3 点は、どれも推奨の案で承認された。
+> 状態: 承認済み（2026-12-07。独立した検証の 1 回目の後。§21.11）。判断を仰いだ 3 点は、どれも推奨の案で承認された。段 1〜4 を実装した。実装で決めたことは §21.12。実機の確認（§21.8）は、まだ行っていない。
 
 ### 21.1 作るもの・作らないもの
 
@@ -3062,12 +3062,12 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
   - 応答から `llm.Usage` へ：`Response.Usage()`（`internal/llm/types.go`）。どの記録もここを通る。
   - `llm.Usage` から使用記録へ：`internal/agent` の `usageRecord`、`cmd/usage.go` の `logUsage`、`cmd/workerintake.go`。
   - 使用記録から `llm.Usage` へ戻す：`cmd/live.go`（フッターへ渡す）。
-  - 足し合わせる：子の記録の合計（`cmd/agentsearch.go`）と、main の積み上げ（`agent.UsageStats`。`internal/agent`）。`/usage` と `/info` の行は、この積み上げだけから作る。
+  - 足し合わせる：子の記録の合計（`cmd/agentsearch.go`）と、main の積み上げ（`agent.UsageStats`。`internal/agent`）。`/usage` の行と、道具 `agent_info` の報告の行は、この積み上げだけから作る。
 - 項目を足すと、どれかで落としうる。0 でも必ず書くので、落とした所は、測っていない 0 を記録に書く。そこで、記録へ写す・戻す・足すの 3 つの操作をそれぞれ 1 つの関数にまとめ、上の箇所はそれを呼ぶ。`UsageStats` には `CacheWrite` を足し、積み上げに入れる。`llm.Usage` のすべての項目が届くことと、それぞれの箇所が関数を通っていることを、試験で押さえる（§21.7）。置き場所は、パッケージの依存の向きに合わせて実装で決める。
 - **変えないもの**：`tools/work` の測定の道具（`intakemeasure`・`mcpgroup-pick`）は、自分で記録を組み、今も一部の項目だけを書く。表を作り終えた道具なので変えない。
 - **表示**：
   - `/usage` の main の行：`cached … of prompt (NN%)` の後ろに、0 でないときだけ `· cache written …` を足す。
-  - `/info` の `usage so far` の行：同じく、0 でないときだけ足す。
+  - 道具 `agent_info` の報告の `usage so far` の行：同じく、0 でないときだけ足す。
   - フッターの `cache NN%` は変えない。
   - リスク評価と圧縮の行は、今も入力と出力だけなので変えない。
 - **変わらないもの**：worker の予算（数えるのは今と同じトークン）。前置きと会話が変わったかの記録（§19.4）。
@@ -3075,7 +3075,7 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
 
 ### 21.5 推論の文（変えない）
 
-- **事実**：推論のトークンは数えられ、`/usage` と `/info` に出る（フッターが出すのは入力と出力で、推論のトークンは出さない。どの kind でも同じである）。推論の文は、Chat Completions の差分に入ってこない（差分の項目は `role`・`content`・`refusal`・`tool_calls` だけ）。
+- **事実**：推論のトークンは数えられ、`/usage` と `agent_info` の報告に出る（フッターが出すのは入力と出力で、推論のトークンは出さない。どの kind でも同じである）。推論の文は、Chat Completions の差分に入ってこない（差分の項目は `role`・`content`・`refusal`・`tool_calls` だけ）。
 - **資料**：Bedrock のモデルカードは「要約した推論」を対応する機能に挙げる。どの API で、どの引数で受け取るかは、モデルカード・Chat Completions・Responses API・プロンプトキャッシュのどのページにも書かれていない（2026-12-07 に読んだ）。
 - **扱い**：nagent は変えない。思考の表示は、文が来なければ何も出さない。今もそう動いている。説明書に限界として書く（§21.6）。
 - **調べない理由**：確かめるには、資料に無い引数か、nagent が話さない API（Responses API・Converse）を試すことになる。後者で届くと分かっても、取り込むには通信の層をもう 1 つ足すことになり、この改訂の範囲を越える。
@@ -3088,7 +3088,7 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
   - 限界：推論の文は出ない。`none` と `minimal` は Ergo が断る。`web_search` と `web_fetch` は登録されない（MCP が代わりになる）。短期の API キーは 12 時間以内に切れ、作ったリージョンでしか使えない。
   - リスク評価の質は測っていないこと。知らせが出ること（§21.2）。
 - **説明書・分冊・見本の語の一覧**：`thinking` の表（説明書）、`configuration` と `interface` の分冊、`config.example.toml` に `max` を足す。用語集の「OpenAI 互換のサーバー」に、手元でないものもあることを足す。
-- **分冊 `sessions`**：使用記録の項目に `cache_write` を足し、「計算が依存する事実」に 4 つ目（`cache_write` は `prompt` の内数で `cached` と重ならない。無ければ送り先が返さなかった）を足す。
+- **分冊 `sessions`**：使用記録の項目に `cache_write` を足し、「計算が依存する事実」の後に、この項目の読み方（§21.4 のとおり。測った事実であって定義ではないこと、0 の意味、キーが無い記録の意味）を足す。
 - **分冊 `interface`**：`/usage` の行。
 - **README.md と README.ja.md**：OpenAI 互換のサーバーの説明に、ホストされた口も使えることを 1 文足す。
 - **`AGENTS.md`**：思考の段階の注意書き（語の一覧の関数、kind=openai だけの語）、使用記録の写しの関数。
@@ -3119,7 +3119,7 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
   - `cached + cache_write` が `prompt` を越える `usage` を流し、返ってきたとおりの数が記録に出ること。
   - `llm.Usage` のすべての項目に 0 でない値を入れ、記録へ写す・戻す・足すの 3 つの関数を通して、どの項目も届くこと（項目は名前を並べずに、型から数える）。`Response` のトークンの数が `Response.Usage()` にすべて届くこと。
   - 応答から記録まで：0 でない `cache_write_tokens` を返す受け口に対して、main の呼び出しの使用記録、脇の呼び出し（`logUsage` を通るもの）の使用記録、取り込みの評価の使用記録、子の合計の記録のそれぞれに、その数が出ること。写しの 1 か所ずつを、記録の中身で確かめる。
-  - main の積み上げ（`UsageStats`）に足され、`/usage` と `/info` の行が、0 でないときだけ `cache written` を出すこと。
+  - main の積み上げ（`UsageStats`）に足され、`/usage` の行と `agent_info` の報告の行が、0 でないときだけ `cache written` を出すこと。
   - テレメトリの属性 `cache_write_tokens` が、0 のときも 0 でないときも付くこと。
   - 変異：読む行を消す、写しから項目を落とす、積み上げから外す、で落ちること。
 - 完了の条件は、これらが通り、`make check` が通ること。
@@ -3166,7 +3166,7 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
 設計の独立した検証（1 回。コードに対する正しさ、設計の前の節と測定の記録との食い違い、組織の記録した教訓）の所見 9 件を、コードと記録で確かめてから仕分けた。9 件とも当たっていて、8 件を採り、1 件（3）は変えずに限界として書いた。記録は `docs/ja/work/verification-openai-hosted-design-2026-12-07.ja.md`。
 
 - `cache_write` は 0 のときも書く（high）。記録に足す項目は必ず書くという、組織の記録した決まりに反していた。キーが無いことの意味も、前の版の記録では成り立たなかった（§21.4・§21.10 の 3）。
-- トークンの数を手で写す箇所に、`Response.Usage()` と main の積み上げ（`UsageStats`）を足した。`/usage` と `/info` の行は、この積み上げが無いと出せない（§21.4）。
+- トークンの数を手で写す箇所に、`Response.Usage()` と main の積み上げ（`UsageStats`）を足した。`/usage` の行と `agent_info` の報告の行は、この積み上げが無いと出せない（§21.4）。
 - worker の予算が、今も loopback で送り先を分けていることを書き、限界に足した。変えない（§21.1・§21.9）。
 - 試験の欠け：応答から記録まで、積み上げ、それぞれの箇所が関数を通っていること、越えた数をそのまま記録すること、語を並べる 4 つの文、`--help` の文（§21.7）。
 - 推論のトークンは、フッターには出ない。測定の記録の同じ文も直す（§21.5・§21.6）。
@@ -3174,3 +3174,20 @@ v0.10.0 の `kind = "openai"` を Amazon Bedrock の OpenAI 互換の Chat Compl
 - 古い語彙と、kind=openai をローカルのモデルと書く文書の箇所を足した（§21.6）。
 - `cache_write` と `prompt` の関係は、定義ではなく測った事実として書く（§21.4）。
 - 手順書の計画の表示の、カタログの日本語の文を書いた（§21.2）。
+
+### 21.12 実装で決めたこと（2026-12-07）
+
+- **3 つの関数の置き場所**：記録へ写すのは `session.UsageRecord` の `SetTokens`、戻すのは同じ型の `Tokens`、足すのは `llm.Usage` の `Add`。`internal/session` は `internal/llm` を読むので、この向きにした。
+- **main の積み上げ**：`agent.UsageStats` は `llm.Usage` を埋め込み、`Add` で足す。そのため、積み上げは `tool_prompt` と `total` も持つようになった。表示は変わらない。`/usage` と `agent_info` の報告が読む項目の名前（`Prompt`・`Cached` など）も変わらない。
+- **それぞれの箇所が関数を通っていること**：ソースを読む試験（`TestTokenCountsAreCopiedInOnePlaceEach`）で押さえた。`llm.Usage` か `session.UsageRecord` を、トークンの項目を名指して組み立てる所と、`x.項目 += y.項目` の形を見つけると落ちる。読むのは構文だけで、型は読まない。次の 2 つは、名指しで外した。
+  - `sideUsage`（`internal/llm/web.go`）：Vertex AI の使用量を `llm.Usage` に写す。写す元の `Response` が無い。Vertex は `cache_write` に何も入れないので、変えていない。
+  - `intake.Tally`（`internal/intake/corpus.go`）：測定の材料の集計で、別の型を足している。
+- **フッター**：`tui.Usage`（入力・出力・キャッシュの 3 つ）は別の型で、変えていない。試験は、型の修飾で見分ける。
+- **添え書きの文**：Vertex に向け直すときの添え書きは、書かれている語をそのまま名指す（`change thinking = "max" too`）。
+- **説明書の節の場所**：15 章の末尾の 15.17 に置いた。番号を振り直さないためである。1.4・2.4・15.2・用語集から案内する。
+- **`mcp_call` の文**：説明書と分冊 `configuration` の「メインがローカルのモデルのとき（`kind = "openai"`）」は、「測ったのは Gemini だけ」と直した。ローカルのモデルでも、ホストされたモデルでも測っていないからである。
+- **§21.6 の分冊 `sessions` の行**：検証の前の言い方（「無ければ送り先が返さなかった」）のまま残っていた。§21.4 に合わせて直し、文書もそのとおりに書いた。
+- **`/info` と書いていた所**：下書きと検証の記録は、`usage so far` の行を `/info` の行と呼んでいた。`/info` というコマンドは無い。この行は、モデルが呼ぶ道具 `agent_info` の報告の行である。変える行は同じで、呼び名だけを直した。運用者が見るのは `/usage` である。
+- **通信から表示までの試験**：受け口から記録と `/usage` までを 1 つの試験で確かめ、`agent_info` の報告の行は、それを作る関数の試験で確かめた。
+- **照合用のファイル**：変わったのは、起動の知らせの文（kind=openai の 2 つ）と、使用記録の `"cache_write":0`（5 つ）だけである。
+- **変異**：段 2 で 13、段 3 で 21 の変異を当て、どれも試験が落ちた。
