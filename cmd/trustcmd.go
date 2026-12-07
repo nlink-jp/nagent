@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -36,6 +37,9 @@ func init() {
 }
 
 func runTrust(cmd *cobra.Command, _ []string) error {
+	if err := emptyConfigFlag(cmd); err != nil {
+		return err
+	}
 	projectDir, err := currentProject()
 	if err != nil {
 		return err
@@ -141,4 +145,16 @@ func configPath(named string) (string, error) {
 		return config.NamedPath(named)
 	}
 	return config.DefaultPath()
+}
+
+// emptyConfigFlag refuses --config given with an empty value, which is
+// what `--config "$UNSET"` passes. configPath reads an empty name as
+// "nothing named" — that is how a worker's spec says "the default one" —
+// so the flag would have started the session on the default config, not
+// the one the operator meant, without a word.
+func emptyConfigFlag(cmd *cobra.Command) error {
+	if f := cmd.Flags().Lookup("config"); f != nil && f.Changed && f.Value.String() == "" {
+		return errors.New("--config was given an empty path: name the config file, or leave the flag out for the default location")
+	}
+	return nil
 }

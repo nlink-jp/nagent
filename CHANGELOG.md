@@ -51,13 +51,16 @@ All notable changes to this project are documented here. The format follows
   was not there was read as an empty file. With `NAGENT_PROJECT` and
   `NAGENT_MODEL` set, a mistyped `--config` started the session on the
   defaults and the environment without a word; without them it stopped on
-  "no backend profile", far from the cause; and `nagent trust --accept
-  --config <typo>` recorded its trust beside a file that did not exist.
-  Both commands now stop with `config file <path> does not exist`. The
-  file at the default location may still be absent: the environment alone
-  can carry a complete configuration. **If you relied on `--config`
+  "no backend profile", far from the cause; and `nagent trust --config
+  <typo>` answered from the policy file beside that path alone, without
+  the configuration's `trusted_projects`. Both commands now stop with
+  `config file <path> does not exist`, and refuse `--config ""` (what
+  `--config "$UNSET"` passes), which started on the default configuration.
+  The file at the default location may still be absent: the environment
+  alone can carry a complete configuration. **If you relied on `--config`
   pointing at a file that is not there, create the file (it may be
-  empty) or drop the flag.**
+  empty).** Dropping the flag is not the same where a config file exists
+  at the default location: that file is then read.
 - **The note for risk evaluation on a `kind = "openai"` profile says what
   was measured** (design §21.2). It read "local models have been measured
   approving MCP writes they should not have", which is false of a hosted

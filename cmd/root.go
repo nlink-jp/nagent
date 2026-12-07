@@ -141,6 +141,9 @@ func reloadWarnings(report string) string {
 const workDirNoteFloor = 10 << 20 // 10 MiB
 
 func runREPL(cmd *cobra.Command, args []string) error {
+	if err := emptyConfigFlag(cmd); err != nil {
+		return err
+	}
 	return runSession(cmd, args, readFlags())
 }
 

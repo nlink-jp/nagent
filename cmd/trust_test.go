@@ -8,6 +8,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/uitext"
+	"github.com/spf13/cobra"
 )
 
 func TestBroadRoot(t *testing.T) {
@@ -213,8 +214,8 @@ func TestConfigPathNamedMustExist(t *testing.T) {
 
 // The session does not start on a mistyped --config, even when the
 // environment alone is a complete config: it would have run on that,
-// saying nothing. And `nagent trust --accept` records nothing beside a
-// config file that is not there.
+// saying nothing. `nagent trust` refuses it too, before it reads the
+// policy file beside that path.
 func TestMistypedConfigStartsNothing(t *testing.T) {
 	typo := filepath.Join(t.TempDir(), "confg.toml")
 	t.Setenv("NAGENT_PROJECT", "from-the-environment")
@@ -234,7 +235,45 @@ func TestMistypedConfigStartsNothing(t *testing.T) {
 	if err := runTrust(trustCmd, nil); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("trust with a mistyped --config: %v; want it refused", err)
 	}
-	if _, err := os.Stat(config.PolicyPath(typo)); !os.IsNotExist(err) {
-		t.Errorf("a policy file appeared beside the mistyped config: %v", err)
+}
+
+// --config "" is what `--config "$UNSET"` passes. An empty name means
+// "the default one" inside the runtime, so both commands refuse the flag
+// given empty instead of starting on a config the operator did not mean.
+func TestEmptyConfigFlagIsRefused(t *testing.T) {
+	for name, c := range map[string]*cobra.Command{"root": rootCmd, "trust": trustCmd} {
+		f := c.Flags().Lookup("config")
+		if f == nil {
+			t.Fatalf("%s has no --config", name)
+		}
+		if err := emptyConfigFlag(c); err != nil {
+			t.Errorf("%s without --config: %v", name, err)
+		}
+		if err := c.Flags().Set("config", ""); err != nil {
+			t.Fatal(err)
+		}
+		run := runREPL
+		if c == trustCmd {
+			run = runTrust
+		}
+		err := run(c, nil)
+		f.Changed = false
+		if err == nil || !strings.Contains(err.Error(), "--config was given an empty path") {
+			t.Errorf("%s with --config \"\": %v; want it refused", name, err)
+		}
+	}
+	// Named and present is not this check's business.
+	there := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(there, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := trustCmd.Flags().Set("config", there); err != nil {
+		t.Fatal(err)
+	}
+	err := emptyConfigFlag(trustCmd)
+	_ = trustCmd.Flags().Set("config", "")
+	trustCmd.Flags().Lookup("config").Changed = false
+	if err != nil {
+		t.Errorf("--config with a path: %v", err)
 	}
 }
