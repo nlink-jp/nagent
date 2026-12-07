@@ -75,8 +75,8 @@ func runWorkerChildProc(t *testing.T, e charEnv, turns []scriptTurn, spec worker
 	}, runDir
 }
 
-// asTheWorkerWrites fills a spec's project, configuration and, when it
-// names no model set, [model.*]'s destinations as the worker loaded them
+// asTheWorkerWrites fills a spec's project and, when it names no model
+// set, [model.*]'s destinations as the worker loaded them
 // (design §14.6), and the named MCP servers' definition hashes
 // (§14.13.3). Call it after the configuration and .mcp.json are written.
 func asTheWorkerWrites(t *testing.T, e charEnv, spec worker.Spec) worker.Spec {

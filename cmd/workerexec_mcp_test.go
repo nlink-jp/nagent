@@ -168,7 +168,7 @@ func TestWorkerChildRefusesARewrittenSpec(t *testing.T) {
 	e := newCharEnv(t)
 	runs := worker.RunsDir(filepath.Join(e.home, ".local", "state", "nagent", "worker"))
 	spec := worker.Spec{RunID: "20261130T100000Z-0000cccc", Runbook: "label", Kind: runbook.KindTask, Body: "Read.", Criteria: "read",
-		Tools: []string{"read_file"}, MaxTurns: 4, Project: e.project, Config: e.config}
+		Tools: []string{"read_file"}, MaxTurns: 4, Project: e.project}
 	runDir, err := worker.WriteSpec(runs, spec)
 	if err != nil {
 		t.Fatal(err)

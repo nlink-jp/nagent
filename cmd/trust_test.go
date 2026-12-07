@@ -241,6 +241,12 @@ func TestMistypedConfigStartsNothing(t *testing.T) {
 // "the default one" inside the runtime, so both commands refuse the flag
 // given empty instead of starting on a config the operator did not mean.
 func TestEmptyConfigFlagIsRefused(t *testing.T) {
+	// Without the check the root command would go on to start a session.
+	// Nothing here is a configuration, so it could only stop.
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"NAGENT_MODEL", "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT"} {
+		t.Setenv(k, "")
+	}
 	for name, c := range map[string]*cobra.Command{"root": rootCmd, "trust": trustCmd} {
 		f := c.Flags().Lookup("config")
 		if f == nil {

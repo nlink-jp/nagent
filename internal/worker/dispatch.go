@@ -196,8 +196,9 @@ type RunbookDispatcher struct {
 	Ledger *ledger.Store
 	Launch Launcher
 	Events RunEvents
-	// Load reads the runbook set; Config is the file it came from, handed
-	// to the children.
+	// Load reads the runbook set. Config names the configuration file
+	// for the children; the worker leaves it empty (cmd/worker.go), which
+	// a child reads as the default one.
 	Load   func() (*runbook.Set, error)
 	Config string
 	Now    func() time.Time
