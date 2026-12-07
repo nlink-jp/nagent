@@ -139,7 +139,7 @@ What the trace showed:
 
 ### 5.1 The thinking level `max` cannot be chosen
 
-Ergo takes low, medium, high, xhigh and max. nagent takes none, minimal, low, medium, high and xhigh, and `--thinking max` is refused as a configuration error before anything is sent. The other way round, the none and minimal that nagent offers are refused by Ergo with a 400.
+Ergo takes low, medium, high, xhigh and max. nagent takes none, minimal, low, medium, high and xhigh, and `--thinking max` is refused as a configuration error before anything is sent. The other way round, the none and minimal that nagent offers are refused by Ergo with a 400. Versions after v0.10.0 take `max` on kind=openai (design §21.3). That such a version sends `max` and is answered was checked on 2026-12-08 (design §21.13).
 
 ### 5.2 The reasoning text does not arrive
 
@@ -160,7 +160,7 @@ The caching conditions the documents give (Bedrock's prompt-caching page, read o
 - The minimum is 1,024 tokens. An entry is kept for 30 minutes.
 - The cache entry is stored on the server that processed the request, and only a request the same server receives can read it.
 
-Versions after v0.10.0 record this field as `cache_write` (design §21.4). The records of this measurement do not have it.
+Versions after v0.10.0 record this field as `cache_write` (design §21.4). The records of this measurement do not have it. That the record agrees with the trace on such a version was checked on 2026-12-08 (design §21.13).
 
 ### 5.4 The startup note treats the destination as a local model
 

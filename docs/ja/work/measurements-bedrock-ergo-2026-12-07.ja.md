@@ -139,7 +139,7 @@ context_window = 1000000
 
 ### 5.1 思考レベルの `max` を選べない
 
-Ergo は low・medium・high・xhigh・max を受ける。nagent が受けるのは none・minimal・low・medium・high・xhigh で、`--thinking max` は設定の誤りとして、送る前に断られる。逆に、nagent が選ばせる none と minimal は、Ergo が 400 で断る。
+Ergo は low・medium・high・xhigh・max を受ける。nagent が受けるのは none・minimal・low・medium・high・xhigh で、`--thinking max` は設定の誤りとして、送る前に断られる。逆に、nagent が選ばせる none と minimal は、Ergo が 400 で断る。v0.10.0 の後の版は、kind=openai で `max` を受ける（詳細設計 §21.3）。その版が `max` を送り、答えが返ることを 2026-12-08 に確かめた（詳細設計 §21.13）。
 
 ### 5.2 推論の文が届かない
 
@@ -160,7 +160,7 @@ Ergo は low・medium・high・xhigh・max を受ける。nagent が受けるの
 - 最小は 1,024 トークン。保持は 30 分。
 - キャッシュは、要求を処理したサーバーに置かれる。読めるのは、同じサーバーが受けた要求だけである。
 
-この項目は、v0.10.0 の後の版が `cache_write` として記録する（詳細設計 §21.4）。この測定の記録には無い。
+この項目は、v0.10.0 の後の版が `cache_write` として記録する（詳細設計 §21.4）。この測定の記録には無い。その版で、記録が通信の記録と合うことを 2026-12-08 に確かめた（詳細設計 §21.13）。
 
 ### 5.4 起動時の知らせが、送り先をローカルのモデルとして扱う
 

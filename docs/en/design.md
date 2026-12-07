@@ -3018,7 +3018,7 @@ The 20 findings of the design's first independent verification (conformance to R
 
 The measurement that pointed v0.10.0's `kind = "openai"` at Amazon Bedrock's OpenAI-compatible Chat Completions and ran it on Amazon Ergo 1.0 (`docs/en/work/measurements-bedrock-ergo-2026-12-07.md`) found that it works with configuration alone, and four mismatches. All of them come from having designed a `kind = "openai"` destination as a server on this machine (LM Studio, mlx-serve, Ollama). Three are fixed, and one is left as it is and written as a limit (the user's request, 2026-12-07). The RFP does not change: this is inside RFP §2's "OpenAI-compatible server".
 
-> Status: approved (2026-12-07, after the first independent verification; §21.11). The three points for decision were all approved with the recommended options. Stages 1 to 4 are implemented; what the implementation settled is in §21.12. The check on a real machine (§21.8) has not been run yet.
+> Status: approved (2026-12-07, after the first independent verification; §21.11). The three points for decision were all approved with the recommended options. Stages 1 to 4 are implemented; what the implementation settled is in §21.12. The check on a real machine (§21.8) was run on 2026-12-08, and all three points held (§21.13).
 
 ### 21.1 What is built and what is not
 
@@ -3232,3 +3232,23 @@ The nine findings of the design's independent verification (one pass: correctnes
 - **How a server that does not return the count is written**: the documents and comments said outright that Vertex AI and the servers on this machine do not return it. Only Bedrock was measured; whether LM Studio, mlx-serve or Ollama return the count was not. They now say "a server that does not return the count", as §21.4 does. "Vertex AI does not return it" stays. Its ground is not a measurement: the usage type of the pinned SDK (`google.golang.org/genai`) has no field for what was written.
 - **The reference files**: what changed is the startup note's sentence (the two for kind=openai) and `"cache_write":0` in the usage records (five).
 - **Mutations**: 13 were applied in stage 2 and 21 in stage 3, and a test failed for each.
+
+### 21.13 What the check on a real machine found (2026-12-08)
+
+The three points of §21.8 were checked on Amazon Ergo 1.0 on Amazon Bedrock (`global.amazon.ergo-1.0`, the ap-northeast-1 endpoint). The build was ce3285d. It ran with the operator's consent.
+
+- **How**: an interactive start with `--thinking max` and `--mcp off`, two short questions in the same session, then `/usage`. Two paid requests, and no 429. The same steps were run first against a loopback stand-in (no cost).
+- **`max`**: both requests carried `reasoning_effort: "max"` and were answered. The reasoning tokens were 49 and 15.
+- **`cache_write` and `cached`**: the usage records agreed with the `usage` in the trace.
+
+  | Call | `prompt_tokens` on the wire | `cached_tokens` | `cache_write_tokens` | `prompt` in the record | `cached` | `cache_write` |
+  |---|---|---|---|---|---|---|
+  | 1 | 8,378 | 0 | 8,374 | 8,378 | 0 | 8,374 |
+  | 2 | 8,396 | 8,374 | 18 | 8,396 | 8,374 | 18 |
+
+- **`/usage`**: `prompt 16.8k`, `thoughts 64`, `cached 8.4k of prompt (50%) · cache written 8.4k`. That agrees with the sum of the two calls (input 16,774, read from the cache 8,374, written 8,392).
+- **Telemetry**: `model.usage` in the local log carried `cache_write_tokens` as 8,374 and 18.
+- **The startup note**: it appeared in the sentence of §21.2. The evaluation rode main and nothing was written in `[model.risk]`, so the remark did not appear (§21.12).
+- **The measured fact, continued**: in these two calls too, `prompt_tokens = cached_tokens + cache_write_tokens + 4` (§21.4). Again no call had `cache_write_tokens` at 0.
+- **Cost**: about $0.01 at the prices of the measurement record (nearly all of it the first call's cache write). The estimate was about $0.05, with a ceiling of $0.50. It was not checked against the bill.
+- **Not checked**: whether a cache write nobody asked for is billed at the higher price. Whether Bedrock ever returns `cache_write_tokens: 0`. A call that uses MCP, and `max` with `-p`.

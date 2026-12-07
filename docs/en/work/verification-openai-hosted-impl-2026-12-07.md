@@ -3,7 +3,7 @@
 > Subject: the implementation of design §21 (3fad2c9 to 4cce1c6) and its fixes (d65198a to 76505ed)
 > Held against: the code, the approved design §21, the measurement record (`measurements-bedrock-ergo-2026-12-07`), the record of the design's verification (`verification-openai-hosted-design-2026-12-07`)
 > How: two independent verification passes (ADR-029). The first, one verifier over the whole diff; the second, one verifier over the first pass's fixes (d65198a, 4999244, 588d525). A verifier only reads, and applied mutations to a copy outside the repository. Each finding was checked against the code and sorted; none was applied as it came
-> Not done yet: the check on a real destination (design §21.8). It needs a new short-term key and consent to the estimated cost
+> The check on a real destination (design §21.8): done after the verification, on 2026-12-08. All three points held (design §21.13)
 
 ## First pass (3fad2c9 to 4cce1c6, one verifier, high 0, medium 3, low 7)
 
@@ -36,5 +36,5 @@
 
 ## What remains
 
-- **The check on a real destination** (design §21.8): that `--thinking max` is accepted, that over two requests of one session `cache_write`, `cached` and the `/usage` line agree with the trace, and the startup note's sentence.
+- **The check on a real destination** (design §21.8): done on 2026-12-08, and all three points held (that `--thinking max` is accepted, that over two requests of one session `cache_write`, `cached` and the `/usage` line agree with the trace, and the startup note's sentence). The result is design §21.13. Nothing remains of it.
 - **For the operator to decide**: finding 5 of the second pass (the table's name under a model set).
