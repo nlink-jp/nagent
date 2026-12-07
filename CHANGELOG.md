@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-08
+
 ### Added
 
 - **The thinking level `max` on a `kind = "openai"` profile** (design
