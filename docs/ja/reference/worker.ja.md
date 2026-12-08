@@ -180,10 +180,17 @@ worker は状態ディレクトリの `worker/lock` を `flock` で排他に取�
   読み込めるようになっていると、自分で起動し直します。監査ログの出力先、通知の設定、
   `status` の知らせは起動のときに作るもので、読み込めなかった設定のままだからです。
   起動し直し方は、版が入れ替わったときと同じです。新しいものを起こさず、動いている
-  子が終わるのを待ちます。`reload` のすぐ後の `status` に
+  子が終わるのを待ちます。待っているあいだ、`status` に
   `the configuration loads now; the worker restarts on it once running work ends`
-  と出ていたら、数秒おいてもう一度見ます。設定を読み込めていた worker は、`reload` では
-  起動し直しません。
+  と出ます。子が無ければすぐに終わるので、`reload` のすぐ後の `status` は、launchd が
+  起こし直すまでの数秒、`worker: not running; launchd restarts it` と出すことが
+  あります。どちらのときも、数秒おいてもう一度見ます。設定を読み込めていた worker は、
+  `reload` では起動し直しません。
+- launchd が起こしていない worker（`nagent worker run` を手で動かしたもの）は、
+  終わると起こし直すものがないので、起動し直しません。動き続け、止めて起動し直す
+  ように `status` で知らせます
+  （`the configuration loads now, but this worker was not started by launchd …`）。
+  監査ログの出力先と通知の設定は、起動し直すまで起動のときのままです。
 - 子に `GOOGLE_CLOUD_*` と `GOOGLE_VERTEX_BASE_URL` は渡りません。`nagent worker run` を
   手で動かしたときも同じです。子は `config.toml` と、その実行が使うモデル設定ファイル
   1 つだけを読みます。

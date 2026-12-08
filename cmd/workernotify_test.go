@@ -69,6 +69,43 @@ func TestWorkerTelemetryConfigFollowsTheFileOnDisk(t *testing.T) {
 	}
 }
 
+// A worker whose configuration loaded has no notice and is never asked
+// whether it loads: a reload must not restart it (every runbook saved
+// from a session asks for one). A worker that started without it says
+// why, and what it asks follows the file on disk (design §23.10).
+func TestConfigFault(t *testing.T) {
+	if notice, loads := configFault(nil); notice != "" || loads != nil {
+		t.Fatalf("a configuration that loaded: %q, asked %v", notice, loads != nil)
+	}
+	home := underHome(t, "home")
+	ledgerHomeAt(t, home, "")
+	path, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(ledgerConfigText("")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, cfgErr := workerTelemetryConfig()
+	notice, loads := configFault(cfgErr)
+	if !strings.Contains(notice, "the configuration does not load") || !strings.Contains(notice, "nagent migrate") || loads == nil {
+		t.Fatalf("%q, asked %v", notice, loads != nil)
+	}
+	if loads() {
+		t.Error("it loads, with the model settings still in config.toml")
+	}
+	if err := os.WriteFile(path, moved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !loads() {
+		t.Error("it does not load once moved")
+	}
+}
+
 // Every kind has its words and the command to type next, never the one
 // that overturns (J11); a gathered notice says how many more.
 func TestNoticeText(t *testing.T) {

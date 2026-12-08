@@ -332,7 +332,19 @@ func runFor(t *testing.T, r *Runner, steps func(ticks chan<- time.Time, sig chan
 	r.Signals = sig
 	r.Tick = 5 * time.Millisecond
 	done := make(chan int, 1)
-	go func() { done <- r.Run(context.Background()) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	ended := make(chan struct{})
+	go func() { done <- r.Run(ctx); close(ended) }()
+	// A test that fails part way must not leave the worker running: it
+	// would go on writing its heartbeat, and the test's directory could
+	// not be removed (two were found left in the temporary directory).
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-ended:
+		case <-time.After(2 * time.Second):
+		}
+	})
 	steps(nil, sig)
 	select {
 	case code := <-done:

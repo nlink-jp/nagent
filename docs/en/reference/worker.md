@@ -198,10 +198,18 @@ once.
   notice in `status` are made at its start, and would stay those of the
   configuration that did not load. It starts again the way it does when the
   version changes: it starts nothing new and waits for the running child to
-  end. If `status` right after `reload` says
-  `the configuration loads now; the worker restarts on it once running work ends`,
-  look again a few seconds later. A worker whose configuration loaded does
-  not start again on `reload`.
+  end. While it waits, `status` says
+  `the configuration loads now; the worker restarts on it once running work ends`.
+  With no child it ends at once, so a `status` right after `reload` can say
+  `worker: not running; launchd restarts it` for the few seconds until
+  launchd starts it again. Either way, look again a few seconds later. A
+  worker whose configuration loaded does not start again on `reload`.
+- A worker that launchd did not start (a `nagent worker run` started by
+  hand) has nothing to start it again once it ends, so it does not start
+  again. It keeps running, and says in `status` to stop it and run it again
+  (`the configuration loads now, but this worker was not started by launchd …`).
+  Where its audit log goes and its notification settings stay as they were
+  at its start until then.
 - A child gets neither `GOOGLE_CLOUD_*` nor `GOOGLE_VERTEX_BASE_URL`, also
   under a `nagent worker run` started by hand. It reads `config.toml` and the
   one model settings file its run uses.

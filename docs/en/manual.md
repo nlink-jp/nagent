@@ -466,9 +466,13 @@ While the file has the old shape, the worker does not use the runbook set and
 starts nothing. Approved tasks wait in the ledger, and no attempt is spent
 ([18.11](#1811-after-upgrading-nagent)).
 On `reload` the worker starts again by itself, on the configuration as moved.
-If `status` right after it carries a notice that the configuration loads now
-and the worker restarts on it (`the configuration loads now; …`), type
-`status` again a few seconds later.
+A `status` right after it can say `worker: not running; launchd restarts it`
+while the worker is starting again; type `status` again a few seconds later.
+When work is running, the worker waits for it to end, and `status` says
+`the configuration loads now; …` meanwhile.
+
+A worker you run by hand with `nagent worker run` has nothing to start it
+again. It keeps running, and says in `status` to stop it and run it again.
 
 **Moving by hand.** `nagent migrate` writes nothing, and says so, for
 spellings it cannot move: a bare `[backend]` or `[model]` table, dotted keys,
@@ -4201,9 +4205,9 @@ nagent worker status
 ```
 
 On `reload` the worker starts again by itself, on the configuration as moved
-(it waits for running work to end first). While `status` carries a notice
-that the configuration loads now and the worker restarts on it, type it again
-a few seconds later.
+(it waits for running work to end first). While `status` says
+`worker: not running; launchd restarts it` or
+`the configuration loads now; …`, type it again a few seconds later.
 
 The move does not change the fingerprints of approved runbooks:
 `nagent migrate` checks, before it writes, that every use still resolves to

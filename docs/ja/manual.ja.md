@@ -446,9 +446,14 @@ nagent worker status
 
 古い形のファイルのあいだ、worker は手順書セットを使わず、何も起こしません。承認済みの
 タスクは台帳で待ち、試行は減りません（[18.11](#1811-nagent-を更新したあと)）。
-`reload` を打つと、worker は移した後の設定で自分から起動し直します。すぐ後の `status` に、
-設定が読み込めるようになったので起動し直す、という知らせ（`the configuration loads
-now; …`）が出ていたら、数秒おいてもう一度 `status` を打ちます。
+`reload` を打つと、worker は移した後の設定で自分から起動し直します。すぐ後の `status` は、
+起動し直しているあいだ `worker: not running; launchd restarts it` と出すことが
+あります。数秒おいてもう一度 `status` を打ちます。動いている仕事があれば、worker は
+それが終わるのを待ち、そのあいだ `status` に `the configuration loads now; …` と
+出ます。
+
+worker を `nagent worker run` で手で動かしているときは、起こし直すものが
+ありません。worker は動き続け、止めて起動し直すように `status` で知らせます。
 
 **手で移すとき。** `nagent migrate` は、移せない書き方（素の `[backend]`・`[model]` の表、
 点でつないだキー、インラインの表）では、何も書かずにそう知らせます。そのときは
@@ -3996,8 +4001,9 @@ nagent worker status
 ```
 
 `reload` を打つと、worker は移した後の設定で自分から起動し直します（動いている仕事が
-あれば、終わるのを待ちます）。`status` に、設定が読み込めるようになったので起動し直す、
-という知らせが出ているあいだは、数秒おいてもう一度打ちます。
+あれば、終わるのを待ちます）。`status` に `worker: not running; launchd restarts it`、
+または `the configuration loads now; …` と出ているあいだは、数秒おいてもう一度
+打ちます。
 
 移しても、承認済みの手順書の指紋は変わりません。用途ごとの送り先が元と同じに
 決まることを、`nagent migrate` が書く前に確かめるためです。詳しくは

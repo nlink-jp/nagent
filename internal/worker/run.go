@@ -56,7 +56,9 @@ type Runner struct {
 	// that says why) is for a configuration no longer on disk, so once
 	// the runbook set is read again and the configuration loads, the
 	// worker starts again on it, the way it does on an upgrade (design
-	// §23.10). Nil for a worker whose configuration loaded.
+	// §23.10). Nil for a worker whose configuration loaded. A worker
+	// that launchd did not start has nothing to start it again: it keeps
+	// running and says to stop it and run it again.
 	ConfigLoads func() bool
 	// Signals carries SIGTERM, SIGINT and SIGUSR1.
 	Signals <-chan os.Signal
@@ -160,13 +162,22 @@ func (r *Runner) Run(ctx context.Context) int {
 	// loads: the worker leaves as on an upgrade, for launchd to start it
 	// again on that configuration (design §23.10).
 	reconfig := false
+	// byHand is the same finding in a worker launchd did not start:
+	// leaving would end it for good, so it stays and says what to do.
+	byHand := false
 	reread := func() {
 		fresh, notes := sup.Reload()
 		sched.Schedules = keepValid(fresh, &notes)
 		setNotes = notes
-		if r.ConfigLoads != nil && r.ConfigLoads() {
-			reconfig = true
+		if byHand || r.ConfigLoads == nil || !r.ConfigLoads() {
+			return
 		}
+		if r.UnderLaunchd {
+			reconfig = true
+			return
+		}
+		byHand = true
+		r.say("%s", loadsNowByHand)
 	}
 
 	for {
@@ -214,6 +225,9 @@ func (r *Runner) Run(ctx context.Context) int {
 
 		var hbNotices []string
 		hbNotices = append(hbNotices, notices...)
+		if byHand {
+			hbNotices = append(hbNotices, loadsNowByHand)
+		}
 		hbNotices = append(hbNotices, setNotes...)
 		if !d.Readable {
 			hbNotices = append(hbNotices, d.Problem)
@@ -312,6 +326,11 @@ func (r *Runner) Run(ctx context.Context) int {
 		}
 	}
 }
+
+// loadsNowByHand is what a worker run by hand says once the
+// configuration it started without loads: nothing would start it again,
+// so it does not leave, and what it made at its start stays as it is.
+const loadsNowByHand = "the configuration loads now, but this worker was not started by launchd and keeps the telemetry and notification settings it started with: stop it and run it again to use the configuration"
 
 // finish ends on a signal: children are stopped, and the exit code
 // follows the desired state, so a SIGTERM that did not come from stop

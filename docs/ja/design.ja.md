@@ -544,7 +544,7 @@ project = ""
 
 ### 10.10 テレメトリ（段 1 の分）
 
-- `worker.state`：`from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`）、版。
+- `worker.state`：`from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、版。`breaker` は §16.3、`config` は §23.10。
 - `trigger.fired`：トリガーの種類（`time`。段 2 で `state` と `discovery` を足す）、予定の名前、手順書の名前（段 2 から）、予定の時刻、発火の時刻、遅れの秒数、`outcome`（`on_time`・`late`・`paused`）。
 - `trigger.missed`：トリガーの種類、予定の名前、逃した回数、逃した期間の始まりと終わり、理由（`asleep`・`not_running`・`stopped`・`previous_running`・`no_such_time`。段 2 から、時刻のタスクを台帳に入れられなかったときの `ledger_full`・`ledger_error`）。
 - どれもメタデータだけで、手順書の中身は書かない（RFP §2 Telemetry）。ローカルのログに書くので、`status` はそこから最近の発火を読める。
@@ -3453,7 +3453,7 @@ thinking = "low"
 - 新しい版の worker は、古い形の `config.toml` を読み込めない。手順書セットは使われず、何も起こさない（コードで確認：起動のときの読み込みの誤りは、「手順書セットは使われていない」という理由になる）。承認済みの項目は台帳で待ち、試行は使われない。
 - worker の理由（ハートビートと `nagent worker status` の知らせ）と `nagent worker runbooks` に、上の案内がそのまま出る。
 - 移した後は、`nagent worker reload` で読み込み直す。この順（更新 → `nagent migrate` → `nagent worker reload` → `nagent worker status`）を、説明書の「nagent を更新したあと」と移行の手引きに書く。
-- 設定を読み込めないまま起動した worker は、起動のときに作るもの（監査ログの出力先、通知の設定、「設定を読み込めない」という知らせ）を、読み込めなかった設定のために作っている。手順書セットを読み直したときに設定が読み込めるようになっていたら、その worker は、版が入れ替わったときと同じ道（§10.9）で起動し直す。新しいものを起こさず、動いている子が終わるのを待ち、終了コード 75 で終わって、launchd に起こし直される。`worker.state` の理由は `config`。設定を読み込めていた worker は、読み直しでは起動し直さない（`[worker.notify]` を変えたときに `stop` と `resume` が要るのは、これまでどおり）。リリース前の独立した検証の所見による：これが無いと、移して `reload` を打った後も、`status` に「設定を読み込めない」の知らせが残り、Cloud Logging への記録と通知の設定は、次に起動し直すまで使われなかった。
+- 設定を読み込めないまま起動した worker は、起動のときに作るもの（監査ログの出力先、通知の設定、「設定を読み込めない」という知らせ）を、読み込めなかった設定のために作っている。手順書セットを読み直したときに設定が読み込めるようになっていたら、その worker は、版が入れ替わったときと同じ道（§10.9）で起動し直す。新しいものを起こさず、動いている子が終わるのを待ち、終了コード 75 で終わって、launchd に起こし直される。`worker.state` の理由は `config`。設定を読み込めていた worker は、読み直しでは起動し直さない（`[worker.notify]` を変えたときに `stop` と `resume` が要るのは、これまでどおり）。launchd が起こしていない worker（`nagent worker run` を手で動かしたもの）は、終わると起こし直すものがないので、終わらない。動き続け、止めて起動し直すように、出力と `status` で知らせる。リリース前の独立した検証の所見による：これが無いと、移して `reload` を打った後も、`status` に「設定を読み込めない」の知らせが残り、Cloud Logging への記録と通知の設定は、次に起動し直すまで使われなかった。
 
 **コマンド**：`nagent migrate [--config <パス>] [--set <名前>] [--dry-run] [--yes]`
 

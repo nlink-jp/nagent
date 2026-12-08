@@ -226,18 +226,12 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	}
 	sink, cfgErr := workerSink()
 	defer sink.Shutdown()
+	// The sink, the notice and the notifier below are made once, here.
 	var notices []string
-	var configLoads func() bool
-	if cfgErr != nil {
-		// The worker keeps running on the local log, and says why its
-		// configured telemetry is not in use (pre-release review).
-		notices = append(notices, "the configuration does not load, so only the local log is written: "+cfgErr.Error())
-		fmt.Fprintln(cmd.ErrOrStderr(), notices[0])
-		// The sink, this notice and the notifier below are made once,
-		// here. When the configuration loads at a later reload (after
-		// `nagent migrate`, say), the worker starts again on it rather
-		// than keep all three as they are (design §23.10).
-		configLoads = func() bool { _, err := workerTelemetryConfig(); return err == nil }
+	notice, configLoads := configFault(cfgErr)
+	if notice != "" {
+		notices = append(notices, notice)
+		fmt.Fprintln(cmd.ErrOrStderr(), notice)
 	}
 	exe, _ := os.Executable()
 	sig := make(chan os.Signal, 4)
@@ -342,6 +336,22 @@ func workerTelemetryConfig() (telemetry.Config, error) {
 		return telemetry.Config{}, err
 	}
 	return telemetryConfig(cfg)
+}
+
+// configFault is what a worker says, and what it asks later, when its
+// configuration did not load at its start (design §23.10): the notice,
+// and whether the configuration loads now. The worker keeps running on
+// the local log and says why its configured telemetry is not in use
+// (pre-release review); when the configuration loads at a later reload
+// (after `nagent migrate`, say), a worker under launchd starts again on
+// it. Both are empty for a configuration that loaded: such a worker is
+// never asked, and a reload does not restart it.
+func configFault(cfgErr error) (notice string, loads func() bool) {
+	if cfgErr == nil {
+		return "", nil
+	}
+	return "the configuration does not load, so only the local log is written: " + cfgErr.Error(),
+		func() bool { _, err := workerTelemetryConfig(); return err == nil }
 }
 
 // workerSink is the worker's telemetry, configured like a session's; a

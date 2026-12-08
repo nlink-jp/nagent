@@ -1415,7 +1415,7 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 		h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("the configuration does not load") }
 		_ = WriteDesired(h.dir, Running, time.Now())
 		ev := &recEvents{}
-		return h, ev, &Runner{Dir: h.dir, Dispatch: h.d, Events: ev, ConfigLoads: loads,
+		return h, ev, &Runner{Dir: h.dir, Dispatch: h.d, Events: ev, ConfigLoads: loads, UnderLaunchd: true,
 			Notices: []string{"the configuration does not load, so only the local log is written"}}
 	}
 	reload := func(t *testing.T, h *harness, sig chan<- os.Signal) {
@@ -1463,6 +1463,35 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 			t.Fatalf("events %v", ev.states)
 		}
 	})
+	// Leaving would end a worker launchd did not start, for good: it
+	// stays, says what to do, and is not asked again.
+	t.Run("run by hand, it stays and says to run it again", func(t *testing.T) {
+		var asked atomic.Int32
+		h, ev, r := start(t, func() bool { asked.Add(1); return true })
+		r.UnderLaunchd = false
+		var out syncBuffer
+		r.Out = &out
+		runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+			reload(t, h, sig)
+			waitFor(t, func() bool {
+				hb, _ := ReadHeartbeat(h.dir)
+				return strings.Contains(strings.Join(hb.Notices, " | "), "not started by launchd")
+			})
+			reload(t, h, sig)
+			at := time.Now()
+			waitFor(t, func() bool { hb, _ := ReadHeartbeat(h.dir); return hb.At.After(at) })
+			sig <- syscall.SIGTERM
+		})
+		if strings.Contains(strings.Join(ev.states, " "), ":config") || !strings.HasSuffix(last(ev), ":signal") {
+			t.Fatalf("events %v", ev.states)
+		}
+		if asked.Load() != 1 {
+			t.Errorf("asked %d times; once it is known, it is not asked again", asked.Load())
+		}
+		if n := strings.Count(out.String(), "not started by launchd"); n != 1 {
+			t.Errorf("said %d times on its output:\n%s", n, out.String())
+		}
+	})
 	t.Run("it is read at a reload, not on every tick", func(t *testing.T) {
 		var asked atomic.Int32
 		h, _, r := start(t, func() bool { asked.Add(1); return true })
@@ -1475,6 +1504,134 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 			t.Errorf("read %d times without a reload", asked.Load())
 		}
 	})
+}
+
+// syncBuffer is a buffer a worker's loop writes while a test reads it.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (w *syncBuffer) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.Write(p)
+}
+
+func (w *syncBuffer) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.b.String()
+}
+
+// waitingSup is a Supervisor with a child at work until told otherwise.
+// It records what each step was told, and can ask for a read of the set
+// on its own, as a worker locked out at its start does.
+type waitingSup struct {
+	Recorder
+	busy, retry atomic.Bool
+	fresh       []Schedule
+	mu          sync.Mutex
+	leaving     []bool
+}
+
+func (s *waitingSup) Init() ([]Schedule, []string)   { return nil, nil }
+func (s *waitingSup) Cleanup()                       {}
+func (s *waitingSup) Refresh()                       {}
+func (s *waitingSup) Reload() ([]Schedule, []string) { return s.fresh, nil }
+func (s *waitingSup) Step(_ time.Time, _ time.Duration, _, leaving bool) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leaving = append(s.leaving, leaving)
+	return nil
+}
+func (s *waitingSup) told() (steps int, last bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.leaving) == 0 {
+		return 0, false
+	}
+	return len(s.leaving), s.leaving[len(s.leaving)-1]
+}
+func (s *waitingSup) Busy() bool { return s.busy.Load() }
+func (s *waitingSup) Names() []string {
+	if s.busy.Load() {
+		return []string{"task"}
+	}
+	return nil
+}
+func (s *waitingSup) StopAll(time.Duration)    {}
+func (s *waitingSup) RetryLoad(time.Time) bool { return s.retry.Swap(false) }
+
+// Leaving for a configuration that loads now is the upgrade's wait
+// (design §10.9, §23.10): the heartbeat says so, the step is told that
+// nothing new starts, the schedules are not evaluated, and the worker
+// ends only when the running child has.
+func TestLeavingForTheConfigurationWaitsForRunningWork(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	sup := &waitingSup{fresh: []Schedule{{Name: "added", Every: time.Hour}}}
+	sup.busy.Store(true)
+	ev := &recEvents{}
+	r := &Runner{Dir: dir, Dispatch: sup, Events: ev, UnderLaunchd: true, ConfigLoads: func() bool { return true }}
+	notice := func() string {
+		hb, _ := ReadHeartbeat(dir)
+		return strings.Join(hb.Notices, " | ")
+	}
+	code := runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
+		if _, leaving := sup.told(); leaving {
+			t.Error("the step was told the worker is leaving before any reload")
+		}
+		if err := RequestReload(dir); err != nil {
+			t.Error(err)
+		}
+		sig <- syscall.SIGUSR1
+		waitFor(t, func() bool {
+			return strings.Contains(notice(), "the configuration loads now; the worker restarts on it once running work ends")
+		})
+		// Still there several ticks later, with its child.
+		n, _ := sup.told()
+		waitFor(t, func() bool { m, _ := sup.told(); return m >= n+3 })
+		if _, leaving := sup.told(); !leaving {
+			t.Error("the step was not told that nothing new starts")
+		}
+		if hb, _ := ReadHeartbeat(dir); len(hb.Children) != 1 {
+			t.Errorf("children in the heartbeat: %v", hb.Children)
+		}
+		// A schedule is first counted when the scheduler evaluates it;
+		// the one the reload brought has not been.
+		if st, err := LoadState(filepath.Join(dir, scheduleFile)); err == nil {
+			if _, evaluated := st.Schedules["added"]; evaluated {
+				t.Error("the schedules were evaluated while the worker was leaving")
+			}
+		}
+		sup.busy.Store(false)
+	})
+	if code != ExitRestart || !strings.HasSuffix(ev.states[len(ev.states)-1], ">exited:config") {
+		t.Fatalf("code %d events %v", code, ev.states)
+	}
+}
+
+// A set read again without a reload being asked for — the retry of a
+// worker locked out at its start — asks about the configuration too.
+func TestTheRetriedLoadAsksAboutTheConfigurationToo(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	sup := &waitingSup{}
+	ev := &recEvents{}
+	loads := atomic.Bool{}
+	r := &Runner{Dir: dir, Dispatch: sup, Events: ev, UnderLaunchd: true, ConfigLoads: loads.Load}
+	code := runFor(t, r, func(_ chan<- time.Time, _ chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
+		sup.retry.Store(true) // read again; it does not load yet
+		waitFor(t, func() bool { return !sup.retry.Load() })
+		loads.Store(true)
+		sup.retry.Store(true)
+	})
+	if code != ExitRestart || !strings.HasSuffix(ev.states[len(ev.states)-1], ">exited:config") {
+		t.Fatalf("code %d events %v", code, ev.states)
+	}
 }
 
 // A worker whose set could not be read at start because its lock was

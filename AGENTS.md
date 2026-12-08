@@ -470,7 +470,13 @@ a new hook) is an architecture change and takes the same rows as a
   yes takes the upgrade's way out (nothing new starts, the running child
   ends, exit 75, `worker.state` reason `config`). Do not ask it on every
   tick, and do not set it for a worker whose configuration loaded: an
-  edit to `[worker.notify]` still takes `stop` and `resume`.
+  edit to `[worker.notify]` still takes `stop` and `resume`. A worker
+  launchd did not start (`UnderLaunchd` false, `nagent worker run` by
+  hand) must not take that way out — nothing would start it again — so
+  it stays, says once to stop it and run it again, and carries that in
+  every heartbeat (`byHand`). `configFault` makes the notice and the
+  question together; the two fields it fills in the `Runner` literal
+  are wired by hand, and no test holds that wiring.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary
