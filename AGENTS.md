@@ -444,10 +444,16 @@ a new hook) is an architecture change and takes the same rows as a
   manual's migration guide shows the two files" (2.8, which also has the
   steps for moving by hand) and the load's "the manual's chapter on
   models" (2.4, 15.1–15.3): keep those sections when the manual is
-  reorganised. `migrate` writes the lines it adds with the file's own
-  line ending (`Plan.nl`), and its `writeNew` falls back to an exclusive
-  create where there are no hard links, as the importer's does; `--config
-  ""` and `--set ""` are refused, not read as "the default".
+  reorganised. `migrate` writes the lines it adds with the line ending
+  most of the file's lines have (`Plan.nl`, `lineEnding`: one stray CRLF
+  in an LF file does not turn the added lines), and its `writeNew` falls
+  back to an exclusive create where there are no hard links, as the
+  importer's does. That fallback is not all-or-nothing: a run killed in
+  the middle of it leaves a partial file, which the next run refuses to
+  replace (`config.toml` is replaced last, so it is still the old one).
+  A write that fails (a full disk) does take the name back, so the next
+  run finishes the move (`writeText` is the seam the test fails).
+  `--config ""` and `--set ""` are refused, not read as "the default".
 - **A model settings file's syntax error gives the place, never the
   text** (`modelFile.decoded`). The TOML decoder repeats up to 40
   characters of a value it cannot read as a number or a date (measured:

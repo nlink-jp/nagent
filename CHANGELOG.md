@@ -36,8 +36,8 @@ All notable changes to this project are documented here. The format follows
   configuration as moved. A worker run by hand (`nagent worker run`)
   has nothing to start it again: it keeps running, and says in `status`
   to stop it and run it again. `--config ""` and `--set ""` are refused
-  rather than read as the default. The lines `migrate` adds end as the
-  file's own lines do (LF or CRLF), and it writes on file systems
+  rather than read as the default. The lines `migrate` adds end as most
+  of the file's lines do (LF or CRLF), and it writes on file systems
   without hard links too.
 - **A syntax error in a model settings file is reported by its place
   only** — the path, the line and the column — and what is written there

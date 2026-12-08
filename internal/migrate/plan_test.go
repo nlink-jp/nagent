@@ -544,6 +544,30 @@ func TestAFileWithCRLFKeepsItsLineEndings(t *testing.T) {
 	}
 }
 
+// The lines this command writes end as most of the file's lines do: one
+// CRLF line in an LF file, or the other way round, does not decide it.
+func TestTheLineEndingIsTheOneMostLinesHave(t *testing.T) {
+	for text, want := range map[string]string{
+		"":                          "\n",
+		"a = 1":                     "\n",
+		"a = 1\nb = 2\n":            "\n",
+		"a = 1\r\nb = 2\r\n":        "\r\n",
+		"a = 1\r\nb = 2\nc = 3\n":   "\n",
+		"a = 1\r\nb = 2\r\nc = 3\n": "\r\n",
+		"a = 1\r\nb = 2\n":          "\n",
+	} {
+		if got := lineEnding(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+	}
+	// An LF file with one CRLF line is moved as an LF file.
+	mixed := strings.Replace(oneBackend, "\n", "\r\n", 1)
+	p := build(t, put(t, mixed))
+	if strings.Contains(p.Inserted, "\r") {
+		t.Errorf("the lines added to an LF file end with CR: %q", p.Inserted)
+	}
+}
+
 // What is before [model] and already ends with an empty line is not given
 // a second, whichever way its lines end.
 func TestTheInsertionIsSetApartByOneEmptyLine(t *testing.T) {
@@ -966,6 +990,43 @@ func TestWritingWithoutHardLinks(t *testing.T) {
 	}
 	if err := q.Apply(); err == nil || read(t, q.Files[0].Path) != "# appeared\n" || read(t, again) != oneBackend {
 		t.Errorf("a file that appeared was replaced, or config.toml was: %v", err)
+	}
+}
+
+// Without hard links, a write that fails part way leaves no part of the
+// file under its name: the next run writes it, where a part left there
+// would be refused as a file that is not what this would write.
+func TestAFailedWriteWithoutHardLinksLeavesNothing(t *testing.T) {
+	savedLink, savedWrite := linkFile, writeText
+	t.Cleanup(func() { linkFile, writeText = savedLink, savedWrite })
+	linkFile = func(string, string) error {
+		return &os.LinkError{Op: "link", Err: errors.New("operation not supported")}
+	}
+	writeText = func(f *os.File, text string) error {
+		_, _ = f.WriteString(text[:len(text)/2])
+		return errors.New("no space left on device")
+	}
+
+	path := put(t, oneBackend)
+	p := build(t, path)
+	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "no space left") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Lstat(p.Files[0].Path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a part of %s is left: %v", p.Files[0].Path, err)
+	}
+	if got := read(t, path); got != oneBackend {
+		t.Error("config.toml was replaced though the write failed")
+	}
+
+	// The disk has room again: the same command finishes the move.
+	writeText = savedWrite
+	q := build(t, path)
+	if err := q.Apply(); err != nil {
+		t.Fatalf("the next run does not finish the move: %v", err)
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Errorf("the moved configuration does not load: %v", err)
 	}
 }
 

@@ -17,6 +17,16 @@ import (
 	"github.com/nlink-jp/nagent/internal/config"
 )
 
+// lineEnding is how most of text's lines end: CRLF where more of them
+// end with it than without, LF otherwise. One CRLF line in an LF file
+// does not make the file a CRLF one.
+func lineEnding(text string) string {
+	if crlf := strings.Count(text, "\r\n"); crlf*2 > strings.Count(text, "\n") {
+		return "\r\n"
+	}
+	return "\n"
+}
+
 // ErrNothingToMove is a configuration file with no model settings in it:
 // one already moved, or one that never held any (design §23.10, step 1).
 var ErrNothingToMove = errors.New("nothing to move")
@@ -128,10 +138,7 @@ func Build(configPath, set string, getenv func(string) string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{ConfigPath: configPath, Target: target, Old: text, mode: fi.Mode().Perm(), nl: "\n"}
-	if strings.Contains(text, "\r\n") {
-		p.nl = "\r\n"
-	}
+	p := &Plan{ConfigPath: configPath, Target: target, Old: text, mode: fi.Mode().Perm(), nl: lineEnding(text)}
 
 	// Step 1: is there anything of the old shape?
 	whole, err := decode(text)
@@ -358,7 +365,6 @@ func insertion(before, after, set, nl string) string {
 	var b strings.Builder
 	if before != "" && !strings.HasSuffix(before, "\n") {
 		b.WriteString(nl)
-		before += nl
 	}
 	if before != "" && !endsWithBlankLine(before) {
 		b.WriteString(nl)
@@ -370,8 +376,9 @@ func insertion(before, after, set, nl string) string {
 	return b.String()
 }
 
-// endsWithBlankLine reports whether text, which ends a line, ends with
-// an empty one: the line ending twice, LF or CRLF.
+// endsWithBlankLine reports whether text ends with an empty line: the
+// line ending twice, LF or CRLF. A last line left without its ending is
+// not one.
 func endsWithBlankLine(text string) bool {
 	last := strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r")
 	return strings.HasSuffix(last, "\n")
@@ -636,11 +643,22 @@ func (p *Plan) Apply() error {
 // without hard links.
 var linkFile = os.Link
 
+// writeText writes text to an open file; a test replaces it to stand
+// for a write that fails part way (a full disk).
+var writeText = func(f *os.File, text string) error {
+	_, err := f.WriteString(text)
+	return err
+}
+
 // writeNew writes text to path, which must not be there: a file that
 // appeared since the plan was made is left as it is. A hard link fails
 // where a rename would replace; on a file system with no hard links
 // (exFAT, some network shares) an exclusive create fails the same way,
-// as the importer's does.
+// as the importer's does. That second way is not all or nothing: the
+// name is there before its text is, so a run killed between the two
+// leaves a part of the file. The next run does not write over it — it
+// stops and says the file there is not what it would write — and the
+// operator removes it; config.toml has not been replaced by then.
 func writeNew(path, text string, mode os.FileMode) error {
 	tmp, err := writeTemp(path, text, mode)
 	if err != nil {
@@ -665,7 +683,10 @@ func writeNew(path, text string, mode os.FileMode) error {
 		_ = os.Remove(path)
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if _, err := f.WriteString(text); err != nil {
+	// A write that fails takes the name back, so the next run can
+	// write it: a part left here would be refused as a file that is
+	// not what this would write.
+	if err := writeText(f, text); err != nil {
 		return fail(err)
 	}
 	if err := f.Chmod(mode); err != nil {
