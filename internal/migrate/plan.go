@@ -174,7 +174,7 @@ func Build(configPath, set string, getenv func(string) string) (*Plan, error) {
 		return nil, fmt.Errorf("--set: %w", err)
 	}
 	if _, clash := old.Sets[p.Set]; clash {
-		return nil, fmt.Errorf("the model settings file config.toml names and the set [models.%s] would both be written to %s — name the first with --set <name>", p.Set, config.ModelSetPath(configPath, p.Set))
+		return nil, fmt.Errorf("the model settings file %s names and the set [models.%s] would both be written to %s — name the first with --set <name>", filepath.Base(configPath), p.Set, config.ModelSetPath(configPath, p.Set))
 	}
 	if err := p.assemble(doc, old); err != nil {
 		return nil, err
@@ -430,19 +430,22 @@ func (p *Plan) verify(doc *Doc, old *config.OldShape) error {
 		}
 	}
 
-	// config.toml is what stayed, and [model].set and the project.
+	// config.toml is what stayed, and [model].set and the project. The
+	// file is named as the operator named it: it may be another
+	// configuration file (`--config local.toml`).
+	name := filepath.Base(p.ConfigPath)
 	now, err := decode(p.New)
 	if err != nil {
-		return stop("the new config.toml does not parse: %v", err)
+		return stop("the new %s does not parse: %v", name, err)
 	}
 	if v, _ := lookup(now, []string{"model", "set"}); v != p.Set {
-		return stop("the new config.toml does not name %q", p.Set)
+		return stop("the new %s does not name %q", name, p.Set)
 	}
 	remove(now, []string{"model", "set"})
 	if p.CloudLoggingProject != "" {
 		path := []string{"telemetry", "cloud_logging", "project"}
 		if v, _ := lookup(now, path); v != p.CloudLoggingProject {
-			return stop("the new config.toml does not name the Cloud Logging project")
+			return stop("the new %s does not name the Cloud Logging project", name)
 		}
 		deleteKey(now, path)
 	}
@@ -451,7 +454,7 @@ func (p *Plan) verify(doc *Doc, old *config.OldShape) error {
 		return stop("what stays does not parse: %v", err)
 	}
 	if !reflect.DeepEqual(now, kept) {
-		return stop("the new config.toml is not what stayed with [model].set added")
+		return stop("the new %s is not what stayed with [model].set added", name)
 	}
 	// And as text: without what was added, it is what stayed, to the byte.
 	plain := p.New
@@ -459,7 +462,7 @@ func (p *Plan) verify(doc *Doc, old *config.OldShape) error {
 		plain = plain[:p.added[i][0]] + plain[p.added[i][1]:]
 	}
 	if plain != doc.Kept() {
-		return stop("the text that stays in config.toml changed")
+		return stop("the text that stays in %s changed", name)
 	}
 
 	// A file already there is left alone, and must be this one.
@@ -553,7 +556,7 @@ func (p *Plan) Render(w io.Writer, show func(string) string) {
 			verb = "keep   "
 		}
 		fmt.Fprintf(w, "  %s %s\n", verb, show(f.Path))
-		what := "the model settings file config.toml names"
+		what := "the model settings file " + filepath.Base(p.ConfigPath) + " names"
 		if f.From != "" {
 			what = "the set " + f.From + ", for a runbook's model_set = \"" + f.Name + "\""
 		}

@@ -1270,6 +1270,34 @@ func TestRender(t *testing.T) {
 	}
 }
 
+// A configuration file with another name (`--config local.toml`) is
+// called by that name throughout: the list used to say "the model
+// settings file config.toml names" for it (found on the operator's
+// second configuration file, at the real-machine check).
+func TestTheListNamesTheFileAsItIsNamed(t *testing.T) {
+	cleanEnv(t)
+	path := filepath.Join(t.TempDir(), "local.toml")
+	if err := os.WriteFile(path, []byte(oneBackend), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	p := build(t, path)
+	var out bytes.Buffer
+	p.Render(&out, func(s string) string { return s })
+	got := out.String()
+	if !strings.Contains(got, "the model settings file local.toml names") {
+		t.Errorf("the list does not name local.toml:\n%s", got)
+	}
+	if strings.Contains(got, "config.toml") {
+		t.Errorf("the list names config.toml for a file called local.toml:\n%s", got)
+	}
+	if err := p.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Errorf("the moved local.toml does not load: %v", err)
+	}
+}
+
 // The splitter reads lines, and can be wrong about them. Its pieces are
 // held to the file before anything is built from them: a splitter that
 // loses a line that stays — which nothing later would miss, every later
