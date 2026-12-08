@@ -493,6 +493,14 @@ a new hook) is an architecture change and takes the same rows as a
   loop reads `MoreNotices` on every tick — not once at the start, since
   an export can begin to fail later. `workerSink(nil)` is for a command
   that only records (the ledger commands) and drops the words.
+- **The commands' entry check lets cobra's own commands through only
+  directly under the root** (`describesOnly`, design §23.5): `help`,
+  `completion` and its per-shell children, `__complete` and
+  `__completeNoDesc`. A command of ours with one of those names deeper
+  in the tree is stopped like any other. The test decides which
+  commands those are by their path (`suppliedByCobra`), not by asking
+  `describesOnly` — a test that asks the function under test what to
+  expect checks nothing.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary

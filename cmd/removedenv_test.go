@@ -49,7 +49,7 @@ func TestEveryCommandStopsOnARemovedVariable(t *testing.T) {
 	t.Setenv("NAGENT_API_KEY", "sk-must-not-show")
 	for _, c := range all {
 		err := hookOf(c).PersistentPreRunE(c, nil)
-		if describesOnly(c) {
+		if suppliedByCobra(c) {
 			// cobra's own help and completion commands, there once a
 			// test has run the root: they are let through.
 			if err != nil {
@@ -69,6 +69,18 @@ func TestEveryCommandStopsOnARemovedVariable(t *testing.T) {
 	}
 	rootCmd.SetOut(nil)
 	rootCmd.SetErr(nil)
+}
+
+// suppliedByCobra names cobra's own commands by where they are, apart
+// from the function the entry uses: the test does not ask the code under
+// test which commands it may skip.
+func suppliedByCobra(c *cobra.Command) bool {
+	for _, path := range []string{"nagent help", "nagent completion", "nagent " + cobra.ShellCompRequestCmd, "nagent " + cobra.ShellCompNoDescRequestCmd} {
+		if p := c.CommandPath(); p == path || strings.HasPrefix(p, path+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 // The commands that read the configuration and go on without it — the
@@ -119,8 +131,31 @@ func TestCommandsStopBeforeTheirWorkOnARemovedVariable(t *testing.T) {
 		}
 	}
 	// A command of nagent's own is not let through for being named like
-	// one of them.
-	for _, c := range []*cobra.Command{rootCmd, workerCmd, migrateCmd} {
+	// one of them: only the ones directly under the root are cobra's.
+	root := &cobra.Command{Use: "nagent"}
+	own := &cobra.Command{Use: "worker"}
+	root.AddCommand(own)
+	for _, name := range []string{"help", "completion", cobra.ShellCompRequestCmd} {
+		deep := &cobra.Command{Use: name}
+		own.AddCommand(deep)
+		under := &cobra.Command{Use: "zsh"}
+		deep.AddCommand(under)
+		for _, c := range []*cobra.Command{deep, under} {
+			if describesOnly(c) {
+				t.Errorf("%s is let through", c.CommandPath())
+			}
+		}
+		top := &cobra.Command{Use: name}
+		root.AddCommand(top)
+		below := &cobra.Command{Use: "zsh"}
+		top.AddCommand(below)
+		for _, c := range []*cobra.Command{top, below} {
+			if !describesOnly(c) {
+				t.Errorf("%s is stopped", c.CommandPath())
+			}
+		}
+	}
+	for _, c := range []*cobra.Command{root, own, rootCmd, workerCmd, migrateCmd} {
 		if describesOnly(c) {
 			t.Errorf("%s is let through", c.CommandPath())
 		}
