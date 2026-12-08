@@ -33,7 +33,7 @@ Written, beside the configuration file:
   models/<name>.toml          the [backend.*] and [model.*] tables, as they
                               are written, comments included. <name> is the
                               name of the profile main runs on, or --set
-  models/<set>.toml           one a named set: the set's tables as
+  models/<set>.toml           one for each named set: the set's tables as
                               [model.<use>], with the profiles they use
   config.toml.before-migrate  the configuration file as it was
   config.toml                 the same file without those tables, with

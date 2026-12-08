@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `nagent migrate --help` said "one a named set" for "one for each named
+  set".
+
 ## [0.12.0] - 2026-12-08
 
 ### Added
