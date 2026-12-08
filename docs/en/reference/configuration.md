@@ -467,6 +467,57 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker runbooks` checks the runbook set `[worker].runbooks` names and `worker runbooks confirm <name>` confirms one, `worker reload` has the worker read it again, `worker ledger` lists the ledger and `show`, `approve` (`--overrule` overturns the evaluators' rejection), `reject` (`--reason`), `cancel` and `retry` act on one entry (design §11); `worker run` is what launchd starts, and `worker exec` is what the worker starts for each child (the `-p` session narrowed to a runbook, ADR-0003); see [Autonomous runs](worker.md) |
 | `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (a file that does not exist and an empty path are errors). The config file is read for `trusted_projects` and `pin_trusted_files` alone: one that cannot be read or decoded is an error, and whether the other things a start needs are there, or its other values valid, is not checked. With `pin_trusted_files = false` it shows `trusted files: not compared` in place of the record (gem-agent ADR-0074) |
 | `import gem-agent\|lagent` | copy the older runtime's configuration and state into nagent's; `--dry-run` lists and writes nothing; `--project` copies this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` (see [below](#importing-from-gem-agent-or-lagent)) |
+| `migrate` | move the model settings of a `config.toml` written for v0.11 or earlier into model settings files beside it; `--dry-run` shows and writes nothing, `--config <path>` names another file, `--set <name>` names the model settings file, `--yes` writes without asking (see [below](#moving-a-configtoml-from-v011-or-earlier)) |
+
+## Moving a config.toml from v0.11 or earlier
+
+Up to v0.11 the `[backend.<name>]`, `[model.<use>]` and
+`[models.<set>.<use>]` tables were written in `config.toml`. They are now in
+model settings files, `models/<name>.toml` beside it, and `config.toml` names
+one with `set` in its `[model]` table. A `config.toml` that still holds them
+stops at the start, naming this command.
+
+```bash
+nagent migrate --dry-run
+```
+
+shows what would be written and writes nothing. Without `--dry-run` it shows
+the same list, asks, and writes:
+
+| File | What it holds |
+|---|---|
+| `models/<name>.toml` | The `[backend.*]` and `[model.*]` tables, as you wrote them, comments included. `<name>` is the name of the profile main runs on, or what `--set` gives |
+| `models/<set>.toml` | One for each named set: the set's tables as `[model.<use>]`, with the profiles they run on. A runbook's `model_set` names it as before |
+| `config.toml.before-migrate` | The file as it was |
+| `config.toml` | The same file without those tables, with `[model]` and `set` in their place. Every other line stays as it is |
+
+Before anything is written the new files are checked: they load, and each
+use resolves to the same profile, model, thinking level and context window
+as the old file gave it — for each set too. So approved runbook entries keep
+their fingerprints. If the check does not hold, or the file writes its model
+settings in a way that cannot be moved as text (a bare `[backend]` or
+`[model]` table, dotted keys, an inline table), nothing is written and the
+message says so: move them by hand.
+
+- A file that is already there is never replaced. One with exactly the text
+  to be written is kept and the run goes on; any other stops it. `config.toml`
+  is replaced last, so a run that stopped part way is finished by running it
+  again.
+- When `config.toml` is a link, the link stays and what it leads to is
+  replaced. `models/` and the copy are beside the link.
+- With `[telemetry.cloud_logging]` enabled and no `project` in it, the
+  project nagent took from the profiles is written there: nagent no longer
+  takes it from them.
+- A file whose model settings do not resolve as written — it leaned on the
+  environment for a profile's `project` or main's model name — is not moved:
+  write the key in `config.toml` and run it again.
+- It moves one file: the default one, or the one `--config` names. Run it
+  once for each `config.toml` you keep.
+- Without a terminal it writes only with `--yes`.
+
+With a worker installed, follow it with `nagent worker reload` and
+`nagent worker status`: a worker started on an old-shape file uses no
+runbook set and starts nothing until then.
 
 ## Importing from gem-agent or lagent
 

@@ -74,6 +74,16 @@ def removed_env(name, key):
     return f're:\\{{"{name}", "\\[;toml:modelDoc|{key}'
 
 
+# Google の 2 つの変数：設定としては読まない。名前が出てくるのは、nagent migrate が「設定されている」ことだけを
+# 知らせる一覧で、値は読まない（その一覧のほかに名前が無いことは、internal/archtest が守る）。
+def google_env(name, key):
+    return (r're:^var googleEnv = \[\]string\{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"\}$'
+            + f';!re:Getenv\\("{name}"\\);toml:modelDoc|{key}')
+
+
+GOOGLE_ENV_BASIS = "詳細設計 §23.5（読まない。モデル設定ファイルに書く）・§23.10（nagent migrate が、設定されていることだけを知らせる）"
+
+
 CMDVAR = {"（ルート）": "rootCmd", "sessions": "sessionsCmd", "trust": "trustCmd", "workdirs clean": "workdirsCleanCmd"}
 
 # 決めた形（詳細設計の節）。キーは「節|項目」（項目は表のとおり、` を外した形）。
@@ -114,8 +124,8 @@ OVERRIDE = {
     "4|config.toml：approval.model_tier": ("!toml:Config|approval.model_tier;re:model_tier = %s not carried", "詳細設計 §4.2・§5.5（キーを持たない）"),
     # 5. 環境変数
     "5|状態のディレクトリ": ("env:NAGENT_STATE_DIR", "詳細設計 §2.4"),
-    "5|プロジェクト（Google 標準）": ("!env:GOOGLE_CLOUD_PROJECT;toml:modelDoc|backend.<name>.project", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
-    "5|ロケーション（Google 標準）": ("!env:GOOGLE_CLOUD_LOCATION;toml:modelDoc|backend.<name>.location", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
+    "5|プロジェクト（Google 標準）": (google_env("GOOGLE_CLOUD_PROJECT", "backend.<name>.project"), GOOGLE_ENV_BASIS),
+    "5|ロケーション（Google 標準）": (google_env("GOOGLE_CLOUD_LOCATION", "backend.<name>.location"), GOOGLE_ENV_BASIS),
     # やめた 8 つ（詳細設計 §23.5）：名前は、断るための一覧（config.removedEnv）に残り、値はモデル設定ファイルの鍵に書く。
     "5|プロジェクト（Vertex）": (removed_env("NAGENT_PROJECT", "backend.<name>.project"), REMOVED),
     "5|ロケーション（Vertex）": (removed_env("NAGENT_LOCATION", "backend.<name>.location"), REMOVED),

@@ -220,7 +220,14 @@ func (m *modelFile) decoded(md toml.MetaData, err error) error {
 		}
 		return fmt.Errorf("unknown key(s) in %s: %s (a model settings file takes the tables [backend.<name>] and [model.<use>] only)%s", path, strings.Join(keys, ", "), hint)
 	}
-	from := ModelSetSource(name)
+	m.noteWritten(md, ModelSetSource(name))
+	m.applyProfileDefaults()
+	return nil
+}
+
+// noteWritten records from as the source of each key of the uses and of
+// the profiles that md says is written.
+func (m *modelFile) noteWritten(md toml.MetaData, from string) {
 	for _, key := range modelKeys {
 		if md.IsDefined(strings.Split(key, ".")...) {
 			m.note(key, from)
@@ -233,8 +240,6 @@ func (m *modelFile) decoded(md toml.MetaData, err error) error {
 			}
 		}
 	}
-	m.applyProfileDefaults()
-	return nil
 }
 
 // applyProfileDefaults fills each profile's defaults by kind. "global":

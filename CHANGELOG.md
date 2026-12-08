@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`nagent migrate`** (design §23.10) moves the model settings of a
+  `config.toml` written for v0.11 or earlier into model settings files
+  beside it. The `[backend.*]` and `[model.*]` tables go to
+  `models/<name>.toml` — the name of the profile main runs on, or `--set`
+  — and each named set to `models/<set>.toml`, as the text you wrote,
+  comments included; `config.toml` keeps every other line and gets
+  `[model]` and `set` in their place; the file as it was is kept as
+  `config.toml.before-migrate`. Before anything is written the new files
+  are checked to load and to give every use, in `[model.*]` and in each
+  set, the same profile, model, thinking level and context window as
+  before, so approved runbook entries keep their fingerprints. Where that
+  does not hold, or the file writes its model settings in a way that
+  cannot be moved as text, nothing is written and the message says what
+  to do by hand. `--dry-run` shows and writes nothing; without a terminal
+  it writes only with `--yes`; a file already there is never replaced, and
+  a run that stopped part way is finished by running it again. With
+  `[telemetry.cloud_logging]` enabled and no `project`, the project nagent
+  took from the profiles is written there.
+
 ### Changed
 
 - **The model settings leave `config.toml` for a file of their own**

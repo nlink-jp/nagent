@@ -451,6 +451,52 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker runbooks confirm <名前>` で 1 本を確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`（`--overrule` で評価器の拒否を覆す）・`reject`（`--reason`）・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003）。詳しくは[自律実行](worker.ja.md) |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（無いファイルと空のパスはエラー）。設定ファイルは `trusted_projects` と `pin_trusted_files` のためだけに読み、読めない・解けないファイルはエラー、起動に要るほかの項目が揃うか・ほかの値が正しいかは確かめない。`pin_trusted_files = false` のときは、記録の代わりに `trusted files: not compared` と表示する（gem-agent ADR-0074） |
 | `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
+| `migrate` | v0.11 までの書き方の `config.toml` にあるモデルの設定を、隣のモデル設定ファイルへ移す。`--dry-run` は見せるだけで何も書かない。`--config <path>` は別のファイルを指す。`--set <名前>` はモデル設定ファイルの名前を決める。`--yes` は尋ねずに書く（[下](#v011-までの-configtoml-を移す)） |
+
+## v0.11 までの config.toml を移す
+
+v0.11 までは、`[backend.<name>]`・`[model.<use>]`・`[models.<set>.<use>]` の表を
+`config.toml` に書いていました。今は、隣の `models/<name>.toml`（モデル設定ファイル）に
+書き、`config.toml` は `[model]` の `set` でその 1 つを名指します。これらの表が残っている
+`config.toml` は、起動のときに止まり、このコマンドを案内します。
+
+```bash
+nagent migrate --dry-run
+```
+
+これは、書くものを見せるだけで、何も書きません。`--dry-run` を外すと、同じ一覧を見せて
+から尋ね、書きます。
+
+| ファイル | 中身 |
+|---|---|
+| `models/<name>.toml` | `[backend.*]` と `[model.*]` の表。注釈も含めて、あなたが書いたとおりです。`<name>` は main が使うプロファイルの名前か、`--set` で指定した名前です |
+| `models/<set>.toml` | 名前のついた組ごとに 1 つ。組の表を `[model.<use>]` として書き、その表が使うプロファイルを添えます。手順書の `model_set` は、これまでどおりの名前で指します |
+| `config.toml.before-migrate` | 元のままのファイル |
+| `config.toml` | 上の表を除いた同じファイル。除いた場所に `[model]` と `set` を置きます。ほかの行は変わりません |
+
+書く前に、新しいファイルを確かめます。読み込めること、そして用途ごとのプロファイル・
+モデル・考える深さ・コンテキストの窓が、元のファイルと同じに決まること（組ごとにも）です。
+そのため、承認済みの手順書の項目の指紋は変わりません。確かめが通らないとき、また、
+文として移せない書き方（素の `[backend]` や `[model]` の表、点でつないだキー、インラインの表）
+のときは、何も書かずにそう知らせます。その場合は手で移してください。
+
+- すでにあるファイルは置き換えません。書こうとする文とまったく同じ中身なら、そのままにして
+  先へ進みます。違えば止まります。`config.toml` は最後に置き換えるので、途中で止まった実行は、
+  もう一度実行すれば終えられます。
+- `config.toml` がリンクのときは、リンクを残して、その先を置き換えます。`models/` と写しは、
+  リンクの隣に置きます。
+- `[telemetry.cloud_logging]` が有効で `project` が無いときは、nagent がプロファイルから
+  取っていたプロジェクトを、そこに書きます。nagent は、もうプロファイルからは取りません。
+- 書かれたままでは決まらないモデルの設定（プロファイルの `project` や main のモデルの名前を
+  環境に頼っていたもの）は、移しません。そのキーを `config.toml` に書いてから、もう一度
+  実行してください。
+- 移すのは 1 つのファイルです。既定のファイルか、`--config` で指したファイルです。
+  `config.toml` を複数持っているなら、それぞれに 1 回ずつ実行します。
+- 端末が無いところでは、`--yes` を付けたときだけ書きます。
+
+worker を入れているなら、続けて `nagent worker reload` と `nagent worker status` を
+実行します。古い書き方のファイルで起動した worker は、それまで手順書セットを使わず、
+何も起こしません。
 
 ## gem-agent か lagent から取り込む
 

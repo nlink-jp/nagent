@@ -83,6 +83,9 @@ func TestCommandsStopBeforeTheirWorkOnARemovedVariable(t *testing.T) {
 		{"import", "gem-agent"},
 		{"sessions"},
 		{"workdirs"},
+		// An old-shape file never reaches the loader that would say so:
+		// for migrate the entry is the only place it is said.
+		{"migrate"},
 	} {
 		out, err := runCmd(t, args...)
 		if err == nil {

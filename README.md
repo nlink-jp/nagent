@@ -45,6 +45,16 @@ What a worker's child can do through MCP is what the credentials of its MCP serv
 
 The model cannot write the runbook set, nagent's configuration or its state on its own from any session, even one started in a directory that contains them and under auto-approval: the sandbox refuses the `read` and `write` lanes there, and a tool that writes files asks you every time, as it does for `AGENTS.md`. The exceptions are the session's own work directory, which lies in the state directory and stays writable, and a link more than one level inside one of those places (more than two levels for the configuration directory's `skills`), which is not protected: what it leads to can be written ([manual 6.4](docs/en/manual.md#64-the-three-lanes-of-a-shell-command)). MCP servers run outside the sandbox, which is why their credentials matter. gem-agent and lagent protect `~/.config/nagent` and nagent's state from their own models, but not a runbook set kept elsewhere; nagent does not protect their places from its model ([design §12.7](docs/en/design.md)). Keep the runbook set in its default place.
 
+## Updating from v0.11 or earlier
+
+The model settings moved out of `config.toml` into a file of their own, `models/<name>.toml` beside it, which `config.toml` names with `set` in its `[model]` table. A `config.toml` that still holds the `[backend.*]` and `[model.*]` tables stops at the start. Move them with:
+
+```bash
+nagent migrate --dry-run
+```
+
+It shows the files it would write and writes nothing; without `--dry-run` it asks, then writes. Your tables are moved as you wrote them, comments included; the old file is kept as `config.toml.before-migrate`; and before anything is written the new files are checked to give every use the same profile, model, thinking level and context window as before. With a worker installed, follow it with `nagent worker reload`. No model setting is read from the environment any more: with `NAGENT_MODEL`, `NAGENT_PROJECT` or one of their six companions set, every command stops and names the key to write instead. See [the configuration reference](docs/en/reference/configuration.md#moving-a-configtoml-from-v011-or-earlier).
+
 ## Coming from gem-agent or lagent
 
 ```bash

@@ -100,3 +100,53 @@ func TestRemovedVariablesAreNamedOnlyToRefuseThem(t *testing.T) {
 		t.Fatalf("the shipped example was not where the scan looks: %v", err)
 	}
 }
+
+// GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION are neither read nor
+// refused (design §23.5): the Vertex AI SDK and gcloud share them, so a
+// shell may well set them, and nagent takes nothing from them. As a
+// name a program can ask the environment for — a string that is exactly
+// the name — each occurs in one place: the list `nagent migrate` goes
+// through to say that one is set, because sessions from that shell ran
+// on its value until now (design §23.10). A second place would be a
+// reading come back.
+func TestGoogleCloudVariablesAreNamedInOnePlace(t *testing.T) {
+	const only = "internal/migrate/plan.go"
+	name := regexp.MustCompile(`"GOOGLE_CLOUD_(PROJECT|LOCATION)"`)
+	root := repoRoot(t)
+	found := map[string]int{}
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "dist" || rel == "docs") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if n := len(name.FindAll(data, -1)); n > 0 {
+			found[rel] = n
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f, n := range found {
+		if f != only {
+			t.Errorf("%s names a GOOGLE_CLOUD_ variable %d time(s): nagent reads neither, and only %s names them, to say one is set (design §23.5, §23.10)", f, n, only)
+		}
+	}
+	if found[only] != 2 {
+		t.Errorf("%s names the two variables %d time(s), want each once: the list this test keeps the only one moved", only, found[only])
+	}
+}

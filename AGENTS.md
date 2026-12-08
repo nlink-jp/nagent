@@ -222,7 +222,10 @@ internal/importer/ nagent import (design §4, §23.9): converts gem-agent's / la
 internal/migrate/  nagent migrate (design §23.10): moves an old-shape config.toml's
                    model tables to model settings files as the text the operator
                    wrote. split.go cuts the file into tables with their comments
-                   and holds the cut to the file (Check) before anything is written
+                   and holds the cut to the file (Check) before anything is written;
+                   plan.go builds the files, holds them to what the old file
+                   resolved to (config.ResolveOldShape, internal/config/oldshape.go)
+                   and writes them; cmd/migratecmd.go is the command
 internal/trustpin/ content pins for the agent-facing files and the persistent-file
                    snapshot (gem-agent ADR-0074); cmd/pins.go applies them to the grant
 internal/sandbox/  SBPL profile generation per lane (read/write/operator), the
@@ -417,6 +420,27 @@ a new hook) is an architecture change and takes the same rows as a
   the latter is an initialization cycle (`workerSink` hit it once /ledger
   reached it from the TUI).
 
+- **`nagent migrate` moves text and proves it before it writes** (design
+  §23.10). `migrate.Build` does everything but write: it resolves the old
+  file with `config.ResolveOldShape` — the one place the old shape is still
+  read, by the model settings file's own rules, nothing from the
+  environment — cuts the file with `Split`, holds the cut to the file
+  (`Doc.Check`), builds the texts, and `verify` holds them to the old
+  meaning: the pair loads (`config.CheckText`), main and each set resolve
+  to the same `backend.Assignment` (`config.ResolveModelText`), and
+  `config.toml` is what stayed plus `[model].set` and the Cloud Logging
+  project, as a document and to the byte. Each of those checks catches
+  something no other does (the mutation list in the commit); do not fold
+  one into another. A new way to write is a new check there, not a write
+  in `Apply`. `Apply` never replaces a file but `config.toml`, which it
+  replaces last, so a run that stopped is finished by running again. The
+  file that is replaced is the one named, or what it leads to when the
+  file itself is a link; `models/` and the copy are beside the name, where
+  `config.ModelsDir` reads them. `GOOGLE_CLOUD_PROJECT` and
+  `GOOGLE_CLOUD_LOCATION` are named in `plan.go`'s `googleEnv` and nowhere
+  else in the code (`TestGoogleCloudVariablesAreNamedInOnePlace`): only
+  whether one is set is asked, to say that sessions from that shell ran on
+  it.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary

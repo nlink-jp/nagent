@@ -136,9 +136,9 @@
 135	4	config.toml：llm.api_key	toml:modelDoc|backend.<name>.api_key	詳細設計 §2.1・§23.2（モデル設定ファイル）
 136	4	config.toml：approval.model_tier	!toml:Config|approval.model_tier;re:model_tier = %s not carried	詳細設計 §4.2・§5.5（キーを持たない）
 137	5	プロジェクト（Vertex）	re:\{"NAGENT_PROJECT", "\[;toml:modelDoc|backend.<name>.project	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
-138	5	プロジェクト（Google 標準）	!env:GOOGLE_CLOUD_PROJECT;toml:modelDoc|backend.<name>.project	詳細設計 §23.5（読まない。モデル設定ファイルに書く）
+138	5	プロジェクト（Google 標準）	re:^var googleEnv = \[\]string\{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"\}$;!re:Getenv\("GOOGLE_CLOUD_PROJECT"\);toml:modelDoc|backend.<name>.project	詳細設計 §23.5（読まない。モデル設定ファイルに書く）・§23.10（nagent migrate が、設定されていることだけを知らせる）
 139	5	ロケーション（Vertex）	re:\{"NAGENT_LOCATION", "\[;toml:modelDoc|backend.<name>.location	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
-140	5	ロケーション（Google 標準）	!env:GOOGLE_CLOUD_LOCATION;toml:modelDoc|backend.<name>.location	詳細設計 §23.5（読まない。モデル設定ファイルに書く）
+140	5	ロケーション（Google 標準）	re:^var googleEnv = \[\]string\{"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION"\}$;!re:Getenv\("GOOGLE_CLOUD_LOCATION"\);toml:modelDoc|backend.<name>.location	詳細設計 §23.5（読まない。モデル設定ファイルに書く）・§23.10（nagent migrate が、設定されていることだけを知らせる）
 141	5	モデル名	re:\{"NAGENT_MODEL", "\[;toml:modelDoc|model.main.name	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 142	5	OpenAI 互換の provider	re:\{"NAGENT_PROVIDER", "\[;toml:modelDoc|backend.<name>.provider	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 143	5	OpenAI 互換の base_url	re:\{"NAGENT_BASE_URL", "\[;toml:modelDoc|backend.<name>.base_url	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
