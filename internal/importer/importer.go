@@ -468,6 +468,11 @@ func (p *Plan) planConfig(rt Runtime, from, to Dirs) {
 		// A model settings file that was there before this import: not
 		// replaced, and not what this conversion would have written.
 		l = append(lines, fmt.Sprintf("%s exists and is not replaced: this import did not write it, and [model] set = %s names it as it is", dstModel, quote(name)))
+		// The pair is the new config.toml and this file (design §23.9).
+		// config.toml's own part passed `check` above, or is written with
+		// a value missing that the list already names; so the file is
+		// held beside a config.toml that says the name and nothing else,
+		// and what is reported here is the file's fault alone.
 		if err := config.CheckText(setOnly(name), dst, string(existingModel), dstModel); err != nil {
 			l = append(l, "nagent does not start with it as it is: "+err.Error())
 		}
