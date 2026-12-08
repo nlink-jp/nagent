@@ -60,6 +60,21 @@ What the verifier did not look at: launchd on the real machine (the restart afte
 
 The fixes of the first pass (433947f, d444611, 778ed31) went through the second pass. The fixes of the second pass (the 5 commits 74f0659 to 2994034, and 9b16aed for A) were not put through an independent verification. The second pass had no high or medium finding, so stopping here is what is recommended; it is the operator's to decide. What was checked: the tests added, that all 25 mutations which take a fix out are caught (9 of the worker's loop, 5 of the worker's wiring, 2 of `nagent migrate`, 2 of the entry check, 7 of the flags given empty), and `make check` (on the form of each of the six commits). None of the checks on the real machine (the operator's configuration, the launchd worker) was done.
 
+## The checks on the real machine (step 10; what could be done before release, 2026-12-08)
+
+On the operator's machine, with the build of ab40596. The real configuration files and the launchd worker were not changed. No model was called.
+
+- **The move of the two configuration files** (the first item of design §23.14): copies of the operator's `config.toml` (cloud) and `local.toml` (local) were made, and the copies were moved with `nagent migrate`. Copies, because moving the real files first would stop the installed v0.11.0 from starting (the order is: update, then move).
+  - The assignment lines of the startup display (`uses …`) are the same to the character before the move (v0.11.0) and after it (the build), for both. The one line added is `model settings <name> (<path>)`.
+  - Every line that left `config.toml` is in the model settings file, in the same order (the model settings file is exactly the lines that left). The lines added are `[model]`, `set` and the Cloud Logging `project`, and nothing else. `local.toml` is the same, with no `project` added.
+  - The names of the two model settings files (the name of main's profile) do not collide.
+  - The start after the move gives no notice that Cloud Logging cannot be used.
+- **What was found**: the list for the move of `local.toml` says "the model settings file config.toml names". The file's name was fixed in the text. Fixed (7eb2360).
+- **The worker** (the second and third items of design §23.14): **not checked.** While a worker is registered with launchd, nagent refuses a `nagent worker run` started by hand. There was no way to rehearse it in another home. The worker under launchd runs the build only once that build is installed.
+  - The installed worker has no runbook set and no waiting entry (`[worker].runbooks` is not there; the ledger holds one done entry). "An approved entry that waits goes on waiting" and "a confirmed runbook is not asked about again" have nothing to be checked against on this machine, and rest on the tests and on `nagent migrate`'s own comparison.
+  - In another home, what the build says was seen: with the configuration in the old shape `nagent worker runbooks` points at `nagent migrate`, and after the move it does not.
+- **The check that remains**: with the launchd worker running the build (or the released version), the notice in `status` before the move, the `reload` and the restart after it, and what `status` shows meanwhile.
+
 ## What remains
 
 - **The checks on the real machine (design §23.14, step 10)**: the operator's configuration files moved, and the assignment at startup the same as before. The launchd worker starting nothing and pointing at `nagent migrate` before the move, and after the move and `nagent worker reload` starting again by itself and not asking again about runbooks already confirmed. What `status` shows right after `reload` (what the documents say was read from the code).
