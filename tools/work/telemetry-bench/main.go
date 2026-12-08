@@ -4,13 +4,19 @@
 // records design §19 added — the prompt's composition, whether the
 // prefix and the conversation changed, and how long each call took.
 //
-//	telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
+//	telemetry-bench -a <binary> -b <binary> -config <file> [-config-a <file>] [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
 //
 // Without -yes it prints the estimate and what it would run, and runs
 // nothing: the operator reads it and, agreeing, runs it again with -yes.
 // The configuration decides the models, paid or local; the estimate
 // names them and says whether the children's audit events also go to a
 // remote destination.
+//
+// The estimate reads -config as this tree reads it: config.toml and the
+// model settings file it names. A version from before the model settings
+// file (v0.11.0 and earlier) cannot read that pair, so -config-a hands A
+// a configuration of its own; the bench cannot read it and does not
+// compare the two.
 //
 // Each run copies the fixture project to a directory of its own, gives
 // the child a state root of its own (NAGENT_STATE_DIR) and runs

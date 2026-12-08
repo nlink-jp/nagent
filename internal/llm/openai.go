@@ -61,7 +61,7 @@ type OpenAI struct {
 	// copies as retries is; local says the server is this machine.
 	meter *meterSink
 	local bool
-	// traceDir, when set (the profile's trace, NAGENT_LLM_TRACE), receives every request
+	// traceDir, when set (the profile's trace), receives every request
 	// body and the raw SSE reply as files: the only way to read an odd
 	// completion — an empty one, a swallowed tool call — as the server
 	// sent it. Off by default; a trace write failure is reported as the

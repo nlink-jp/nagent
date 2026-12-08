@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,5 +69,30 @@ func TestVertexSDKTakesItsBaseURLFromTheEnvironment(t *testing.T) {
 	t.Setenv("GOOGLE_VERTEX_BASE_URL", "https://elsewhere.invalid/")
 	if got := where(t, "file-project", "europe-west4"); !strings.HasPrefix(got, "https://elsewhere.invalid/") {
 		t.Fatalf("the SDK did not use GOOGLE_VERTEX_BASE_URL: %s", got)
+	}
+}
+
+// So NewVertex makes no client while the variable is set: it stops before
+// it looks for credentials, names the variable and never its value
+// (design §23.5).
+func TestNewVertexRefusesABaseURLFromTheEnvironment(t *testing.T) {
+	t.Setenv("GOOGLE_VERTEX_BASE_URL", "https://user:secret@elsewhere.invalid/")
+	// No credentials are reachable: a refusal that came after looking
+	// for them would be another error.
+	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", filepath.Join(t.TempDir(), "none.json"))
+	t.Setenv("HOME", t.TempDir())
+	v, err := NewVertex(context.Background(), "file-project", "europe-west4", "m", "", "", false)
+	if err == nil || v != nil {
+		t.Fatalf("a client was made: %v", err)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "GOOGLE_VERTEX_BASE_URL is set") || !strings.Contains(msg, "unset it") {
+		t.Errorf("err = %s", msg)
+	}
+	if strings.Contains(msg, "elsewhere.invalid") || strings.Contains(msg, "secret") {
+		t.Errorf("the value is in the error: %s", msg)
+	}
+	if err := refuseVertexBaseURL(func(string) string { return "" }); err != nil {
+		t.Errorf("refused with the variable unset: %v", err)
 	}
 }

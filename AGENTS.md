@@ -31,7 +31,7 @@ CHANGELOG say which step is done.
 | Inline-image row accounting | `make rowprobe` — draws payloads with declared heights and reports the rows each costs (gem-agent ADR-0089). Needs a terminal that draws; one that does not reports INCONCLUSIVE, not a verdict |
 | Bottom pin under image lines | `make pinprobe` — runs the experiment under tmux and prints the table it measured (gem-agent ADR-0089): real model, real emit path, every case against its control, regime arranged from the terminal's height and reported per row |
 | Resize: screen and scrollback | `make resizeprobe ARM=erase\|none` — runs the product's shrink (`erase`) or a model given no sweep writer (`none`) in THIS terminal (a spare tab: it clears the scrollback) and asks the operator to narrow, then widen, the window; real model, real emit path, `/show` pictures where the terminal draws. `pbpaste \| go run ./tools/resizeprobe -analyze` counts a copy of the tab's text (stale frames, black space, missing history); pictures are read by eye. `-steps fit,150` resizes the window itself (CSI 8 t; a terminal that ignores it — tmux does, measured — is noted and the run falls back to a drag). `-auto kitty\|iterm2` runs one arm in a NEW window of that terminal with nobody at the keyboard — exact widths (`-shrink fit,106`, `-pace 30ms` for a drag), screenshots at fixed moments, the whole text read back and analyzed, `-drag 1500ms` narrows with a synthesized mouse drag instead (drag.swift; refuses unless the window is topmost at the drag point; needs Accessibility), a trace of every flush and of the kernel's window size goes to `trace.txt`, results under `dist/resizeprobe/`; kitty through its remote control enabled for that instance only, iTerm2 through AppleScript (the first run asks macOS for Automation; screencapture needs Screen Recording). `-app nagent\|lagent -bin PATH` runs the BUILT BINARY that way instead — isolated config, `!` lines and `/show` typed through the terminal, the binary stopped before its window closes. `-drive` runs every arm under tmux — text only, a control |
-| Compare two builds' telemetry | `make telemetry-bench` → `dist/telemetry-bench -a <old> -b <new> -config <file> -max-calls N -call-tokens N` (design §19.8). Prints the estimate (models, remote audit destinations, runs, the main-call bound, input tokens) and runs nothing until `-yes`; then runs both on the fixed read-only prompts in `tools/work/telemetry-bench/prompts` against a copy of `fixture/`, each run with its own `NAGENT_STATE_DIR`, and prints `agent-report --by-version` (v0.5.0 or later) and its own tally. Its temporary directory is removed at the end; the children's usage records are copied to the real state root under the project `<wd>/telemetry-bench`. With a paid model, estimate the cost and get consent before `-yes` |
+| Compare two builds' telemetry | `make telemetry-bench` → `dist/telemetry-bench -a <old> -b <new> -config <file> -max-calls N -call-tokens N` (design §19.8; `-config-a <file>` hands A a configuration of its own when A is v0.11.0 or earlier, which cannot read the two files — the estimate is made from `-config`). Prints the estimate (models, remote audit destinations, runs, the main-call bound, input tokens) and runs nothing until `-yes`; then runs both on the fixed read-only prompts in `tools/work/telemetry-bench/prompts` against a copy of `fixture/`, each run with its own `NAGENT_STATE_DIR`, and prints `agent-report --by-version` (v0.5.0 or later) and its own tally. Its temporary directory is removed at the end; the children's usage records are copied to the real state root under the project `<wd>/telemetry-bench`. With a paid model, estimate the cost and get consent before `-yes` |
 | Escapes in outside text | `make escprobe` — delivers hostile sequences, and character references a renderer decodes into them, on five of the channels text reaches the TUI by (reply live and flushed, thought, tool event, approval dialog) under a private tmux server and reports what the terminal did: title, clipboard buffer, cursor, screen (gem-agent ADR-0093). tmux parses the image protocols without drawing them |
 
 Version is injected via `-X main.version` from `git describe` — never edit the
@@ -371,6 +371,20 @@ a new hook) is an architecture change and takes the same rows as a
   shell change what is shown or approved. The one flag that touches a
   model, `--thinking`, is applied to main's table before the uses are
   resolved (the as-written file is cached only without it).
+- **The removed variables are named only to refuse them** (design
+  §23.5): `config.CheckRemovedEnv` is the one check of the eight
+  `NAGENT_` variables that set a model, called at every command's entry
+  (`commandEntry`, the root's and the worker's `PersistentPreRunE` — a
+  subcommand with a hook of its own calls it too; a test walks every
+  command) and in `LoadSystemWithOverrides`, for what reads the
+  configuration without a command. It names the variables that are set
+  and the key each one's value goes in, never a value.
+  `internal/archtest` `TestRemovedVariablesAreNamedOnlyToRefuseThem`
+  lists the files that may name them: a message or a comment that
+  mentions one elsewhere fails it. `GOOGLE_CLOUD_PROJECT` and
+  `GOOGLE_CLOUD_LOCATION` are not read and not refused (other tools own
+  them); `GOOGLE_VERTEX_BASE_URL` stops `llm.NewVertex`, because the SDK
+  would send every request there.
 - **A model settings file is read when it is named, never all of them**
   (design §23.3): a start reads the file `[model] set` names;
   `cfg.ModelSet(name)` reads another when a runbook, a perspective or a

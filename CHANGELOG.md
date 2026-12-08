@@ -37,13 +37,22 @@ All notable changes to this project are documented here. The format follows
   with it stops with what to do instead of "unknown flag": write the name
   in the model settings file's `[model.main]`, or start on another
   `config.toml`. It stops before any file is read.
-- **No model setting is read from the environment.** `NAGENT_MODEL`,
-  `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`,
+- **No model setting is read from the environment** (design §23.5).
+  `NAGENT_MODEL`, `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`,
   `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE`,
   `NAGENT_REASONING_EFFORT`, `GOOGLE_CLOUD_PROJECT` and
   `GOOGLE_CLOUD_LOCATION` no longer complete or override the files: a
   session and the worker read the same assignment from the same files. A
-  key goes in a 0600 file named with `api_key_file`.
+  key goes in a 0600 file named with `api_key_file`. **Every command
+  stops while one of the eight `NAGENT_` variables is set**, naming the
+  ones that are set and the key each value goes in (never a value):
+  running on would mean running on other settings than the variable
+  names. `--help` and `--version` still answer. The two `GOOGLE_CLOUD_`
+  variables are left alone and not read.
+- **`GOOGLE_VERTEX_BASE_URL` stops a Vertex AI client from being made.**
+  The Vertex SDK sends every request to the URL in that variable; nagent
+  takes the destination from the model settings file alone, so it stops
+  and names the variable instead of sending elsewhere without a word.
 - **`nagent import` writes the two files.** The profiles and uses go to
   `models/gemini.toml` (from gem-agent) or `models/local.toml` (from
   lagent), the rest to `config.toml` with `set` naming it. Neither is

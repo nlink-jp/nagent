@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -106,7 +107,12 @@ func (v *Vertex) observe(ev StreamEvent) {
 // SafetySettings.
 // The HTTP client is built here, not by the SDK, so the connection's
 // health check is this package's setting (gem-agent ADR-0100).
+//
+// It refuses while GOOGLE_VERTEX_BASE_URL is set (design §23.5).
 func NewVertex(ctx context.Context, project, location, model, safety, thinking string, includeThoughts bool) (*Vertex, error) {
+	if err := refuseVertexBaseURL(os.Getenv); err != nil {
+		return nil, err
+	}
 	hc, err := vertexHTTPClient(ctx, vertexTransport(healthPingAfter, healthPingTimeout))
 	if err != nil {
 		return nil, fmt.Errorf("vertex AI client: %w", err)
@@ -116,6 +122,25 @@ func NewVertex(ctx context.Context, project, location, model, safety, thinking s
 		return nil, fmt.Errorf("vertex AI client: %w", err)
 	}
 	return newVertex(client, model, safety, thinking, includeThoughts), nil
+}
+
+// vertexBaseURLEnv is the variable the SDK takes a Vertex AI destination
+// from when a client is made without an explicit URL, as NewVertex makes
+// its (a test holds that reading of the SDK).
+const vertexBaseURLEnv = "GOOGLE_VERTEX_BASE_URL"
+
+// refuseVertexBaseURL is why no Vertex client is made while that variable
+// is set: every request would go where it points instead of to the
+// project and location the model settings file names, and nothing nagent
+// shows would say so. Unlike GOOGLE_CLOUD_PROJECT, which other tools
+// leave set for themselves, this one is set only to move the destination
+// — so nagent stops and names it, without its value, where ignoring it
+// would leave the operator who set it wondering why it does nothing.
+func refuseVertexBaseURL(getenv func(string) string) error {
+	if getenv(vertexBaseURLEnv) == "" {
+		return nil
+	}
+	return fmt.Errorf("vertex AI client: %s is set, and nagent does not take a Vertex AI destination from the environment — requests would go there instead of to the project and location the model settings file names; unset it to start", vertexBaseURLEnv)
 }
 
 // vertexClientConfig is what the Vertex client is made from: the project

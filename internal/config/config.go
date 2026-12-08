@@ -803,6 +803,9 @@ func LoadSystemWithOverrides(path string, ov Overrides) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkRemovedEnv(); err != nil {
+		return nil, err
+	}
 	switch ov.MCP {
 	case "":
 	case "on", "off":

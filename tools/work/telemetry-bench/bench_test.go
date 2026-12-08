@@ -83,6 +83,7 @@ func fakeNagent() int {
 		return 3
 	}
 	fakeLog("run %s %s", label, state)
+	fakeLog("config %s %s", label, argAfter("--config"))
 	fakeLog("pgrp %s %v", label, syscall.Getpgrp() == syscall.Getpid())
 	// A child that runs until it is asked to stop, then closes its
 	// session as nagent does on Ctrl-C.
@@ -279,6 +280,11 @@ func TestARunComparesCopiesAndLeavesNothing(t *testing.T) {
 			// Each child leads a process group of its own.
 			if fields[2] != "true" {
 				t.Errorf("child %s shares the bench's process group", fields[1])
+			}
+		case "config":
+			// Both run with -config when no -config-a is given.
+			if fields[2] != f.o.config {
+				t.Errorf("child %s ran with %s", fields[1], fields[2])
 			}
 		default:
 			t.Fatalf("the fake refused a call: %s", l)
@@ -491,6 +497,61 @@ func TestARuntimeVariableIsRefused(t *testing.T) {
 	}
 	if lines := f.lines(t); len(lines) != 0 || out.Len() != 0 {
 		t.Errorf("something ran or was printed: %v %q", lines, out.String())
+	}
+}
+
+// -config-a hands A a configuration of its own — a version that cannot
+// read -config — and B still runs with -config; without it both run with
+// -config. The estimate says which is which, and is made from -config.
+func TestConfigAIsOnlyAs(t *testing.T) {
+	configs := func(f fixture) map[string][]string {
+		got := map[string][]string{}
+		for _, l := range f.lines(t) {
+			if fields := strings.Fields(l); fields[0] == "config" && !slices.Contains(got[fields[1]], fields[2]) {
+				got[fields[1]] = append(got[fields[1]], fields[2])
+			}
+		}
+		return got
+	}
+	f := setup(t, 1)
+	f.o.yes = true
+	var out bytes.Buffer
+	if err := bench(context.Background(), f.o, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := configs(f); len(got["a"]) != 1 || len(got["b"]) != 1 || got["a"][0] != f.o.config || got["b"][0] != f.o.config {
+		t.Fatalf("without -config-a: %v", got)
+	}
+	if strings.Contains(out.String(), "config (A)") {
+		t.Errorf("the estimate names a second configuration:\n%s", out.String())
+	}
+
+	f = setup(t, 1)
+	old := filepath.Join(filepath.Dir(f.o.config), "old.toml")
+	// The older shape, which this tree does not load: the bench must not
+	// try to.
+	if err := os.WriteFile(old, []byte("[backend.local]\nkind = \"openai\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.o.configA, f.o.yes = old, true
+	out.Reset()
+	if err := bench(context.Background(), f.o, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := configs(f); len(got["a"]) != 1 || len(got["b"]) != 1 || got["a"][0] != old || got["b"][0] != f.o.config {
+		t.Fatalf("with -config-a: %v", got)
+	}
+	if s := out.String(); !strings.Contains(s, "config (A)  "+old) || !strings.Contains(s, "main: local (openai) bench-model") {
+		t.Errorf("the estimate:\n%s", s)
+	}
+}
+
+// -config-a is checked like the other paths, and made absolute.
+func TestConfigAMustBeAFile(t *testing.T) {
+	f := setup(t, 1)
+	args := []string{"-a", f.o.a, "-b", f.o.b, "-config", f.o.config, "-max-calls", "1", "-call-tokens", "1", "-config-a", filepath.Join(t.TempDir(), "none.toml")}
+	if _, err := parseFlags(args, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "is not a file") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

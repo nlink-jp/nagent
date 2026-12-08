@@ -212,14 +212,11 @@ func TestConfigPathNamedMustExist(t *testing.T) {
 	}
 }
 
-// The session does not start on a mistyped --config, even when the
-// environment alone is a complete config: it would have run on that,
-// saying nothing. `nagent trust` refuses it too, before it reads the
-// policy file beside that path.
+// The session does not start on a mistyped --config: a file that is not
+// there is not an empty configuration. `nagent trust` refuses it too,
+// before it reads the policy file beside that path.
 func TestMistypedConfigStartsNothing(t *testing.T) {
 	typo := filepath.Join(t.TempDir(), "confg.toml")
-	t.Setenv("NAGENT_PROJECT", "from-the-environment")
-	t.Setenv("NAGENT_MODEL", "a-model")
 	sess := &liveSession{}
 	_, err := resolveRun(sess, rootCmd, runFlags{config: typo, prompt: "hi"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "does not exist") {
@@ -244,9 +241,6 @@ func TestEmptyConfigFlagIsRefused(t *testing.T) {
 	// Without the check the root command would go on to start a session.
 	// Nothing here is a configuration, so it could only stop.
 	t.Setenv("HOME", t.TempDir())
-	for _, k := range []string{"NAGENT_MODEL", "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT"} {
-		t.Setenv(k, "")
-	}
 	for name, c := range map[string]*cobra.Command{"root": rootCmd, "trust": trustCmd} {
 		f := c.Flags().Lookup("config")
 		if f == nil {

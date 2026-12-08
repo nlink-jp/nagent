@@ -227,9 +227,6 @@ func TestTrustReport(t *testing.T) {
 // than the file holds — a model settings file, which this command never
 // reads (design §23.3) — or would refuse a value in it.
 func TestTrustReportReadsTheConfigFile(t *testing.T) {
-	for _, k := range []string{"NAGENT_MODEL", "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT"} {
-		t.Setenv(k, "")
-	}
 	// The policy file trusts proj, so --accept would write its pins.
 	_, _, policyPath, proj := pinFixture(t)
 	cfgPath := filepath.Join(filepath.Dir(policyPath), "config.toml")

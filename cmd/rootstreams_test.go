@@ -23,9 +23,9 @@ func TestHooksWrapTheRootsStreams(t *testing.T) {
 			walk(k)
 		}
 		hook := c
-		for hook != nil && hook.PersistentPreRun == nil {
-			if hook.PersistentPreRunE != nil {
-				t.Errorf("%s: PersistentPreRunE replaces the hook", hook.CommandPath())
+		for hook != nil && hook.PersistentPreRunE == nil {
+			if hook.PersistentPreRun != nil {
+				t.Errorf("%s: PersistentPreRun replaces the hook", hook.CommandPath())
 				return
 			}
 			hook = hook.Parent()
@@ -38,7 +38,9 @@ func TestHooksWrapTheRootsStreams(t *testing.T) {
 		rootCmd.SetErr(&rootErr)
 		c.SetOut(&out)
 		c.SetErr(&errOut)
-		hook.PersistentPreRun(c, nil)
+		if err := hook.PersistentPreRunE(c, nil); err != nil {
+			t.Errorf("%s: %v", c.CommandPath(), err)
+		}
 		fmt.Fprint(c.OutOrStdout(), "a\x1b[2Jb\n")
 		fmt.Fprint(c.ErrOrStderr(), "a\x1b[2Jb\n")
 		fmt.Fprint(rootCmd.ErrOrStderr(), "a\x1b[2Jb\n")

@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/inert"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -19,7 +20,7 @@ import (
 // gem-agent ADR-0042 §4's contract — stdout is model text only — keeps its meaning for
 // the reader it was written for: a program reading a pipe gets every byte.
 //
-// Called by every command's hook (commandStreams), so every later print
+// Called by every command's hook (commandEntry), so every later print
 // is covered without knowing it. The TUI writes to the terminal through Bubble Tea,
 // not through these streams, and makes its own text inert at its ingress.
 func inertStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
@@ -31,10 +32,25 @@ func inertStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 	}
 }
 
-// commandStreams is every hook's PersistentPreRun: the command's streams
-// and the root's, since cobra prints a subcommand's error through the
-// root's stderr (design §12.7, upstream reconciliation). An inert writer
-// is not wrapped twice.
+// commandEntry is every command's hook, the root's and that of any
+// subcommand with a hook of its own: what happens before a command does
+// anything.
+//
+// The streams come first, so that the error below is written through
+// them. Then the removed environment variables (design §23.5): a command
+// stops here with one of them set, whether or not it reads the
+// configuration, and before the places that read it and go on without
+// it — `nagent worker runbooks confirm` would otherwise complain of a
+// configuration it never loaded. --help and --version do not come here.
+func commandEntry(cmd *cobra.Command, _ []string) error {
+	commandStreams(cmd, commandTerminal)
+	return config.CheckRemovedEnv(os.Getenv)
+}
+
+// commandStreams makes the command's streams inert, and the root's,
+// since cobra prints a subcommand's error through the root's stderr
+// (design §12.7, upstream reconciliation). An inert writer is not
+// wrapped twice.
 func commandStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 	inertStreams(cmd, isTerminal)
 	if r := cmd.Root(); r != cmd {

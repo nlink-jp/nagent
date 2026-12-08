@@ -2486,8 +2486,10 @@ RFP 追補 D.3 は、サーバーごとの大きさを `/mcp` で見せるかを
 - **使い方**：
 
 ```
-telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
+telemetry-bench -a <binary> -b <binary> -config <file> [-config-a <file>] [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
 ```
+
+  - **§23.11 で足した（2026-12-08）**：`-config-a` は、A にだけ渡す設定である。モデル設定ファイルより前の版（v0.11.0 まで）は `-config` の 2 つのファイルを読めないので、その版を A にするときに使う。見積もりは `-config` から作り、`-config-a` は読まない。2 つを同じモデルに揃えるのは、走らせる人の仕事である。
 
   - `-yes` が無ければ、見積もり（§「見積もり」）と、走らせる中身を示して終わる。走らせる人が読んで、同意したら `-yes` を付けて走らせ直す。
   - `-mcp` の既定は `off`。`on` のとき、MCP のサーバーは自分の置き場を持つことがあり、それは台が作ったものではないと、見積もりと一緒に示す。

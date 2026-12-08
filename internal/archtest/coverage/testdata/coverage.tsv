@@ -135,18 +135,18 @@
 134	4	config.toml：llm.base_url	toml:modelDoc|backend.<name>.base_url	詳細設計 §2.1・§23.2（モデル設定ファイル）
 135	4	config.toml：llm.api_key	toml:modelDoc|backend.<name>.api_key	詳細設計 §2.1・§23.2（モデル設定ファイル）
 136	4	config.toml：approval.model_tier	!toml:Config|approval.model_tier;re:model_tier = %s not carried	詳細設計 §4.2・§5.5（キーを持たない）
-137	5	プロジェクト（Vertex）	env:NAGENT_PROJECT	詳細設計 §2.4
+137	5	プロジェクト（Vertex）	re:\{"NAGENT_PROJECT", "\[;toml:modelDoc|backend.<name>.project	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 138	5	プロジェクト（Google 標準）	!env:GOOGLE_CLOUD_PROJECT;toml:modelDoc|backend.<name>.project	詳細設計 §23.5（読まない。モデル設定ファイルに書く）
-139	5	ロケーション（Vertex）	env:NAGENT_LOCATION	詳細設計 §2.4
+139	5	ロケーション（Vertex）	re:\{"NAGENT_LOCATION", "\[;toml:modelDoc|backend.<name>.location	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 140	5	ロケーション（Google 標準）	!env:GOOGLE_CLOUD_LOCATION;toml:modelDoc|backend.<name>.location	詳細設計 §23.5（読まない。モデル設定ファイルに書く）
-141	5	モデル名	env:NAGENT_MODEL	詳細設計 §2.4
-142	5	OpenAI 互換の provider	env:NAGENT_PROVIDER	詳細設計 §2.4
-143	5	OpenAI 互換の base_url	env:NAGENT_BASE_URL	詳細設計 §2.4
-144	5	OpenAI 互換の api_key	env:NAGENT_API_KEY	詳細設計 §2.4
-145	5	reasoning_effort	env:NAGENT_REASONING_EFFORT	詳細設計 §2.4
+141	5	モデル名	re:\{"NAGENT_MODEL", "\[;toml:modelDoc|model.main.name	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
+142	5	OpenAI 互換の provider	re:\{"NAGENT_PROVIDER", "\[;toml:modelDoc|backend.<name>.provider	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
+143	5	OpenAI 互換の base_url	re:\{"NAGENT_BASE_URL", "\[;toml:modelDoc|backend.<name>.base_url	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
+144	5	OpenAI 互換の api_key	re:\{"NAGENT_API_KEY", "\[;toml:modelDoc|backend.<name>.api_key_file	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
+145	5	reasoning_effort	re:\{"NAGENT_REASONING_EFFORT", "\[;toml:modelDoc|model.main.thinking	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 146	5	状態のディレクトリ	env:NAGENT_STATE_DIR	詳細設計 §2.4
 147	5	MCP サーバの stderr の扱い	env:NAGENT_MCP_STDERR	同名で持つ
-148	5	LLM の要求・応答の記録先	env:NAGENT_LLM_TRACE;toml:modelDoc|backend.<name>.trace	詳細設計 §2.1・§2.4・§5.5（kind=openai の trace）・§23.2（モデル設定ファイル）
+148	5	LLM の要求・応答の記録先	re:\{"NAGENT_LLM_TRACE", "\[;toml:modelDoc|backend.<name>.trace	詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）
 149	5	子へ渡す：セッションの作業ディレクトリ	env:NAGENT_WORK_DIR	同名で持つ
 150	5	子へ渡す：セッション ID	env:NAGENT_SESSION_ID	同名で持つ
 151	5	子へ渡す：プロジェクトのディレクトリ	env:NAGENT_PROJECT_DIR	同名で持つ

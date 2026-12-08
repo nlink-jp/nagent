@@ -999,14 +999,19 @@ func shellQuote(s string) string {
 // program a read-lane command runs needs is not a question this
 // runtime can answer, and the scrub that used to guess at it covered
 // one child of six while passing OPENAI_KEY and GH_PAT.
+//
+// Eight of them nagent no longer reads (design §23.5): the model settings
+// are a file's. They stay here because a start with one set is refused
+// (config.CheckRemovedEnv), and a child that got one would be refused
+// for its parent's environment; and because one of them held an API key,
+// which must not reach a child whether or not anything still reads it.
 var runtimeOwnEnv = map[string]bool{
 	"NAGENT_STATE_DIR":  true,
-	"NAGENT_PROJECT":    true,
-	"NAGENT_LOCATION":   true,
-	"NAGENT_MODEL":      true,
 	"NAGENT_MCP_STDERR": true,
-	// The OpenAI-compatible profile's inputs (design §2.4). The API key
-	// above all must not reach a child.
+	// No longer read, still removed.
+	"NAGENT_PROJECT":          true,
+	"NAGENT_LOCATION":         true,
+	"NAGENT_MODEL":            true,
 	"NAGENT_PROVIDER":         true,
 	"NAGENT_BASE_URL":         true,
 	"NAGENT_API_KEY":          true,

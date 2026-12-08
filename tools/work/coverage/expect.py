@@ -66,6 +66,14 @@ def nagent(name):
     return re.sub(r"^(GEMAGENT|LAGENT)_", "NAGENT_", name)
 
 
+REMOVED = "詳細設計 §23.5（読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する）"
+
+
+def removed_env(name, key):
+    """やめた変数の行：断るための一覧に名前があり、値を書く鍵がモデル設定ファイルにある。"""
+    return f're:\\{{"{name}", "\\[;toml:modelDoc|{key}'
+
+
 CMDVAR = {"（ルート）": "rootCmd", "sessions": "sessionsCmd", "trust": "trustCmd", "workdirs clean": "workdirsCleanCmd"}
 
 # 決めた形（詳細設計の節）。キーは「節|項目」（項目は表のとおり、` を外した形）。
@@ -108,7 +116,15 @@ OVERRIDE = {
     "5|状態のディレクトリ": ("env:NAGENT_STATE_DIR", "詳細設計 §2.4"),
     "5|プロジェクト（Google 標準）": ("!env:GOOGLE_CLOUD_PROJECT;toml:modelDoc|backend.<name>.project", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
     "5|ロケーション（Google 標準）": ("!env:GOOGLE_CLOUD_LOCATION;toml:modelDoc|backend.<name>.location", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
-    "5|LLM の要求・応答の記録先": ("env:NAGENT_LLM_TRACE;toml:modelDoc|backend.<name>.trace", "詳細設計 §2.1・§2.4・§5.5（kind=openai の trace）・§23.2（モデル設定ファイル）"),
+    # やめた 8 つ（詳細設計 §23.5）：名前は、断るための一覧（config.removedEnv）に残り、値はモデル設定ファイルの鍵に書く。
+    "5|プロジェクト（Vertex）": (removed_env("NAGENT_PROJECT", "backend.<name>.project"), REMOVED),
+    "5|ロケーション（Vertex）": (removed_env("NAGENT_LOCATION", "backend.<name>.location"), REMOVED),
+    "5|モデル名": (removed_env("NAGENT_MODEL", "model.main.name"), REMOVED),
+    "5|OpenAI 互換の provider": (removed_env("NAGENT_PROVIDER", "backend.<name>.provider"), REMOVED),
+    "5|OpenAI 互換の base_url": (removed_env("NAGENT_BASE_URL", "backend.<name>.base_url"), REMOVED),
+    "5|OpenAI 互換の api_key": (removed_env("NAGENT_API_KEY", "backend.<name>.api_key_file"), REMOVED),
+    "5|reasoning_effort": (removed_env("NAGENT_REASONING_EFFORT", "model.main.thinking"), REMOVED),
+    "5|LLM の要求・応答の記録先": (removed_env("NAGENT_LLM_TRACE", "backend.<name>.trace"), REMOVED),
     "5|GCS の課金先（一時的に設定して戻す）": ("env:GOOGLE_CLOUD_QUOTA_PROJECT", "詳細設計 §2.1（kind=vertex の bucket）"),
     "5|OTLP の認証ヘッダ（SDK が読む）": ("re:OTEL_EXPORTER_OTLP_HEADERS", "同名で持つ（SDK が読む）"),
     "5|.mcp.json／mcp.json の ${VAR} 展開（運用者の任意の変数）": ("re:os\\.Expand\\(|os\\.ExpandEnv\\(|LookupEnv\\(name\\)", "同名で持つ"),

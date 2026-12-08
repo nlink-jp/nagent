@@ -20,9 +20,7 @@ func writeConfig(t *testing.T, content string) string {
 
 func clearEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{"NAGENT_PROJECT", "NAGENT_LOCATION", "NAGENT_MODEL",
-		"GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
-		"NAGENT_PROVIDER", "NAGENT_BASE_URL", "NAGENT_API_KEY", "NAGENT_LLM_TRACE", "NAGENT_REASONING_EFFORT"} {
+	for _, k := range append(RemovedEnvNames(), "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION") {
 		t.Setenv(k, "")
 		_ = os.Unsetenv(k)
 	}

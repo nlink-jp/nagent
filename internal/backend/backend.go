@@ -132,8 +132,8 @@ func ThinkingLevels() []string { return slices.Clone(thinkingLevels) }
 //
 // This is the one place the kind's vocabulary is written. The check, the
 // error that names the words, the choices of /thinking and the /settings
-// row, NAGENT_REASONING_EFFORT and the importer all read it, so a word
-// added here reaches each of them; when "none" was added by hand in four
+// row and the importer all read it, so a word added here reaches each of
+// them; when "none" was added by hand in four
 // places, the next word would have had to find all four.
 func ThinkingWords(k Kind) []string {
 	words := slices.Clone(thinkingLevels)

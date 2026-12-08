@@ -49,7 +49,7 @@ func TestTerminalWriterRefusesANonFile(t *testing.T) {
 }
 
 // Every command writes to a terminal through the inert streams: the hook
-// that runs before it (its own PersistentPreRun or the nearest parent's)
+// that runs before it (its own PersistentPreRunE or the nearest parent's)
 // wraps a terminal (gem-agent ADR-0093 §3) — `sessions` shows outside
 // text, and so do the worker's commands.
 func TestEveryCommandWritesInertToATerminal(t *testing.T) {
@@ -62,7 +62,7 @@ func TestEveryCommandWritesInertToATerminal(t *testing.T) {
 			walk(k)
 		}
 		hook := c
-		for hook != nil && hook.PersistentPreRun == nil {
+		for hook != nil && hook.PersistentPreRunE == nil {
 			hook = hook.Parent()
 		}
 		if hook == nil {
@@ -71,7 +71,9 @@ func TestEveryCommandWritesInertToATerminal(t *testing.T) {
 		}
 		var buf bytes.Buffer
 		c.SetOut(&buf)
-		hook.PersistentPreRun(c, nil)
+		if err := hook.PersistentPreRunE(c, nil); err != nil {
+			t.Errorf("%s: %v", c.CommandPath(), err)
+		}
 		_, _ = c.OutOrStdout().Write([]byte("a\x1b[2Jb\n"))
 		c.SetOut(nil)
 		c.SetErr(nil)

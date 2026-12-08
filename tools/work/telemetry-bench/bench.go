@@ -39,10 +39,10 @@ var fixtureFS embed.FS
 const projectName = "telemetry-bench"
 
 type options struct {
-	a, b, config, mcp, agentReport string
-	runs, maxCalls, callTokens     int
-	yes                            bool
-	timeout                        time.Duration
+	a, b, config, configA, mcp, agentReport string
+	runs, maxCalls, callTokens              int
+	yes                                     bool
+	timeout                                 time.Duration
 }
 
 func parseFlags(args []string, errOut io.Writer) (options, error) {
@@ -52,6 +52,7 @@ func parseFlags(args []string, errOut io.Writer) (options, error) {
 	fs.StringVar(&o.a, "a", "", "the first nagent binary (required)")
 	fs.StringVar(&o.b, "b", "", "the second nagent binary (required)")
 	fs.StringVar(&o.config, "config", "", "the configuration both run with; it decides the models (required)")
+	fs.StringVar(&o.configA, "config-a", "", "the configuration A runs with instead, for an A that cannot read -config: nagent v0.11.0 and earlier read the model settings from config.toml itself. The estimate is made from -config; keeping the two on the same models is yours to do")
 	fs.StringVar(&o.mcp, "mcp", "off", "the children's MCP servers: off or on")
 	fs.IntVar(&o.runs, "runs", 1, "how many times each prompt runs on each binary")
 	fs.IntVar(&o.maxCalls, "max-calls", 0, "no further run starts once the runs so far made this many main calls (required)")
@@ -79,7 +80,11 @@ func parseFlags(args []string, errOut io.Writer) (options, error) {
 	}
 	// The children run in the project copy: every path they are given
 	// is made absolute here.
-	for _, p := range []*string{&o.a, &o.b, &o.config} {
+	paths := []*string{&o.a, &o.b, &o.config}
+	if o.configA != "" {
+		paths = append(paths, &o.configA)
+	}
+	for _, p := range paths {
 		abs, err := filepath.Abs(*p)
 		if err != nil {
 			return o, err
@@ -90,6 +95,17 @@ func parseFlags(args []string, errOut io.Writer) (options, error) {
 		*p = abs
 	}
 	return o, nil
+}
+
+// configFor is the configuration the binary labelled A or B runs with:
+// -config, or -config-a for A when it is given. The two versions on
+// either side of the model settings file cannot read one file (design
+// §23.11), so the older one is handed its own.
+func (o options) configFor(label string) string {
+	if label == "A" && o.configA != "" {
+		return o.configA
+	}
+	return o.config
 }
 
 type prompt struct{ name, text string }
@@ -195,6 +211,9 @@ func writePlan(w io.Writer, o options, info planInfo, prompts []prompt, runs []r
 	perRun := agent.RoundCapMultiplier * info.maxTurns
 	fmt.Fprintln(w, "telemetry-bench — what this run would do")
 	fmt.Fprintf(w, "  A           %s\n  B           %s\n  config      %s\n", o.a, o.b, o.config)
+	if o.configA != "" {
+		fmt.Fprintf(w, "  config (A)  %s — A runs with this one. It is not read here: the models below are -config's, and the two are yours to keep on the same ones\n", o.configA)
+	}
 	fmt.Fprintf(w, "  models      %s\n", strings.Join(info.uses, "; "))
 	if len(info.remote) == 0 {
 		fmt.Fprintln(w, "  remote      none: the children's audit events stay on this machine")
@@ -438,7 +457,7 @@ func runOne(ctx context.Context, o options, dir, reportDir string, r runSpec) ru
 	defer func() { _ = out.Close() }()
 	cctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, r.bin, "--config", o.config, "--read-only", "--mcp", o.mcp, "-p", r.prompt.text)
+	cmd := exec.CommandContext(cctx, r.bin, "--config", o.configFor(r.label), "--read-only", "--mcp", o.mcp, "-p", r.prompt.text)
 	cmd.Dir = project
 	cmd.Env = append(sandbox.ChildEnv(os.Environ()), statedir.EnvRoot+"="+state)
 	cmd.Stdout, cmd.Stderr = out, out

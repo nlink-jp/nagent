@@ -2515,8 +2515,10 @@ It lives in `tools/work/telemetry-bench`. `make telemetry-bench` builds `dist/te
 - **Usage**:
 
 ```
-telemetry-bench -a <binary> -b <binary> -config <file> [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
+telemetry-bench -a <binary> -b <binary> -config <file> [-config-a <file>] [-mcp off|on] [-runs N] -max-calls N -call-tokens N [-yes]
 ```
+
+  - **Added by §23.11 (2026-12-08)**: `-config-a` is a configuration handed to A alone. A version from before the model settings file (up to v0.11.0) cannot read the two files of `-config`, so it is for when such a version is A. The estimate is made from `-config`, and `-config-a` is not read. Keeping the two on the same models is the work of whoever runs it.
 
   - Without `-yes`, it prints the estimate (see "Estimate") and what it would run, and exits. The operator reads it and, on agreeing, runs again with `-yes`.
   - `-mcp` defaults to `off`. With `on`, it says beside the estimate that MCP servers may keep state of their own, which the harness did not create.
