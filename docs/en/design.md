@@ -3698,7 +3698,7 @@ The verifier found no new way for data to go somewhere else in silence, no new w
   - A value of blanks only (`-p " "`). It is not read as "the flag is not there", and the run stays a one-shot.
   - `--allow a --allow ""`. The empty occurrence adds no item, and `a` applies. The reading of the flag keeps nothing of the empty occurrence, so it is not told apart. `--allow "a,"` is refused as an empty tool name, as before.
   - A worker's child. The worker passes a spec, not flags. What an empty field of the spec means (an empty configuration path is the default location, §22) does not change.
-- **Compatibility**: a script that passed a variable that can be empty straight to a flag now stops. Leave the whole flag out when the variable is empty (`${VAR:+--allow "$VAR"}`). It goes in the CHANGELOG.
+- **Compatibility**: a script that passed a variable that can be empty straight to a flag now stops. Leave the whole flag out when the variable is empty (`${VAR:+--allow} ${VAR:+"$VAR"}`). It goes in the CHANGELOG.
 - **Tests**:
   - Walking every command and giving each flag that takes a string an empty value, the entry refuses it. A flag added later is in this test from the moment it is added.
   - With a value it passes. Not given, it passes.

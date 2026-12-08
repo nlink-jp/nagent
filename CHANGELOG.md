@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **The example for leaving a flag out when its variable is empty works in
+  zsh too.** `${ALLOW:+--allow "$ALLOW"}` is one word in zsh, which nagent
+  refuses as a flag it does not know; the manual, the design and the
+  v0.12.0 entry below now give `${ALLOW:+--allow} ${ALLOW:+"$ALLOW"}`,
+  which is two words in sh, bash and zsh.
 - `nagent migrate --help` said "one a named set" for "one for each named
   set".
 
@@ -115,7 +120,7 @@ All notable changes to this project are documented here. The format follows
   prompt: give the prompt to run, or leave -p out for an interactive
   session`. **A script that passes a variable that can be empty straight
   to a flag now stops**; leave the whole flag out when it is empty
-  (`${ALLOW:+--allow "$ALLOW"}`). A positional argument and a value of
+  (`${ALLOW:+--allow} ${ALLOW:+"$ALLOW"}`). A positional argument and a value of
   blanks only are read as before.
 - **`GOOGLE_VERTEX_BASE_URL` stops a Vertex AI client from being made.**
   The Vertex SDK sends every request to the URL in that variable; nagent

@@ -4589,7 +4589,7 @@ an option that is not there, a run meant for `-p` would start interactively,
 and input piped in would be read as lines you typed. The options of the other
 commands, `nagent trust` and `nagent migrate` among them, are the same. In a
 script where the variable can be empty, leave the whole option out
-(`${ALLOW:+--allow "$ALLOW"}`).
+(`${ALLOW:+--allow} ${ALLOW:+"$ALLOW"}`).
 
 ## Appendix B Slash commands
 
