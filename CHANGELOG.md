@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A guide for moving from v0.11 to v0.12**
+  (`docs/en/migrating-to-v0.12.md`, and its Japanese): one page to follow
+  from the top — what changed, what to check before the update, the
+  steps, what replaces `--model` and the removed environment variables,
+  what each message means, and going back.
+
 ### Fixed
 
 - **The example for leaving a flag out when its variable is empty works in

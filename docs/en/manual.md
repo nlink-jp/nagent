@@ -403,7 +403,9 @@ Up to v0.11, nagent kept the model settings — the tables `[backend.<name>]`,
 written in a model settings file beside it, `models/<name>.toml`
 ([2.4](#24-create-the-configuration-file)). With those tables still in
 `config.toml`, nagent does not start, and points at `nagent migrate`. After
-updating, move the file like this.
+updating, move the file like this. One page that goes in order from what to
+check before the update to going back is
+[Moving from v0.11 to v0.12](migrating-to-v0.12.md).
 
 **What to type.**
 

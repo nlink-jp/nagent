@@ -26,6 +26,10 @@ Working material (translated from the Japanese record; the issue drafts are the 
   its limits, running the worker autonomously, and appendices (commands, tools, files, environment
   variables, troubleshooting, glossary). Updated in the same commit as any
   change an operator can see.
+- [`migrating-to-v0.12.md`](migrating-to-v0.12.md) — one page an operator moving
+  from v0.11 to v0.12 follows from the top: what changed, what to check before
+  starting, the steps, what replaces what was done before, what is said and
+  what to do, and going back.
 
 ## Reference
 

@@ -53,7 +53,7 @@ worker の子が MCP でできることは、その MCP サーバーの資格情
 nagent migrate --dry-run
 ```
 
-書くファイルを見せるだけで、何も書かない。`--dry-run` を外すと、尋ねてから書く。表は、注釈も含めて書かれたとおりに移す。元のファイルは `config.toml.before-migrate` として残す。書く前に、用途ごとのプロファイル・モデル・考える深さ・コンテキストの窓が元と同じに決まることを確かめる。worker を入れているなら、続けて `nagent worker reload` を実行する。モデルの設定は、もう環境変数からは読まない。`NAGENT_MODEL`・`NAGENT_PROJECT` と、同じ仲間の 6 つのどれかが設定されていると、どのコマンドも止まり、代わりに書くキーを知らせる。[設定のリファレンス](docs/ja/reference/configuration.ja.md#v011-までの-configtoml-を移す)を参照。
+書くファイルを見せるだけで、何も書かない。`--dry-run` を外すと、尋ねてから書く。表は、注釈も含めて書かれたとおりに移す。元のファイルは `config.toml.before-migrate` として残す。書く前に、用途ごとのプロファイル・モデル・考える深さ・コンテキストの窓が元と同じに決まることを確かめる。worker を入れているなら、続けて `nagent worker reload` を実行する。モデルの設定は、もう環境変数からは読まない。`NAGENT_MODEL`・`NAGENT_PROJECT` と、同じ仲間の 6 つのどれかが設定されていると、どのコマンドも止まり、代わりに書くキーを知らせる。[設定のリファレンス](docs/ja/reference/configuration.ja.md#v011-までの-configtoml-を移す)を参照。v0.11 から移る手順は、[v0.11 から v0.12 へ移る](docs/ja/migrating-to-v0.12.ja.md)に、上から順に進められる形でまとめてある。
 
 ## gem-agent か lagent から移る
 

@@ -53,7 +53,7 @@ The model settings moved out of `config.toml` into a file of their own, `models/
 nagent migrate --dry-run
 ```
 
-It shows the files it would write and writes nothing; without `--dry-run` it asks, then writes. Your tables are moved as you wrote them, comments included; the old file is kept as `config.toml.before-migrate`; and before anything is written the new files are checked to give every use the same profile, model, thinking level and context window as before. With a worker installed, follow it with `nagent worker reload`. No model setting is read from the environment any more: with `NAGENT_MODEL`, `NAGENT_PROJECT` or one of their six companions set, every command stops and names the key to write instead. See [the configuration reference](docs/en/reference/configuration.md#moving-a-configtoml-from-v011-or-earlier).
+It shows the files it would write and writes nothing; without `--dry-run` it asks, then writes. Your tables are moved as you wrote them, comments included; the old file is kept as `config.toml.before-migrate`; and before anything is written the new files are checked to give every use the same profile, model, thinking level and context window as before. With a worker installed, follow it with `nagent worker reload`. No model setting is read from the environment any more: with `NAGENT_MODEL`, `NAGENT_PROJECT` or one of their six companions set, every command stops and names the key to write instead. See [the configuration reference](docs/en/reference/configuration.md#moving-a-configtoml-from-v011-or-earlier). The steps for moving from v0.11 are set out, to be followed from the top, in [Moving from v0.11 to v0.12](docs/en/migrating-to-v0.12.md).
 
 ## Coming from gem-agent or lagent
 
