@@ -118,9 +118,10 @@ func buildBanner(sess *liveSession, cmd *cobra.Command, adm admission, op opened
 	bannerLines := banner.Lines(banner.Facts{
 		MCPOnRequest: sess.cfg.MCP.OnRequest(), MCPShown: shown, MCPCallable: callable, Declared: declared,
 		Version: cmd.Root().Version, Model: sess.cfg.Uses.Main.Model,
-		Uses:         backend.GroupLines(sess.cfg.Uses),
-		Instructions: sess.contextLabels,
-		Servers:      len(sess.mcpClients), Tools: mcpToolCount(sess.registry),
+		ModelSettings: modelSettingsLabel(sess.cfg),
+		Uses:          backend.GroupLines(sess.cfg.Uses),
+		Instructions:  sess.contextLabels,
+		Servers:       len(sess.mcpClients), Tools: mcpToolCount(sess.registry),
 		Skills: len(sess.skillsList), Memories: len(ld.memories),
 		ResumedID: op.resumedID, Restored: len(op.restored),
 		// The measurement, not the intent: --no-sandbox is folded into

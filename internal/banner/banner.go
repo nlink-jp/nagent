@@ -24,6 +24,10 @@ import (
 type Facts struct {
 	Version string
 	Model   string
+	// ModelSettings is the model settings file the session runs on, as
+	// "<name> (<path>)" (design §23.8): two configurations differ by it,
+	// and the uses lines below say what it holds, not which file it is.
+	ModelSettings string
 	// Uses are the per-use assignment lines (design §2.5): which profile,
 	// kind, model and thinking level each use resolved to. Nothing else
 	// says this before the first turn; /settings says it on request.
@@ -67,6 +71,9 @@ type Facts struct {
 // closest to the prompt.
 func Lines(f Facts) []string {
 	out := []string{fmt.Sprintf("nagent %s — %s", f.Version, f.Model)}
+	if f.ModelSettings != "" {
+		out = append(out, "model settings "+f.ModelSettings)
+	}
 	for _, u := range f.Uses {
 		out = append(out, "uses "+u)
 	}
@@ -246,6 +253,7 @@ func Sample() Facts {
 		// Not a real version: a hardcoded one goes stale on the next
 		// release and the document then asserts it (pre-release review).
 		Version: "vX.Y.Z", Model: "gemini-3.8-flash",
+		ModelSettings: "gemini (~/.config/nagent/models/gemini.toml)",
 		// The uses lines every start prints, as backend.GroupLines writes
 		// them: risk on a profile of its own, the rest riding main
 		// (pre-release review: the sample had none).

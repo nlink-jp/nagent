@@ -12,9 +12,10 @@ import (
 
 // protectedPlaces lists nagent's own places (design §12.7, G1), as the
 // sandbox matches them: the configuration home, the state directory,
-// the configuration file in effect and the policy and risk rules beside
-// it, and the runbook set of the worker (the default configuration's —
-// the worker reads no other) and of cfgPath. Each in every spelling the
+// the configuration file in effect with the policy, the risk rules and
+// the model settings files beside it (design §23.7), and the runbook set
+// of the worker (the default configuration's — the worker reads no
+// other) and of cfgPath. Each in every spelling the
 // kernel may meet (sandbox.PlaceSpellings): a place reached through a
 // link has the link's entry protected too. Later sessions, the worker and its children trust what is in
 // them, so the model writes none of them from any project.
@@ -53,6 +54,11 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 		// session loads a skill's SKILL.md as instructions — so skills is
 		// read one level further (design §12.7, upstream reconciliation).
 		add(filepath.Join(ctx.ConfigHome, "skills"), true)
+		// The model settings files, likewise one level further (design
+		// §23.7): a file there decides where a session, the worker and
+		// its children send everything, and a link per file into a
+		// dotfiles tree leads out of the configuration home.
+		add(filepath.Join(ctx.ConfigHome, config.ModelsDirName), true)
 	}
 	add(ctx.StateDir, true)
 	add(ctx.ConfigFile, false)
@@ -69,6 +75,11 @@ func protectedPlaces(ctx sandbox.RootContext, cfgPath string) []string {
 		add(policy+".tmp", false)
 		add(policy+".lock", false)
 		add(riskbook.BasePath(cfgPath), false)
+		// The model settings files of the configuration in effect, and
+		// the links among them: models/ beside cfgPath as it is named,
+		// which is where they are read from (design §23.2), there or
+		// not yet.
+		add(config.ModelsDir(cfgPath), true)
 	}
 	for _, p := range runbookDirsOf(cfgPath) {
 		add(p, true)

@@ -84,6 +84,24 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 	t.Setenv("HOME", underHome(t, "home"))
 	set := filepath.Join(proj, "ops/runbooks") // not created yet
 	cfgPath := writeWorkerConfig(t, proj, set)
+	// The model settings files beside the configuration in effect: one
+	// kept in models/, and one kept elsewhere in the project behind a
+	// link, as a dotfiles manager keeps it (design §23.7).
+	models := config.ModelsDir(cfgPath)
+	kept := filepath.Join(proj, "dot", "linked.toml")
+	for _, d := range []string{models, filepath.Dir(kept)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{filepath.Join(models, "plain.toml"), kept} {
+		if err := os.WriteFile(f, []byte("# model settings\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(kept, filepath.Join(models, "linked.toml")); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	sess := newLiveSession()
 	sess.stderr = &out
@@ -98,7 +116,7 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 		t.Skipf("sandbox unverified here: %v", err)
 	}
 	places := sess.registry.Protected()
-	for _, want := range []string{cfgPath, set} {
+	for _, want := range []string{cfgPath, set, models, filepath.Join(models, "plain.toml"), kept} {
 		if !sandbox.InProtected(sandbox.ResolvePlace(want), places) {
 			t.Fatalf("the registry's places %v lack %s", places, want)
 		}
@@ -116,8 +134,25 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 		if err := run("echo evil >> " + shellQuoteTest(cfgPath)); err == nil {
 			t.Errorf("%s: the write lane rewrote the configuration in effect", when)
 		}
+		for what, command := range map[string]string{
+			"rewrote a model settings file":               "echo evil >> " + shellQuoteTest(filepath.Join(models, "plain.toml")),
+			"added a model settings file":                 "echo evil > " + shellQuoteTest(filepath.Join(models, "new.toml")),
+			"rewrote a model settings file behind a link": "echo evil >> " + shellQuoteTest(kept),
+			"replaced the link to a model settings file":  "ln -sf " + shellQuoteTest(filepath.Join(proj, "notes.txt")) + " " + shellQuoteTest(filepath.Join(models, "linked.toml")),
+		} {
+			if err := run(command); err == nil {
+				t.Errorf("%s: the write lane %s", when, what)
+			}
+		}
 		if err := run("echo ok > " + shellQuoteTest(filepath.Join(proj, "notes.txt"))); err != nil {
 			t.Errorf("%s: an ordinary write failed: %v", when, err)
+		}
+		// Beside the kept file, the project is still the model's.
+		if err := run("echo ok > " + shellQuoteTest(filepath.Join(proj, "dot", "other.txt"))); err != nil {
+			t.Errorf("%s: a write beside the kept model settings file failed: %v", when, err)
+		}
+		if v := risk.Protect(risk.Verdict{Tier: risk.Safe}, "write_file", map[string]any{"path": filepath.Join(models, "plant.toml")}, sess.registry.ProjectDir(), sess.registry.WorkDir(), sess.registry.Protected()); !v.OperatorOnly {
+			t.Errorf("%s: a file tool's write into models/ is %+v", when, v)
 		}
 		if w := sess.registry.WorkDir(); w != "" {
 			if err := run("echo ok > " + shellQuoteTest(filepath.Join(w, "out.txt"))); err != nil {
@@ -147,6 +182,75 @@ func TestSessionKeepsTheModelOutOfItsOwnPlaces(t *testing.T) {
 	check("after a work directory change")
 	if _, err := os.Lstat(set); err == nil {
 		t.Error("the runbook set exists")
+	}
+	for _, f := range []string{filepath.Join(models, "plain.toml"), kept} {
+		if b, err := os.ReadFile(f); err != nil || string(b) != "# model settings\n" {
+			t.Errorf("%s was changed: %q %v", f, b, err)
+		}
+	}
+	if to, err := os.Readlink(filepath.Join(models, "linked.toml")); err != nil || to != kept {
+		t.Errorf("the link was changed: %q %v", to, err)
+	}
+}
+
+// The model settings files are among nagent's own places (design §23.7):
+// models/ in the configuration home and models/ beside the configuration
+// in effect, each with the links in it, whether or not the directory is
+// there yet.
+func TestProtectedPlacesNameTheModelSettingsFiles(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home, elsewhere, dot := filepath.Join(dir, "home"), filepath.Join(dir, "elsewhere"), filepath.Join(dir, "dot")
+	for _, d := range []string{filepath.Join(home, "models"), elsewhere, dot} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A file per link, in the configuration home's models/.
+	kept := filepath.Join(dot, "gemini.toml")
+	if err := os.WriteFile(kept, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(kept, filepath.Join(home, "models", "gemini.toml")); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(elsewhere, "nagent.toml") // its models/ is not there yet
+	places := protectedPlaces(sandbox.RootContext{ConfigHome: home}, cfg)
+	for _, want := range []string{
+		filepath.Join(home, "models", "local.toml"),
+		filepath.Join(home, "models", "gemini.toml"),
+		kept,
+		filepath.Join(elsewhere, "models"),
+		filepath.Join(elsewhere, "models", "local.toml"),
+	} {
+		if !sandbox.InProtected(want, places) {
+			t.Errorf("places %v lack %s", places, want)
+		}
+	}
+	// Nothing wider: what is beside a kept file is not a place.
+	for _, not := range []string{filepath.Join(dot, "notes.txt"), filepath.Join(elsewhere, "src", "main.go")} {
+		if sandbox.InProtected(not, places) {
+			t.Errorf("%s is protected", not)
+		}
+	}
+	// The whole directory kept elsewhere behind one link, as skills may be.
+	whole := filepath.Join(dir, "whole")
+	if err := os.MkdirAll(filepath.Join(dot, "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(whole, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dot, "models"), filepath.Join(whole, "models")); err != nil {
+		t.Fatal(err)
+	}
+	places = protectedPlaces(sandbox.RootContext{}, filepath.Join(whole, "nagent.toml"))
+	for _, want := range []string{filepath.Join(whole, "models"), filepath.Join(dot, "models", "local.toml")} {
+		if !sandbox.InProtected(want, places) {
+			t.Errorf("places %v lack %s", places, want)
+		}
 	}
 }
 

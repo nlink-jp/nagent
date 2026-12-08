@@ -295,11 +295,13 @@ regardless of case: the default APFS volume folds it, so `agents.md` is
 **nagent's own places are protected the same way** (design §12.7). The
 configuration directory (`~/.config/nagent`), the state directory (or where
 `NAGENT_STATE_DIR` puts it), the configuration file in use with the
-`policy.toml` and `risk-rules.md` beside it, and the worker's runbook sets
+`policy.toml` and `risk-rules.md` beside it, the model settings files
+(`models/` in the configuration directory and beside the configuration file
+in use; design §23.7), and the worker's runbook sets
 (`[worker].runbooks` of the default configuration and of `--config`) — each
 in every spelling the kernel may meet: a link on the way to one is protected
 by name, and an entry directly inside the configuration directory, the state
-directory or a runbook set that is a link elsewhere is a place of its own,
+directory, a `models/` directory or a runbook set that is a link elsewhere is a place of its own,
 with what it leads to. The `read` and `write` lanes deny writes under them
 and the moving of their ancestors inside a writable root; the session's own
 work directory and the approved lanes' cache, which lie in the state

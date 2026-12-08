@@ -308,6 +308,25 @@ func TestReadOnlyLineSurvivesAnUnverifiedReadLane(t *testing.T) {
 	}
 }
 
+// The model settings file is named on the line after the first, before
+// what it holds (design §23.8); a session without one has no such line.
+func TestTheModelSettingsFileIsNamedBeforeTheUses(t *testing.T) {
+	f := Facts{Version: "v1", Model: "m", ModelSettings: "local (~/.config/nagent/models/local.toml)", Uses: []string{"main: local (openai) m"}}
+	lines := Lines(f)
+	if len(lines) < 3 || lines[1] != "model settings local (~/.config/nagent/models/local.toml)" || lines[2] != "uses main: local (openai) m" {
+		t.Fatalf("lines: %q", lines)
+	}
+	f.ModelSettings = ""
+	for _, l := range Lines(f) {
+		if strings.HasPrefix(l, "model settings") {
+			t.Errorf("a line for no file: %q", l)
+		}
+	}
+	if l := Lines(Sample()); len(l) < 2 || !strings.HasPrefix(l[1], "model settings ") {
+		t.Errorf("the sample does not show the line: %q", l)
+	}
+}
+
 // The sample the operator-text read-through shows has the uses lines
 // every start prints (pre-release review).
 func TestTheSampleHasTheUsesLines(t *testing.T) {

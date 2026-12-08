@@ -398,6 +398,7 @@ nagent
 
 ```
 nagent v0.1.0 — gemini-3.8-flash
+model settings gemini (~/.config/nagent/models/gemini.toml)
 uses main, risk, summary, librarian: gemini (vertex) gemini-3.8-flash default
 instructions: AGENTS.md
 project trust: 1 件を信用済みとして記録: AGENTS.md
@@ -759,6 +760,7 @@ tmux や screen の中では、絵は描きません。
 
 ```
 nagent v0.1.0 — gemini-3.8-flash
+model settings gemini (~/.config/nagent/models/gemini.toml)
 uses main, summary, librarian: gemini (vertex) gemini-3.8-flash high
 uses risk: local (openai) qwen3-8b none
 instructions: ~/.config/nagent/AGENTS.md, ../CLAUDE.md, AGENTS.md
@@ -768,6 +770,7 @@ mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 | 行 | 意味 |
 |---|---|
 | 1 行目 | nagent の版と、使うモデル |
+| `model settings …` | このセッションが使うモデル設定ファイル。`config.toml` の `set` に書いた名前と、その場所です。設定を入れ替えると、この行が変わります |
 | `uses …` | 用途ごとの、プロファイル（とその種類）、モデル、考える深さ。すべて同じ用途は 1 行にまとまります（[15.3](#153-modeluse--モデル)） |
 | `instructions:` | 読み込んだ指示ファイル。モデルの振る舞いを変えるので、必ず表示します |
 | `mcp: … · skills: … · memory: …` | つながった MCP サーバーとツールの数、スキルの数、メモリの数。括弧の中のコマンドで中身を見られます |
@@ -1042,9 +1045,10 @@ Esc は拒否（`n`）と同じです。答えが `y`・`n`・`N` だけの問�
   設定のディレクトリ（`~/.config/nagent`）、状態のディレクトリ
   （`~/.local/state/nagent`。`NAGENT_STATE_DIR` で変えたときはその場所）、
   使っている設定ファイルとその隣の `policy.toml`（保存が書く一時ファイルとロックも）・
-  `risk-rules.md`、手順書セット（既定の設定と `--config` の設定の `[worker].runbooks`）は、
+  `risk-rules.md`、モデル設定ファイル（設定のディレクトリの `models/` と、使っている
+  設定ファイルの隣の `models/`）、手順書セット（既定の設定と `--config` の設定の `[worker].runbooks`）は、
   それ自身がリンクのときやリンクの先にあるときはリンクそのものも含めて、また、設定・状態の
-  ディレクトリ、その `skills`、手順書セットのすぐ下にある、よそへのリンク（dotfiles の
+  ディレクトリ、その `skills`、`models/`、手順書セットのすぐ下にある、よそへのリンク（dotfiles の
   道具がファイルごと・スキルごとに作るリンク）とその先も含めて、プロジェクトがそれらを含むとき（`~/.config` で
   nagent を動かした、手順書セットを置いたリポジトリで動かした、など）でも、
   `read`・`write` レーンからは書けず、ファイルを書くツールでの書き換えは
@@ -1768,8 +1772,8 @@ read  = ["/Volumes/Archive/reference"]
 - `--config` で指定した設定ファイルを含む場所（書けるディレクトリとして）
 - 書けるディレクトリとしての、nagent 自身の守る場所（[6.4](#64-シェルコマンドの-3-つのレーン)）の
   中、またはそれを含む場所。worker の手順書セット、`--config` のファイルの隣の
-  `policy.toml`（その一時ファイルとロックも）・`risk-rules.md`、nagent の設定の
-  ディレクトリ・その `skills`・状態のディレクトリのすぐ下にあるリンクの先（`config.toml` を
+  `policy.toml`（その一時ファイルとロックも）・`risk-rules.md`・`models/`、nagent の設定の
+  ディレクトリ・その `skills`・`models/`・状態のディレクトリのすぐ下にあるリンクの先（`config.toml` を
   置いた dotfiles のディレクトリなど）です。読むだけの
   ディレクトリとしてなら足せます
 - 書けるディレクトリとしての `~/Library` の下（クラウドの同期フォルダを除く）

@@ -471,7 +471,10 @@ a new hook) is an architecture change and takes the same rows as a
 - **nagent's own places are protected by one list, two enforcers** (design
   §12.7, G1): `cmd/protected.go` builds it (configuration home, state
   directory, configuration file and the `policy.toml`/`risk-rules.md` beside
-  it, the runbook sets of the default configuration and of `--config`, read
+  it, `models/` in the configuration home and beside the configuration in
+  effect with the links directly inside each (design §23.7: a per-file link
+  to a model settings file leads out of the home), the runbook sets of the
+  default configuration and of `--config`, read
   with `config.WorkerRunbooks`, which reads that key alone; each in every
   spelling `sandbox.PlaceSpellings` gives — a link on the way is denied by
   `literal`, measured: a `subpath` on a link entry does not stop replacing

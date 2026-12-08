@@ -151,7 +151,18 @@ func (s *settingsStore) data() tui.SettingsData {
 		})
 	}
 
-	const needsRestart = "changing this needs a new backend client — edit the config file and restart"
+	const needsRestart = "changing this needs a new backend client — edit the model settings file and restart"
+	// The model settings file in use (design §23.8): its name as
+	// config.toml gives it, and where it is. The rows below it are that
+	// file's, and say so in their source.
+	if s.cfg.SetName != "" {
+		ro("backend", "model.set", s.cfg.SetName, "model.set",
+			"names the model settings file — edit [model] set in config.toml and restart, or start on another config.toml with --config")
+		d.Rows = append(d.Rows, tui.SettingRow{
+			Section: "backend", Label: "model settings file", Value: abbreviateHome(s.cfg.SetPath),
+			Source: s.cfg.Source("model.set"), Detail: "the [backend.<name>] and [model.<use>] rows below are read from this file",
+		})
+	}
 	// The profiles (design §2.5), then each use with where its values came
 	// from. An API key is shown as set or unset, never as its value.
 	for _, name := range profileNames(s.cfg) {
@@ -824,4 +835,14 @@ func fileReadState(kernel bool) string {
 		return "sandboxed (the kernel refuses credential files)"
 	}
 	return "in this process (nagent checks credential files itself)"
+}
+
+// modelSettingsLabel names the model settings file a session runs on for
+// the banner: its name and its path, the home abbreviated ("" before one
+// is in use).
+func modelSettingsLabel(cfg *config.Config) string {
+	if cfg == nil || cfg.SetName == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s (%s)", cfg.SetName, abbreviateHome(cfg.SetPath))
 }

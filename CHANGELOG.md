@@ -53,6 +53,16 @@ All notable changes to this project are documented here. The format follows
   The Vertex SDK sends every request to the URL in that variable; nagent
   takes the destination from the model settings file alone, so it stops
   and names the variable instead of sending elsewhere without a word.
+- **The model settings files cannot be written by the model** (design
+  §23.7). `models/` in the configuration directory and `models/` beside
+  the `config.toml` in use join nagent's protected places, with what a
+  link directly inside either leads to: the `read` and `write` lanes
+  cannot write there, a file tool's write asks you every time, and neither
+  can be added as a writable directory.
+- **The startup lines and `/settings` name the model settings file**
+  (design §23.8). A `model settings <name> (<path>)` line comes before the
+  `uses` lines; `/settings` shows `model.set` and the file's path, and the
+  backend and model rows give `models/<name>.toml` as their source.
 - **`nagent import` writes the two files.** The profiles and uses go to
   `models/gemini.toml` (from gem-agent) or `models/local.toml` (from
   lagent), the rest to `config.toml` with `set` naming it. Neither is

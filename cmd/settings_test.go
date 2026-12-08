@@ -10,6 +10,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"github.com/nlink-jp/nagent/internal/policy"
 	"github.com/nlink-jp/nagent/internal/termimg"
 	"github.com/nlink-jp/nagent/internal/tools"
@@ -76,6 +77,56 @@ func TestSettingsRowsCarryProvenance(t *testing.T) {
 		t.Error("tui.theme must be read-only — the panel cannot restyle a running session")
 	} else if theme.Detail == "" {
 		t.Error("the read-only theme row must say when it applies")
+	}
+}
+
+// The panel says which model settings file the session runs on — its
+// name, from config.toml, and its path — and the profile and use rows
+// under it carry that file as their source (design §23.8).
+func TestSettingsNameTheModelSettingsFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := configtest.Write(t, filepath.Join(home, ".config", "nagent"),
+		"[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n")
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStore(t)
+	s.cfg = cfg
+	d := s.data()
+	set, ok := rowFor(d, "model.set")
+	if !ok || set.Value != configtest.Main || set.Source != config.FromFile || len(set.Values) != 0 || set.Detail == "" {
+		t.Errorf("model.set row = %+v", set)
+	}
+	file, ok := rowFor(d, "model settings file")
+	if !ok || file.Value != "~/.config/nagent/models/main.toml" {
+		t.Errorf("the file row = %+v", file)
+	}
+	for label, want := range map[string]string{
+		"backend.gemini.project": "models/main.toml",
+		"model.main.name":        "models/main.toml",
+		"backend.gemini.safety":  config.FromDefault,
+	} {
+		if row, ok := rowFor(d, label); !ok || row.Source != want {
+			t.Errorf("%s: source %q, want %q (%+v)", label, row.Source, want, row)
+		}
+	}
+	// The two rows come before the profiles they describe.
+	at := map[string]int{}
+	for i, r := range d.Rows {
+		at[r.Label] = i
+	}
+	if at["model.set"] >= at["model settings file"] || at["model settings file"] >= at["backend.gemini.kind"] {
+		t.Errorf("order: %v", at)
+	}
+	if got := modelSettingsLabel(cfg); got != "main (~/.config/nagent/models/main.toml)" {
+		t.Errorf("the banner's label = %q", got)
+	}
+	// Before a model settings file is in use there is nothing to name.
+	bare := newStore(t)
+	if _, ok := rowFor(bare.data(), "model.set"); ok || modelSettingsLabel(bare.cfg) != "" {
+		t.Error("a row or a label for no file")
 	}
 }
 

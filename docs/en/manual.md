@@ -411,6 +411,7 @@ After startup, you see this screen.
 
 ```
 nagent v0.1.0 — gemini-3.8-flash
+model settings gemini (~/.config/nagent/models/gemini.toml)
 uses main, risk, summary, librarian: gemini (vertex) gemini-3.8-flash default
 instructions: AGENTS.md
 project trust: 1 file(s) recorded as trusted: AGENTS.md
@@ -787,6 +788,7 @@ else.
 
 ```
 nagent v0.1.0 — gemini-3.8-flash
+model settings gemini (~/.config/nagent/models/gemini.toml)
 uses main, summary, librarian: gemini (vertex) gemini-3.8-flash high
 uses risk: local (openai) qwen3-8b none
 instructions: ~/.config/nagent/AGENTS.md, ../CLAUDE.md, AGENTS.md
@@ -796,6 +798,7 @@ mcp: 24 servers, 249 tools · skills: 5 · memory: 3 (/mcp /skills /memory)
 | Line | Meaning |
 |---|---|
 | First line | The version of nagent and the model in use |
+| `model settings …` | The model settings file this session runs on: its name, as `set` in `config.toml` gives it, and where it is. Two configurations differ by this line |
 | `uses …` | Which profile (and its kind), model and thinking depth each use runs on; uses that share all of them share a line ([15.3](#153-modeluse--the-models)) |
 | `instructions:` | The instruction files that were loaded. They change the model's behaviour, so this is always shown |
 | `mcp: … · skills: … · memory: …` | The number of connected MCP servers and tools, the number of skills, and the number of memories. The commands in the brackets show the contents |
@@ -1083,11 +1086,13 @@ Some things that are useful to know:
   project.** The configuration directory (`~/.config/nagent`), the state
   directory (`~/.local/state/nagent`, or where `NAGENT_STATE_DIR` puts it),
   the configuration file in use and the `policy.toml` (with the temporary
-  file and lock its save writes) and `risk-rules.md` beside it, and the
+  file and lock its save writes) and `risk-rules.md` beside it, the model
+  settings files (`models/` in the configuration directory and beside the
+  configuration file in use), and the
   runbook sets (`[worker].runbooks` of the default configuration and of
   `--config`) — the link itself too, when one of them is a link or is reached
   through one, and an entry directly inside the configuration or state
-  directory, its `skills`, or a runbook set that is a link elsewhere (a
+  directory, its `skills`, a `models/` directory, or a runbook set that is a link elsewhere (a
   dotfiles manager's per-file or per-skill links), with what it leads to — cannot be
   written from the `read`
   or `write` lane even when the project contains them (nagent run in
@@ -1851,8 +1856,10 @@ When it was given by a flag, startup stops.
 - As a writable directory, a place inside or containing one of nagent's own
   protected places ([6.4](#64-the-three-lanes-of-a-shell-command)): the
   worker's runbook set, the `policy.toml` (with its temporary file and lock)
-  and `risk-rules.md` beside a `--config` file, and what a link directly
-  inside nagent's configuration directory, its `skills`, or its state
+  and `risk-rules.md` beside a `--config` file, the `models/` directory
+  beside it, and what a link directly
+  inside nagent's configuration directory, its `skills`, a `models/`
+  directory, or its state
   directory leads to (a dotfiles directory holding `config.toml`, say).
   Such a place can still be added read-only
 - Anything under `~/Library` as a writable directory (except cloud sync

@@ -25,6 +25,7 @@ Hello again.
 === stderr
 [⚠ session_start hook (startup) attached 35 bytes of context as data for the next turn]
 nagent v0.0.0-characterize — scripted-main
+model settings main (~/.config/nagent/models/main.toml)
 uses main, risk, summary, librarian: gemini (vertex) scripted-main default
 instructions: AGENTS.md
 skills: 1 (/skills)
