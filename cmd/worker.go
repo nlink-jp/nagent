@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -224,7 +225,11 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 			return nil
 		}
 	}
-	sink, cfgErr := workerSink()
+	// What telemetry says of itself — a destination that cannot be
+	// built, an export that fails — has no terminal to go to here: it
+	// goes to the worker's output and into the heartbeat, for `status`.
+	said := &workerSaid{out: cmd.ErrOrStderr()}
+	sink, cfgErr := workerSink(said.say)
 	defer sink.Shutdown()
 	// The sink, the notice and the notifier below are made once, here.
 	var notices []string
@@ -252,7 +257,7 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
-		ConfigLoads: configLoads,
+		ConfigLoads: configLoads, MoreNotices: said.notices,
 	}
 	code := r.Run(context.Background())
 	// A notification in flight stops with the worker; what was not sent
@@ -354,10 +359,41 @@ func configFault(cfgErr error) (notice string, loads func() bool) {
 		func() bool { _, err := workerTelemetryConfig(); return err == nil }
 }
 
+// workerSaid keeps what the worker's telemetry said of itself. A
+// session shows these on its terminal; a worker has none, and with
+// nothing kept a worker whose Cloud Logging could not be built at its
+// start wrote none for its whole life without a word.
+type workerSaid struct {
+	out io.Writer
+	mu  sync.Mutex
+	all []string
+}
+
+func (w *workerSaid) say(msg string) {
+	// Telemetry's words are a session's ("for this session"): the
+	// worker's sink lives as long as the worker does.
+	msg = strings.ReplaceAll(msg, "for this session", "until the worker starts again (`nagent worker stop`, then `nagent worker resume`)")
+	w.mu.Lock()
+	w.all = append(w.all, msg)
+	w.mu.Unlock()
+	fmt.Fprintln(w.out, msg)
+}
+
+func (w *workerSaid) notices() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]string(nil), w.all...)
+}
+
 // workerSink is the worker's telemetry, configured like a session's; a
 // config that does not load still keeps the local log (as import does),
-// and the reason is returned so the worker can say so.
-func workerSink() (*telemetry.Sink, error) {
+// and the reason is returned so the worker can say so. warn takes what
+// telemetry says of itself, at the start and later; nil drops it, for a
+// command that only records.
+func workerSink(warn func(string)) (*telemetry.Sink, error) {
+	if warn == nil {
+		warn = func(string) {}
+	}
 	tcfg, cfgErr := workerTelemetryConfig()
 	if cfgErr != nil {
 		tcfg = telemetry.Config{}
@@ -365,7 +401,7 @@ func workerSink() (*telemetry.Sink, error) {
 			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: 16 << 20, RetainDays: 30}
 		}
 	}
-	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: appVersion}, session.NewID(), func(string) {})
+	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: appVersion}, session.NewID(), warn)
 	if err != nil {
 		return nil, cfgErr
 	}

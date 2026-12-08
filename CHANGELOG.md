@@ -125,6 +125,16 @@ All notable changes to this project are documented here. The format follows
   Cloud Logging without `project` stops at the start**, naming the key to
   write. `nagent import gem-agent` writes gem-agent's `[gcp].project` there.
 
+### Fixed
+
+- **The worker says when a destination of its audit log cannot be used.**
+  What telemetry says of itself — a destination that could not be made at
+  the start, an export that fails — goes to a session's terminal; the
+  worker dropped it, so a worker whose Cloud Logging could not be made
+  wrote none for its whole life without a word. It now goes to the
+  worker's output and into `nagent worker status`, with what restarts the
+  worker (`nagent worker stop`, then `nagent worker resume`).
+
 ## [0.11.0] - 2026-12-08
 
 ### Added

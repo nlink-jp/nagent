@@ -60,6 +60,11 @@ type Runner struct {
 	// that launchd did not start has nothing to start it again: it keeps
 	// running and says to stop it and run it again.
 	ConfigLoads func() bool
+	// MoreNotices are notices that can come after the start, read on
+	// every tick: a telemetry destination that went off, or an export
+	// that failed, which nothing else would show (a worker has no
+	// terminal). Nil for none.
+	MoreNotices func() []string
 	// Signals carries SIGTERM, SIGINT and SIGUSR1.
 	Signals <-chan os.Signal
 	Tick    time.Duration
@@ -225,6 +230,9 @@ func (r *Runner) Run(ctx context.Context) int {
 
 		var hbNotices []string
 		hbNotices = append(hbNotices, notices...)
+		if r.MoreNotices != nil {
+			hbNotices = append(hbNotices, r.MoreNotices()...)
+		}
 		if byHand {
 			hbNotices = append(hbNotices, loadsNowByHand)
 		}

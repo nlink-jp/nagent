@@ -106,6 +106,39 @@ func TestConfigFault(t *testing.T) {
 	}
 }
 
+// What the worker's telemetry says of itself is kept for the heartbeat
+// and written to the worker's output: a destination that could not be
+// built at the start was off for the worker's whole life without a word.
+// The collector is never reached: its headers file is refused first.
+func TestWorkerKeepsWhatItsTelemetrySaid(t *testing.T) {
+	home := underHome(t, "home")
+	headers := filepath.Join(home, "headers.json")
+	if err := os.WriteFile(headers, []byte(`{"Authorization":"placeholder"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ledgerHomeAt(t, home, "\n[telemetry.otlp]\nenabled = true\nprotocol = \"http\"\nendpoint = \"127.0.0.1:9\"\nheaders_file = \""+headers+"\"\n")
+	var out bytes.Buffer
+	said := &workerSaid{out: &out}
+	sink, err := workerSink(said.say)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Shutdown()
+	got := said.notices()
+	if len(got) != 1 || !strings.Contains(got[0], "the OTLP collector is off until the worker starts again") || strings.Contains(got[0], "for this session") {
+		t.Fatalf("notices = %q", got)
+	}
+	if !strings.Contains(out.String(), got[0]) {
+		t.Errorf("not on the worker's output: %q", out.String())
+	}
+	// A command that only records passes nothing to take it.
+	quiet, err := workerSink(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet.Shutdown()
+}
+
 // Every kind has its words and the command to type next, never the one
 // that overturns (J11); a gathered notice says how many more.
 func TestNoticeText(t *testing.T) {

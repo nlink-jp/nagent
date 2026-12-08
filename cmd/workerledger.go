@@ -59,7 +59,7 @@ func workerSet(cfg *config.Config, path string) (*runbook.Set, error) {
 // most when it later does harm. Only the move the call itself made
 // (after.Moved) is reported (C9).
 func ledgerEvents(after ledger.Entry) {
-	sink, _ := workerSink()
+	sink, _ := workerSink(nil)
 	if sink == nil {
 		return
 	}
@@ -384,7 +384,7 @@ func runWorkerRunbooksConfirm(cmd *cobra.Command, args []string) error {
 // cliRunbookEvent is runbook.change from a worker command, on the
 // worker's telemetry.
 func cliRunbookEvent(name, op, fp, prev string, loaded bool) {
-	sink, _ := workerSink()
+	sink, _ := workerSink(nil)
 	if sink == nil {
 		return
 	}

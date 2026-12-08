@@ -1634,6 +1634,32 @@ func TestTheRetriedLoadAsksAboutTheConfigurationToo(t *testing.T) {
 	}
 }
 
+// What comes after the start — a telemetry destination that went off —
+// is in the heartbeat from the tick it is known.
+func TestMoreNoticesReachTheHeartbeat(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	var late atomic.Value
+	r := &Runner{Dir: dir, MoreNotices: func() []string {
+		if s, ok := late.Load().(string); ok {
+			return []string{s}
+		}
+		return nil
+	}}
+	runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
+		if hb, _ := ReadHeartbeat(dir); len(hb.Notices) != 0 {
+			t.Errorf("notices before anything was said: %v", hb.Notices)
+		}
+		late.Store("telemetry: Cloud Logging is off")
+		waitFor(t, func() bool {
+			hb, _ := ReadHeartbeat(dir)
+			return strings.Contains(strings.Join(hb.Notices, " | "), "Cloud Logging is off")
+		})
+		sig <- syscall.SIGTERM
+	})
+}
+
 // A worker whose set could not be read at start because its lock was
 // held, with no set to keep, reads it again on its own (pre-release pass
 // 2, #2); any other failure waits for a reload.

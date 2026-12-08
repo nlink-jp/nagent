@@ -477,6 +477,16 @@ a new hook) is an architecture change and takes the same rows as a
   every heartbeat (`byHand`). `configFault` makes the notice and the
   question together; the two fields it fills in the `Runner` literal
   are wired by hand, and no test holds that wiring.
+- **What the worker's telemetry says of itself is kept, not dropped**
+  (`workerSaid`, `Runner.MoreNotices`). `telemetry.New` reports a
+  destination it could not make, and later an export that fails, through
+  its `warn`; a session prints that on its terminal. The worker used to
+  pass a function that did nothing, so a worker whose Cloud Logging
+  could not be made wrote none and said nothing. `runWorkerRun` now
+  passes `workerSaid.say`, which prints the line and keeps it, and the
+  loop reads `MoreNotices` on every tick — not once at the start, since
+  an export can begin to fail later. `workerSink(nil)` is for a command
+  that only records (the ledger commands) and drops the words.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary

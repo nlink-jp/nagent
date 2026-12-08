@@ -223,6 +223,12 @@ once.
 - The worker's own audit log follows `[telemetry]` in the configuration. When
   the configuration does not load, the local log (30 days, 16 MiB a day) is
   still written.
+- When a destination of the audit log cannot be used (it could not be made
+  at the worker's start, or sending to it fails), the worker's output and
+  `status` say so. The worker has no terminal: left unsaid, nothing is
+  written to that destination and nobody notices. A destination that could
+  not be made is not used until the worker starts again
+  (`nagent worker stop`, then `nagent worker resume`).
 
 ### Swapping versions
 
