@@ -11,7 +11,7 @@ nagent の現在の挙動。前提知識を期待せず読めることを目標�
 
 ```
 cmd/            フラグ・設定読込・プロジェクト解決・配線・REPL/TUI
-  |-- internal/config      strict decode TOML + env/flag 優先順位
+  |-- internal/config      strict decode TOML + flag 優先順位：config.toml と、それが名指すモデル設定ファイル
   |-- internal/backend     バックエンドのプロファイルと 4 つの用途への割り当て（純粋）
   |-- internal/llm         Backend interface + Vertex AI Gemini + OpenAI 互換のクライアント（stream observer）
   |-- internal/tools       ファイル/シェル/暦の組み込み 11 ツール + Register
@@ -44,8 +44,8 @@ gem-agent ADR-0078）、`internal/mcpfilter`（`[mcp] exclude`
 `internal/telemetry`（監査イベントのエクスポート）、`internal/hooks`（Claude Code の
 実測契約に沿う操作者フック — gem-agent ADR-0044/0069/0071）、`internal/workdir`（state ルート
 配下のセッション別作業ディレクトリ — gem-agent ADR-0058）、`internal/worker`（Phase 3 の常駐の監督役：
-自分で持つ予定、望む状態、操作の口、launchd への登録 — 詳細設計 §10、nagent ADR-0002）、`internal/runbook`（手順書セット：各手順書の TOML の先頭を検査し、1 つでも誤りがあればセット全体を断る — 詳細設計 §11）、`internal/proctree`（プロセスの表：子が起こしたものを、起動の時刻を確かめてから止める — 詳細設計 §11.5）、`internal/ledger`（台帳：1 件 1 ディレクトリ、移り変わりはロックの中で確かめる — 詳細設計 §11.9〜§11.10）、`internal/intake`（取り込み時の複眼の評価：観点、評価器のプロンプト、答えの厳格な読み方 — 詳細設計 §15）、`internal/background`（モデルが置くアラームと、それが届ける知らせ：壁時計の時刻、置いてあるあいだだけ刻む、1 刻みで 1 束。知らせがいつターンを始めるかは TUI が決める — 詳細設計 §20、nagent ADR-0004）、`internal/migrate`（`nagent migrate`：古い形の `config.toml` のモデルの表を、運用者が書いた文のままモデル設定ファイルへ移す。切り分けは、書く前に元のファイルと突き合わせる — 詳細設計 §23.10）、`internal/importer`（`nagent import`:
-gem-agent と lagent の設定の変換とファイルの複写。nagent の側のものは置き換えない — 詳細設計 §4）、`internal/trustpin`
+自分で持つ予定、望む状態、操作の口、launchd への登録 — 詳細設計 §10、nagent ADR-0002）、`internal/runbook`（手順書セット：各手順書の TOML の先頭を検査し、1 つでも誤りがあればセット全体を断る — 詳細設計 §11）、`internal/proctree`（プロセスの表：子が起こしたものを、起動の時刻を確かめてから止める — 詳細設計 §11.5）、`internal/ledger`（台帳：1 件 1 ディレクトリ、移り変わりはロックの中で確かめる — 詳細設計 §11.9〜§11.10）、`internal/intake`（取り込み時の複眼の評価：観点、評価器のプロンプト、答えの厳格な読み方 — 詳細設計 §15）、`internal/background`（モデルが置くアラームと、それが届ける知らせ：壁時計の時刻、置いてあるあいだだけ刻む、1 刻みで 1 束。知らせがいつターンを始めるかは TUI が決める — 詳細設計 §20、nagent ADR-0004）、`internal/configtest`（試験の支え：1 つの文字列を、`config.toml` とその隣の `models/` のモデル設定ファイルとして書く — 詳細設計 §23.2）、`internal/migrate`（`nagent migrate`：古い形の `config.toml` のモデルの表を、運用者が書いた文のままモデル設定ファイルへ移す。切り分けは、書く前に元のファイルと突き合わせる — 詳細設計 §23.10）、`internal/importer`（`nagent import`:
+gem-agent と lagent の設定を `config.toml` とモデル設定ファイルに変換し、ファイルを複写する。nagent の側のものは置き換えない — 詳細設計 §4・§23.9）、`internal/trustpin`
 （エージェント向けファイルの内容ピンと永続ファイル snapshot — gem-agent ADR-0074）、
 `internal/bounded`（他の全パッケージが使う上限付き読取/列挙/取得の原始関数 —
 gem-agent ADR-0073 §4）、`internal/inert`（外から来た文字列を端末に対して無害化する

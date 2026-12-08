@@ -439,7 +439,7 @@ func preflightDirs() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.LoadAsWorker(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -481,9 +481,9 @@ func runWorkerInstall(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	cfg, err := config.LoadAsWorker(path)
+	cfg, err := config.Load(path)
 	if err != nil {
-		return fmt.Errorf("the worker runs on %s without your shell's NAGENT_* and GOOGLE_CLOUD_* variables, and it does not load that way: %w", path, err)
+		return fmt.Errorf("the worker runs on %s, which does not load: %w", path, err)
 	}
 	// The runbook set as the worker will load it: an invalid one would
 	// start nothing, and its runbooks' directories could not be asked
@@ -699,7 +699,7 @@ func workerNotifier(dir string, events worker.NotifyEvents) *worker.Notifier {
 	lang := uitext.Resolve("auto", os.Getenv)
 	if path, err := config.DefaultPath(); err == nil {
 		n.Guarded = filepath.Dir(path)
-		if cfg, err := config.LoadAsWorker(path); err == nil {
+		if cfg, err := config.Load(path); err == nil {
 			n.Desktop, n.Command = cfg.Worker.Notify.DesktopOn(), cfg.Worker.Notify.Command
 			lang = uitext.Resolve(cfg.TUI.Language, os.Getenv)
 		}

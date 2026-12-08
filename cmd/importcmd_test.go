@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/telemetry"
 	"os"
@@ -45,15 +46,24 @@ func TestImportCommand(t *testing.T) {
 	if err != nil || !strings.Contains(out, "dry run, nothing written") || !strings.Contains(out, "convert") {
 		t.Fatalf("dry run: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(dst); err == nil {
-		t.Fatal("the dry run wrote config.toml")
+	// The two files of the configuration (design §23.9).
+	dstModel := config.ModelSetPath(dst, "local")
+	for _, path := range []string{dst, dstModel} {
+		if _, err := os.Stat(path); err == nil {
+			t.Fatalf("the dry run wrote %s", path)
+		}
 	}
 	out, err = runImportArgs(t, home, "lagent")
-	if err != nil || !strings.Contains(out, "done: 1 item(s) written") {
+	if err != nil || !strings.Contains(out, "done: 2 item(s) written") {
 		t.Fatalf("run: %v\n%s", err, out)
 	}
-	if _, err := os.Stat(dst); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{dst, dstModel} {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cfg, err := config.Load(dst); err != nil || cfg.SetName != "local" || cfg.Uses.Main.Model != "m" {
+		t.Fatalf("what the command wrote does not load: %v", err)
 	}
 	// import.done reached the local log, as counts (design §6.3).
 	logs, _ := filepath.Glob(filepath.Join(home, "nstate", "telemetry", "*.jsonl"))
@@ -61,7 +71,7 @@ func TestImportCommand(t *testing.T) {
 		t.Fatalf("telemetry files = %v", logs)
 	}
 	data, _ := os.ReadFile(logs[0])
-	if !strings.Contains(string(data), `"event":"import.done"`) || !strings.Contains(string(data), `"from":"lagent"`) || !strings.Contains(string(data), `"convert":1`) {
+	if !strings.Contains(string(data), `"event":"import.done"`) || !strings.Contains(string(data), `"from":"lagent"`) || !strings.Contains(string(data), `"convert":2`) {
 		t.Errorf("import.done = %s", data)
 	}
 	if _, err := runImportArgs(t, home, "claude"); err == nil {

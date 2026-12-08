@@ -140,12 +140,14 @@ func resolveRun(sess *liveSession, cmd *cobra.Command, fl runFlags, args []strin
 	}
 	load := config.LoadWithOverrides
 	if fl.worker != nil {
-		// A worker's child reads the configuration as the worker did,
-		// with none of the shell's variables (design §14.3, D2).
-		load = config.LoadAsWorkerWithOverrides
+		// A worker's child reads the system part alone, and then the
+		// one model settings file its run uses (workerChild.adjust): a
+		// fault in a file the run does not use does not stop it (design
+		// §23.4).
+		load = config.LoadSystemWithOverrides
 	}
 	sess.cfg, err = load(cfgPath, config.Overrides{
-		Model: fl.model, Thinking: fl.thinking, MCP: fl.mcp, Auto: fl.auto,
+		Thinking: fl.thinking, MCP: fl.mcp, Auto: fl.auto,
 		ReadOnly: roFlag, ReadOnlyAuto: roAutoFlag})
 	if err != nil {
 		return runSettings{}, err
@@ -722,13 +724,9 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 
 	// --- LLM backend ---
 	uses := sess.cfg.Uses
-	// What configuration found and nothing else will say (design §2.2,
-	// §2.4): an environment variable that did not apply, and risk
-	// evaluation on a kind=openai profile. Written to the startup stream, so they
-	// ride the banner too.
-	for _, n := range sess.cfg.Notes {
-		fmt.Fprintf(sess.stderr, "note: %s\n", n)
-	}
+	// What configuration found and nothing else will say (design §2.2):
+	// risk evaluation on a kind=openai profile. Written to the startup
+	// stream, so it rides the banner too.
 	if n := backend.RiskOnOpenAINote(uses); n != "" {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}

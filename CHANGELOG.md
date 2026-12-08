@@ -8,6 +8,50 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **The model settings leave `config.toml` for a file of their own**
+  (design §23.2–§23.4, RFP addendum F). `config.toml` holds the system
+  settings and names a model settings file with `set` in its `[model]`
+  table; that file, `models/<name>.toml` beside it, holds the
+  `[backend.<name>]` and `[model.<use>]` tables and nothing else. You can
+  keep several of each: `--config` starts on another `config.toml`, and
+  `set` points one at another model settings file. **A `config.toml` that
+  still holds `[backend.*]`, `[model.<use>]` or `[models.*.*]` stops at
+  the start**, saying that `nagent migrate` moves them. The templates are
+  `config.example.toml` and `examples/models/`.
+- **`model_set` names a model settings file.** A runbook's or a
+  perspective's `model_set` is the name of a file in `models/`, or
+  `default` for the one `set` names; the `[models.<set>.<use>]` tables are
+  gone, and `models/default.toml` is never read. Another model settings
+  file is read when something names it, not at every start, so a broken
+  file that nothing names stops nothing; a runbook set that names one that
+  does not load is invalid as a whole, and the drafting tool lists such a
+  file with why. A fingerprint is the same from the new shape as from the
+  old for the same name and destinations, so approved entries stay where
+  they were.
+- **A worker's child reads only the model settings file its run uses.** A
+  file that is missing, unreadable or does not resolve stops the child
+  with `model_set_missing` — a run on `default` too, which used to end as
+  a failed attempt — and the item goes back to review uncounted. A run on
+  a named file no longer stops because the file `set` names is broken.
+- **`--model` is removed.** The flag is still accepted so that a start
+  with it stops with what to do instead of "unknown flag": write the name
+  in the model settings file's `[model.main]`, or start on another
+  `config.toml`. It stops before any file is read.
+- **No model setting is read from the environment.** `NAGENT_MODEL`,
+  `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`,
+  `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE`,
+  `NAGENT_REASONING_EFFORT`, `GOOGLE_CLOUD_PROJECT` and
+  `GOOGLE_CLOUD_LOCATION` no longer complete or override the files: a
+  session and the worker read the same assignment from the same files. A
+  key goes in a 0600 file named with `api_key_file`.
+- **`nagent import` writes the two files.** The profiles and uses go to
+  `models/gemini.toml` (from gem-agent) or `models/local.toml` (from
+  lagent), the rest to `config.toml` with `set` naming it. Neither is
+  replaced when it is already there: the other is still written, and the
+  list says what to change. The older path that appended a profile to an
+  existing `config.toml` is gone. Where the older runtime took a value
+  from its environment, the file is written without it and the list names
+  the file and key to write it in.
 - **Cloud Logging writes to the project its own table names** (design
   §23.6, RFP addendum F). `[telemetry.cloud_logging].project` is required
   when the table is enabled; nagent no longer takes the project from main's

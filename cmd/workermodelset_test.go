@@ -23,13 +23,13 @@ name = "alt-judge"
 // worker would have loaded from e's configuration.
 func setSpec(t *testing.T, e charEnv, name string) worker.Spec {
 	t.Helper()
-	cfg, err := config.LoadAsWorker(e.config)
+	cfg, err := config.Load(e.config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, ok := cfg.ModelSet(name)
-	if !ok {
-		t.Fatalf("no set %q", name)
+	a, err := cfg.ModelSet(name)
+	if err != nil {
+		t.Fatalf("the model settings file %q: %v", name, err)
 	}
 	return worker.Spec{Runbook: "label", Kind: runbook.KindTask, Body: "Report.", Criteria: "reported",
 		Tools: []string{"read_file"}, MaxTurns: 5, ModelSet: name, Dests: useDests(a)}
@@ -69,7 +69,7 @@ func TestWorkerChildRunsOnItsModelSet(t *testing.T) {
 			t.Fatalf("%s: %+v", set, info)
 		}
 	}
-	// A spec without the set's name is [model.*]'s.
+	// A spec without the set's name is the default file's.
 	spec := setSpec(t, e, config.DefaultModelSet)
 	spec.ModelSet, spec.RunID = "", "20261130T100000Z-0000aa99"
 	if r, _ := runWorkerChildProc(t, e, reportTurns, spec, ""); r.status != 0 {

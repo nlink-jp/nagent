@@ -1,0 +1,58 @@
+# nagent model settings: an OpenAI-compatible server
+# Copy to ~/.config/nagent/models/local.toml — models/ beside your
+# config.toml — and name it there:
+#
+#   [model]
+#   set = "local"
+#
+# A model settings file says which models nagent uses and where the data
+# is sent, and nothing else: it takes the tables [backend.<name>] and
+# [model.<use>] only, and unknown keys are rejected. The file's name is
+# yours (lowercase letters, digits and -, at most 32; "default" is
+# reserved). Every value is read from this file: no environment variable
+# and no flag sets a model or a server. Only main's thinking level moves
+# per run (--thinking, /thinking). examples/models/gemini.toml explains
+# the uses in full.
+
+# An OpenAI-compatible server: LM Studio, mlx-serve, Ollama, or another.
+# On this kind, web_search and web_fetch are not registered, a PDF, audio
+# or video cannot be given to the model, and a context window the server
+# does not report is left unknown (manual 15.2).
+[backend.local]
+kind = "openai"
+# Where the context window is asked: lmstudio (default) | mlxserve |
+# ollama | openai. A plain "openai" server has nowhere to ask, so
+# [model.main].context_window is required with it.
+#provider = "lmstudio"
+# The API root; default http://localhost:1234/v1.
+#base_url = "http://localhost:1234/v1"
+# Sent as a bearer token; local servers need none. This file stays
+# readable to read-lane shell commands, so do not write a secret key
+# here: put it in a key file and name the file with api_key_file.
+#api_key = ""
+# A file holding the key, yours and mode 0600, under
+# ~/.config/nagent/keys/ (read-lane commands cannot read it). Not
+# together with api_key (manual 15.2).
+#api_key_file = "~/.config/nagent/keys/local.key"
+# A directory that receives every request and the raw reply, 0600 — the
+# whole conversation as sent. For diagnosing a server.
+#trace = ""
+
+[model.main]
+# Model ID as the server names it. Required.
+name = "your-model-id"
+
+# Thinking level: none | minimal | low | medium | high | xhigh | max.
+# Unset means the model's own default.
+#thinking = "low"
+
+# Context window. Asked of the server when the provider reports it;
+# written here it is used as is.
+#context_window = 32768
+
+# [model.risk], [model.summary] and [model.librarian] are optional: with
+# nothing written each is the same as main. The local models measured as
+# the judge approved MCP writes they should not have, and no other model
+# on a kind = "openai" profile has been measured; startup says so when
+# the risk use is on one. To judge on Vertex AI, add a kind = "vertex"
+# profile here and name it in [model.risk].backend.

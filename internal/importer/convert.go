@@ -10,8 +10,9 @@ import (
 	"github.com/nlink-jp/toml"
 )
 
-// sectionOrder is the order the converted file's tables are written in:
-// the profile and the uses first, as the configuration reference lists
+// sectionOrder is the order the converted files' tables are written in:
+// the profile and the uses first — in the model settings file, and
+// [model].set in config.toml — as the configuration reference lists
 // them, then the sections carried over as written.
 var sectionOrder = []string{"backend", "model", "sandbox", "agent", "mcp", "tui", "telemetry", "approval", "hooks", "directories"}
 
@@ -19,9 +20,8 @@ var sectionOrder = []string{"backend", "model", "sandbox", "agent", "mcp", "tui"
 // list says about it — each value moved to a new place, each default
 // made explicit, each key not carried.
 type conversion struct {
-	doc     map[string]any
-	profile map[string]any // the [backend.<name>] table alone
-	lines   []string
+	doc   map[string]any
+	lines []string
 	// telemetryDone is set when [telemetry] was converted rather than
 	// carried as written.
 	telemetryDone bool
@@ -296,7 +296,6 @@ func (c *conversion) effort(v any, from, use string, into map[string]any) {
 // place puts the profile and the uses into the document.
 func (c *conversion) place(name string, be, main map[string]any, uses map[string]map[string]any) {
 	ensure(c.doc, "backend")[name] = be
-	c.profile = be
 	model := ensure(c.doc, "model")
 	model["main"] = main
 	for u, t := range uses {

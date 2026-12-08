@@ -2,7 +2,7 @@ package cmd
 
 import (
 	"context"
-	"os"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"strings"
 	"testing"
 
@@ -21,7 +21,7 @@ func TestRunbookOptionsListsModelSets(t *testing.T) {
 	}
 	for _, want := range []string{
 		"model_set (required)",
-		"- model set default (the configuration's [model.*])\n  - main (the work): profile gemini (vertex), model m",
+		"- model set default (the model settings file [model] set names)\n  - main (the work): profile gemini (vertex), model m",
 		"- model set local\n  - main (the work): profile local (openai), model local-model, thinking the model's default — the OpenAI-compatible server http://localhost:1234",
 		"  - web_search is not available on this set: it needs main on Vertex AI",
 		"- model set mixed\n",
@@ -33,6 +33,39 @@ func TestRunbookOptionsListsModelSets(t *testing.T) {
 	}
 	if strings.Contains(out, "secret") {
 		t.Fatalf("a base URL's userinfo was listed:\n%s", out)
+	}
+}
+
+// A model settings file that does not load is listed in one line with
+// why, and the others are still offered: one broken file does not take
+// the drafting tool away (design §23.4).
+func TestRunbookOptionsListsAFileThatDoesNotLoad(t *testing.T) {
+	d, _, _ := deskForWith(t, modelSetsConfig)
+	path, _ := config.DefaultPath()
+	broken := config.ModelSetPath(path, "mixed")
+	garble(t, broken)
+	d.target = func() (runbookTarget, error) {
+		cfg, err := config.Load(path)
+		if err != nil {
+			return runbookTarget{}, err
+		}
+		return targetFor(config.DefaultRunbooks(), cfg, path), nil
+	}
+	out, err := d.options()
+	if err != nil {
+		t.Fatalf("one broken file took the options away: %v", err)
+	}
+	for _, want := range []string{
+		"- mixed: cannot be used now: parse " + broken,
+		"- model set default (the model settings file [model] set names)\n",
+		"- model set local\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "- model set mixed") {
+		t.Errorf("the broken file was offered as usable:\n%s", out)
 	}
 }
 
@@ -51,7 +84,9 @@ func TestProposeNamesAModelSet(t *testing.T) {
 	}
 	propose, _ := reg.Get(ProposeRunbookName)
 	props := propose.Parameters["properties"].(map[string]any)
-	if enum, _ := props["model_set"].(map[string]any)["enum"].([]string); strings.Join(enum, ",") != "default,local,mixed" {
+	// default, then every model settings file by name — the one [model]
+	// set names among them (design §23.4).
+	if enum, _ := props["model_set"].(map[string]any)["enum"].([]string); strings.Join(enum, ",") != "default,local,main,mixed" {
 		t.Fatalf("enum %v", props["model_set"])
 	}
 	if req := propose.Parameters["required"].([]string); !strings.Contains(strings.Join(req, ","), "model_set") {
@@ -60,21 +95,19 @@ func TestProposeNamesAModelSet(t *testing.T) {
 
 	none := taskDraft(proj, "Label it.")
 	none.ModelSet = ""
-	if _, err := d.propose(none, 1000, 5); err == nil || !strings.Contains(err.Error(), "model_set is required: name one of default, local, mixed") {
+	if _, err := d.propose(none, 1000, 5); err == nil || !strings.Contains(err.Error(), "model_set is required: name one of default, local, main, mixed") {
 		t.Fatalf("%v", err)
 	}
 	// The configuration loses a set after the tool was registered.
 	path, _ := config.DefaultPath()
-	raw, _ := os.ReadFile(path)
-	cut := strings.Replace(string(raw), "[models.mixed.main]\nbackend = \"store\"\nname = \"cloud-model\"\nthinking = \"high\"\n[models.mixed.risk]\nbackend = \"local\"\nname = \"judge\"\n", "", 1)
-	if cut == string(raw) {
+	raw := ledgerConfigText(modelSetsConfig)
+	cut := strings.Replace(raw, "[models.mixed.main]\nbackend = \"store\"\nname = \"cloud-model\"\nthinking = \"high\"\n[models.mixed.risk]\nbackend = \"local\"\nname = \"judge\"\n", "", 1)
+	if cut == raw {
 		t.Fatal("the fixture did not change")
 	}
-	if err := os.WriteFile(path, []byte(cut), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	configtest.Rewrite(t, path, cut)
 	d.target = func() (runbookTarget, error) {
-		cfg, err := config.LoadAsWorker(path)
+		cfg, err := config.Load(path)
 		if err != nil {
 			return runbookTarget{}, err
 		}
@@ -82,7 +115,7 @@ func TestProposeNamesAModelSet(t *testing.T) {
 	}
 	mixed := taskDraft(proj, "Label it.")
 	mixed.ModelSet = "mixed"
-	if _, err := d.propose(mixed, 1000, 5); err == nil || !strings.Contains(err.Error(), `model_set "mixed" is not a model set of the worker's configuration: name one of default, local `) {
+	if _, err := d.propose(mixed, 1000, 5); err == nil || !strings.Contains(err.Error(), `model_set "mixed" is not a model settings file of the worker's configuration: name one of default, local, main `) {
 		t.Fatalf("%v", err)
 	}
 	local := taskDraft(proj, "Label it.")
@@ -125,7 +158,7 @@ func TestSaveRefusesAChangedDestination(t *testing.T) {
 	d, rec, proj := deskForWith(t, modelSetsConfig)
 	path, _ := config.DefaultPath()
 	d.target = func() (runbookTarget, error) {
-		cfg, err := config.LoadAsWorker(path)
+		cfg, err := config.Load(path)
 		if err != nil {
 			return runbookTarget{}, err
 		}
@@ -138,11 +171,12 @@ func TestSaveRefusesAChangedDestination(t *testing.T) {
 	}
 	asked := d.ask
 	d.ask = func(ctx context.Context, q string, options []string) (int, error) {
-		raw, _ := os.ReadFile(path)
-		moved := strings.Replace(string(raw), "LocalHost:1234", "LocalHost:4321", 1)
-		if err := os.WriteFile(path, []byte(moved), 0o600); err != nil {
-			t.Fatal(err)
+		raw := ledgerConfigText(modelSetsConfig)
+		moved := strings.Replace(raw, "LocalHost:1234", "LocalHost:4321", 1)
+		if moved == raw {
+			t.Fatal("the fixture did not change")
 		}
+		configtest.Rewrite(t, path, moved)
 		return asked(ctx, q, options)
 	}
 	if got := d.save(context.Background(), 1, false); strings.HasPrefix(got, "saved") {

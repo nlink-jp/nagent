@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/statedir"
 )
@@ -181,9 +182,7 @@ func setup(t *testing.T, mainPerRun int) fixture {
 		}
 	}
 	cfg := filepath.Join(tmp, "config.toml")
-	if err := os.WriteFile(cfg, []byte("[backend.local]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\n\n[model.main]\nbackend = \"local\"\nname = \"bench-model\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	configtest.WriteAt(t, cfg, "[backend.local]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\n\n[model.main]\nbackend = \"local\"\nname = \"bench-model\"\n")
 	real := filepath.Join(tmp, "real-state")
 	logPath := filepath.Join(tmp, "fake.log")
 	// The bench's directory is made here, inside the test's own: a run

@@ -33,24 +33,32 @@ import (
 
 func ansiWidth(s string) int { return ansi.StringWidth(s) }
 
+// probeModels is the name of the model settings file the nagent config
+// names.
+const probeModels = "probe"
+
 // appConfig is the isolated config each binary starts with: nothing of the
 // operator's settings, no MCP servers, a model name that is the footer
-// sentinel and is never called.
-func appConfig(flavor string) (string, error) {
+// sentinel and is never called. nagent's is two files — config.toml and
+// the model settings file it names — so models is that file's text, and
+// empty for lagent.
+func appConfig(flavor string) (cfg, models string, err error) {
 	switch flavor {
 	case "nagent":
-		return `[backend.gemini]
+		return `[model]
+set = "` + probeModels + `"
+[mcp]
+enabled = false
+[telemetry.local]
+enabled = false
+[tui]
+theme = "` + configTheme(theme) + `"
+`, `[backend.gemini]
 kind = "vertex"
 project = "resizeprobe-placeholder"
 location = "global"
 [model.main]
 name = "` + sentinelModel + `"
-[mcp]
-enabled = false
-[telemetry]
-enabled = false
-[tui]
-theme = "` + theme + `"
 `, nil
 	case "lagent":
 		return `[llm]
@@ -62,10 +70,36 @@ context_window = 32768
 [mcp]
 enabled = false
 [tui]
-theme = "` + theme + `"
-`, nil
+theme = "` + configTheme(theme) + `"
+`, "", nil
 	}
-	return "", fmt.Errorf("-app %q: nagent or lagent", flavor)
+	return "", "", fmt.Errorf("-app %q: nagent or lagent", flavor)
+}
+
+// configTheme is the name a config file takes for a theme of the probe:
+// the TUI's "notty" is "plain" in [tui].theme, in nagent and in lagent,
+// and both refuse a config that says "notty".
+func configTheme(theme string) string {
+	if theme == "notty" {
+		return "plain"
+	}
+	return theme
+}
+
+// writeConfig writes the config into dir and returns config.toml's path.
+func writeConfig(dir, cfgText, modelsText string) (string, error) {
+	cfg := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(cfg, []byte(cfgText), 0o644); err != nil {
+		return "", err
+	}
+	if modelsText == "" {
+		return cfg, nil
+	}
+	mdir := filepath.Join(dir, "models")
+	if err := os.MkdirAll(mdir, 0o755); err != nil {
+		return "", err
+	}
+	return cfg, os.WriteFile(filepath.Join(mdir, probeModels+".toml"), []byte(modelsText), 0o644)
 }
 
 // seriesScript prints one numbered series — every fifth line as wide as
@@ -128,7 +162,7 @@ func hasLine(text, p string) bool {
 }
 
 func runApp(name, flavor, bin, shrink string, pace, drag time.Duration, dragTo float64, cols, rows int, out string) error {
-	cfgText, err := appConfig(flavor)
+	cfgText, modelsText, err := appConfig(flavor)
 	if err != nil {
 		return err
 	}
@@ -155,8 +189,8 @@ func runApp(name, flavor, bin, shrink string, pace, drag time.Duration, dragTo f
 	if err := os.MkdirAll(proj, 0o755); err != nil {
 		return err
 	}
-	cfg := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(cfg, []byte(cfgText), 0o644); err != nil {
+	cfg, err := writeConfig(dir, cfgText, modelsText)
+	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(proj, "pic.png"), imgpayload.TestPNG(320, 180), 0o644); err != nil {

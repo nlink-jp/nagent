@@ -20,6 +20,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -471,7 +472,12 @@ func newCharEnvOn(t *testing.T, profile, extra string) charEnv {
 		filepath.Join(e.project, "notes.txt"):                             "first line\nsecond line\n",
 		filepath.Join(e.project, ".mcp.json"):                             "{\"mcpServers\": {}}\n",
 		filepath.Join(e.project, ".claude", "skills", "demo", "SKILL.md"): "---\nname: demo\ndescription: A demonstration skill.\n---\n\nSay hello.\n",
-		e.config: profile + fmt.Sprintf(`
+	}
+	// The configuration is written as one text and lands as config.toml
+	// and the model settings files it stands for (configtest.Split): main
+	// is the one config.toml names, and a [models.<set>.<use>] table of
+	// extra is the model settings file <set>.
+	configtest.WriteAt(t, e.config, profile+fmt.Sprintf(`
 [model.main]
 name = "scripted-main"
 
@@ -483,8 +489,7 @@ trusted_projects = [%q]
 
 [tui]
 language = "en"
-`, e.project) + expandExtra(extra, root),
-	}
+`, e.project)+expandExtra(extra, root))
 	for p, body := range files {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			t.Fatal(err)

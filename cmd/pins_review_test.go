@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"fmt"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,7 +189,7 @@ func TestGrantKeysSkillsByDirectoryEntry(t *testing.T) {
 func TestTrustReport(t *testing.T) {
 	_, pf, policyPath, proj := pinFixture(t)
 	cfgPath := filepath.Join(filepath.Dir(policyPath), "config.toml")
-	if err := os.WriteFile(cfgPath, []byte("[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte("[model]\nset = \"gemini\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	untrusted := t.TempDir()
@@ -223,8 +224,8 @@ func TestTrustReport(t *testing.T) {
 // stops the command — it was read as listing nothing, so the answer came
 // without the list and without a word — and --accept records nothing
 // then. A file that decodes is read even where a start would need more
-// than the file holds (a model named by --model, say), or would refuse a
-// value in it.
+// than the file holds — a model settings file, which this command never
+// reads (design §23.3) — or would refuse a value in it.
 func TestTrustReportReadsTheConfigFile(t *testing.T) {
 	for _, k := range []string{"NAGENT_MODEL", "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT"} {
 		t.Setenv(k, "")
@@ -270,17 +271,25 @@ func TestTrustReportReadsTheConfigFile(t *testing.T) {
 		t.Errorf("--accept wrote the policy file under a config it could not read (%v)", err)
 	}
 
-	// The list of a file a start would not take by itself counts: whole
-	// but for the model, and with a value a start refuses. The project is
-	// trusted by the file alone, with nothing in the policy.
+	// The list of a file a start would not take by itself counts: one
+	// that names no model settings file, one naming a file that is not
+	// there, one naming a file that does not parse, and one with a value
+	// a start refuses. The project is trusted by the file alone, with
+	// nothing in the policy, and the answer is the same whatever is in
+	// models/ (design §23.3, §23.12).
 	listedOnly := t.TempDir()
-	for name, body := range map[string]string{
-		"no model":    "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n",
-		"a bad value": "[model.main]\nthinking = \"no-such-level\"\n",
+	for name, c := range map[string]struct{ body, model string }{
+		"no model settings file named": {"", ""},
+		"the named file is not there":  {"[model]\nset = \"gone\"\n", ""},
+		"the named file is broken":     {"[model]\nset = \"broken\"\n", "[backend.g\n"},
+		"a bad value":                  {"[model]\nset = \"broken\"\n[tui]\ntheme = \"no-such-theme\"\n", ""},
 	} {
 		only := filepath.Join(t.TempDir(), "config.toml")
-		if err := os.WriteFile(only, []byte(body+fmt.Sprintf("\n[approval]\ntrusted_projects = [%q]\n", listedOnly)), 0o600); err != nil {
+		if err := os.WriteFile(only, []byte(c.body+fmt.Sprintf("\n[approval]\ntrusted_projects = [%q]\n", listedOnly)), 0o600); err != nil {
 			t.Fatal(err)
+		}
+		if c.model != "" {
+			configtest.WriteModels(t, only, "broken", c.model)
 		}
 		if _, err := config.Load(only); err == nil {
 			t.Fatalf("%s: a start takes the fixture by itself; it must not", name)

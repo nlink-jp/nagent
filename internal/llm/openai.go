@@ -850,7 +850,7 @@ func (o *OpenAI) ContextWindow(ctx context.Context) (int, error) {
 	case ProviderOllama:
 		return o.ollamaWindow(ctx)
 	default:
-		return 0, errors.New("llm: provider openai has no context-length endpoint; set context_window in the use's [model.*] table")
+		return 0, errors.New("llm: provider openai has no context-length endpoint; set context_window in the use's [model.*] table of the model settings file")
 	}
 }
 
@@ -929,7 +929,7 @@ func (o *OpenAI) mlxServeWindow(ctx context.Context) (int, error) {
 		if m.ContextLength > 0 {
 			return m.ContextLength, nil
 		}
-		return 0, fmt.Errorf("llm: mlx-serve reports no context length for %s; set context_window in the use's [model.*] table", o.model)
+		return 0, fmt.Errorf("llm: mlx-serve reports no context length for %s; set context_window in the use's [model.*] table of the model settings file", o.model)
 	}
 	return 0, fmt.Errorf("llm: mlx-serve does not list model %q, and it answers an unknown name with whatever model it has loaded; use an id from its /v1/models: %w", o.model, ErrModelNotListed)
 }

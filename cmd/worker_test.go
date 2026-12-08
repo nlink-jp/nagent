@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/backend"
-	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/runbook"
 )
 
@@ -50,7 +49,8 @@ func TestParseKernTime(t *testing.T) {
 
 // Every load that judges a runbook's power or where its data goes reads
 // the configuration as the worker under launchd does: the shell's
-// NAGENT_* and GOOGLE_CLOUD_* variables change nothing (design §14.3).
+// GOOGLE_CLOUD_* variables, which nagent does not read, change nothing
+// (design §14.3, §23.5).
 func TestWorkerLoadsIgnoreTheShell(t *testing.T) {
 	tg, proj := opsTarget(t)
 	p, err := tg.planSave("label", opsRunbook(proj, ""), 1000, 5)
@@ -64,7 +64,7 @@ func TestWorkerLoadsIgnoreTheShell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("NAGENT_PROJECT", "env-project")
+	t.Setenv("GOOGLE_CLOUD_PROJECT", "env-project")
 	t.Setenv("GOOGLE_CLOUD_LOCATION", "env-location")
 	set, err := loadRunbookSet()
 	if err != nil {
@@ -80,22 +80,6 @@ func TestWorkerLoadsIgnoreTheShell(t *testing.T) {
 	}
 	if s, err := runbook.Load(def.Dir, def.Env); err != nil || s.Fingerprint != quiet.Fingerprint {
 		t.Fatalf("the TUI's target took the shell: %v", err)
-	}
-
-	// A configuration that loads only with the shell's key.
-	path, _ := config.DefaultPath()
-	if err := os.WriteFile(path, []byte("[backend.l]\nkind = \"openai\"\napi_key_file = \"/nonexistent/key\"\n[model.main]\nname = \"m\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("NAGENT_API_KEY", "sk-shell")
-	if _, err := preflightDirs(); err == nil {
-		t.Error("preflight passed because the shell had NAGENT_API_KEY")
-	}
-	if _, err := loadRunbookSet(); err == nil {
-		t.Error("the set loaded because the shell had NAGENT_API_KEY")
-	}
-	if os.Getenv("NAGENT_API_KEY") != "sk-shell" {
-		t.Error("the process's environment changed")
 	}
 }
 

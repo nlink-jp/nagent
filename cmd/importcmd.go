@@ -33,7 +33,10 @@ with --dry-run first: it lists what it would copy and writes nothing.
 
 Copied, from ~/.config/<runtime>/ and ~/.local/state/<runtime>/ (or where
 GEMAGENT_STATE_DIR or LAGENT_STATE_DIR puts the latter):
-  config.toml        converted to profiles and uses
+  config.toml        converted to two files: the system settings in
+                     config.toml, the profiles and uses in the model
+                     settings file it names (models/gemini.toml from
+                     gem-agent, models/local.toml from lagent)
   mcp.json           the MCP servers
   AGENTS.md etc.     the instruction files for every project
   skills/<name>/     each skill, copied (not linked)
@@ -47,9 +50,11 @@ GEMAGENT_STATE_DIR or LAGENT_STATE_DIR puts the latter):
 The older runtime's directories are only read, and nothing nagent already
 has is replaced: a file, skill or memory nagent has by the same name is
 listed as not copied, as is a memory over 64 KiB or a project's memory
-directory without its .project file. When nagent's config.toml is already
-there, the runtime's server is added at its end as a profile of its own
-([backend.gemini] or [backend.local]) and nothing else in it changes.
+directory without its .project file. That holds for the two configuration
+files too: with a config.toml already there, only the model settings file
+is written, and nagent runs on it once set in config.toml's [model] table
+names it; with the model settings file already there, only config.toml is
+written, and the list says that the file it names is not this import's.
 Transcripts, work directories, usage records and caches are not imported.
 The manual's Appendix H shows the list and how to read it.
 

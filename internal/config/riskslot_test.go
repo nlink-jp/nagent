@@ -1,7 +1,7 @@
 package config
 
 import (
-	"os"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,9 +28,7 @@ func TestRiskSlotSemantics(t *testing.T) {
 	}
 	for _, c := range cases {
 		path := filepath.Join(t.TempDir(), "config.toml")
-		if err := os.WriteFile(path, []byte(vertexBase+c.body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		configtest.WriteAt(t, path, vertexBase+c.body)
 		cfg, err := LoadWithOverrides(path, Overrides{})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
@@ -51,9 +49,7 @@ func TestRiskSlotLoadsAndValidates(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 	write := func(body string) {
 		t.Helper()
-		if err := os.WriteFile(path, []byte(vertexBase+body), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		configtest.WriteAt(t, path, vertexBase+body)
 	}
 
 	write("[model.risk]\nname = \"judge\"\nthinking = \"low\"\n")
@@ -61,12 +57,12 @@ func TestRiskSlotLoadsAndValidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model.Risk.Name != "judge" || cfg.Model.Risk.Thinking != "low" {
-		t.Errorf("loaded risk=%+v", cfg.Model.Risk)
+	if cfg.Uses.Risk.Model != "judge" || cfg.Uses.Risk.Thinking != "low" {
+		t.Errorf("loaded risk=%+v", cfg.Uses.Risk)
 	}
 	for _, key := range []string{"model.risk.name", "model.risk.thinking"} {
-		if cfg.Source(key) != FromFile {
-			t.Errorf("provenance of %s = %v, want file", key, cfg.Source(key))
+		if cfg.Source(key) != ModelSetSource(configtest.Main) {
+			t.Errorf("provenance of %s = %v, want the model settings file", key, cfg.Source(key))
 		}
 	}
 
@@ -88,23 +84,5 @@ func TestRiskSlotLoadsAndValidates(t *testing.T) {
 	}
 	if cfg.Source("model.risk.name") != FromDefault {
 		t.Errorf("provenance of unset model.risk.name = %v", cfg.Source("model.risk.name"))
-	}
-}
-
-// --model moves the main name, and an unset slot follows it
-// (gem-agent ADR-0082 §2): the tier keeps judging on the model the operator chose for
-// the run, without a second flag.
-func TestRiskModelFollowsModelOverride(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.toml")
-	if err := os.WriteFile(path, []byte(vertexBase), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := LoadWithOverrides(path, Overrides{Model: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Uses.Risk.Model; got != "other" {
-		t.Errorf("risk model = %q after --model other", got)
 	}
 }

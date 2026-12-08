@@ -17,6 +17,8 @@
 
 ### 2.1 Configuration shape
 
+> **Revised by §23 (2026-12-08)**: The model tables (`[backend.*]` and `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]`) are written in a model settings file, `models/<name>.toml`, not in `config.toml`. `config.toml` names that file with `set` in `[model]` (§23.2). The keys inside the tables do not change.
+
 ```toml
 [backend.gemini]            # the operator names it
 kind     = "vertex"
@@ -50,6 +52,8 @@ thinking = "low"
 - The uses in `[model.<use>]` are limited to four: `main`, `risk`, `summary` and `librarian`.
 
 ### 2.2 Assigning uses
+
+> **Revised by §23 (2026-12-08)**: The rules of assignment do not change. What is resolved is the tables of the model settings file that `set` in `[model]` names. Another model settings file is resolved by the same rules when it is named (§23.3).
 
 gem-agent's current assignment (`cmd/startup.go:716-755`, gem-agent ADR-0082 and 0083) is carried over as it is.
 
@@ -94,6 +98,8 @@ The values the configuration file's `thinking` takes are gem-agent's configurati
 `--thinking` and `/thinking` move main's level (gem-agent ADR-0098, the live dial).
 
 ### 2.4 Flags and environment variables
+
+> **Revised by §23 (2026-12-08)**: `--model` stays defined only so that a start with it is refused with what to do instead. The eight from `NAGENT_MODEL` to `NAGENT_LLM_TRACE` in the table below, and `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`, are not read (§23.5). The precedence becomes flags > files > defaults. `--thinking` stays, and is applied to main's table before the uses are resolved (§23.3).
 
 | Input | What it sets |
 |---|---|
@@ -176,6 +182,8 @@ Not copied: transcripts, work directories (workdirs), usage records, caches.
 
 ### 4.2 Converting the configuration
 
+> **Revised by §23 (2026-12-08)**: The conversion writes two files. The profiles and the uses go to `models/gemini.toml` (from gem-agent) or `models/local.toml` (from lagent); the rest goes to `config.toml`, which names that file with `set` in `[model]` (§23.9).
+
 - gem-agent's `[gcp]` and `[model]` go to `[backend.gemini]` (kind=vertex) and `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]`. A use's thinking level such as `risk_thinking` goes to that use's `thinking`.
 - lagent's `[llm]` and `[model]` go to `[backend.local]` (kind=openai) and `[model.main]`, `[model.risk]`.
   - Defaults lagent applies today that differ from nagent's are written as explicit values. For example, `risk_reasoning_effort` (lagent's default `none`; nagent's default sends nothing) is written as `[model.risk].thinking = "none"`, so a lagent operator's risk evaluation stays as fast as it was.
@@ -186,6 +194,8 @@ Not copied: transcripts, work directories (workdirs), usage records, caches.
 - A key that cannot be converted is not copied, and is listed with the reason.
 
 ### 4.3 Rules
+
+> **Revised by §23 (2026-12-08)**: A second import no longer appends a profile to a `config.toml` that is already there. It writes the model settings file alone, and the list says to change `set` to use it (§23.9).
 
 - The old directories are only read, never written.
 - A file that already exists on nagent's side is not overwritten. That item is not copied and is listed. To replace it, the operator removes nagent's file first.
@@ -1268,6 +1278,8 @@ origin, and `/learn`'s past records).
 
 ### 14.2 The configuration: named model sets
 
+> **Revised by §23 (2026-12-08)**: A set is no longer tables in `config.toml` but a model settings file by that name, `models/<name>.toml`. The rule for names and the reserved `default` are the same. Resolving every set at load is gone: a file is read when it is named (§23.2, §23.3). With no model setting read from the environment, the copy that kept the environment out of a set (D2) is no longer needed.
+
 - A set is `[models.<set>.<use>]`, with `<use>` one of `main`, `risk`, `summary`, `librarian`, each taking the keys of `[model.<use>]` (`backend`, `name`, `thinking`, `context_window`):
 
   ```toml
@@ -1286,6 +1298,8 @@ origin, and `/learn`'s past records).
 
 ### 14.3 Reading the configuration as the worker does
 
+> **Revised by §23 (2026-12-08)**: With no model setting read from the environment there is one reading, and `LoadAsWorker` is gone (§23.5).
+
 - Under launchd the worker has none of the shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables (manual 15.13); a session at a terminal has them, so the same file resolves `[model.*]` differently in the two (confirmed in the code: `applyEnv`).
 - `internal/config` gains `LoadAsWorker(path)`: the same decode, defaults, validation and resolution as `Load`, with `applyEnv` reading an environment in which the `NAGENT_*` and `GOOGLE_CLOUD_*` names are unset. It reads the environment through a function passed in, and never changes the process's environment (`applyEnv` and `firstEnv` are the only readers of those names; confirmed in the code).
 - `loadAsTheWorker` (`cmd/worker.go`), which unsets the variables in the process and sets them back, is replaced by it.
@@ -1293,6 +1307,8 @@ origin, and `/learn`'s past records).
 - **The child's environment (D2)**: the worker already drops `NAGENT_*` from a child's environment (confirmed in the code: `sandbox.ChildEnv`); it also drops `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL`, which the Vertex client reads to change where it sends (confirmed in the code: genai's client reads it). A worker run by hand in the foreground (`nagent worker run`) then gives its children what launchd gives them.
 
 ### 14.4 The runbook names its set
+
+> **Revised by §23 (2026-12-08)**: `model_set` takes the name of a model settings file, or `default` (the file `set` in `[model]` names). `ModelSets` becomes `func(name string) ([]UseDest, error)`, and the name of a file that cannot be read or resolved makes the whole set invalid too (§23.4).
 
 - The head key is `model_set` (decision Q14-1): `model_set = "local"`. It matches every other name of the thing in the design (`ModelSet`, `model_set` in the telemetry) and reads as one set, not a list.
 - Accepted: a set the worker's configuration (read as in §14.3) defines, or `default`. Anything else is a fault in that runbook's declaration, and the whole set is invalid (step 2's rule), naming the runbook and the item.
@@ -1311,6 +1327,8 @@ origin, and `/learn`'s past records).
 - The fingerprint's version string goes from `nagent runbook fingerprint 1` to `2`: upgrading changes every runbook's fingerprint once, and approved entries that have not started go back to review once (said in the CHANGELOG and the manual, as step 2b's upgrade did). `set.toml` is unchanged; the set's fingerprint (design §12.6, G10) is built from the runbooks' as before.
 
 ### 14.6 The child runs on the set
+
+> **Revised by §23 (2026-12-08)**: A child reads `config.toml` alone and resolves the one model settings file its run uses. When that file cannot be read or resolved, the child stops with `model_set_missing` — a child on `default` too (D7 is revised; §23.4).
 
 - `worker.Spec` gains `ModelSet` (the name) and `Dests` (the destinations the worker resolved when it loaded the set).
 - The child loads its configuration with `LoadAsWorker` (§14.3). `workerChild.adjust` (confirmed in the code: it runs after `resolveRun` and before any client is built; it gains an error return) applies the set with `config.(*Config).UseModelSet(name)`, which puts the set's resolved uses in place of `[model.*]`'s and leaves everything else — Cloud Logging's project included — as loaded. `default` changes nothing.
@@ -1332,6 +1350,8 @@ origin, and `/learn`'s past records).
 - Set names, profile names and base URLs pass the same one-line folding as other text, and destinations are never clipped (§12.13). A configuration that does not load is said as the reason nothing can be shown.
 
 ### 14.8 Drafting (added to design §12.3)
+
+> **Revised by §23 (2026-12-08)**: `runbook_options` lists the names of the model settings files. A file that does not load is shown in one line with why, and the others are listed as before (§23.4).
 
 - `runbook_options` adds the sets: `default` and each named set, with each use's kind, destination, model and thinking level, and §14.7's two notices where they apply.
 - `propose_runbook` gains `model_set`. The tool's schema lists the names as an enum built when the tool is registered; it is a hint only, and the name is checked against §14.3's load when the tool is called (D14). A draft always writes it, `default` included (RFP B.2); a draft without it is refused with the names it can take.
@@ -1364,6 +1384,8 @@ origin, and `/learn`'s past records).
 - On the real machine: a runbook naming a set on the local server runs under the worker under launchd using only the local server (no call to a paid model in the child's transcript or the usage records); switching that set's backend to Vertex without a reload stops the next run with `model_set_changed`, sends the entry back to review without counting an attempt, and the reloaded set shows the new destination.
 
 ### 14.12 Decisions asked and made (2026-12-01, decided by the user)
+
+> **Revised by §23 (2026-12-08)**: Q14-3 is revised. A model settings file that does not resolve is an error when it is named: it makes a runbook set that names it invalid, and stops a child that names it. A fault in a file nothing names does not stop a start (§23.3; point 1 of §23.16).
 
 - **Q14-1 The head key's name → `model_set`** (recommended after the pass, D16: it matches the design's other names and reads as one set). Not chosen: `models` (matches `[models.<set>]` but reads as a list), `model` (reads as a model's name).
 - **Q14-2 An OpenAI-compatible destination → scheme, host and port** (as recommended). Not chosen: the host alone (RFP B.2's first wording), under which another port on the same host — another server — would send nothing back. RFP B.2 and B.3 are corrected to match.
@@ -3255,6 +3277,8 @@ The three points of §21.8 were checked on Amazon Ergo 1.0 on Amazon Bedrock (`g
 - **Not checked**: whether a cache write nobody asked for is billed at the higher price. Whether Bedrock ever returns `cache_write_tokens: 0`. A call that uses MCP, and `max` with `-p`.
 
 ## 22. When the config file named with `--config` is not there (2026-12-08)
+
+> **Revised by §23 (2026-12-08)**: The case of "the environment variables alone are enough" is gone: the model settings are always written in a model settings file. With no `config.toml` in the default place, the start stops with an error that says the file is not there and where to write `set` in `[model]` (§23.3).
 
 > Status: decided by the operator (2026-12-08). It was found during the check of §21.13, and the decision was that it must be an error. Refusing an empty `--config`, how `nagent trust` reads the configuration (that it stops only on a file it cannot read or decode included), and what `nagent trust` shows when the comparison is off, were decided by the operator on the same day, on findings of the verification before release.
 

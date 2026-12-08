@@ -33,7 +33,7 @@ func loadRunbookSet() (*runbook.Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.LoadAsWorker(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		return nil, err
 	}
@@ -343,7 +343,7 @@ func runWorkerRunbooksConfirm(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	lang := uitext.EN
-	if cfg, err := config.LoadAsWorker(path); err == nil {
+	if cfg, err := config.Load(path); err == nil {
 		lang = uitext.Resolve(cfg.TUI.Language, os.Getenv)
 	}
 	msgs := uitext.For(lang)

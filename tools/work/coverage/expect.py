@@ -8,7 +8,8 @@
 
   flag:<cobra の変数> <--名前>      extract flags に当たる
   cmd:<Use の最初の語>              extract commands の CMD 行に当たる
-  toml:<根の型>|<キーの道筋>         extract toml に当たる（根：Config・ProjectConfig・PolicyFile）
+  toml:<根の型>|<キーの道筋>         extract toml に当たる（根：Config・modelDoc・ProjectConfig・PolicyFile。
+                                    modelDoc はモデル設定ファイル — 詳細設計 §23.2）
   env:<名前>                        extract env か envlit に当たる
   tool:<名前>                       extract tools に当たる
   record:<kind>|<項目,…>            extract records の kind に当たり、項目をすべて持つ
@@ -72,8 +73,8 @@ OVERRIDE = {
     # 1. CLI フラグ
     "1|（ルート） --help / -h（cobra 自動）": ("re:^var rootCmd = &cobra\\.Command", "cobra の既定"),
     "1|（ルート） --version / -v（cobra 自動）": ("re:rootCmd\\.Version = ", "cobra の既定"),
-    "1|（ルート） --model": ("flag:rootCmd --model;re:cfg\\.Model\\.Main\\.Name = ov\\.Model", "詳細設計 §2.4（main の name）"),
-    "1|（ルート） --thinking": ("flag:rootCmd --thinking;re:cfg\\.Model\\.Main\\.Thinking = ov\\.Thinking", "詳細設計 §2.3・§2.4（main の thinking）"),
+    "1|（ルート） --model": ("flag:rootCmd --model;re:^func modelFlagRemoved\\(;!re:ov\\.Model\\b", "詳細設計 §23.5（定義は残し、付けた起動を断って案内する）"),
+    "1|（ルート） --thinking": ("flag:rootCmd --thinking;re:mf\\.Model\\.Main\\.Thinking = ov\\.Thinking", "詳細設計 §2.3・§23.3（main の thinking。用途を決める前に当てる）"),
     # 2. サブコマンド
     "2|（ルート） [first message]": ("cmd:nagent", "同名で持つ"),
     "2|workdirs clean": ("cmd:clean", "同名で持つ"),
@@ -81,31 +82,33 @@ OVERRIDE = {
     "2|help": ("re:^var rootCmd = &cobra\\.Command", "cobra の既定"),
     "2|completion": ("re:^var rootCmd = &cobra\\.Command;!re:CompletionOptions", "詳細設計 §5.5（cobra の既定のまま）"),
     # 4. 設定キー
-    "4|config.toml：gcp.project": ("toml:Config|backend.<name>.project;!toml:Config|gcp.project", "詳細設計 §2.1"),
-    "4|config.toml：gcp.location": ("toml:Config|backend.<name>.location;!toml:Config|gcp.location", "詳細設計 §2.1"),
-    "4|config.toml：gcp.bucket": ("toml:Config|backend.<name>.bucket;!toml:Config|gcp.bucket", "詳細設計 §2.1・§5.5"),
-    "4|config.toml：model.name": ("toml:Config|model.main.name;toml:Config|model.risk.name;!toml:Config|llm.model", "詳細設計 §2.1"),
-    "4|config.toml：model.context_window": ("toml:Config|model.main.context_window", "詳細設計 §2.2"),
-    "4|config.toml：model.summary": ("toml:Config|model.summary.name", "詳細設計 §2.1・§2.2"),
-    "4|config.toml：model.safety": ("toml:Config|backend.<name>.safety", "詳細設計 §2.1（kind=vertex の項目）"),
-    "4|config.toml：model.thinking": ("toml:Config|model.main.thinking", "詳細設計 §2.3"),
-    "4|config.toml：model.risk": ("toml:Config|model.risk.name", "詳細設計 §2.2"),
-    "4|config.toml：model.risk_thinking": ("toml:Config|model.risk.thinking;!toml:Config|model.risk_thinking", "詳細設計 §2.2・§2.3"),
-    "4|config.toml：model.librarian": ("toml:Config|model.librarian.name", "詳細設計 §2.2"),
-    "4|config.toml：model.librarian_thinking": ("toml:Config|model.librarian.thinking", "詳細設計 §2.2・§2.3"),
+    "4|config.toml：gcp.project": ("toml:modelDoc|backend.<name>.project;!toml:Config|backend.<name>.project;!toml:Config|gcp.project", "詳細設計 §2.1・§23.2（モデル設定ファイル）"),
+    "4|config.toml：gcp.location": ("toml:modelDoc|backend.<name>.location;!toml:Config|gcp.location", "詳細設計 §2.1・§23.2（モデル設定ファイル）"),
+    "4|config.toml：gcp.bucket": ("toml:modelDoc|backend.<name>.bucket;!toml:Config|gcp.bucket", "詳細設計 §2.1・§5.5・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.name": ("toml:modelDoc|model.main.name;toml:modelDoc|model.risk.name;toml:Config|model.set;!toml:Config|model.main.name;!toml:Config|llm.model", "詳細設計 §2.1・§23.2（モデル設定ファイル。config.toml は [model] set で名指す）"),
+    "4|config.toml：model.context_window": ("toml:modelDoc|model.main.context_window", "詳細設計 §2.2・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.summary": ("toml:modelDoc|model.summary.name", "詳細設計 §2.1・§2.2・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.safety": ("toml:modelDoc|backend.<name>.safety", "詳細設計 §2.1（kind=vertex の項目）・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.thinking": ("toml:modelDoc|model.main.thinking", "詳細設計 §2.3・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.risk": ("toml:modelDoc|model.risk.name", "詳細設計 §2.2・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.risk_thinking": ("toml:modelDoc|model.risk.thinking;!toml:modelDoc|model.risk_thinking;!toml:Config|model.risk_thinking", "詳細設計 §2.2・§2.3・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.librarian": ("toml:modelDoc|model.librarian.name", "詳細設計 §2.2・§23.2（モデル設定ファイル）"),
+    "4|config.toml：model.librarian_thinking": ("toml:modelDoc|model.librarian.thinking", "詳細設計 §2.2・§2.3・§23.2（モデル設定ファイル）"),
     "4|config.toml：mcp.advertise": ("toml:Config|mcp.advertise;re:Advertise: +\"all\";re:m\\[\"advertise\"\\] = \"on-request\"", "詳細設計 §4.2・§5.5（gem-agent の語彙と既定。import で写す）"),
     "4|config.toml：telemetry.enabled": ("!toml:Config|telemetry.enabled;toml:Config|telemetry.local.enabled;toml:Config|telemetry.otlp.enabled;toml:Config|telemetry.cloud_logging.enabled", "詳細設計 §6.1"),
     "4|config.toml：telemetry.backend": ("!toml:Config|telemetry.backend;toml:Config|telemetry.otlp.protocol;re:func \\(c \\*conversion\\) telemetry\\(\\)", "詳細設計 §6.1・§4.2"),
     "4|config.toml：telemetry.endpoint": ("toml:Config|telemetry.otlp.endpoint", "詳細設計 §6.1"),
     "4|config.toml：telemetry.insecure": ("toml:Config|telemetry.otlp.insecure", "詳細設計 §6.1"),
     "4|config.toml：telemetry.headers_file": ("toml:Config|telemetry.otlp.headers_file", "詳細設計 §6.1"),
-    "4|config.toml：llm.provider": ("toml:Config|backend.<name>.provider;!toml:Config|llm.provider", "詳細設計 §2.1（kind=openai の項目）"),
-    "4|config.toml：llm.base_url": ("toml:Config|backend.<name>.base_url", "詳細設計 §2.1"),
-    "4|config.toml：llm.api_key": ("toml:Config|backend.<name>.api_key", "詳細設計 §2.1"),
+    "4|config.toml：llm.provider": ("toml:modelDoc|backend.<name>.provider;!toml:Config|llm.provider", "詳細設計 §2.1（kind=openai の項目）・§23.2（モデル設定ファイル）"),
+    "4|config.toml：llm.base_url": ("toml:modelDoc|backend.<name>.base_url", "詳細設計 §2.1・§23.2（モデル設定ファイル）"),
+    "4|config.toml：llm.api_key": ("toml:modelDoc|backend.<name>.api_key", "詳細設計 §2.1・§23.2（モデル設定ファイル）"),
     "4|config.toml：approval.model_tier": ("!toml:Config|approval.model_tier;re:model_tier = %s not carried", "詳細設計 §4.2・§5.5（キーを持たない）"),
     # 5. 環境変数
     "5|状態のディレクトリ": ("env:NAGENT_STATE_DIR", "詳細設計 §2.4"),
-    "5|LLM の要求・応答の記録先": ("env:NAGENT_LLM_TRACE;toml:Config|backend.<name>.trace", "詳細設計 §2.1・§2.4・§5.5（kind=openai の trace）"),
+    "5|プロジェクト（Google 標準）": ("!env:GOOGLE_CLOUD_PROJECT;toml:modelDoc|backend.<name>.project", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
+    "5|ロケーション（Google 標準）": ("!env:GOOGLE_CLOUD_LOCATION;toml:modelDoc|backend.<name>.location", "詳細設計 §23.5（読まない。モデル設定ファイルに書く）"),
+    "5|LLM の要求・応答の記録先": ("env:NAGENT_LLM_TRACE;toml:modelDoc|backend.<name>.trace", "詳細設計 §2.1・§2.4・§5.5（kind=openai の trace）・§23.2（モデル設定ファイル）"),
     "5|GCS の課金先（一時的に設定して戻す）": ("env:GOOGLE_CLOUD_QUOTA_PROJECT", "詳細設計 §2.1（kind=vertex の bucket）"),
     "5|OTLP の認証ヘッダ（SDK が読む）": ("re:OTEL_EXPORTER_OTLP_HEADERS", "同名で持つ（SDK が読む）"),
     "5|.mcp.json／mcp.json の ${VAR} 展開（運用者の任意の変数）": ("re:os\\.Expand\\(|os\\.ExpandEnv\\(|LookupEnv\\(name\\)", "同名で持つ"),

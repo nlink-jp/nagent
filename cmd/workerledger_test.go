@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"io"
 	"os"
 	"path/filepath"
@@ -59,6 +60,13 @@ func defineGlobalMCP(t *testing.T, names ...string) {
 	}
 }
 
+// ledgerConfigText is the configuration ledgerHomeAt writes, as the one
+// text it stands for (configtest.Split): a test that edits its model
+// settings edits this, and writes the result with configtest.Rewrite.
+func ledgerConfigText(extra string) string {
+	return "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n" + extra
+}
+
 func ledgerHomeAt(t *testing.T, home, extra string) *ledger.Store {
 	t.Helper()
 	// No test talks to the launchd of the machine it runs on: the worker
@@ -75,9 +83,7 @@ func ledgerHomeAt(t *testing.T, home, extra string) *ledger.Store {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(cfg, []byte("[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n"+extra), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	configtest.WriteAt(t, cfg, ledgerConfigText(extra))
 	s, _, err := workerLedger()
 	if err != nil {
 		t.Fatal(err)

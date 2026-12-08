@@ -1,7 +1,7 @@
 package config
 
 import (
-	"os"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,9 +10,7 @@ import (
 func writeLibCfg(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte("[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"+body), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	configtest.WriteAt(t, path, "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"+body)
 	return path
 }
 
@@ -91,12 +89,12 @@ func TestLibrarianKeysLoadAndValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Model.Librarian.Name != "judge" || cfg.Model.Librarian.Thinking != "low" {
-		t.Errorf("loaded librarian=%+v", cfg.Model.Librarian)
+	if cfg.Uses.Librarian.Model != "judge" || cfg.Uses.Librarian.Thinking != "low" {
+		t.Errorf("loaded librarian=%+v", cfg.Uses.Librarian)
 	}
 	for _, key := range []string{"model.librarian.name", "model.librarian.thinking"} {
-		if cfg.Source(key) != FromFile {
-			t.Errorf("provenance of %s = %v, want file", key, cfg.Source(key))
+		if cfg.Source(key) != ModelSetSource(configtest.Main) {
+			t.Errorf("provenance of %s = %v, want the model settings file", key, cfg.Source(key))
 		}
 	}
 	if _, err := LoadWithOverrides(writeLibCfg(t, "[model.librarian]\nthinking = \"turbo\"\n"), Overrides{}); err == nil || !strings.Contains(err.Error(), "[model.librarian].thinking") {

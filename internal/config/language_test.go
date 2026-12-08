@@ -1,7 +1,7 @@
 package config
 
 import (
-	"os"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,12 +15,12 @@ func TestLanguageValidation(t *testing.T) {
 	path := filepath.Join(dir, "config.toml")
 
 	base := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
-	_ = os.WriteFile(path, []byte(base+"[tui]\nlanguage = \"fr\"\n"), 0o644)
+	configtest.WriteAt(t, path, base+"[tui]\nlanguage = \"fr\"\n")
 	if _, err := LoadWithOverrides(path, Overrides{}); err == nil || !strings.Contains(err.Error(), "language") {
 		t.Errorf("invalid language loaded without error: %v", err)
 	}
 
-	_ = os.WriteFile(path, []byte(base+"[tui]\nlanguage = \"ja\"\n"), 0o644)
+	configtest.WriteAt(t, path, base+"[tui]\nlanguage = \"ja\"\n")
 	cfg, err := LoadWithOverrides(path, Overrides{})
 	if err != nil || cfg.TUI.Language != "ja" {
 		t.Errorf("valid language: cfg=%v err=%v", cfg.TUI.Language, err)
@@ -29,7 +29,7 @@ func TestLanguageValidation(t *testing.T) {
 		t.Errorf("tui.language source = %q, want %q", cfg.Source("tui.language"), FromFile)
 	}
 
-	_ = os.WriteFile(path, []byte(base), 0o644)
+	configtest.WriteAt(t, path, base)
 	cfg, err = LoadWithOverrides(path, Overrides{})
 	if err != nil || cfg.TUI.Language != "auto" {
 		t.Errorf("default language: cfg=%v err=%v", cfg.TUI.Language, err)
@@ -47,7 +47,7 @@ func TestTelemetryValidation(t *testing.T) {
 	vertex := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n"
 	local := "[backend.local]\nkind = \"openai\"\n[model.main]\nname = \"m\"\n"
 	load := func(text string) (*Config, error) {
-		_ = os.WriteFile(path, []byte(text), 0o644)
+		configtest.WriteAt(t, path, text)
 		return LoadWithOverrides(path, Overrides{})
 	}
 	cfg, err := load(vertex)

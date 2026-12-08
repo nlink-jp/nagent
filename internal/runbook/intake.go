@@ -128,12 +128,12 @@ func (c *checker) intakeSet(where, name string) (string, []UseDest) {
 		return "", nil
 	}
 	if c.env.ModelSets == nil {
-		c.bad("%s: %s: model_set %q is not a model set of the worker's configuration", SetFile, where, name)
+		c.bad("%s: %s: %s", SetFile, where, badModelSet(name, errNoConfiguration))
 		return "", nil
 	}
-	dests, ok := c.env.ModelSets(name)
-	if !ok {
-		c.bad("%s: %s: model_set %q is not a model set of the worker's configuration", SetFile, where, name)
+	dests, err := c.env.ModelSets(name)
+	if err != nil {
+		c.bad("%s: %s: %s", SetFile, where, badModelSet(name, err))
 		return "", nil
 	}
 	return name, dests

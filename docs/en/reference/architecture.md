@@ -11,7 +11,7 @@ One binary, one process, one conversation. `main.go` hands off to
 
 ```
 cmd/            flags, config load, project resolution, wiring, REPL/TUI
-  |-- internal/config      strict-decode TOML + env/flag precedence
+  |-- internal/config      strict-decode TOML + flag precedence: config.toml, then the model settings file it names
   |-- internal/backend     backend profiles and the four uses they are assigned to (pure)
   |-- internal/llm         Backend interface + Vertex AI Gemini + the OpenAI-compatible client (stream observer)
   |-- internal/tools       the eleven file/shell/calendar built-ins + Register
@@ -50,9 +50,9 @@ hooks on Claude Code's measured contracts — gem-agent ADR-0044/0069/0071),
 `internal/workdir` (the per-session work directory under the state root —
 gem-agent ADR-0058), `internal/worker` (Phase 3's resident supervisor: the
 schedule it keeps itself, the desired state, the controls and the launchd
-registration — design §10, nagent ADR-0002), `internal/runbook` (the runbook set: each runbook's TOML head checked, the whole set refused on any fault — design §11), `internal/proctree` (the process table: what a child started, stopped only after its start time is checked — design §11.5), `internal/ledger` (the ledger: one directory per task, every transition checked under a lock — design §11.9–§11.10), `internal/intake` (the many-eyed evaluation at intake: the perspectives, an evaluator's prompt and the strict reading of its answer — design §15), `internal/background` (the alarms the model sets and the notices they deliver: wall-clock times, a tick only while one is set, one batch per tick; the TUI decides when a notice starts a turn — design §20, nagent ADR-0004), `internal/migrate` (`nagent migrate`: an old-shape `config.toml`'s model tables moved to model settings files as the text the operator wrote, the cut held to the file before anything is written — design §23.10), `internal/importer` (`nagent import`: gem-agent's and
-lagent's configuration converted and their files copied, never replacing
-nagent's — design §4), `internal/trustpin` (content pins of the agent-facing files and the
+registration — design §10, nagent ADR-0002), `internal/runbook` (the runbook set: each runbook's TOML head checked, the whole set refused on any fault — design §11), `internal/proctree` (the process table: what a child started, stopped only after its start time is checked — design §11.5), `internal/ledger` (the ledger: one directory per task, every transition checked under a lock — design §11.9–§11.10), `internal/intake` (the many-eyed evaluation at intake: the perspectives, an evaluator's prompt and the strict reading of its answer — design §15), `internal/background` (the alarms the model sets and the notices they deliver: wall-clock times, a tick only while one is set, one batch per tick; the TUI decides when a notice starts a turn — design §20, nagent ADR-0004), `internal/configtest` (test support: one string written as `config.toml` and the model settings files in `models/` beside it — design §23.2), `internal/migrate` (`nagent migrate`: an old-shape `config.toml`'s model tables moved to model settings files as the text the operator wrote, the cut held to the file before anything is written — design §23.10), `internal/importer` (`nagent import`: gem-agent's and
+lagent's configuration converted into `config.toml` and a model settings file, and their files copied, never replacing
+nagent's — design §4, §23.9), `internal/trustpin` (content pins of the agent-facing files and the
 persistent-file snapshot — gem-agent ADR-0074), `internal/bounded` (the capped
 read/list/capture primitives every other package uses — gem-agent ADR-0073 §4),
 `internal/inert` (the one predicate that makes outside text inert for a

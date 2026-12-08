@@ -71,8 +71,9 @@ func (p *runbookPlan) OldFingerprint() string {
 type runbookTarget struct {
 	Dir string
 	Env runbook.Env
-	// Sets are the model sets a runbook may name, default first (design
-	// §14.8); nil when the worker's configuration does not load.
+	// Sets are the model settings files a runbook may name, default
+	// first (design §14.8, §23.4); nil when the worker's configuration
+	// does not load.
 	Sets []string
 }
 

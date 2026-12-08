@@ -644,7 +644,8 @@ func orNone(m *uitext.Messages, s string) string {
 	return whole(s)
 }
 
-// setName is a model set's name as shown: default is [model.*].
+// setName is a model settings file's name as shown: default is the one
+// [model] set names.
 func (r runbookRenderer) setName(name string) string {
 	if name == "" || name == runbook.DefaultModelSet {
 		return fmt.Sprintf(r.msgs.RbModelSetFmt, runbook.DefaultModelSet) + " (" + r.msgs.RbModelSetDefault + ")"

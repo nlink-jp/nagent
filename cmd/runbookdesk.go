@@ -111,13 +111,13 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 	// schema listed when the tool was registered (D14).
 	if !slices.Contains(t.Sets, dr.ModelSet) {
 		if len(t.Sets) == 0 {
-			return "", errors.New("the worker's configuration does not load now, so no model set can be named; the operator can check it with `nagent worker runbooks`")
+			return "", errors.New("the worker's configuration does not load now, so no model settings file can be named; the operator can check it with `nagent worker runbooks`")
 		}
 		what := "model_set is required"
 		if dr.ModelSet != "" {
-			what = fmt.Sprintf("model_set %q is not a model set of the worker's configuration", dr.ModelSet)
+			what = fmt.Sprintf("model_set %q is not a model settings file of the worker's configuration", dr.ModelSet)
 		}
-		return "", fmt.Errorf("%s: name one of %s (default is the configuration's [model.*])", what, strings.Join(t.Sets, ", "))
+		return "", fmt.Errorf("%s: name one of %s (default is the file the configuration's [model] set names)", what, strings.Join(t.Sets, ", "))
 	}
 	p, err := t.planSave(dr.Name, raw, dailyTokens, dailyRuns)
 	if err != nil {
@@ -250,7 +250,7 @@ func (d *runbookDesk) options() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b.WriteString("\nModel sets a runbook may name in model_set (required). The child runs on the one named; where its data goes is part of what the operator approves:\n")
+	b.WriteString("\nModel settings files a runbook may name in model_set (required). The child runs on the one named; where its data goes is part of what the operator approves:\n")
 	sets := t.Sets
 	if t.Env.ModelSets == nil {
 		sets = nil
@@ -259,7 +259,13 @@ func (d *runbookDesk) options() (string, error) {
 		b.WriteString("- none: the worker's configuration does not load now\n")
 	}
 	for _, name := range sets {
-		dests, _ := t.Env.ModelSets(name)
+		dests, err := t.Env.ModelSets(name)
+		if err != nil {
+			// A file that does not load is listed with why; the others
+			// are still offered (design §23.4).
+			b.WriteString("- " + name + ": cannot be used now: " + err.Error() + "\n")
+			continue
+		}
 		// With the web tools, so the notice says whether the set offers them.
 		lines := r.modelLines(runbook.Runbook{ModelSet: name, Dests: dests, Tools: []string{"web_search", "web_fetch"}})
 		b.WriteString("- " + lines[0] + "\n")
@@ -547,7 +553,7 @@ func defaultRunbookTarget(sessionCfgPath string) (t runbookTarget, otherCfg, oth
 		return runbookTarget{}, "", "", err
 	}
 	var cfg *config.Config
-	if c, err := config.LoadAsWorker(def); err == nil {
+	if c, err := config.Load(def); err == nil {
 		cfg = c
 	}
 	if sessionCfgPath != "" && !pathid.Same(filepath.Clean(sessionCfgPath), filepath.Clean(def)) {

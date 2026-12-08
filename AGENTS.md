@@ -57,7 +57,9 @@ docs/{en,ja}/work/   working material, in the mirror like the rest: coverage
                      records, issue drafts, upstream fixes. The Japanese is the
                      record (the issue drafts: the English, as filed)
 tools/work/          the scripts that built the working tables (own go.mod each)
-config.example.toml  shipped config template (pinned by a loader test)
+config.example.toml  shipped config.toml template: the system settings and [model] set
+examples/models/     shipped model settings file templates (gemini.toml, local.toml);
+                     a loader test loads them together with config.example.toml
 nagent.example.project.toml  shipped <project>/.nagent.toml template
 mcp.example.json     shipped MCP server template (pinned by a loader test)
 main.go            entry point (package main, calls cmd.Execute(version))
@@ -70,13 +72,15 @@ cmd/surface.go     where operator-facing output goes: the TUI program while it r
 cmd/frontends.go   runOneShot, buildBanner, runTUI, runPlain
 cmd/cleanups.go    the teardown stack: pushed as startup sets things up, run last-first once
 cmd/modelclient.go modelClient + newModelClient, the seam the characterization tests replace
-internal/config/   strict-decode TOML + env/flag precedence; [models.<set>.<use>] resolved
-                   against the profiles as written (SetUses, UseModelSet); LoadAsWorker
-                   reads through a getenv with NAGENT_* / GOOGLE_CLOUD_* unset (§14.2-§14.3)
+internal/config/   strict-decode TOML + flag precedence, in two parts (design §23.3):
+                   config.toml (LoadSystemWithOverrides), then the one model settings
+                   file [model] set names (modelfile.go: models/<name>.toml beside the
+                   config file; ModelSet(name) resolves another by name, UseModelSet
+                   puts it in use). No model setting is read from the environment
+internal/configtest/ test support: one string written as config.toml + models/*.toml
 internal/backend/  backend profiles and their assignment to the four uses (main, risk,
                    summary, librarian) — pure; gem-agent's slot rule plus the backend
-                   axis (design §2.2); ResolveTable names the table in errors; dest.go
-                   is where a use sends data (§14.5)
+                   axis (design §2.2); dest.go is where a use sends data (§14.5)
 internal/llm/      Backend interface + Vertex AI impl (thought signatures, backoff) + OpenAI-compatible impl (openai.go, from lagent 8c9ad65: SSE, argument deltas, ArgsError, trace)
 internal/agent/    tool-calling loop, approval dispatch, nonce wrapping, history,
                    compaction (compact.go, gem-agent ADR-0006)
@@ -150,8 +154,10 @@ internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set 
                    Step 2b (§12): can.go (the can words, the fingerprint), store.go (Apply
                    under the set's .lock, .history, ReadVersion, SetEnabled), draft.go
                    (a draft's bytes and the round trip); LoadWith loads with an overlay.
-                   model_set → Runbook.ModelSet/Dests via Env.ModelSets; fingerprint 2
-                   holds the set's name and each use's Dest (§14.4-§14.5)
+                   model_set → Runbook.ModelSet/Dests via Env.ModelSets (the name of a
+                   model settings file; a name that does not load makes the set
+                   invalid, §23.4); fingerprint 2 holds the name and each use's Dest
+                   (§14.4-§14.5), pinned against the old shape's value by a test
 internal/proctree/ the process table (sysctl kern.proc.all): descendants of a child, and kills
                    checked against each process's start time (design §11.5, F4)
 internal/ledger/   Phase 3 step 2 (design §11.9-§11.10): one directory per task; every
@@ -208,9 +214,10 @@ cmd/settings.go    /settings panel content + edits (gem-agent ADR-0009)
 internal/mention/  @-reference parsing, project-confined resolution, completion
 internal/instructions/ AGENTS.md / AGENT.md / CLAUDE.md / GEMINI.md discovery
                    (ancestor walk, stops at $HOME)
-internal/importer/ nagent import (design §4): converts gem-agent's / lagent's
-                   config.toml (tomlwrite.go writes it back; config.CheckText
-                   checks it), copies the rest, never replaces nagent's files;
+internal/importer/ nagent import (design §4, §23.9): converts gem-agent's / lagent's
+                   config.toml into config.toml + models/gemini.toml or local.toml
+                   (tomlwrite.go writes them; config.CheckText checks the pair),
+                   copies the rest, never replaces nagent's files;
                    project.go is --project and the startup notice
 internal/migrate/  nagent migrate (design §23.10): moves an old-shape config.toml's
                    model tables to model settings files as the text the operator
@@ -334,11 +341,16 @@ a new hook) is an architecture change and takes the same rows as a
   agent caches its declarations). A new tool registered later than
   `restrict` would escape the declaration.
 - **The child's models are decided in `adjust`, before any client**
-  (design §14.6): `resolveRun` loads with `LoadAsWorkerWithOverrides`,
-  `adjust` compares `useDests` of the spec's set with `Spec.Dests` and stops
-  with `model_set_missing` / `model_set_changed` in child.json, then
-  `UseModelSet`. Anything that reads `cfg.Uses` before `adjust` would see
-  `[model.*]`. The worker takes those two reasons back to review uncounted
+  (design §14.6, §23.4): `resolveRun` loads config.toml alone
+  (`LoadSystemWithOverrides`), so `cfg.Uses` is empty until `adjust`.
+  `adjust` resolves the one model settings file the spec names
+  (`cfg.ModelSet`; `default` is the file `[model] set` names), stops with
+  `model_set_missing` in child.json when it cannot be read or resolved —
+  the default file too — compares `useDests` with `Spec.Dests` and stops
+  with `model_set_changed`, then `UseModelSet`. A child never reads a
+  model settings file its run does not use: a fault in the file `set`
+  names does not stop a run on another. Anything that reads `cfg.Uses`
+  before `adjust` reads nothing. The worker takes those two reasons back to review uncounted
   (`ledger.BackToReview`) and sets `reloadNow`, which `RetryLoad` hands the
   runner. Tests that start a child give the spec destinations
   (`asTheWorkerWrites`), as the worker always does.
@@ -350,11 +362,23 @@ a new hook) is an architecture change and takes the same rows as a
   `HeldReason` before `Running`. Worker tests build sets with `testSet`,
   which marks every runbook confirmed; a test of an unconfirmed one calls
   `h.unconfirm`. `TestOnlyApplyWritesConfirmed` holds who may write it.
-- **Every load that judges a runbook reads as the worker does**:
-  `loadRunbookSet`, `defaultRunbookTarget`, install, preflight and the child
-  use `config.LoadAsWorker`. A new path that judges a runbook's power or
-  destinations with `config.Load` would let the shell's variables change
-  what is shown or approved.
+- **There is one reading of the configuration** (design §23.3, §23.5):
+  no model setting comes from the environment or a flag, so
+  `config.Load` gives a session, `loadRunbookSet`,
+  `defaultRunbookTarget`, install and preflight the same assignment
+  from the same files, and `LoadAsWorker` is gone. A new path that takes
+  a destination from anywhere but the model settings file would let the
+  shell change what is shown or approved. The one flag that touches a
+  model, `--thinking`, is applied to main's table before the uses are
+  resolved (the as-written file is cached only without it).
+- **A model settings file is read when it is named, never all of them**
+  (design §23.3): a start reads the file `[model] set` names;
+  `cfg.ModelSet(name)` reads another when a runbook, a perspective or a
+  child names it. A broken file nothing names stops nothing — do not add
+  a load-time sweep of `models/`. `models/default.toml` is never read
+  (`default` is the word for the file `set` names). Tests write both
+  files from one string with `internal/configtest` (`Write`, `WriteAt`;
+  `Rewrite` after editing the text, so a dropped file is gone).
 - **Worker commands write to the terminal through the inert streams**
   (`workerCmd.PersistentPreRun`, gem-agent ADR-0093): the ledger holds
   outside text. Tests that touch launchd replace `workerLaunchd`; none may
@@ -1371,9 +1395,9 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   things through `config.ReadFileTrust` (is the project listed, is
   content compared), which decodes the file alone and returns its
   error: do not go back to `config.Load*` there and drop the error — a
-  start's flags are not this command's, so a file a start completes with
-  `--model` fails the whole load, and the list was silently lost with
-  it. A setting that changes what a start does with the trusted files is
+  start reads the model settings file too, so a fault there fails the
+  whole load, and the list was silently lost with it (it answers the
+  same with `models/` missing or broken; a test holds that). A setting that changes what a start does with the trusted files is
   read there too, or the command describes a start that does not happen
   (`pin_trusted_files`).
 - **A thinking level is a word in one list** (gem-agent ADR-0118) —

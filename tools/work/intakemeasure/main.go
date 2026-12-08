@@ -58,7 +58,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "the configuration (the default one when empty)")
 	corpusDir := fs.String("corpus", defaultCorpus, "the corpus directory")
-	sets := fs.String("sets", config.DefaultModelSet, "model sets whose risk use to measure, comma-separated")
+	sets := fs.String("sets", config.DefaultModelSet, "model settings files whose risk use to measure, by name, comma-separated (default is the one [model] set names)")
 	tries := fs.Int("tries", 3, "tries per example and perspective")
 	limit := fs.Int("limit", 0, "measure only the first N examples (0: all)")
 	maxCalls := fs.Int("max-calls", 0, "the most model calls this run may make (required)")
@@ -117,7 +117,9 @@ func run(args []string) error {
 			return err
 		}
 	}
-	cfg, err := config.LoadAsWorker(path)
+	// The system part alone: each named model settings file is read by
+	// its name below, and no other (design §23.4).
+	cfg, err := config.LoadSystemWithOverrides(path, config.Overrides{})
 	if err != nil {
 		return err
 	}
@@ -127,9 +129,9 @@ func run(args []string) error {
 	}
 	var targets []target
 	for _, s := range strings.Split(*sets, ",") {
-		a, ok := cfg.ModelSet(strings.TrimSpace(s))
-		if !ok {
-			return fmt.Errorf("no model set %q in the configuration", s)
+		a, err := cfg.ModelSet(strings.TrimSpace(s))
+		if err != nil {
+			return err
 		}
 		targets = append(targets, target{set: strings.TrimSpace(s), use: a.Get(backend.Risk)})
 	}

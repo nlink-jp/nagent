@@ -26,7 +26,6 @@ import (
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/instructions"
 	"github.com/nlink-jp/nagent/internal/statedir"
-	"github.com/nlink-jp/toml"
 )
 
 // Runtime is an older runtime nagent imports from.
@@ -101,9 +100,8 @@ func SourceDirs(rt Runtime, home string, getenv func(string) string) Dirs {
 type Kind string
 
 const (
-	Convert Kind = "convert" // config.toml rewritten in nagent's shape
+	Convert Kind = "convert" // config.toml rewritten in nagent's shape: its two files
 	Copy    Kind = "copy"
-	Add     Kind = "add"  // a profile appended to an existing config.toml
 	Skip    Kind = "skip" // not copied, with the reason
 	Note    Kind = "note" // nothing to copy; something to know
 )
@@ -339,9 +337,45 @@ func configHeader(rt Runtime, src string) string {
 		"# read that file for them. The reference: docs/en/reference/configuration.md.\n\n"
 }
 
+// modelHeader opens a converted model settings file.
+func modelHeader(rt Runtime, src string) string {
+	return "# nagent model settings, converted by `nagent import " + string(rt) + "` from\n" +
+		"# " + src + ", which is left as it was. config.toml names this file\n" +
+		"# with [model] set. The reference: docs/en/reference/configuration.md.\n\n"
+}
+
+// texts are the two files a conversion becomes (design §23.9):
+// config.toml, with the system settings and [model].set, and the model
+// settings file it names, with the profile and the uses.
+func (c *conversion) texts(rt Runtime, src string) (cfg, model string, err error) {
+	sys, mod := map[string]any{}, map[string]any{}
+	for k, v := range c.doc {
+		if k == "backend" || k == "model" {
+			mod[k] = v
+		} else {
+			sys[k] = v
+		}
+	}
+	sys["model"] = map[string]any{"set": rt.Profile()}
+	if cfg, err = writeTOML(sys, sectionOrder); err != nil {
+		return "", "", err
+	}
+	if model, err = writeTOML(mod, sectionOrder); err != nil {
+		return "", "", err
+	}
+	return configHeader(rt, src) + cfg, modelHeader(rt, src) + model, nil
+}
+
+// setOnly is a config.toml that says nothing but which model settings
+// file it names: what a model settings file is checked beside when
+// config.toml is not this import's to write.
+func setOnly(name string) string { return "[model]\nset = " + quote(name) + "\n" }
+
 func (p *Plan) planConfig(rt Runtime, from, to Dirs) {
 	src := filepath.Join(from.Config, "config.toml")
 	dst := filepath.Join(to.Config, "config.toml")
+	name := rt.Profile()
+	dstModel := config.ModelSetPath(dst, name)
 	data, ok, err := readFile(src, configCap)
 	switch {
 	case err != nil:
@@ -356,171 +390,146 @@ func (p *Plan) planConfig(rt Runtime, from, to Dirs) {
 		p.add(Item{Kind: Skip, What: src, Why: err.Error()})
 		return
 	}
-	existing, have, err := readFile(dst, configCap)
+	// A file nagent already has is never replaced (design §4.3), each of
+	// the two on its own.
+	_, haveConfig, err := readFile(dst, configCap)
 	if err != nil {
 		p.add(Item{Kind: Skip, What: src, Why: dst + ": " + err.Error()})
 		return
 	}
-	if !have {
-		body, err := writeTOML(conv.doc, sectionOrder)
-		if err != nil {
-			p.add(Item{Kind: Skip, What: src, Why: err.Error(), Lines: conv.lines})
-			return
-		}
-		text := configHeader(rt, p.short(src)) + body
-		lines := conv.lines
-		if err := config.CheckText(text, dst); err != nil {
-			// The older runtime may have taken the project or the model
-			// from its environment, which the file then never named. With
-			// only those missing, the file is written without them and the
-			// list says what to write or set; anything else is not
-			// written (pre-release review: the whole file was skipped).
-			missing := envSupplied(rt, conv.doc)
-			if len(missing) == 0 || !loadsWith(conv.doc, missing, rt, p.short(src), dst) {
-				p.add(Item{Kind: Skip, What: src, Why: "the converted file would not load: " + err.Error(), Lines: conv.lines})
-				return
-			}
-			for _, m := range missing {
-				lines = append(lines, m.say)
-			}
-		}
-		p.add(Item{Kind: Convert, What: src + " → " + dst, Lines: lines,
-			write: func() error { return writeNew(dst, []byte(text), 0o600, 0o755) }})
+	existingModel, haveModel, err := readFile(dstModel, configCap)
+	if err != nil {
+		p.add(Item{Kind: Skip, What: src, Why: dstModel + ": " + err.Error()})
 		return
 	}
-	p.planProfile(rt, src, dst, string(existing), conv)
+	held := append([]string{src + " held:"}, conv.lines...)
+	if haveConfig && haveModel {
+		p.add(Item{Kind: Skip, What: src, Why: dst + " and " + dstModel + " exist; neither is replaced", Lines: held})
+		return
+	}
+	cfgText, modelText, err := conv.texts(rt, p.short(src))
+	if err != nil {
+		p.add(Item{Kind: Skip, What: src, Why: err.Error(), Lines: conv.lines})
+		return
+	}
+	// What is about to be written must load (design §23.9): the model
+	// settings file resolves under its name, and config.toml passes the
+	// system part's checks.
+	check := func(cfgText, modelText string) error {
+		if !haveModel {
+			if err := config.CheckText(setOnly(name), dst, modelText, dstModel); err != nil {
+				return err
+			}
+		}
+		if !haveConfig {
+			return config.CheckSystemText(cfgText, dst)
+		}
+		return nil
+	}
+	var said []string
+	if err := check(cfgText, modelText); err != nil {
+		// The older runtime may have taken the project or the model
+		// from its environment, which the file then never named. With
+		// only those missing, the files are written without them and the
+		// list says what to write; anything else is not written
+		// (pre-release review: the whole file was skipped).
+		var missing []envValue
+		for _, m := range envSupplied(rt, conv.doc, dst, dstModel) {
+			if (m.model && !haveModel) || (!m.model && !haveConfig) {
+				missing = append(missing, m)
+			}
+		}
+		if len(missing) == 0 || !conv.loadsWith(missing, rt, p.short(src), check) {
+			p.add(Item{Kind: Skip, What: src, Why: "what it converts to would not load: " + err.Error(), Lines: conv.lines})
+			return
+		}
+		for _, m := range missing {
+			said = append(said, m.say)
+		}
+	}
+	lines := append(append([]string{}, conv.lines...), said...)
+	if !haveModel {
+		l := lines
+		if haveConfig {
+			// The second import (design §4.3, §23.9): config.toml is not
+			// replaced, and the model settings file, which has a name of
+			// its own, is written beside the first one.
+			l = append([]string{dst + " exists and is not replaced, so the rest of " + src + " is not carried; it held:"}, lines...)
+			l = append(l, fmt.Sprintf("to use these models, write set = %s in the [model] table of %s", quote(name), dst))
+		}
+		p.add(Item{Kind: Convert, What: src + " → " + dstModel, Lines: l,
+			write: func() error { return writeNew(dstModel, []byte(modelText), 0o600, 0o755) }})
+	}
+	if haveConfig {
+		return
+	}
+	l := []string{fmt.Sprintf("[model] set = %s names %s", quote(name), dstModel)}
+	if haveModel {
+		// A model settings file that was there before this import: not
+		// replaced, and not what this conversion would have written.
+		l = append(lines, fmt.Sprintf("%s exists and is not replaced: this import did not write it, and [model] set = %s names it as it is", dstModel, quote(name)))
+		if err := config.CheckText(setOnly(name), dst, string(existingModel), dstModel); err != nil {
+			l = append(l, "nagent does not start with it as it is: "+err.Error())
+		}
+	}
+	p.add(Item{Kind: Convert, What: src + " → " + dst, Lines: l,
+		write: func() error { return writeNew(dst, []byte(cfgText), 0o600, 0o755) }})
 }
 
-// envValue is a value the converted file needs and the older runtime's
+// envValue is a value the converted files need and the older runtime's
 // file did not name, because the runtime took it from its environment.
 type envValue struct {
-	path []string // where it goes in the converted document
-	say  string   // what the list tells the operator
+	path  []string // where it goes in the converted document
+	model bool     // in the model settings file; config.toml otherwise
+	say   string   // what the list tells the operator
 }
 
 // envSupplied lists the required values absent from the converted
 // document that the older runtime could take from a variable: the vertex
 // profile's project, Cloud Logging's, which followed it, and main's model
-// name.
-func envSupplied(rt Runtime, doc map[string]any) []envValue {
+// name. nagent reads none of them from a variable (design §23.5), so the
+// list says where each is written.
+func envSupplied(rt Runtime, doc map[string]any, dst, dstModel string) []envValue {
 	var out []envValue
 	name := rt.Profile()
 	be, _ := doc["backend"].(map[string]any)[name].(map[string]any)
 	main, _ := doc["model"].(map[string]any)["main"].(map[string]any)
 	if rt == GemAgent && be["project"] == nil {
-		out = append(out, envValue{[]string{"backend", name, "project"},
-			"[backend.gemini].project is not written: gem-agent's config.toml did not name it (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT) — nagent starts once you write it or set NAGENT_PROJECT or GOOGLE_CLOUD_PROJECT"})
+		out = append(out, envValue{[]string{"backend", name, "project"}, true,
+			"[backend.gemini].project is not written: gem-agent's config.toml did not name it (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT) — nagent starts once you write it in " + dstModel})
 	}
 	tl, _ := doc["telemetry"].(map[string]any)
 	cl, _ := tl["cloud_logging"].(map[string]any)
 	if on, _ := cl["enabled"].(bool); rt == GemAgent && on && cl["project"] == nil {
-		out = append(out, envValue{[]string{"telemetry", "cloud_logging", "project"},
-			"[telemetry.cloud_logging].project is not written: gem-agent's Cloud Logging followed [gcp].project, which its config.toml did not name — nagent starts once you write it"})
+		out = append(out, envValue{[]string{"telemetry", "cloud_logging", "project"}, false,
+			"[telemetry.cloud_logging].project is not written: gem-agent's Cloud Logging followed [gcp].project, which its config.toml did not name — nagent starts once you write it in " + dst})
 	}
 	if main["name"] == nil {
 		v := "GEMAGENT_MODEL"
 		if rt == Lagent {
 			v = "LAGENT_MODEL"
 		}
-		out = append(out, envValue{[]string{"model", "main", "name"},
-			fmt.Sprintf("[model.main].name is not written: %s's config.toml did not name the model (it can take it from %s) — nagent starts once you write it or set NAGENT_MODEL", rt, v)})
+		out = append(out, envValue{[]string{"model", "main", "name"}, true,
+			fmt.Sprintf("[model.main].name is not written: %s's config.toml did not name the model (it can take it from %s) — nagent starts once you write it in %s", rt, v, dstModel)})
 	}
 	return out
 }
 
-// loadsWith reports whether the converted document loads once the given
-// values are filled in with placeholders: that only they are missing.
-// The placeholders are taken out again before anything is written.
-func loadsWith(doc map[string]any, missing []envValue, rt Runtime, src, dst string) bool {
+// loadsWith reports whether the converted files pass check once the
+// given values are filled in with placeholders: that only they are
+// missing. The placeholders are taken out again before anything is
+// written.
+func (c *conversion) loadsWith(missing []envValue, rt Runtime, src string, check func(cfg, model string) error) bool {
 	for _, m := range missing {
-		ensure(doc, m.path[:len(m.path)-1]...)[m.path[len(m.path)-1]] = "placeholder"
+		ensure(c.doc, m.path[:len(m.path)-1]...)[m.path[len(m.path)-1]] = "placeholder"
 	}
 	defer func() {
 		for _, m := range missing {
-			delete(ensure(doc, m.path[:len(m.path)-1]...), m.path[len(m.path)-1])
+			delete(ensure(c.doc, m.path[:len(m.path)-1]...), m.path[len(m.path)-1])
 		}
 	}()
-	body, err := writeTOML(doc, sectionOrder)
-	return err == nil && config.CheckText(configHeader(rt, src)+body, dst) == nil
-}
-
-// planProfile is the second import (design §4.3): nagent's config.toml
-// exists and is not replaced, but the profile, which has a name of its
-// own, is appended, so both runtimes' servers stay reachable. The rest
-// of the older file is not carried, and the list says what it held.
-func (p *Plan) planProfile(rt Runtime, src, dst, existing string, conv *conversion) {
-	name := rt.Profile()
-	var have map[string]any
-	if _, err := toml.Decode(existing, &have); err != nil {
-		p.add(Item{Kind: Skip, What: src, Why: dst + " exists and does not parse: " + err.Error()})
-		return
-	}
-	if b, ok := have["backend"].(map[string]any); ok {
-		if _, ok := b[name]; ok {
-			p.add(Item{Kind: Skip, What: src, Why: dst + " exists and already has [backend." + name + "]"})
-			return
-		}
-	}
-	section, err := writeTOML(map[string]any{"backend": map[string]any{name: conv.profile}}, nil)
-	if err != nil {
-		p.add(Item{Kind: Skip, What: src, Why: err.Error()})
-		return
-	}
-	addition := "\n# Added by `nagent import " + string(rt) + "` from " + p.short(src) + ".\n" + section
-	sep := ""
-	if existing != "" && !strings.HasSuffix(existing, "\n") {
-		sep = "\n"
-	}
-	if err := config.CheckText(existing+sep+addition, dst); err != nil {
-		// The profile the older runtime filled from its environment: a
-		// second profile is not main's, so no variable reaches it — the
-		// lines are given for the operator to add with the value
-		// (pre-release review).
-		if rt == GemAgent && conv.profile["project"] == nil {
-			lines := []string{"gem-agent's config.toml names no project (gem-agent can take it from GEMAGENT_PROJECT or GOOGLE_CLOUD_PROJECT); a second profile is not main's, so no variable reaches it — add these lines to " + dst + " with the project written:"}
-			for _, l := range strings.Split(strings.TrimRight(section, "\n"), "\n") {
-				lines = append(lines, "  "+l)
-			}
-			lines = append(lines, "  project = \"<the project>\"")
-			p.add(Item{Kind: Skip, What: "[backend." + name + "] → " + dst, Why: "it needs a project the file does not name", Lines: lines})
-			return
-		}
-		p.add(Item{Kind: Skip, What: src, Why: dst + " exists, and adding [backend." + name + "] to it would not load: " + err.Error()})
-		return
-	}
-	lines := []string{dst + " exists, so the rest of " + src + " is not carried; it held:"}
-	lines = append(lines, conv.lines...)
-	if main, ok := conv.doc["model"].(map[string]any)["main"].(map[string]any); ok {
-		if n, ok := main["name"]; ok {
-			lines = append(lines, fmt.Sprintf("to run a use on it, write that use's backend = %s and name = %s", quote(name), shown("name", n)))
-		}
-	}
-	size := int64(len(existing))
-	p.add(Item{Kind: Add, What: "[backend." + name + "] → " + dst, Lines: lines,
-		write: func() error { return appendTo(dst, size, sep+addition) }})
-}
-
-// appendTo appends text to path when the file is still the size it was
-// planned at: a file changed since then is left alone.
-func appendTo(path string, size int64, text string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		return err
-	}
-	info, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		return err
-	}
-	if info.Size() != size {
-		_ = f.Close()
-		return fmt.Errorf("%s changed while importing; left as it is", path)
-	}
-	if _, err := f.WriteString(text); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
+	cfg, model, err := c.texts(rt, src)
+	return err == nil && check(cfg, model) == nil
 }
 
 // planFile plans one file copied as it is. perm 0 keeps the source's.

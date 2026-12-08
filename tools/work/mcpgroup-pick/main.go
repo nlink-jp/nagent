@@ -447,15 +447,11 @@ func openClient(ctx context.Context, cfgPath string) (llm.Backend, backend.Use, 
 			return nil, backend.Use{}, err
 		}
 	}
-	cfg, err := config.LoadAsWorker(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		return nil, backend.Use{}, err
 	}
-	a, ok := cfg.ModelSet(config.DefaultModelSet)
-	if !ok {
-		return nil, backend.Use{}, errors.New("no default model set in the configuration")
-	}
-	use := a.Get(backend.Main)
+	use := cfg.Uses.Get(backend.Main)
 	client, err := newClient(ctx, use)
 	return client, use, err
 }

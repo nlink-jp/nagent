@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"os"
 	"strings"
 	"testing"
@@ -74,14 +75,12 @@ func TestInstallRefusesASetTheWorkerWouldNotLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	path, _ := config.DefaultPath()
-	raw, _ := os.ReadFile(path)
-	cut := strings.Replace(string(raw), "[models.local.main]\nbackend = \"local\"\nname = \"local-model\"\n", "", 1)
-	if cut == string(raw) {
+	raw := ledgerConfigText(modelSetsConfig)
+	cut := strings.Replace(raw, "[models.local.main]\nbackend = \"local\"\nname = \"local-model\"\n", "", 1)
+	if cut == raw {
 		t.Fatal("the fixture did not change")
 	}
-	if err := os.WriteFile(path, []byte(cut), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	configtest.Rewrite(t, path, cut)
 	out, err := runCmd(t, "worker", "install")
 	if err == nil || !strings.Contains(err.Error(), "runbook set does not load as the worker will load it") || !strings.Contains(err.Error(), `model_set "local"`) {
 		t.Fatalf("%v\n%s", err, out)

@@ -43,26 +43,3 @@ func TestCompactionDefaults(t *testing.T) {
 		t.Errorf("auto_compact = %v, compact_at_pct = %d; want on and 80", cfg.Agent.AutoCompact, cfg.Agent.CompactAtPct)
 	}
 }
-
-// From lagent TestEnvPrecedence: an OpenAI-compatible server's variable
-// beats the file on a kind=openai main, and says where it came from.
-func TestOpenAIEnvBeatsTheFile(t *testing.T) {
-	clearEnv(t)
-	body := "[backend.l]\nkind = \"openai\"\nbase_url = \"http://file:1/v1\"\nprovider = \"lmstudio\"\n[model.main]\nname = \"m\"\n"
-	t.Setenv("NAGENT_BASE_URL", "http://env:2/v1")
-	t.Setenv("NAGENT_PROVIDER", "ollama")
-	cfg, err := Load(writeCfg(t, body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := cfg.Uses.Main.Profile
-	if p.BaseURL != "http://env:2/v1" || p.Provider != "ollama" {
-		t.Errorf("profile = %+v, want the environment's base_url and provider", p)
-	}
-	if got := cfg.Source("backend.l.base_url"); got != FromEnv+":NAGENT_BASE_URL" {
-		t.Errorf("Source(backend.l.base_url) = %q", got)
-	}
-	if len(cfg.Notes) != 0 {
-		t.Errorf("notes = %q, want none: the variables apply", cfg.Notes)
-	}
-}

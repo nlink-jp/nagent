@@ -74,12 +74,12 @@ func runbookEnv(cfg *config.Config, cfgPath string) runbook.Env {
 	env.Home, env.StateDir, env.ConfigHome, env.ConfigFile, env.Protected = ctx.Home, ctx.StateDir, ctx.ConfigHome, ctx.ConfigFile, ctx.Protected
 	if cfg != nil {
 		env.DefaultMaxTurns = cfg.Agent.MaxTurns
-		env.ModelSets = func(name string) ([]runbook.UseDest, bool) {
-			a, ok := cfg.ModelSet(name)
-			if !ok {
-				return nil, false
+		env.ModelSets = func(name string) ([]runbook.UseDest, error) {
+			a, err := cfg.ModelSet(name)
+			if err != nil {
+				return nil, err
 			}
-			return useDests(a), true
+			return useDests(a), nil
 		}
 	}
 	env.MCPDefinition = func(project, server string) []byte {
@@ -308,9 +308,10 @@ func (w *workerChild) flags() runFlags {
 }
 
 // adjust narrows the configuration before anything is built from it,
-// and puts the runbook's model set in place of [model.*] — or stops,
-// before any backend is called, when the set is gone or sends data
-// elsewhere than when the worker loaded it (design §14.6).
+// and reads the model settings file the runbook runs on — the only one
+// the child reads — or stops, before any backend is called, when the
+// file cannot be used or sends data elsewhere than when the worker
+// loaded it (design §14.6, §23.4).
 func (w *workerChild) adjust(sess *liveSession) error {
 	if err := w.useModelSet(sess.cfg); err != nil {
 		return err
@@ -341,21 +342,22 @@ func (w *workerChild) adjust(sess *liveSession) error {
 // behind it.
 const bounceSettles = "the worker sends a task from the ledger back to review and stops a timed run, and the runbook runs again once it is confirmed as it is now"
 
-// useModelSet applies the spec's model set to cfg after comparing each
-// use's destination with the one the worker loaded. A mismatch is
-// recorded in child.json and returned; the configuration is left as it
-// was.
+// useModelSet puts the spec's model settings file in use in cfg, the
+// system part of the configuration, after comparing each use's
+// destination with the one the worker loaded. A file that is not there,
+// cannot be read or does not resolve, and a mismatch, are recorded in
+// child.json and returned; the configuration is left as it was.
 func (w *workerChild) useModelSet(cfg *config.Config) error {
 	name := w.spec.ModelSet
 	if name == "" {
 		name = config.DefaultModelSet
 	}
-	a, ok := cfg.ModelSet(name)
-	if !ok {
-		return w.stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model set %q the runbook %q runs on is not in the configuration any more; nothing was run: %s", name, w.spec.Runbook, bounceSettles))
+	a, err := cfg.ModelSet(name)
+	if err != nil {
+		return w.stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model settings file (model_set %q) the runbook %q runs on cannot be used now: %w; nothing was run: %s", name, w.spec.Runbook, err, bounceSettles))
 	}
 	if changes := destChanges(w.spec.Dests, useDests(a)); len(changes) > 0 {
-		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run: %s", name, w.spec.Runbook, strings.Join(changes, "; "), bounceSettles))
+		return w.stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model settings file (model_set %q) the runbook %q runs on sends data elsewhere than when the worker loaded it (%s); nothing was run: %s", name, w.spec.Runbook, strings.Join(changes, "; "), bounceSettles))
 	}
 	if changed := w.mcpChanged(); len(changed) > 0 {
 		return w.stopped(worker.ReasonMCPChanged, fmt.Errorf("the MCP server definition(s) of %s changed since the worker loaded the runbook %q; nothing was run: %s", strings.Join(changed, ", "), w.spec.Runbook, bounceSettles))

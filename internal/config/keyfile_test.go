@@ -11,7 +11,7 @@ import (
 
 // api_key_file (design §10.6, decision P5): read only from the user's
 // 0600 file in a place the sandbox already denies, never together with
-// api_key, and only for a kind=openai profile; NAGENT_API_KEY still wins.
+// api_key, and only for a kind=openai profile.
 func TestAPIKeyFile(t *testing.T) {
 	clearEnv(t)
 	home := t.TempDir()
@@ -31,13 +31,6 @@ func TestAPIKeyFile(t *testing.T) {
 	if err != nil || cfg.Uses.Main.Profile.APIKey != "sk-from-file" {
 		t.Fatalf("good file: key %q err %v", cfg.Uses.Main.Profile.APIKey, err)
 	}
-
-	t.Setenv("NAGENT_API_KEY", "sk-from-env")
-	cfg, err = LoadWithOverrides(writeCfg(t, body(`api_key_file = "~/.config/nagent/keys/local.key"`)), Overrides{})
-	if err != nil || cfg.Uses.Main.Profile.APIKey != "sk-from-env" {
-		t.Fatalf("env should win: key %q err %v", cfg.Uses.Main.Profile.APIKey, err)
-	}
-	clearEnv(t)
 
 	loose := filepath.Join(keys, "loose.key")
 	_ = os.WriteFile(loose, []byte("sk"), 0o644)
@@ -110,9 +103,8 @@ func TestAPIKeyFile(t *testing.T) {
 	}
 }
 
-// A model set on a profile with api_key_file gets the file's key, and
-// the shell's NAGENT_API_KEY never reaches it (design §14.2; the first
-// pre-release pass of addendum B, H1).
+// A model settings file on a profile with api_key_file gets the file's
+// key, however it is loaded (design §14.2, §23.4).
 func TestModelSetTakesTheKeyFile(t *testing.T) {
 	clearEnv(t)
 	home := t.TempDir()
@@ -125,32 +117,35 @@ func TestModelSetTakesTheKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := writeCfg(t, "[backend.l]\nkind = \"openai\"\napi_key_file = \"~/.config/nagent/keys/local.key\"\n[model.main]\nname = \"m\"\n[models.s.main]\nname = \"m2\"\n[models.s.risk]\nname = \"judge\"\n")
-	for _, env := range []string{"", "sk-shell"} {
-		t.Setenv("NAGENT_API_KEY", env)
-		for _, load := range []func(string) (*Config, error){Load, LoadAsWorker} {
-			cfg, err := load(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			s, _ := cfg.ModelSet("s")
-			for _, u := range s.Uses() {
-				if u.Profile.APIKey != "sk-from-file" {
-					t.Fatalf("env %q: the set's %s has key %q", env, u.Purpose, u.Profile.APIKey)
-				}
+	system := func(p string) (*Config, error) { return LoadSystemWithOverrides(p, Overrides{}) }
+	for _, load := range []func(string) (*Config, error){Load, system} {
+		cfg, err := load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := cfg.ModelSet("s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range s.Uses() {
+			if u.Profile.APIKey != "sk-from-file" {
+				t.Fatalf("the file's %s has key %q", u.Purpose, u.Profile.APIKey)
 			}
 		}
 	}
-	// An unreadable key file is an error naming the profile.
+	// An unreadable key file is an error naming the profile and the model
+	// settings file, for the file that is asked for.
 	if err := os.Remove(filepath.Join(keys, "local.key")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadAsWorker(path); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") {
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") || !strings.Contains(err.Error(), ModelSetPath(path, "main")) {
 		t.Fatalf("%v", err)
 	}
-	// Also when the shell's key spares [model.*] the file: the set still
-	// needs it.
-	t.Setenv("NAGENT_API_KEY", "sk-shell")
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") {
+	cfg, err := system(path)
+	if err != nil {
+		t.Fatalf("the system part read a key file: %v", err)
+	}
+	if _, err := cfg.ModelSet("s"); err == nil || !strings.Contains(err.Error(), "[backend.l].api_key_file") || !strings.Contains(err.Error(), ModelSetPath(path, "s")) {
 		t.Fatalf("%v", err)
 	}
 }

@@ -18,7 +18,7 @@ import (
 )
 
 // intakeSpec is an evaluation spec for the five default perspectives on
-// the configuration's [model.*].
+// the file the configuration's [model] set names.
 func intakeSpec(t *testing.T, e charEnv, runID string) worker.Spec {
 	t.Helper()
 	in := &worker.IntakeSpec{Title: "500 on login", Key: "https://example.invalid/1", Source: "tracker",

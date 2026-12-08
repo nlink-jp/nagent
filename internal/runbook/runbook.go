@@ -111,12 +111,13 @@ type Head struct {
 	// Enabled false keeps the runbook in the set but out of use
 	// (design §12.6, G5); absent means enabled.
 	Enabled *bool `toml:"enabled"`
-	// ModelSet names the configuration's model set the child runs on
-	// (design §14.4); absent means DefaultModelSet, [model.*].
+	// ModelSet names the model settings file the child runs on (design
+	// §14.4, §23.4); absent means DefaultModelSet.
 	ModelSet string `toml:"model_set"`
 }
 
-// DefaultModelSet is the configuration's own [model.*] (design §14.4).
+// DefaultModelSet is the model settings file the worker's configuration
+// names with [model] set (design §14.4, §23.4).
 const DefaultModelSet = "default"
 
 // UseDest is one use of a model set as the worker's configuration
@@ -340,11 +341,13 @@ type Env struct {
 	// the global list or the project's .mcp.json. An error means a file
 	// could not be read, so it cannot tell. nil skips the check.
 	MCPDefined func(project, server string) (bool, error)
-	// ModelSets resolves a model set's name, DefaultModelSet included,
-	// against the worker's configuration (design §14.4); false for a
-	// name it does not define. nil knows DefaultModelSet only, with no
-	// uses.
-	ModelSets func(name string) ([]UseDest, bool)
+	// ModelSets resolves the name of a model settings file,
+	// DefaultModelSet included, against the worker's configuration
+	// (design §14.4, §23.4). The error is why the name cannot be used:
+	// no such file, with the place and the names that are there, or the
+	// file's path and why it does not load. nil knows DefaultModelSet
+	// only, with no uses.
+	ModelSets func(name string) ([]UseDest, error)
 }
 
 // DefaultSharedRoots is the sandbox's list of directories every lane
@@ -961,8 +964,9 @@ func (c *checker) trigger(rb *Runbook) {
 	}
 }
 
-// modelSet resolves model_set (design §14.4): a name the worker's
-// configuration does not define makes the set invalid.
+// modelSet resolves model_set (design §14.4, §23.4): a name with no
+// model settings file, or one whose file does not load, makes the set
+// invalid.
 func (c *checker) modelSet(rb *Runbook, md toml.MetaData) {
 	name := DefaultModelSet
 	if md.IsDefined("model_set") {
@@ -971,16 +975,27 @@ func (c *checker) modelSet(rb *Runbook, md toml.MetaData) {
 	rb.ModelSet = name
 	if c.env.ModelSets == nil {
 		if name != DefaultModelSet {
-			c.bad("%s: model_set %q is not a model set of the worker's configuration (write one of its [models.<set>] names, or %q for [model.*])", rb.Name, name, DefaultModelSet)
+			c.bad("%s: %s", rb.Name, badModelSet(name, errNoConfiguration))
 		}
 		return
 	}
-	dests, ok := c.env.ModelSets(name)
-	if !ok {
-		c.bad("%s: model_set %q is not a model set of the worker's configuration (write one of its [models.<set>] names, or %q for [model.*])", rb.Name, name, DefaultModelSet)
+	dests, err := c.env.ModelSets(name)
+	if err != nil {
+		c.bad("%s: %s", rb.Name, badModelSet(name, err))
 		return
 	}
 	rb.Dests = dests
+}
+
+// errNoConfiguration is why a name cannot be used when the worker's
+// configuration is not there to ask.
+var errNoConfiguration = errors.New("the worker's configuration is not loaded, so its model settings files cannot be read")
+
+// badModelSet says why model_set's name cannot be used, and what the key
+// takes: err is the configuration's own account — the place and the
+// names there, or the file's path and why it does not load.
+func badModelSet(name string, err error) string {
+	return fmt.Sprintf("model_set %q cannot be used: %v — model_set takes the name of a model settings file of the worker's configuration, or %q for the one its [model] set names", name, err, DefaultModelSet)
 }
 
 func (c *checker) limits(rb *Runbook, md toml.MetaData) {

@@ -69,7 +69,9 @@ func runIntakeChild(cmd *cobra.Command, spec worker.Spec, runDir string) error {
 	if err != nil {
 		return fmt.Errorf("the configuration: %w", err)
 	}
-	cfg, err := config.LoadAsWorker(cfgPath)
+	// The system part alone: each perspective's model settings file is
+	// read by its name below, and no other (design §23.4).
+	cfg, err := config.LoadSystemWithOverrides(cfgPath, config.Overrides{})
 	if err != nil {
 		return fmt.Errorf("the configuration: %w", err)
 	}
@@ -127,10 +129,11 @@ func sessionsDirOrEmpty() string {
 	return d
 }
 
-// intakeEvaluators compares every perspective's set with the one the
-// worker loaded, before any model is called (design §15.2, I3): a set
-// gone or sending data elsewhere stops the child, naming the
-// perspective whose own set it was.
+// intakeEvaluators reads every perspective's model settings file and
+// compares it with the one the worker loaded, before any model is called
+// (design §15.2, I3; §23.4): a file that cannot be used, or one sending
+// data elsewhere, stops the child, naming the perspective whose own file
+// it was.
 func intakeEvaluators(cfg *config.Config, spec worker.Spec, record *worker.ChildRecord) ([]intakeEvaluator, error) {
 	var out []intakeEvaluator
 	for _, p := range spec.Intake.Perspectives {
@@ -150,12 +153,12 @@ func intakeEvaluators(cfg *config.Config, spec worker.Spec, record *worker.Child
 			})
 			return err
 		}
-		a, ok := cfg.ModelSet(name)
-		if !ok {
-			return nil, stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model set %q the perspective %q evaluates on is not in the configuration any more; nothing was evaluated", name, p.Name))
+		a, err := cfg.ModelSet(name)
+		if err != nil {
+			return nil, stopped(worker.ReasonModelSetMissing, fmt.Errorf("the model settings file (model_set %q) the perspective %q evaluates on cannot be used now: %w; nothing was evaluated", name, p.Name, err))
 		}
 		if changes := destChanges(dests, useDests(a)); len(changes) > 0 {
-			return nil, stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model set %q the perspective %q evaluates on sends data elsewhere than when the worker loaded it (%s); nothing was evaluated", name, p.Name, strings.Join(changes, "; ")))
+			return nil, stopped(worker.ReasonModelSetChanged, fmt.Errorf("the model settings file (model_set %q) the perspective %q evaluates on sends data elsewhere than when the worker loaded it (%s); nothing was evaluated", name, p.Name, strings.Join(changes, "; ")))
 		}
 		use := a.Get(backend.Risk)
 		out = append(out, intakeEvaluator{p: p, set: name, use: use, model: use.Model})

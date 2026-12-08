@@ -5,29 +5,29 @@ import (
 	"testing"
 )
 
-// CheckText is Load on a string, without the environment: what loads
+// CheckText is Load on two strings, without the environment: what loads
 // passes, and an unknown key, a bad value and an unresolved main fail
 // with Load's own reasons.
 func TestCheckText(t *testing.T) {
-	t.Setenv("NAGENT_PROJECT", "from-the-environment")
+	config := "[model]\nset = \"g\"\n"
 	ok := "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n"
-	if err := CheckText(ok, "x.toml"); err != nil {
-		t.Errorf("a loadable file: %v", err)
+	if err := CheckText(config, "x.toml", ok, "models/g.toml"); err != nil {
+		t.Errorf("a loadable pair: %v", err)
 	}
 	for text, want := range map[string]string{
 		ok + "\n[modle]\nname = \"m\"\n": "unknown key",
 		"[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\nthinking = \"none\"\n": "none",
 		ok + "\n[backend.l]\nkind = \"openai\"\n":                                                              "backend",
-		// The environment does not stand in for what the file lacks.
-		"[model.main]\nname = \"m\"\n": "",
+		// Nothing stands in for what the file lacks.
+		"[model.main]\nname = \"m\"\n": "[backend.<name>]",
 	} {
-		err := CheckText(text, "x.toml")
+		err := CheckText(config, "x.toml", text, "models/g.toml")
 		if err == nil {
 			t.Errorf("accepted:\n%s", text)
 			continue
 		}
-		if want != "" && !strings.Contains(err.Error(), want) {
-			t.Errorf("err = %v, want it to name %q", err, want)
+		if !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "models/g.toml") {
+			t.Errorf("err = %v, want it to name %q and the file", err, want)
 		}
 	}
 }

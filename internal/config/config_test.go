@@ -6,15 +6,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/nlink-jp/nagent/internal/configtest"
 )
 
+// writeConfig writes content as a configuration — config.toml, and the
+// model settings files its model tables stand for (configtest.Split) —
+// and returns config.toml's path.
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
+	return configtest.Write(t, t.TempDir(), content)
 }
 
 func clearEnv(t *testing.T) {
@@ -152,7 +153,10 @@ theme = "solarized"
 	}
 }
 
-func TestEnvPrecedence(t *testing.T) {
+// The model settings come from the files alone (RFP addendum F-Q2):
+// GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION, which other tools set,
+// are not read and say nothing.
+func TestGoogleCloudVariablesAreNotRead(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
 [backend.gemini]
@@ -162,54 +166,37 @@ project = "file-project"
 [model.main]
 name = "file-model"
 `)
-	// GOOGLE_CLOUD_* beats file.
+	plain, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "gcloud-project")
+	t.Setenv("GOOGLE_CLOUD_LOCATION", "gcloud-location")
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Uses.Main.Profile.Project != "gcloud-project" {
-		t.Errorf("GOOGLE_CLOUD_PROJECT should beat file: got %q", cfg.Uses.Main.Profile.Project)
+	if m := cfg.Uses.Main; m.Profile.Project != "file-project" || m.Profile.Location != "global" || m != plain.Uses.Main {
+		t.Errorf("the variables reached main: %+v", m)
 	}
-
-	// NAGENT_* beats GOOGLE_CLOUD_*.
-	t.Setenv("NAGENT_PROJECT", "tool-project")
-	t.Setenv("NAGENT_MODEL", "tool-model")
-	cfg, err = Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Uses.Main.Profile.Project != "tool-project" {
-		t.Errorf("NAGENT_PROJECT should beat GOOGLE_CLOUD_PROJECT: got %q", cfg.Uses.Main.Profile.Project)
-	}
-	if cfg.Uses.Main.Model != "tool-model" {
-		t.Errorf("NAGENT_MODEL should beat file: got %q", cfg.Uses.Main.Model)
+	if got := cfg.Source("backend.gemini.project"); got != ModelSetSource(configtest.Main) {
+		t.Errorf("Source = %q", got)
 	}
 }
 
-func TestMissingFileEnvOnly(t *testing.T) {
+// With no file at the default location nothing names a model settings
+// file: the start stops there and says what to write, and where.
+func TestMissingFileNamesNoModelSettings(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("NAGENT_PROJECT", "env-project")
-	t.Setenv("NAGENT_MODEL", "env-model")
-	cfg, err := Load(filepath.Join(t.TempDir(), "nonexistent.toml"))
-	if err != nil {
-		t.Fatal(err)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	_, err := Load(path)
+	if err == nil {
+		t.Fatal("a missing file loaded")
 	}
-	if cfg.Uses.Main.Profile.Project != "env-project" || cfg.Uses.Main.Model != "env-model" {
-		t.Errorf("env-only config = %+v", cfg)
-	}
-}
-
-func TestFlagOverrideBeatsEnv(t *testing.T) {
-	clearEnv(t)
-	t.Setenv("NAGENT_PROJECT", "env-project")
-	t.Setenv("NAGENT_MODEL", "env-model")
-	cfg, err := LoadWithOverrides(filepath.Join(t.TempDir(), "nonexistent.toml"), Overrides{Model: "flag-model"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Uses.Main.Model != "flag-model" {
-		t.Errorf("flag should beat env: got %q", cfg.Uses.Main.Model)
+	for _, want := range []string{path + " does not exist", `[model] set = "<name>"`, filepath.Join(filepath.Dir(path), "models"), "examples/models/"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to say %q", err, want)
+		}
 	}
 }
 
@@ -217,9 +204,7 @@ func TestFlagOverrideBeatsEnv(t *testing.T) {
 // precedence, with flag provenance; anything else is a loud error.
 func TestMCPFlagOverride(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("NAGENT_PROJECT", "p")
-	t.Setenv("NAGENT_MODEL", "m")
-	path := filepath.Join(t.TempDir(), "nonexistent.toml")
+	path := writeConfig(t, cfgBase)
 
 	cfg, err := LoadWithOverrides(path, Overrides{MCP: "off"})
 	if err != nil || cfg.MCP.Enabled {
@@ -242,9 +227,7 @@ func TestMCPFlagOverride(t *testing.T) {
 // the config value alone (the flag is one-way — gem-agent ADR-0053).
 func TestAutoFlagOverride(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("NAGENT_PROJECT", "p")
-	t.Setenv("NAGENT_MODEL", "m")
-	path := filepath.Join(t.TempDir(), "nonexistent.toml")
+	path := writeConfig(t, cfgBase)
 
 	cfg, err := LoadWithOverrides(path, Overrides{Auto: true})
 	if err != nil || !cfg.Agent.AutoApprove {
@@ -282,13 +265,15 @@ name = "m"
 
 func TestMissingRequiredFields(t *testing.T) {
 	clearEnv(t)
-	_, err := Load(filepath.Join(t.TempDir(), "nonexistent.toml"))
+	// A model settings file with no profile at all: the error names the
+	// table to write, and the file.
+	noProfile := writeConfig(t, "[model.main]\nname = \"m\"\n")
+	_, err := Load(noProfile)
 	if err == nil {
-		t.Fatal("missing project/model should be an error")
+		t.Fatal("a model settings file without a profile loaded")
 	}
-	// With no profile at all, the error names both ways to make one.
-	if !strings.Contains(err.Error(), "[backend.<name>]") || !strings.Contains(err.Error(), "NAGENT_PROJECT") {
-		t.Errorf("error should name the profile table and NAGENT_PROJECT: %v", err)
+	if !strings.Contains(err.Error(), "[backend.<name>]") || !strings.Contains(err.Error(), ModelSetPath(noProfile, configtest.Main)) {
+		t.Errorf("error should name the profile table and the file: %v", err)
 	}
 	// A profile without its project, and main without its model, are
 	// each named.
@@ -418,8 +403,9 @@ trusted_projects = ["/work/mine"]
 	}
 }
 
-// Four precedence layers with nothing on screen assumes the operator
-// remembers them. /settings shows this instead (gem-agent ADR-0009).
+// Where a value came from — a file, a flag, the default — is recorded for
+// /settings to show (gem-agent ADR-0009); a model settings file's keys
+// name that file.
 func TestConfigRecordsWhereEachValueCameFrom(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `
@@ -431,14 +417,16 @@ name = "file-model"
 [agent]
 max_turns = 7
 `)
-	t.Setenv("NAGENT_PROJECT", "env-project")
-	cfg, err := LoadWithOverrides(path, Overrides{Model: "flag-model"})
+	cfg, err := LoadWithOverrides(path, Overrides{Thinking: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for key, want := range map[string]string{
-		"model.main.name":         FromFlag,
-		"backend.gemini.project":  FromEnv + ":NAGENT_PROJECT",
+		"model.main.thinking":     FromFlag,
+		"model.main.name":         ModelSetSource(configtest.Main),
+		"backend.gemini.project":  ModelSetSource(configtest.Main),
+		"backend.gemini.location": FromDefault,
+		"model.set":               FromFile,
 		"agent.max_turns":         FromFile,
 		"agent.shell_timeout_sec": FromDefault,
 		"tui.theme":               FromDefault,
@@ -466,9 +454,7 @@ matcher = "shell_exec|Bash"
 command = "python3 /Users/you/guards/guard.py"
 timeout_sec = 5
 `
-	if err := os.WriteFile(path, []byte(good), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	configtest.WriteAt(t, path, good)
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatalf("valid hooks config rejected: %v", err)
@@ -491,9 +477,7 @@ timeout_sec = 3
 [[hooks.session_end]]
 command = "/Users/you/hooks/session-end.sh"
 `
-	if err := os.WriteFile(path, []byte(ctxHooks), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	configtest.WriteAt(t, path, ctxHooks)
 	cfg, err = Load(path)
 	if err != nil {
 		t.Fatalf("valid context hooks rejected: %v", err)
@@ -522,9 +506,7 @@ command = "/Users/you/hooks/session-end.sh"
 		"session_end without command":    "[[hooks.session_end]]\ntimeout_sec = 3\n",
 	} {
 		bad := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\n" + frag
-		if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		configtest.WriteAt(t, path, bad)
 		if _, err := Load(path); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
@@ -549,16 +531,14 @@ func TestLoadProjectRefusesOversizeFile(t *testing.T) {
 // laneEnv decides, and directories that are not one name.
 func TestScratchCachesTable(t *testing.T) {
 	clearEnv(t)
-	t.Setenv("NAGENT_PROJECT", "p")
-	t.Setenv("NAGENT_MODEL", "m")
-	cfg, err := Load(filepath.Join(t.TempDir(), "none.toml"))
+	cfg, err := Load(writeConfig(t, cfgBase))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := cfg.Sandbox.Caches(); len(got) != 1 || got["GOCACHE"] != "go-build" {
 		t.Errorf("default table = %v", got)
 	}
-	path := writeConfig(t, "[sandbox.scratch_caches]\nGOCACHE = \"\"\nPIP_CACHE_DIR = \"pip\"\nUV_CACHE_DIR = \"uv\"\n")
+	path := writeConfig(t, cfgBase+"[sandbox.scratch_caches]\nGOCACHE = \"\"\nPIP_CACHE_DIR = \"pip\"\nUV_CACHE_DIR = \"uv\"\n")
 	cfg, err = Load(path)
 	if err != nil {
 		t.Fatal(err)
@@ -573,7 +553,7 @@ func TestScratchCachesTable(t *testing.T) {
 		"DYLD_INSERT_LIBRARIES = \"x\"", "LD_PRELOAD = \"x\"", "TMPDIR = \"t\"", "PATH = \"p\"",
 		"\"not a name\" = \"x\"", "GOCACHE = \"../out\"", "GOCACHE = \"a/b\"", "GOCACHE = \".\"",
 	} {
-		if _, err := Load(writeConfig(t, "[sandbox.scratch_caches]\n"+bad+"\n")); err == nil || !strings.Contains(err.Error(), "sandbox.scratch_caches") {
+		if _, err := Load(writeConfig(t, cfgBase+"[sandbox.scratch_caches]\n"+bad+"\n")); err == nil || !strings.Contains(err.Error(), "sandbox.scratch_caches") {
 			t.Errorf("%s: accepted (err=%v)", bad, err)
 		}
 	}
@@ -650,12 +630,7 @@ func TestBackgroundNoticeTurns(t *testing.T) {
 		{"[background]\nnotice_turns = -1\n", 0, true},
 		{"[background]\nnotice_turn = 3\n", 0, true},
 	} {
-		path := filepath.Join(t.TempDir(), "config.toml")
-		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("NAGENT_PROJECT", "test-project")
-		t.Setenv("NAGENT_MODEL", "test-model")
+		path := writeConfig(t, cfgBase+tc.body)
 		cfg, err := LoadWithOverrides(path, Overrides{})
 		if tc.wantErr {
 			if err == nil {
@@ -679,8 +654,6 @@ func TestBackgroundNoticeTurns(t *testing.T) {
 // [background].max_jobs: 0 turns the background form off; a negative
 // count is not a setting. job_timeout_sec must be positive (design §20.14).
 func TestBackgroundJobs(t *testing.T) {
-	t.Setenv("NAGENT_PROJECT", "test-project")
-	t.Setenv("NAGENT_MODEL", "test-model")
 	for _, tc := range []struct {
 		body             string
 		jobs, timeoutSec int
@@ -693,10 +666,7 @@ func TestBackgroundJobs(t *testing.T) {
 		{"[background]\njob_timeout_sec = 0\n", 0, 0, true},
 		{"[background]\njob_timeout_sec = -5\n", 0, 0, true},
 	} {
-		path := filepath.Join(t.TempDir(), "config.toml")
-		if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		path := writeConfig(t, cfgBase+tc.body)
 		cfg, err := LoadWithOverrides(path, Overrides{})
 		if tc.wantErr {
 			if err == nil {
@@ -736,12 +706,10 @@ func TestNamedPathMustExist(t *testing.T) {
 			t.Errorf("error %q does not say %q", err, want)
 		}
 	}
-	// The loader itself still reads a missing file as an empty one.
-	// With a project and a model in the environment that is a complete
-	// config: the session a mistyped --config used to start.
-	t.Setenv("NAGENT_PROJECT", "from-the-environment")
-	t.Setenv("NAGENT_MODEL", "a-model")
-	if cfg, err := Load(typo); err != nil || cfg.Model.Main.Name != "a-model" {
+	// The loader itself reads a missing file as the defaults — that is
+	// how the default location is read — and stops where they name no
+	// model settings file, saying the file is not there.
+	if _, err := Load(typo); err == nil || !strings.Contains(err.Error(), typo+" does not exist") {
 		t.Errorf("Load of a missing path: %v", err)
 	}
 	// A path that is there and cannot be decoded is the loader's error,
@@ -757,39 +725,49 @@ func TestNamedPathMustExist(t *testing.T) {
 // as listing nothing, it answered for a project the file trusts without
 // a word (design §22).
 func TestReadFileTrust(t *testing.T) {
-	// Nothing in the environment completes a configuration here.
 	clearEnv(t)
-	// A file that is whole but for the model: a start refuses it by
-	// itself and takes it with --model, a flag `nagent trust` has not.
-	noModel := writeConfig(t, "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
-	if _, err := Load(noModel); err == nil || !strings.Contains(err.Error(), "[model.main].name") {
-		t.Fatalf("the fixture must want only a model: %v", err)
+	// A file that names no model settings file: a start refuses it.
+	noSet := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n")
+	if _, err := Load(noSet); err == nil || !strings.Contains(err.Error(), "names no model settings file") {
+		t.Fatalf("the fixture must want only a model settings file: %v", err)
 	}
-	if _, err := LoadWithOverrides(noModel, Overrides{Model: "a-model"}); err != nil {
-		t.Fatalf("a start with --model must take the fixture: %v", err)
-	}
-	if got, err := ReadFileTrust(noModel, "/work/mine"); err != nil || !got.Listed || !got.Pins {
+	if got, err := ReadFileTrust(noSet, "/work/mine"); err != nil || !got.Listed || !got.Pins {
 		t.Errorf("a listed project: %+v, %v", got, err)
 	}
-	if got, err := ReadFileTrust(noModel, "/work/other"); err != nil || got.Listed {
+	if got, err := ReadFileTrust(noSet, "/work/other"); err != nil || got.Listed {
 		t.Errorf("a project that is not listed: %+v, %v", got, err)
 	}
+	// The model settings file is not this reader's (design §23.3): named
+	// and not there, or there and broken, the answer is the same.
+	named := "[model]\nset = \"gone\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n"
+	gone := writeConfig(t, named)
+	if _, err := Load(gone); err == nil {
+		t.Fatal("the fixture must not load: its model settings file is not there")
+	}
+	broken := writeConfig(t, named)
+	configtest.WriteModels(t, broken, "gone", "[backend.g\n")
+	if _, err := Load(broken); err == nil || !strings.Contains(err.Error(), ModelSetPath(broken, "gone")) {
+		t.Fatalf("the fixture must not load, and say which file is broken: %v", err)
+	}
+	for name, path := range map[string]string{"no file": gone, "a broken file": broken} {
+		if got, err := ReadFileTrust(path, "/work/mine"); err != nil || !got.Listed {
+			t.Errorf("model settings, %s: %+v, %v", name, got, err)
+		}
+	}
 	// A value a start refuses is not this reader's to judge.
-	badValue := writeConfig(t, "[model.main]\nthinking = \"no-such-level\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
+	badValue := writeConfig(t, "[tui]\ntheme = \"no-such-theme\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
 	if got, err := ReadFileTrust(badValue, "/work/mine"); err != nil || !got.Listed {
 		t.Errorf("a file with a value a start refuses: %+v, %v", got, err)
 	}
-	// The environment does not reach it: a variable that stops the whole
-	// load leaves this reading as it was.
-	openai := writeConfig(t, "[backend.local]\nkind = \"openai\"\nbase_url = \"http://127.0.0.1:9/v1\"\n\n[model.main]\nname = \"m\"\n\n[approval]\ntrusted_projects = [\"/work/mine\"]\n")
-	t.Setenv("NAGENT_REASONING_EFFORT", "no-such-level")
-	if _, err := Load(openai); err == nil || !strings.Contains(err.Error(), "NAGENT_REASONING_EFFORT") {
-		t.Fatalf("the variable must stop the whole load: %v", err)
+	// A file of the shape before the model settings had their own is not
+	// read: the error is the start's, with what to do about it.
+	old := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(old, []byte(cfgBase+"\n[approval]\ntrusted_projects = [\"/work/mine\"]\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := ReadFileTrust(openai, "/work/mine"); err != nil || !got.Listed {
-		t.Errorf("with a variable that stops the whole load: %+v, %v", got, err)
+	if got, err := ReadFileTrust(old, "/work/mine"); err == nil || got.Listed || !strings.Contains(err.Error(), "nagent migrate") {
+		t.Errorf("an old-shape file: %+v, %v", got, err)
 	}
-	t.Setenv("NAGENT_REASONING_EFFORT", "")
 	// pin_trusted_files is read from the file; it is on unless the file
 	// turns it off.
 	pinsOff := writeConfig(t, "[approval]\npin_trusted_files = false\n")
@@ -802,7 +780,7 @@ func TestReadFileTrust(t *testing.T) {
 	}
 	// What cannot be read or decoded is said, naming the file.
 	unknown := writeConfig(t, "[approval]\ntrusted_projects = [\"/work/mine\"]\n\n[modle]\nx = 1\n")
-	broken := writeConfig(t, "[approval\ntrusted_projects = [\"/work/mine\"]\n")
+	brokenTOML := writeConfig(t, "[approval\ntrusted_projects = [\"/work/mine\"]\n")
 	dir := t.TempDir()
 	loop := filepath.Join(t.TempDir(), "config.toml")
 	if err := os.Symlink(loop, loop); err != nil {
@@ -810,7 +788,7 @@ func TestReadFileTrust(t *testing.T) {
 	}
 	for name, c := range map[string]struct{ path, want string }{
 		"an unknown key":   {unknown, "unknown key(s) in " + unknown + ": modle"},
-		"broken TOML":      {broken, "parse " + broken},
+		"broken TOML":      {brokenTOML, "parse " + brokenTOML},
 		"a directory":      {dir, dir},
 		"a link to itself": {loop, "read " + loop},
 	} {

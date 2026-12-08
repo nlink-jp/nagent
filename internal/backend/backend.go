@@ -167,14 +167,10 @@ func thinkingError(key string, k Kind, got string) error {
 
 // Resolve assigns profiles to the four uses. profiles maps a profile name
 // to its profile (Name already set); uses holds what [model.<use>] wrote.
+// Both are one model settings file's (nagent design §23.2): a file is
+// complete in itself, so nothing outside it fills what it leaves out.
 func Resolve(profiles map[string]Profile, uses map[Purpose]UseConfig) (Assignment, error) {
-	return ResolveTable("model", profiles, uses)
-}
-
-// ResolveTable is Resolve for the uses written under [<table>.<use>]: "model"
-// for the configuration's own, "models.<set>" for a named model set (nagent
-// design §14.2), so an error names the table it is about.
-func ResolveTable(table string, profiles map[string]Profile, uses map[Purpose]UseConfig) (Assignment, error) {
+	const table = "model"
 	main, err := resolveMain(table, profiles, uses[Main])
 	if err != nil {
 		return Assignment{}, err
@@ -210,19 +206,13 @@ func resolveMain(table string, profiles map[string]Profile, u UseConfig) (Use, e
 		for _, only := range profiles {
 			p = only
 		}
-	case len(profiles) == 0 && table != "model":
-		// A set takes no profile the environment makes (design §14.2).
-		return Use{}, fmt.Errorf("%s: a model set needs a [backend.<name>] table in the file; the profile NAGENT_PROJECT makes is for [model.*] only", key)
 	case len(profiles) == 0:
-		return Use{}, fmt.Errorf("no backend profile: define a [backend.<name>] table (kind = \"vertex\" or \"openai\"), or set NAGENT_PROJECT for a Vertex AI profile")
+		return Use{}, fmt.Errorf("no backend profile: write a [backend.<name>] table (kind = \"vertex\" or \"openai\") in the model settings file")
 	default:
 		return Use{}, fmt.Errorf("%s.backend is required when more than one profile is defined (have: %s)", key, names(profiles))
 	}
 	if u.Name == "" {
-		if table == "model" {
-			return Use{}, fmt.Errorf("missing required config: [model.main].name (or NAGENT_MODEL)")
-		}
-		return Use{}, fmt.Errorf("missing required config: %s.name (a model set is complete in itself: it takes nothing from [model.*])", key)
+		return Use{}, fmt.Errorf("missing required config: %s.name", key)
 	}
 	if !ValidThinking(p.Kind, u.Thinking) {
 		return Use{}, thinkingError(key+".thinking", p.Kind, u.Thinking)
@@ -338,8 +328,8 @@ func RiskOnOpenAINote(a Assignment) string {
 		// Only then: moving the slot to Vertex with a kind=openai-only
 		// word written in [model.risk] would fail the start, and the
 		// operator should hear it here first. A risk slot that rides main
-		// has main's level, from [model.main], --thinking or
-		// NAGENT_REASONING_EFFORT; a [model.risk] written to point at
+		// has main's level, from [model.main] or --thinking; a
+		// [model.risk] written to point at
 		// Vertex does not take that level over, so there is nothing to
 		// change and the remark would send the operator to main's.
 		note += fmt.Sprintf(" (change thinking = %q too; Gemini has no such level)", a.Risk.Thinking)

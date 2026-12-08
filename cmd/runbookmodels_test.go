@@ -66,18 +66,18 @@ func TestRenderModelSets(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A discovery on [model.*] feeding it: item 6 gives the target's set.
+	// A discovery on the default file feeding it: item 6 gives the target's set.
 	p, err = tg.planSave("find", findRunbook(proj), 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out = r.render(p)
 	for _, want := range []string{
-		"model set default (the configuration's [model.*])",
+		"model set default (the model settings file [model] set names)",
 		"main (the work): profile gemini (vertex), model m, thinking the model's default — Vertex AI, project p, location global",
 		m.RbFeeds + "\n  fix: can ",
 		"\n    models: model set local — the OpenAI-compatible server http://localhost:1234\n",
-		"\n  models: model set default (the configuration's [model.*]) — Vertex AI, project p, location global\n",
+		"\n  models: model set default (the model settings file [model] set names) — Vertex AI, project p, location global\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

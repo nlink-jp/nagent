@@ -1,6 +1,8 @@
-// Package config loads nagent configuration following the org-standard
-// Vertex AI schema: ~/.config/nagent/config.toml with env precedence
-// NAGENT_* > GOOGLE_CLOUD_* > config file > built-in defaults.
+// Package config loads nagent's configuration: the system settings in
+// ~/.config/nagent/config.toml, and the model settings in the file that
+// one names, models/<name>.toml beside it (design §23). Nothing but the
+// files and the flags decides a value: no environment variable is read
+// for one.
 package config
 
 import (
@@ -12,11 +14,8 @@ import (
 
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
-	"sort"
 	"strings"
 
 	"github.com/nlink-jp/toml"
@@ -24,22 +23,17 @@ import (
 
 // Config is the nagent configuration.
 type Config struct {
-	// Backend holds the [backend.<name>] profiles and Model the
-	// [model.<use>] tables (design §2.1). Uses is their resolved
-	// assignment, filled by LoadWithOverrides (internal/backend).
-	Backend map[string]BackendConfig `toml:"backend"`
-	Model   ModelConfig              `toml:"model"`
-	// Models are the named model sets, [models.<set>.<use>] (design
-	// §14.2): each complete in itself, resolved against the profiles as
-	// written, never the environment's.
-	Models    map[string]ModelConfig `toml:"models"`
-	Sandbox   SandboxConfig          `toml:"sandbox"`
-	Agent     AgentConfig            `toml:"agent"`
-	MCP       MCPConfig              `toml:"mcp"`
-	TUI       TUIConfig              `toml:"tui"`
-	Telemetry TelemetryConfig        `toml:"telemetry"`
-	Approval  ApprovalConfig         `toml:"approval"`
-	Hooks     HooksConfig            `toml:"hooks"`
+	// Model names the model settings file this configuration uses
+	// ([model].set, design §23.2). The backends and the uses are written
+	// in that file, never here.
+	Model     ModelRef        `toml:"model"`
+	Sandbox   SandboxConfig   `toml:"sandbox"`
+	Agent     AgentConfig     `toml:"agent"`
+	MCP       MCPConfig       `toml:"mcp"`
+	TUI       TUIConfig       `toml:"tui"`
+	Telemetry TelemetryConfig `toml:"telemetry"`
+	Approval  ApprovalConfig  `toml:"approval"`
+	Hooks     HooksConfig     `toml:"hooks"`
 	// Directories are the operator's added roots (gem-agent ADR-0099 §3).
 	Directories DirectoriesConfig `toml:"directories"`
 	// Worker is the Phase 3 worker's own settings (design §10.6).
@@ -48,31 +42,39 @@ type Config struct {
 	Background BackgroundConfig `toml:"background"`
 
 	// Sources records where each setting's effective value came from,
-	// keyed by its TOML path ("model.main.name"). Four precedence layers with
-	// nothing on screen is a design that assumes the operator remembers
-	// them; /settings shows this instead (gem-agent ADR-0009).
+	// keyed by its TOML path ("model.main.name"): a file, a flag, or the
+	// default. /settings shows it (gem-agent ADR-0009).
 	Sources map[string]string `toml:"-"`
 
-	// Uses is the resolved assignment of profiles to the four uses.
-	Uses backend.Assignment `toml:"-"`
+	// Backend and Uses are the model settings in use: the profiles of a
+	// model settings file and their assignment to the four uses. They are
+	// those of the file [model].set names, or of the one UseModelSet put
+	// in their place; SetName is that file's name and SetPath its path.
+	// A configuration loaded by LoadSystemWithOverrides has none until
+	// UseModelSet gives it one.
+	Backend map[string]BackendConfig `toml:"-"`
+	Uses    backend.Assignment       `toml:"-"`
+	SetName string                   `toml:"-"`
+	SetPath string                   `toml:"-"`
 
-	// SetUses is each named model set's resolved assignment (design
-	// §14.2); UseModelSet puts one in place of Uses.
-	SetUses map[string]backend.Assignment `toml:"-"`
-
-	// asWritten is the profiles before the environment touched them: the
-	// named sets resolve against it (design §14.2, D2).
-	asWritten map[string]backend.Profile
-
-	// Notes are facts startup reports and nothing else does: an
-	// environment variable that was set but did not apply (design §2.4).
-	Notes []string `toml:"-"`
+	// path is the configuration file as it was named; the model settings
+	// files are in models/ beside it. missing says no file is there.
+	path    string
+	missing bool
+	// sets holds each model settings file read by name, as written.
+	sets *setCache
 }
 
-// Provenance values used in Sources.
+// ModelRef is config.toml's [model] table: the name of the model settings
+// file (design §23.2). It takes this key and no other.
+type ModelRef struct {
+	Set string `toml:"set"`
+}
+
+// Provenance values used in Sources. A key of a model settings file has
+// ModelSetSource(name).
 const (
 	FromFlag    = "flag"
-	FromEnv     = "env"
 	FromFile    = "config.toml"
 	FromDefault = "default"
 )
@@ -517,9 +519,8 @@ type BackendConfig struct {
 	Provider string `toml:"provider"`
 	BaseURL  string `toml:"base_url"`
 	APIKey   string `toml:"api_key"`
-	// APIKeyFile names a file holding the key, for a worker under
-	// launchd, where NAGENT_API_KEY does not exist (design §10.6,
-	// decision P5). It must be the user's, mode 0600 or stricter, and
+	// APIKeyFile names a file holding the key, so that the key itself
+	// is not in the model settings file (design §10.6, decision P5). It must be the user's, mode 0600 or stricter, and
 	// sit where the sandbox already denies reads (credential material,
 	// e.g. ~/.config/nagent/keys/), so read-lane commands cannot read it.
 	APIKeyFile string `toml:"api_key_file"`
@@ -548,18 +549,6 @@ type ModelConfig struct {
 	Risk      UseTable `toml:"risk"`
 	Summary   UseTable `toml:"summary"`
 	Librarian UseTable `toml:"librarian"`
-}
-
-func (m ModelConfig) table(p backend.Purpose) *UseTable {
-	switch p {
-	case backend.Risk:
-		return &m.Risk
-	case backend.Summary:
-		return &m.Summary
-	case backend.Librarian:
-		return &m.Librarian
-	}
-	return &m.Main
 }
 
 // thinkingLevels are the words a thinking-level key accepts, lowest
@@ -697,12 +686,10 @@ func DefaultPath() (string, error) {
 
 // NamedPath returns path, the config file an operator named (--config),
 // after checking that it is there. Only the default location may be
-// absent — env vars alone can carry a complete config — because nobody
-// named it. A named file that is not there is a mistyped path. Read as
-// an empty file, it started the session on the defaults and the
-// environment without a word, or stopped it far from the cause ("no
-// backend profile"), and `nagent trust` answered from the policy file
-// beside that path alone.
+// absent, because nobody named it. A named file that is not there is a
+// mistyped path. Read as an empty file, it stopped the session far from
+// the cause, and `nagent trust` answered from the policy file beside
+// that path alone.
 func NamedPath(path string) (string, error) {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return "", fmt.Errorf("config file %s does not exist: a config file that is named must exist (only the default location may be absent)", path)
@@ -726,10 +713,8 @@ func defaults() Config {
 	}
 }
 
-// Overrides carries CLI-flag values, which sit at the top of the
-// precedence order: flags > NAGENT_* > GOOGLE_CLOUD_* > file > defaults.
+// Overrides carries CLI-flag values, which win over the files.
 type Overrides struct {
-	Model string
 	// Thinking overrides [model.main].thinking for this run. The literal
 	// "default" clears a configured level back to the model default —
 	// the empty string already means "flag not given", so clearing
@@ -761,64 +746,62 @@ func Load(path string) (*Config, error) {
 	return LoadWithOverrides(path, Overrides{})
 }
 
-// LoadWithOverrides reads the config file at path (missing file is not an
-// error — env vars alone can carry a complete config; a path the operator
-// named goes through NamedPath first, which is one), applies env and
-// flag overrides, and validates. Unknown keys in the file are an error
-// (strict decode): a typo like [modle] silently ignored would surface as
-// a confusing runtime failure far from its cause.
+// LoadWithOverrides reads the config file at path and the model settings
+// file it names, applies the flags, and validates (design §23.3). A
+// missing file at the default location is the defaults, which name no
+// model settings file, so the start stops there and says what to write; a
+// path the operator named goes through NamedPath first. Unknown keys in
+// either file are an error (strict decode): a typo like [modle] silently
+// ignored would surface as a confusing runtime failure far from its
+// cause.
+//
+// Loading is in two parts. The system part reads config.toml and checks
+// it, [model].set included. The other reads one model settings file and
+// resolves its uses. This function does both, the second for the file
+// [model].set names; LoadSystemWithOverrides does the first alone.
 func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
-	return loadWith(path, ov, os.Getenv)
-}
-
-// LoadAsWorker reads the config as the worker under launchd does (design
-// §14.3): with none of the NAGENT_* and GOOGLE_CLOUD_* variables, which
-// launchd does not give it, and no flag. The process's environment is
-// read, never changed.
-func LoadAsWorker(path string) (*Config, error) {
-	return LoadAsWorkerWithOverrides(path, Overrides{})
-}
-
-// LoadAsWorkerWithOverrides is LoadAsWorker with the flags a worker's
-// child runs with (design §14.3, D2).
-func LoadAsWorkerWithOverrides(path string, ov Overrides) (*Config, error) {
-	return loadWith(path, ov, WorkerGetenv(os.Getenv))
-}
-
-// WorkerGetenv is getenv with the NAGENT_* and GOOGLE_CLOUD_* names
-// unset, as launchd starts the worker (manual 15.13).
-func WorkerGetenv(getenv func(string) string) func(string) string {
-	return func(k string) string {
-		if strings.HasPrefix(k, "NAGENT_") || strings.HasPrefix(k, "GOOGLE_CLOUD_") {
-			return ""
-		}
-		return getenv(k)
-	}
-}
-
-func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, error) {
-	cfg, err := decodeFile(path)
+	cfg, err := LoadSystemWithOverrides(path, ov)
 	if err != nil {
 		return nil, err
 	}
-
-	cfg.applyProfileDefaults()
-	cfg.asWritten = cfg.profiles()
-	if err := applyEnv(&cfg, getenv); err != nil {
+	name := cfg.Model.Set
+	mf, err := readModelFile(path, name)
+	if err != nil {
 		return nil, err
 	}
-
-	if ov.Model != "" {
-		cfg.Model.Main.Name = ov.Model
-		cfg.note("model.main.name", FromFlag)
-	}
+	// The flags go in before the uses are resolved, so --thinking's word
+	// is checked against main's kind and a use that follows main takes
+	// the same level (design §23.3, step 7).
 	if ov.Thinking != "" {
 		if ov.Thinking == "default" {
-			cfg.Model.Main.Thinking = ""
+			mf.Model.Main.Thinking = ""
 		} else {
-			cfg.Model.Main.Thinking = ov.Thinking
+			mf.Model.Main.Thinking = ov.Thinking
 		}
-		cfg.note("model.main.thinking", FromFlag)
+		mf.note("model.main.thinking", FromFlag)
+	}
+	set := mf.settle()
+	if set.err != nil {
+		return nil, set.err
+	}
+	if ov.Thinking == "" {
+		// As written: what the name resolves to for anyone who asks.
+		cfg.sets.put(name, set)
+	}
+	cfg.use(set)
+	return cfg, nil
+}
+
+// LoadSystemWithOverrides reads the system part of the configuration
+// (design §23.3, steps 1 to 4): config.toml, checked, with the flags that
+// are not about a model. No model settings file is read, not even the one
+// [model].set names; UseModelSet reads the one a run uses. A worker's
+// child loads this way, so that a fault in a file its run does not use
+// does not stop it (design §23.4).
+func LoadSystemWithOverrides(path string, ov Overrides) (*Config, error) {
+	cfg, err := decodeFile(path)
+	if err != nil {
+		return nil, err
 	}
 	switch ov.MCP {
 	case "":
@@ -848,8 +831,10 @@ func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, e
 	default:
 		return nil, fmt.Errorf(`read-only-auto override must be "on" or "off" (got %q)`, ov.ReadOnlyAuto)
 	}
-
-	if err := cfg.settle(); err != nil {
+	if err := cfg.validate(); err != nil {
+		return nil, err
+	}
+	if err := cfg.checkSet(); err != nil {
 		return nil, err
 	}
 	return &cfg, nil
@@ -861,6 +846,7 @@ func loadWith(path string, ov Overrides, getenv func(string) string) (*Config, e
 // Nothing else is applied: no environment, no flag, no validation.
 func decodeFile(path string) (Config, error) {
 	cfg := defaults()
+	cfg.path, cfg.sets = path, &setCache{m: map[string]*modelSet{}}
 	if _, err := os.Stat(path); err == nil {
 		md, err := toml.DecodeFile(path, &cfg)
 		if err := cfg.decoded(md, err, path); err != nil {
@@ -868,6 +854,8 @@ func decodeFile(path string) (Config, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return Config{}, fmt.Errorf("read %s: %w", path, err)
+	} else {
+		cfg.missing = true
 	}
 	return cfg, nil
 }
@@ -884,10 +872,9 @@ type FileTrust struct {
 // ReadFileTrust reads the config file at path for the two things `nagent
 // trust` asks of the configuration: whether trusted_projects lists dir,
 // and whether a start compares the trusted files' content. It reads the
-// file alone: whether the file, the environment and the flags of a start
-// make a whole configuration, and whether its values are valid, is the
-// start's to say, and `nagent trust` takes none of those flags — a file
-// that leaves the model to --model would otherwise fail here. A file
+// file alone (design §23.3): whether it and the model settings file it
+// names make a whole configuration, and whether its values are valid, is
+// the start's to say. A file
 // that is not there is the defaults: nothing listed, content compared.
 // One that cannot be read or decoded is an error: read as listing
 // nothing, it answered "undecided" for a project the file trusts,
@@ -915,13 +902,6 @@ func (c *Config) decoded(md toml.MetaData, err error, path string) error {
 			c.note(key, FromFile)
 		}
 	}
-	for name := range c.Backend {
-		for _, field := range backendFields {
-			if md.IsDefined("backend", name, field) {
-				c.note("backend."+name+"."+field, FromFile)
-			}
-		}
-	}
 	if unknown != nil {
 		undecoded := unknown.Keys
 		keys := make([]string, len(undecoded))
@@ -933,9 +913,16 @@ func (c *Config) decoded(md toml.MetaData, err error, path string) error {
 	return nil
 }
 
-// oldShapeHint names gem-agent's [telemetry] shape when the unknown keys
-// are its, so the error says what to write instead.
+// oldShapeHint says what to do about unknown keys that are an older
+// shape's: gem-agent's [telemetry], and the model settings nagent itself
+// kept in config.toml before they went to a file of their own (design
+// §23.10).
 func oldShapeHint(keys []string) string {
+	for _, k := range keys {
+		if OldModelKey(k) {
+			return " — the model settings ([backend.<name>], [model.<use>], [models.<set>.<use>]) are no longer written in config.toml: they go in a model settings file, models/<name>.toml beside it, which [model] set names. `nagent migrate` moves them (`nagent migrate --dry-run` shows what it would write first)"
+		}
+	}
 	for _, k := range keys {
 		switch k {
 		case "telemetry.enabled", "telemetry.backend", "telemetry.endpoint", "telemetry.insecure", "telemetry.headers_file":
@@ -945,141 +932,18 @@ func oldShapeHint(keys []string) string {
 	return ""
 }
 
-// settle validates c and resolves the uses to their profiles: [model.*]
-// against the profiles as the environment left them, each named set
-// against the profiles as written (design §14.2).
-func (c *Config) settle() error {
-	if err := c.validate(); err != nil {
-		return err
+// OldModelKey reports whether key, a key of config.toml, is one the model
+// settings had there before RFP addendum F.
+func OldModelKey(key string) bool {
+	if key == "backend" || key == "models" {
+		return true
 	}
-	uses, err := backend.Resolve(c.profiles(), c.Model.useConfigs())
-	if err != nil {
-		return err
-	}
-	c.Uses = uses
-	if err := c.validateUses(); err != nil {
-		return err
-	}
-	return c.settleSets()
-}
-
-// modelSetName is what a model set's name may be (design §14.2).
-var modelSetName = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
-
-// DefaultModelSet is the reserved name of [model.*] (design §14.4).
-const DefaultModelSet = "default"
-
-// settleSets resolves every named set; one that does not resolve is a
-// configuration error naming it (decision Q14-3).
-func (c *Config) settleSets() error {
-	profiles := c.asWritten
-	if profiles == nil {
-		profiles = c.profiles()
-	}
-	c.SetUses = map[string]backend.Assignment{}
-	keys := map[string]string{}
-	for _, name := range c.ModelSetNames() {
-		table := "models." + name
-		switch {
-		case name == DefaultModelSet:
-			return fmt.Errorf("[models.%s]: %q is reserved for [model.*] and cannot name a model set", name, DefaultModelSet)
-		case !modelSetName.MatchString(name):
-			return fmt.Errorf("[models.%s]: a model set's name takes lowercase letters, digits and -, at most 32", name)
-		case c.Models[name].Main == (UseTable{}):
-			return fmt.Errorf("[%s] has no main: a model set is complete in itself and takes nothing from [model.*] — write [%s.main]", table, table)
+	for _, p := range []string{"backend.", "models.", "model.main", "model.risk", "model.summary", "model.librarian"} {
+		if strings.HasPrefix(key, p) && (strings.HasSuffix(p, ".") || len(key) == len(p) || key[len(p)] == '.') {
+			return true
 		}
-		uses, err := backend.ResolveTable(table, profiles, c.Models[name].useConfigs())
-		if err != nil {
-			return err
-		}
-		if err := c.setKeys(&uses, keys); err != nil {
-			return err
-		}
-		if err := checkContextWindow(table, uses); err != nil {
-			return err
-		}
-		c.SetUses[name] = uses
 	}
-	return nil
-}
-
-// setKeys gives a set's uses on a profile with api_key_file the file's
-// key. The profiles a set resolves against are copied before the
-// environment and before validation reads the file, so the key would be
-// empty; and NAGENT_API_KEY, which wins for [model.*], never reaches a
-// set (design §14.2, D2). keys caches each profile's key.
-func (c *Config) setKeys(a *backend.Assignment, keys map[string]string) error {
-	for _, u := range []*backend.Use{&a.Main, &a.Risk, &a.Summary, &a.Librarian} {
-		b := c.Backend[u.Profile.Name]
-		if u.Profile.Kind != backend.OpenAI || b.APIKeyFile == "" {
-			continue
-		}
-		k, ok := keys[u.Profile.Name]
-		if !ok {
-			var err error
-			if k, err = readAPIKeyFile(b.APIKeyFile); err != nil {
-				return fmt.Errorf("[backend.%s].api_key_file: %w", u.Profile.Name, err)
-			}
-			keys[u.Profile.Name] = k
-		}
-		u.Profile.APIKey = k
-	}
-	return nil
-}
-
-// ModelSetNames are the named sets, sorted.
-func (c *Config) ModelSetNames() []string {
-	names := make([]string, 0, len(c.Models))
-	for name := range c.Models {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
-
-// ModelSet is the resolved assignment of a set: [model.*]'s for
-// "default", false for a name the configuration does not define.
-func (c *Config) ModelSet(name string) (backend.Assignment, bool) {
-	if name == DefaultModelSet {
-		return c.Uses, true
-	}
-	a, ok := c.SetUses[name]
-	return a, ok
-}
-
-// UseModelSet puts the set's uses in place of [model.*]'s (design §14.6).
-// Everything else stays as loaded; "default" changes nothing.
-func (c *Config) UseModelSet(name string) error {
-	a, ok := c.ModelSet(name)
-	if !ok {
-		return fmt.Errorf("the configuration defines no model set %q", name)
-	}
-	c.Uses = a
-	return nil
-}
-
-func (m ModelConfig) useConfigs() map[backend.Purpose]backend.UseConfig {
-	return map[backend.Purpose]backend.UseConfig{
-		backend.Main:      m.Main.useConfig(),
-		backend.Risk:      m.Risk.useConfig(),
-		backend.Summary:   m.Summary.useConfig(),
-		backend.Librarian: m.Librarian.useConfig(),
-	}
-}
-
-// CheckText reports whether text, as a config.toml, would load: the
-// same decode, profile defaults, validation and use resolution as Load,
-// without the environment and the flags, which belong to a run and not
-// to a file. nagent import checks the file it is about to write with it
-// (design §4.2), so what it writes is a file nagent starts with.
-func CheckText(text, name string) error {
-	cfg := defaults()
-	md, err := toml.Decode(text, &cfg)
-	if err := cfg.decoded(md, err, name); err != nil {
-		return err
-	}
-	cfg.applyProfileDefaults()
-	return cfg.settle()
+	return false
 }
 
 // CheckProjectText reports whether text would load as a .nagent.toml:
@@ -1102,165 +966,9 @@ func CheckProjectText(text string) error {
 	return nil
 }
 
-func (u UseTable) useConfig() backend.UseConfig {
-	return backend.UseConfig{Backend: u.Backend, Name: u.Name, Thinking: u.Thinking, ContextWindow: u.ContextWindow}
-}
-
-// backendFields are the keys a [backend.<name>] table may set, for
-// provenance and for the per-kind check.
-var backendFields = []string{"kind", "project", "location", "safety", "bucket", "provider", "base_url", "api_key", "api_key_file", "trace"}
-
-// implicitProfile is the profile name an environment-only Vertex AI
-// configuration gets (design §2.2): gem-agent started with NAGENT_PROJECT
-// and NAGENT_MODEL alone, and nagent keeps that working.
-const implicitProfile = "default"
-
-// applyProfileDefaults fills each profile's defaults by kind. "global":
-// Vertex AI serves the Gemini 3 and 4 families from the global endpoint
-// and the "us" / "eu" multi-regions; single regions such as us-central1
-// 404 them (measured 2026-08 with gemini-3-flash-preview and
-// gemini-3.7-flash, re-measured 2026-09-04 with gemini-3.8-flash).
-// Gemini 2.5 users set a regional location. An explicit empty value is
-// left empty and refused by validate, so it does not read as the default.
-func (c *Config) applyProfileDefaults() {
-	for name, b := range c.Backend {
-		if b.Kind == string(backend.Vertex) {
-			if c.Source("backend."+name+".location") == FromDefault && b.Location == "" {
-				b.Location = "global"
-			}
-			if c.Source("backend."+name+".safety") == FromDefault && b.Safety == "" {
-				b.Safety = "default"
-			}
-		}
-		// lagent's [llm] defaults, now per profile (lagent 8c9ad65
-		// internal/config/config.go:436): LM Studio on its own port.
-		if b.Kind == string(backend.OpenAI) {
-			if c.Source("backend."+name+".provider") == FromDefault && b.Provider == "" {
-				b.Provider = "lmstudio"
-			}
-			if c.Source("backend."+name+".base_url") == FromDefault && b.BaseURL == "" {
-				b.BaseURL = "http://localhost:1234/v1"
-			}
-		}
-		c.Backend[name] = b
-	}
-}
-
-// mainProfileName is the profile main resolves to before validation, for
-// the environment overrides: the named one, or the only one. Empty when
-// it cannot be told yet (validation reports why).
-func (c *Config) mainProfileName() string {
-	if c.Model.Main.Backend != "" {
-		return c.Model.Main.Backend
-	}
-	if len(c.Backend) == 1 {
-		for name := range c.Backend {
-			return name
-		}
-	}
-	return ""
-}
-
-// profiles converts the tables for internal/backend.
-func (c *Config) profiles() map[string]backend.Profile {
-	out := map[string]backend.Profile{}
-	for name, b := range c.Backend {
-		out[name] = backend.Profile{
-			Name: name, Kind: backend.Kind(b.Kind),
-			Project: b.Project, Location: b.Location, Safety: b.Safety, Bucket: b.Bucket,
-			Provider: b.Provider, BaseURL: b.BaseURL, APIKey: b.APIKey, Trace: b.Trace,
-		}
-	}
-	return out
-}
-
-// applyEnv applies the org-standard precedence: NAGENT_<FIELD> beats
-// GOOGLE_CLOUD_<FIELD>, which beats the file value (design §2.4). The
-// backend variables set main's profile, and only when its kind is the one
-// they belong to; a variable that does not apply is reported in Notes.
-// With no profile at all, a Vertex AI project in the environment makes an
-// implicit kind=vertex profile, so an environment-only configuration
-// works as it did in gem-agent. NAGENT_REASONING_EFFORT is lagent's
-// variable for main's level (lagent 8c9ad65 LAGENT_REASONING_EFFORT); it
-// applies to a kind=openai main only, and a word the level does not take
-// is an error naming the variable, not the key it would have set.
-func applyEnv(cfg *Config, getenv func(string) string) error {
-	if v := getenv("NAGENT_MODEL"); v != "" {
-		cfg.Model.Main.Name = v
-		cfg.note("model.main.name", FromEnv+":NAGENT_MODEL")
-	}
-	project := firstEnv(getenv, "NAGENT_PROJECT", "GOOGLE_CLOUD_PROJECT")
-	if len(cfg.Backend) == 0 && project != "" {
-		cfg.Backend = map[string]BackendConfig{implicitProfile: {Kind: string(backend.Vertex), Location: "global", Safety: "default"}}
-	}
-	name := cfg.mainProfileName()
-	b, ok := cfg.Backend[name]
-	for _, e := range []struct {
-		env, field string
-		kind       backend.Kind
-		set        func(*BackendConfig, string)
-	}{
-		{"GOOGLE_CLOUD_PROJECT", "project", backend.Vertex, func(b *BackendConfig, v string) { b.Project = v }},
-		{"GOOGLE_CLOUD_LOCATION", "location", backend.Vertex, func(b *BackendConfig, v string) { b.Location = v }},
-		{"NAGENT_PROJECT", "project", backend.Vertex, func(b *BackendConfig, v string) { b.Project = v }},
-		{"NAGENT_LOCATION", "location", backend.Vertex, func(b *BackendConfig, v string) { b.Location = v }},
-		{"NAGENT_PROVIDER", "provider", backend.OpenAI, func(b *BackendConfig, v string) { b.Provider = v }},
-		{"NAGENT_BASE_URL", "base_url", backend.OpenAI, func(b *BackendConfig, v string) { b.BaseURL = v }},
-		{"NAGENT_API_KEY", "api_key", backend.OpenAI, func(b *BackendConfig, v string) { b.APIKey = v }},
-		{"NAGENT_LLM_TRACE", "trace", backend.OpenAI, func(b *BackendConfig, v string) { b.Trace = v }},
-	} {
-		v := getenv(e.env)
-		if v == "" {
-			continue
-		}
-		if !ok || b.Kind != string(e.kind) {
-			what := "no main profile could be told"
-			if ok {
-				what = fmt.Sprintf("main's profile %q is kind=%s", name, b.Kind)
-			}
-			cfg.Notes = append(cfg.Notes, fmt.Sprintf("%s is set but not used: it sets a kind=%s profile, and %s", e.env, e.kind, what))
-			continue
-		}
-		e.set(&b, v)
-		cfg.note("backend."+name+"."+e.field, FromEnv+":"+e.env)
-	}
-	if ok {
-		cfg.Backend[name] = b
-	}
-	if v := getenv("NAGENT_REASONING_EFFORT"); v != "" {
-		switch {
-		case !ok || b.Kind != string(backend.OpenAI):
-			what := "no main profile could be told"
-			if ok {
-				what = fmt.Sprintf("main's profile %q is kind=%s", name, b.Kind)
-			}
-			cfg.Notes = append(cfg.Notes, fmt.Sprintf("NAGENT_REASONING_EFFORT is set but not used: it sets main's level on a kind=openai profile, and %s", what))
-		case !backend.ValidThinking(backend.OpenAI, v):
-			return fmt.Errorf("NAGENT_REASONING_EFFORT = %q: the level must be one of %s, or unset", v, strings.Join(backend.ThinkingWords(backend.OpenAI), ", "))
-		default:
-			cfg.Model.Main.Thinking = v
-			cfg.note("model.main.thinking", FromEnv+":NAGENT_REASONING_EFFORT")
-		}
-	}
-	return nil
-}
-
-func firstEnv(getenv func(string) string, names ...string) string {
-	out := ""
-	for _, n := range names {
-		if v := getenv(n); v != "" {
-			out = v
-		}
-	}
-	return out
-}
-
 // trackedKeys are the settings /settings displays with provenance.
 var trackedKeys = []string{
-	"model.main.backend", "model.main.name", "model.main.thinking", "model.main.context_window",
-	"model.risk.backend", "model.risk.name", "model.risk.thinking",
-	"model.summary.backend", "model.summary.name", "model.summary.thinking",
-	"model.librarian.backend", "model.librarian.name", "model.librarian.thinking",
+	"model.set",
 	"sandbox.enabled", "sandbox.read_lane_deny_exec", "sandbox.read_lane_prompts",
 	"sandbox.scratch_caches",
 	"approval.pin_trusted_files",
@@ -1327,9 +1035,6 @@ func (c *Config) validate() error {
 		if h.TimeoutSec < 0 {
 			return fmt.Errorf("hooks.user_prompt_submit[%d]: timeout_sec must be >= 0", i)
 		}
-	}
-	if err := c.validateProfiles(); err != nil {
-		return err
 	}
 	if c.Agent.MaxTurns <= 0 {
 		return fmt.Errorf("[agent].max_turns must be positive")
@@ -1403,110 +1108,6 @@ func (c *Config) validate() error {
 	}
 	if cl := c.Telemetry.CloudLogging; cl.Enabled && cl.Project == "" {
 		return errors.New("[telemetry.cloud_logging] is enabled and names no project — write [telemetry.cloud_logging].project (the project no longer follows from the model settings)")
-	}
-	for _, p := range backend.Purposes() {
-		if c.Model.table(p).ContextWindow < 0 {
-			return fmt.Errorf("[model.%s].context_window must not be negative", p)
-		}
-	}
-	return nil
-}
-
-// validateProfiles checks each [backend.<name>] table against its kind.
-func (c *Config) validateProfiles() error {
-	names := make([]string, 0, len(c.Backend))
-	for name := range c.Backend {
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		b := c.Backend[name]
-		key := "[backend." + name + "]"
-		var other []string
-		switch backend.Kind(b.Kind) {
-		case backend.Vertex:
-			other = []string{"provider", "base_url", "api_key", "api_key_file", "trace"}
-			if b.Project == "" {
-				// The variables set main's profile alone: naming them for
-				// another profile sent the operator to a fix that does not
-				// work (pre-release review).
-				if name == c.mainProfileName() {
-					return fmt.Errorf("missing required config: %s.project (or NAGENT_PROJECT / GOOGLE_CLOUD_PROJECT)", key)
-				}
-				return fmt.Errorf("missing required config: %s.project — write it in the file (the environment variables set main's profile only)", key)
-			}
-			// An explicit `location = ""` in the file used to surface as
-			// a backend-shaped error far from its cause (gem-agent review
-			// round 2) — the exact failure the strict decode exists to
-			// prevent.
-			if b.Location == "" {
-				return fmt.Errorf("%s.location must not be empty — \"global\" is the default; delete the key to use it", key)
-			}
-			switch b.Safety {
-			case "default", "relaxed", "off":
-			default:
-				return fmt.Errorf("%s.safety must be default, relaxed, or off (got %q)", key, b.Safety)
-			}
-		case backend.OpenAI:
-			other = []string{"project", "location", "safety", "bucket"}
-			if b.APIKeyFile != "" {
-				if c.Source("backend."+name+".api_key") == FromFile {
-					return fmt.Errorf("%s: write api_key or api_key_file, not both", key)
-				}
-				// The environment's key wins, as NAGENT_API_KEY does over
-				// the file's api_key; the file is read only without it.
-				if !strings.HasPrefix(c.Source("backend."+name+".api_key"), FromEnv) {
-					k, err := readAPIKeyFile(b.APIKeyFile)
-					if err != nil {
-						return fmt.Errorf("%s.api_key_file: %w", key, err)
-					}
-					b.APIKey = k
-					c.Backend[name] = b
-				}
-			}
-			// lagent's checks, per profile (lagent 8c9ad65
-			// internal/config/config.go:647-657): an explicit base_url = ""
-			// overwrites the default and would surface as a dial error
-			// far from its cause.
-			switch b.Provider {
-			case "lmstudio", "mlxserve", "ollama", "openai":
-			default:
-				return fmt.Errorf("%s.provider must be lmstudio, mlxserve, ollama, or openai (got %q)", key, b.Provider)
-			}
-			if u, err := url.Parse(b.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				return fmt.Errorf("%s.base_url must be an absolute http(s) URL (got %q; delete the key for the default)", key, backend.ShownURL(b.BaseURL))
-			}
-		case "":
-			return fmt.Errorf("%s.kind is required: \"vertex\" or \"openai\"", key)
-		default:
-			return fmt.Errorf("%s.kind must be vertex or openai (got %q)", key, b.Kind)
-		}
-		// Written is the test, not a value: `bucket = ""` in a kind=openai
-		// profile is a key of the other kind all the same (pre-release
-		// review), and the manual says such a key stops the start.
-		for _, f := range other {
-			if c.Source("backend."+name+"."+f) != FromDefault {
-				return fmt.Errorf("%s.%s does not apply to a kind=%s profile", key, f, b.Kind)
-			}
-		}
-	}
-	return nil
-}
-
-// validateUses checks what depends on the resolved assignment.
-func (c *Config) validateUses() error {
-	// A plain OpenAI-compatible server has no endpoint that reports the
-	// context length, so main's window must be written (lagent 8c9ad65
-	// internal/config/config.go:708). Only main's: the window is what
-	// compaction and the gauge measure, and they measure main.
-	return checkContextWindow("model", c.Uses)
-}
-
-// checkContextWindow is validateUses's rule for one table's uses: each
-// named set is held to it too (design §14.2, D4).
-func checkContextWindow(table string, a backend.Assignment) error {
-	if m := a.Main; m.Profile.Kind == backend.OpenAI && m.Profile.Provider == "openai" && m.ContextWindow == 0 {
-		return fmt.Errorf("[%s.main].context_window is required when main's profile %q has provider = \"openai\": that server has no endpoint to ask", table, m.Profile.Name)
 	}
 	return nil
 }

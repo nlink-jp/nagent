@@ -23,7 +23,8 @@ func opsTarget(t *testing.T) (runbookTarget, string) {
 }
 
 // opsTargetWith is opsTarget with extra appended to the configuration,
-// inside [model.main] at first.
+// inside [model.main] at first (configtest.Split says which file each
+// table of it lands in).
 func opsTargetWith(t *testing.T, extra string) (runbookTarget, string) {
 	t.Helper()
 	ledgerHomeOutsideTemp(t, extra)
@@ -32,7 +33,7 @@ func opsTargetWith(t *testing.T, extra string) (runbookTarget, string) {
 		t.Fatal(err)
 	}
 	path, _ := config.DefaultPath()
-	cfg, err := config.LoadAsWorker(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}

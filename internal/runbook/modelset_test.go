@@ -1,7 +1,9 @@
 package runbook
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -12,9 +14,14 @@ type sets map[string][]UseDest
 
 func (s sets) env(f *fixture) Env {
 	env := f.canEnv()
-	env.ModelSets = func(name string) ([]UseDest, bool) {
-		d, ok := s[name]
-		return d, ok
+	env.ModelSets = func(name string) ([]UseDest, error) {
+		if d, ok := s[name]; ok {
+			return d, nil
+		}
+		if name == "broken" {
+			return nil, errors.New("parse /cfg/models/broken.toml: line 1: expected ]")
+		}
+		return nil, errors.New("there is no model settings file " + strconv.Quote(name) + ": /cfg/models/" + name + ".toml does not exist (in /cfg/models now: local)")
 	}
 	return env
 }
@@ -23,8 +30,9 @@ func dests(main, risk string) []UseDest {
 	return []UseDest{{Use: "main", Dest: main}, {Use: "risk", Dest: risk}, {Use: "summary", Dest: main}, {Use: "librarian", Dest: risk}}
 }
 
-// model_set names a set the worker's configuration defines; none and
-// "default" load to [model.*] (design §14.4).
+// model_set names a model settings file of the worker's configuration;
+// none and "default" load to the one its [model] set names (design
+// §14.4, §23.4).
 func TestModelSetResolves(t *testing.T) {
 	f := newFixture(t)
 	s := sets{DefaultModelSet: dests("vertex project=p location=l bucket=", "vertex project=p location=l bucket="), "local": dests("openai origin=http://localhost:1234", "openai origin=http://localhost:1234")}
@@ -49,15 +57,32 @@ func TestModelSetResolves(t *testing.T) {
 	if loc.ModelSet != "local" || loc.Dests[0].Dest != "openai origin=http://localhost:1234" {
 		t.Fatalf("%+v", loc)
 	}
-	for _, bad := range []string{`model_set = "nowhere"`, `model_set = ""`} {
+	// A name with no file, and a name whose file does not load: the set
+	// is invalid, and the error carries the configuration's own account
+	// — the place and the names there, or the path and the fault — and
+	// what the key takes.
+	for bad, wants := range map[string][]string{
+		`model_set = "nowhere"`: {`label: model_set "nowhere" cannot be used`, "/cfg/models/nowhere.toml does not exist", "in /cfg/models now: local", `or "default" for the one its [model] set names`},
+		`model_set = ""`:        {`label: model_set "" cannot be used`},
+		`model_set = "broken"`:  {`label: model_set "broken" cannot be used`, "parse /cfg/models/broken.toml", "expected ]"},
+	} {
 		f.write("label.md", taskWith("can = [\"read_project\"]\n"+bad))
-		if _, err := Load(f.set, s.env(f)); err == nil || !strings.Contains(err.Error(), "label: model_set") {
-			t.Fatalf("%s: %v", bad, err)
+		_, err := Load(f.set, s.env(f))
+		if err == nil {
+			t.Fatalf("%s: loaded", bad)
+		}
+		for _, want := range wants {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: err = %v, want it to say %q", bad, err, want)
+			}
+		}
+		if strings.Contains(err.Error(), "[models.") || strings.Contains(err.Error(), "[model.*]") {
+			t.Errorf("%s: the error names a table config.toml no longer takes: %v", bad, err)
 		}
 	}
-	// Without the configuration's sets only default is known.
+	// Without the configuration only default is known.
 	f.write("label.md", taskWith("can = [\"read_project\"]\nmodel_set = \"local\""))
-	if _, err := f.loadCan(); err == nil || !strings.Contains(err.Error(), "model_set \"local\"") {
+	if _, err := f.loadCan(); err == nil || !strings.Contains(err.Error(), "model_set \"local\" cannot be used: the worker's configuration is not loaded") {
 		t.Fatal(err)
 	}
 	f.write("label.md", taskWith("can = [\"read_project\"]\nmodel_set = \"default\""))

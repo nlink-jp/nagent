@@ -184,8 +184,27 @@ func TestImportGemAgentCopiesEveryItem(t *testing.T) {
 		cfg.Telemetry.CloudLogging.Enabled || !cfg.Telemetry.Local.Enabled {
 		t.Errorf("a section did not carry over: %+v", cfg)
 	}
-	if info, _ := os.Stat(cfgPath); info.Mode().Perm() != 0o600 {
-		t.Errorf("config.toml mode = %v, want 0600 (it can hold an api_key)", info.Mode().Perm())
+	// The two files (design §23.9): config.toml names the model settings
+	// file and holds none of its tables, and the model settings file
+	// holds nothing else.
+	modelPath := config.ModelSetPath(cfgPath, "gemini")
+	if cfg.SetName != "gemini" || cfg.SetPath != modelPath {
+		t.Errorf("in use: %q at %s", cfg.SetName, cfg.SetPath)
+	}
+	if text := read(t, cfgPath); strings.Contains(text, "[backend") || strings.Contains(text, "[model.") || !strings.Contains(text, "[model]\nset = \"gemini\"\n") {
+		t.Errorf("config.toml =\n%s", text)
+	}
+	if text := read(t, modelPath); strings.Contains(text, "[agent]") || strings.Contains(text, "set =") || !strings.Contains(text, "[backend.gemini]") {
+		t.Errorf("the model settings file =\n%s", text)
+	}
+	for _, path := range []string{cfgPath, modelPath} {
+		if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode = %v, want 0600 (the model settings file can hold an api_key)", path, info.Mode().Perm())
+		}
+	}
+	if out := rendered(p, false); !strings.Contains(out, "convert  "+filepath.Join("~", ".config", "gem-agent", "config.toml")+" → "+filepath.Join("~", ".config", "nagent", "models", "gemini.toml")) ||
+		!strings.Contains(out, `[model] set = "gemini" names `) {
+		t.Errorf("the list does not name the two files:\n%s", out)
 	}
 
 	for rel, want := range map[string]string{
@@ -476,60 +495,133 @@ func TestImportNeverReplacesWhatNagentHas(t *testing.T) {
 	}
 }
 
-// Both imports (design §4.3): the second finds config.toml there, adds
-// its profile alone, and the file still loads with main where it was.
-func TestImportingBothKeepsBothProfiles(t *testing.T) {
+// Both imports (design §4.3, §23.9): the second finds config.toml there
+// and leaves it, writes its model settings file beside the first one's,
+// and says how to use it.
+func TestImportingBothKeepsBothModelSettingsFiles(t *testing.T) {
 	w := newWorld(t)
 	gem := seed(t, w, GemAgent, gemConfig)
 	apply(t, Build(GemAgent, gem, w.to, w.home, noEnv))
 	cfgPath := filepath.Join(w.to.Config, "config.toml")
 	first := read(t, cfgPath)
+	firstModel := read(t, config.ModelSetPath(cfgPath, "gemini"))
 	lag := seed(t, w, Lagent, lagentConfig)
 	p := Build(Lagent, lag, w.to, w.home, noEnv)
 	apply(t, p)
-	after := read(t, cfgPath)
-	if !strings.HasPrefix(after, first) {
-		t.Error("the second import changed what the first wrote, instead of appending")
+	if read(t, cfgPath) != first || read(t, config.ModelSetPath(cfgPath, "gemini")) != firstModel {
+		t.Error("the second import changed what the first wrote")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
-		t.Fatalf("%v\n%s", err, after)
-	}
-	if _, ok := cfg.Backend["local"]; !ok {
-		t.Errorf("no [backend.local]:\n%s", after)
+		t.Fatal(err)
 	}
 	if cfg.Uses.Main.Profile.Name != "gemini" || cfg.Agent.MaxTurns != 30 {
 		t.Errorf("the first import's settings moved: main=%+v max_turns=%d", cfg.Uses.Main, cfg.Agent.MaxTurns)
+	}
+	if got := strings.Join(cfg.ModelSetNames(), ","); got != "gemini,local" {
+		t.Errorf("model settings files: %s", got)
+	}
+	local, err := cfg.ModelSet("local")
+	if err != nil {
+		t.Fatalf("the second import's model settings file does not resolve: %v", err)
+	}
+	if local.Main.Profile.Name != "local" || local.Main.Model != "qwen3" || local.Main.Profile.APIKey != "secret-token" {
+		t.Errorf("local main = %+v", local.Main)
 	}
 	if read(t, filepath.Join(w.to.Config, "AGENTS.md")) != "be careful (gem-agent)\n" {
 		t.Error("the second import replaced the first one's AGENTS.md")
 	}
 	out := rendered(p, false)
-	if !strings.Contains(out, "add      [backend.local]") || !strings.Contains(out, `backend = "local" and name = "qwen3"`) {
-		t.Errorf("the list does not say what was added and how to use it:\n%s", out)
+	for _, want := range []string{
+		"convert  " + filepath.Join("~", ".config", "lagent", "config.toml") + " → " + filepath.Join("~", ".config", "nagent", "models", "local.toml"),
+		"config.toml exists and is not replaced, so the rest of",
+		`to use these models, write set = "local" in the [model] table of`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the list lacks %q:\n%s", want, out)
+		}
 	}
-	// A third run finds the profile there.
-	if out := rendered(Build(Lagent, lag, w.to, w.home, noEnv), false); !strings.Contains(out, "already has [backend.local]") {
+	if strings.Contains(out, "secret-token") {
+		t.Errorf("the list prints the key:\n%s", out)
+	}
+	// A third run finds both there, and writes neither.
+	again := Build(Lagent, lag, w.to, w.home, noEnv)
+	if out := rendered(again, false); !strings.Contains(out, "exist; neither is replaced") {
 		t.Errorf("a repeated import is not refused by name:\n%s", out)
+	}
+	apply(t, again)
+	if read(t, cfgPath) != first {
+		t.Error("a repeated import changed config.toml")
 	}
 }
 
-// A profile that would leave config.toml unable to load is not added:
-// two profiles with main naming none of them is a startup error.
-func TestASecondProfileThatWouldBreakTheConfigIsNotAdded(t *testing.T) {
+// A model settings file that would not resolve is not written, beside a
+// config.toml that is there: a plain "openai" provider needs main's
+// window written (lagent took it from its own [model] table).
+func TestASecondModelSettingsFileThatWouldNotLoadIsNotWritten(t *testing.T) {
 	w := newWorld(t)
 	cfgPath := filepath.Join(w.to.Config, "config.toml")
-	handWritten := "[backend.mine]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"gemini-3.8-flash\"\n"
+	handWritten := "[model]\nset = \"mine\"\n"
 	put(t, cfgPath, handWritten)
 	from := w.from(Lagent)
-	put(t, filepath.Join(from.Config, "config.toml"), lagentConfig)
+	put(t, filepath.Join(from.Config, "config.toml"), "[llm]\nmodel = \"m\"\nprovider = \"openai\"\n")
 	p := Build(Lagent, from, w.to, w.home, noEnv)
 	apply(t, p)
 	if read(t, cfgPath) != handWritten {
 		t.Error("config.toml changed")
 	}
-	if out := rendered(p, false); !strings.Contains(out, "would not load") {
+	if present(config.ModelSetPath(cfgPath, "local")) {
+		t.Error("a model settings file that does not resolve was written")
+	}
+	if out := rendered(p, false); !strings.Contains(out, "would not load") || !strings.Contains(out, "context_window") {
 		t.Errorf("the reason is not listed:\n%s", out)
+	}
+}
+
+// config.toml is written beside a model settings file that was there
+// before the import: the file is not replaced, the list says it is not
+// the import's, and a pair that does not load is said (design §23.9).
+func TestConfigIsWrittenBesideAModelSettingsFileThatWasThere(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model string
+		want  []string
+		loads bool
+	}{
+		"one that resolves":     {"[backend.mine]\nkind = \"vertex\"\nproject = \"q\"\n\n[model.main]\nname = \"other\"\n", nil, true},
+		"one that does not":     {"[model.main]\nname = \"other\"\n", []string{"nagent does not start with it as it is", "[backend.<name>]"}, false},
+		"one that is not TOML":  {"[backend.mine\n", []string{"nagent does not start with it as it is", "parse"}, false},
+		"one with a system key": {"[agent]\nmax_turns = 3\n", []string{"nagent does not start with it as it is", "unknown key"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			cfgPath := filepath.Join(w.to.Config, "config.toml")
+			modelPath := config.ModelSetPath(cfgPath, "gemini")
+			put(t, modelPath, tc.model)
+			p := Build(GemAgent, seed(t, w, GemAgent, gemConfig), w.to, w.home, noEnv)
+			apply(t, p)
+			if read(t, modelPath) != tc.model {
+				t.Error("the model settings file was replaced")
+			}
+			if text := read(t, cfgPath); !strings.Contains(text, "set = \"gemini\"") || !strings.Contains(text, "max_turns = 30") {
+				t.Errorf("config.toml =\n%s", text)
+			}
+			out := rendered(p, false)
+			for _, want := range append(tc.want, "models", "exists and is not replaced: this import did not write it") {
+				if !strings.Contains(out, want) {
+					t.Errorf("the list lacks %q:\n%s", want, out)
+				}
+			}
+			cfg, err := config.Load(cfgPath)
+			if (err == nil) != tc.loads {
+				t.Fatalf("Load: %v", err)
+			}
+			if tc.loads && (cfg.Uses.Main.Model != "other" || cfg.Agent.MaxTurns != 30) {
+				t.Errorf("main = %+v", cfg.Uses.Main)
+			}
+			if tc.loads && strings.Contains(out, "does not start") {
+				t.Errorf("a pair that loads is called one that does not:\n%s", out)
+			}
+		})
 	}
 }
 
@@ -638,7 +730,7 @@ func TestWriteTOMLRoundTrips(t *testing.T) {
 	}
 }
 
-// A converted file nagent would not start with is not written: the
+// What nagent would not start with is not written, neither file: the
 // thinking level "none" is kind=openai's alone (design §2.3).
 func TestAConvertedConfigThatWouldNotLoadIsNotWritten(t *testing.T) {
 	w := newWorld(t)
@@ -646,28 +738,35 @@ func TestAConvertedConfigThatWouldNotLoadIsNotWritten(t *testing.T) {
 	put(t, filepath.Join(from.Config, "config.toml"), "[gcp]\nproject = \"p\"\n\n[model]\nname = \"m\"\nthinking = \"none\"\n")
 	p := Build(GemAgent, from, w.to, w.home, noEnv)
 	apply(t, p)
-	if present(filepath.Join(w.to.Config, "config.toml")) {
-		t.Error("an unloadable config.toml was written")
+	cfgPath := filepath.Join(w.to.Config, "config.toml")
+	if present(cfgPath) || present(config.ModelSetPath(cfgPath, "gemini")) {
+		t.Error("an unloadable configuration was written")
 	}
-	if out := rendered(p, false); !strings.Contains(out, "the converted file would not load") {
+	if out := rendered(p, false); !strings.Contains(out, "what it converts to would not load") || !strings.Contains(out, "[model.main].thinking") {
 		t.Errorf("no reason listed:\n%s", out)
+	}
+	if p.Writes() != 0 {
+		t.Errorf("%d writes planned", p.Writes())
 	}
 }
 
-// config.toml changed between the plan and the write: the profile is
-// not appended to a file the plan did not see.
-func TestAConfigChangedAfterThePlanIsLeftAlone(t *testing.T) {
+// A model settings file that appears between the plan and the write is
+// not replaced, and config.toml, written after it, is not written
+// either: the import stops there.
+func TestAModelSettingsFileThatAppearsAfterThePlanIsLeftAlone(t *testing.T) {
 	w := newWorld(t)
-	apply(t, Build(GemAgent, seed(t, w, GemAgent, gemConfig), w.to, w.home, noEnv))
-	p := Build(Lagent, seed(t, w, Lagent, lagentConfig), w.to, w.home, noEnv)
+	p := Build(GemAgent, seed(t, w, GemAgent, gemConfig), w.to, w.home, noEnv)
 	cfgPath := filepath.Join(w.to.Config, "config.toml")
-	edited := read(t, cfgPath) + "# edited meanwhile\n"
-	put(t, cfgPath, edited)
-	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "changed while importing") {
+	modelPath := config.ModelSetPath(cfgPath, "gemini")
+	put(t, modelPath, "# written meanwhile\n")
+	if err := p.Apply(); err == nil || !strings.Contains(err.Error(), "appeared while importing") {
 		t.Errorf("err = %v", err)
 	}
-	if read(t, cfgPath) != edited {
-		t.Error("the edited file was appended to")
+	if read(t, modelPath) != "# written meanwhile\n" {
+		t.Error("the file that appeared was replaced")
+	}
+	if present(cfgPath) {
+		t.Error("config.toml was written after the model settings file was refused")
 	}
 }
 
@@ -704,12 +803,19 @@ func TestImportGemAgentCloudLoggingWithoutAProject(t *testing.T) {
 	put(t, filepath.Join(from.Config, "config.toml"), "[model]\nname = \"m\"\n\n[telemetry]\nenabled = true\n")
 	p := Build(GemAgent, from, w.to, w.home, noEnv)
 	apply(t, p)
-	text := read(t, filepath.Join(w.to.Config, "config.toml"))
+	cfgPath := filepath.Join(w.to.Config, "config.toml")
+	text := read(t, cfgPath)
 	if !strings.Contains(text, "[telemetry.cloud_logging]") || strings.Contains(text, "placeholder") {
 		t.Errorf("the converted file:\n%s", text)
 	}
+	if model := read(t, config.ModelSetPath(cfgPath, "gemini")); !strings.Contains(model, "[backend.gemini]") || strings.Contains(model, "placeholder") {
+		t.Errorf("the model settings file:\n%s", model)
+	}
 	out := rendered(p, false)
-	for _, want := range []string{"[telemetry.cloud_logging].project is not written", "[backend.gemini].project is not written"} {
+	for _, want := range []string{
+		"[telemetry.cloud_logging].project is not written", "nagent starts once you write it in " + filepath.Join("~", ".config", "nagent", "config.toml"),
+		"[backend.gemini].project is not written", "nagent starts once you write it in " + filepath.Join("~", ".config", "nagent", "models", "gemini.toml"),
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list does not say %q:\n%s", want, out)
 		}
@@ -718,30 +824,40 @@ func TestImportGemAgentCloudLoggingWithoutAProject(t *testing.T) {
 
 // gem-agent can take the project and the model from its environment: a
 // config.toml that names neither is still converted, the two left
-// unwritten with what to write or set, instead of the whole file being
-// skipped (pre-release review).
+// unwritten with where to write them — and no variable offered, since
+// nagent reads none (design §23.5, §23.9) — instead of the whole file
+// being skipped (pre-release review).
 func TestAConfigRelyingOnTheEnvironmentIsStillConverted(t *testing.T) {
 	w := newWorld(t)
 	from := w.from(GemAgent)
 	put(t, filepath.Join(from.Config, "config.toml"), "[agent]\nmax_turns = 12\n")
 	p := Build(GemAgent, from, w.to, w.home, noEnv)
 	apply(t, p)
-	text := read(t, filepath.Join(w.to.Config, "config.toml"))
+	cfgPath := filepath.Join(w.to.Config, "config.toml")
+	text := read(t, cfgPath)
 	if !strings.Contains(text, "max_turns = 12") || strings.Contains(text, "placeholder") {
 		t.Errorf("config.toml =\n%s", text)
 	}
+	model := read(t, config.ModelSetPath(cfgPath, "gemini"))
+	if !strings.Contains(model, "[backend.gemini]") || strings.Contains(model, "placeholder") || strings.Contains(model, "project") {
+		t.Errorf("the model settings file =\n%s", model)
+	}
 	out := rendered(p, false)
-	for _, want := range []string{"[backend.gemini].project is not written", "set NAGENT_PROJECT", "[model.main].name is not written", "set NAGENT_MODEL"} {
+	for _, want := range []string{"[backend.gemini].project is not written", "[model.main].name is not written", "nagent starts once you write it in"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q:\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "NAGENT_") || strings.Contains(out, " or set ") {
+		t.Errorf("the list offers a variable nagent does not read:\n%s", out)
 	}
 	// Something else wrong is still not written.
 	w2 := newWorld(t)
 	from2 := w2.from(GemAgent)
 	put(t, filepath.Join(from2.Config, "config.toml"), "[agent]\nmax_turns = -1\n")
 	apply(t, Build(GemAgent, from2, w2.to, w2.home, noEnv))
-	if present(filepath.Join(w2.to.Config, "config.toml")) {
+	cfg2 := filepath.Join(w2.to.Config, "config.toml")
+	if present(cfg2) || present(config.ModelSetPath(cfg2, "gemini")) {
 		t.Error("a file that is wrong for another reason was written")
 	}
 }
@@ -834,25 +950,35 @@ func TestASkillThatChangesWhileImportingIsLeftOut(t *testing.T) {
 	}
 }
 
-// The second import of a gem-agent config that named no project cannot
-// add a profile no variable reaches: it gives the lines to add with the
-// project written (pre-release review, second pass).
-func TestASecondProfileWithoutAProjectGivesTheLines(t *testing.T) {
+// The second import of a gem-agent config that named no project writes
+// its model settings file without one and says where to write it; no
+// variable is offered (design §23.9).
+func TestASecondImportWithoutAProjectSaysWhereToWriteIt(t *testing.T) {
 	w := newWorld(t)
 	apply(t, Build(Lagent, seed(t, w, Lagent, lagentConfig), w.to, w.home, noEnv))
 	from := w.from(GemAgent)
-	put(t, filepath.Join(from.Config, "config.toml"), "[model]\nname = \"gemini-3.8-flash\"\n")
-	before := read(t, filepath.Join(w.to.Config, "config.toml"))
+	put(t, filepath.Join(from.Config, "config.toml"), "[model]\nname = \"gemini-3.8-flash\"\n\n[telemetry]\nenabled = true\n")
+	cfgPath := filepath.Join(w.to.Config, "config.toml")
+	before := read(t, cfgPath)
 	p := Build(GemAgent, from, w.to, w.home, noEnv)
 	apply(t, p)
-	if read(t, filepath.Join(w.to.Config, "config.toml")) != before {
+	if read(t, cfgPath) != before {
 		t.Error("config.toml changed")
 	}
+	model := read(t, config.ModelSetPath(cfgPath, "gemini"))
+	if !strings.Contains(model, `kind = "vertex"`) || strings.Contains(model, "placeholder") {
+		t.Errorf("the model settings file =\n%s", model)
+	}
 	out := rendered(p, false)
-	for _, want := range []string{"no variable reaches it", "[backend.gemini]", `kind = "vertex"`, `project = "<the project>"`} {
+	for _, want := range []string{"[backend.gemini].project is not written", "nagent starts once you write it in " + filepath.Join("~", ".config", "nagent", "models", "gemini.toml"), `write set = "gemini"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the list lacks %q:\n%s", want, out)
 		}
+	}
+	// config.toml is not this import's to write, so its Cloud Logging
+	// project is not this import's to ask for.
+	if strings.Contains(out, "[telemetry.cloud_logging].project is not written") || strings.Contains(out, "NAGENT_") {
+		t.Errorf("the list asks for what it does not write:\n%s", out)
 	}
 }
 

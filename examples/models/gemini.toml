@@ -1,0 +1,136 @@
+# nagent model settings: Vertex AI (Gemini)
+# Copy to ~/.config/nagent/models/gemini.toml — models/ beside your
+# config.toml — and name it there:
+#
+#   [model]
+#   set = "gemini"
+#
+# A model settings file says which models nagent uses and where the data
+# is sent, and nothing else: it takes the tables [backend.<name>] and
+# [model.<use>] only, and unknown keys are rejected. The file's name is
+# yours (lowercase letters, digits and -, at most 32; "default" is
+# reserved). Every value is read from this file: no environment variable
+# and no flag sets a model, a project or a server. Only main's thinking
+# level moves per run (--thinking, /thinking).
+
+# ---------------------------------------------------------------------
+# Backend profiles (manual 15.2). A [backend.<name>] table names a server:
+# kind = "vertex" for Vertex AI (Gemini), or kind = "openai" for an
+# OpenAI-compatible server (examples/models/local.toml has that kind's
+# keys). The name is yours. With exactly one profile, every use runs on
+# it; with more, [model.main].backend picks main's.
+# ---------------------------------------------------------------------
+
+[backend.gemini]
+kind = "vertex"
+
+# Google Cloud project with Vertex AI enabled. Required for kind = "vertex".
+project = "your-project-id"
+
+# Vertex AI endpoint location. "global" is the default. The Gemini 3
+# and 4 families are served from "global" and the "us" / "eu"
+# multi-regions only ("eu" per the Vertex model page) — single regions
+# return 404 for those models (measured:
+# gemini-3.8-flash and gemini-3.7-flash answer from "global" and "us",
+# "us-central1" 404s). Use a single region (e.g. "us-central1") only
+# for Gemini 2.5 models.
+location = "global"
+
+# Content-filter policy for the four configurable harm categories:
+#   default — the provider's own thresholds
+#   relaxed — block only high-confidence hits
+#   off     — do not block on those categories
+# Security work trips the dangerous-content filter on ordinary material
+# (an incident-response runbook, a phishing analysis); nagent reports
+# such a block explicitly, naming this setting. Loosening it is a
+# deliberate choice, so the default is left alone. Note that some Vertex
+# filters cannot be turned off at any setting.
+#safety = "default"
+
+# GCS bucket for audio/video attachments (manual 5.4). When set,
+# attached media ALWAYS routes through this bucket as gs:// URIs (Vertex
+# reads them natively) — inline media bytes would be re-sent with every
+# round's history replay, so one upload beats many resends. Uploads are
+# content-addressed under nagent/media/ and never deleted by nagent; set a
+# bucket lifecycle rule (e.g. delete after 7 days) for retention. When
+# unset, media attaches inline up to 15MB. Main's profile's bucket is used.
+#bucket = "your-bucket-name"
+
+# ---------------------------------------------------------------------
+# Uses (manual 15.3). [model.main] is the model you talk to. [model.risk]
+# (the model tier: risk evaluation behind auto mode, the progress review
+# and the read-only watcher), [model.summary] (summarize_file, web_fetch's
+# digest and the /riskbook learn draft) and [model.librarian] (find_tools
+# under [mcp].advertise = "on-request") are optional:
+#
+#   nothing written  — the same as main (backend, model and thinking);
+#                      the librarian is the same as risk
+#   anything written — a slot of its own: unwritten backend and name are
+#                      main's, and unwritten thinking is the model's own
+#                      default (a slot never inherits main's level)
+#
+# A use whose backend is a profile of another kind than main's must name
+# its model. Each takes thinking like main's. The rest runs on main at
+# main's level, /thinking included: agentic_file_search's sub-agent,
+# web_search and compaction have no table of their own. /settings shows
+# what each use resolved to.
+# ---------------------------------------------------------------------
+
+[model.main]
+# Model ID. Required, and deliberately without a built-in default: model
+# IDs churn, and a stale hardcoded one fails at runtime.
+name = "gemini-3.8-flash"
+
+# Profile main runs on. Optional with one profile; required with more.
+#backend = "gemini"
+
+# Thinking level for main-model calls:
+#   minimal | low | medium | high | xhigh   (kind = "openai" also: none, max)
+# Unset means the model's own default. Thought tokens are billed and
+# shown in /usage (the footer has input, output and cached only); lower
+# levels answer faster and cheaper, higher levels reason more (measured
+# on one arithmetic prompt:
+# low 93 / medium 170 / high 222 thought tokens). Which levels a model
+# accepts is model-dependent — gemini-3.7-flash and gemini-3.8-flash
+# reject "minimal" with a clear 400 on the first turn (measured; both
+# accept low/medium/high, medium being their default). By the provider's
+# table, Gemini 4 Carbon and Argon take low/medium/high (default
+# medium) and Gemini 4 Hydrogen takes low/medium/high/xhigh (default
+# high); all three reject "minimal", and Carbon and Argon reject
+# "xhigh", with the same 400 (measured 2026-11-16).
+# The --thinking flag and /thinking move this level per run ('default'
+# puts it back to the model's own), and with it the level of everything
+# riding main.
+#thinking = "high"
+
+# Context window shown in the status line. Optional — Vertex does not
+# report inputTokenLimit, so nagent falls back to the Gemini-family
+# 1M estimate (displayed as "~1.0M"). Set this for an exact figure.
+#context_window = 1048576
+
+[model.risk]
+# Measured 2026-09-10 on the production evaluation prompt:
+# gemini-3.8-flash took ~11 s per decision at every thinking level (the
+# endpoint's time, not the reasoning's); gemini-3.7-flash at "low" took
+# ~3.7 s with the same verdicts; the no-thinking lite model was faster
+# still but approved writes it should not have, so it is not the answer
+# here. A model the endpoint rejects makes every evaluation fail closed,
+# with the error in the escalation's reason — there is no silent
+# fallback. The local models measured as the judge approved MCP writes
+# they should not have, and no other model on a kind = "openai" profile
+# has been measured; startup says so when this use is on one.
+#name = "gemini-3.7-flash"
+#thinking = "low"
+
+[model.summary]
+# Prefer a GA model over a preview here: a fallback tool's parts should
+# not disappear on a preview's schedule.
+#name = "gemini-3.5-flash-lite"
+#thinking = "low"
+
+[model.librarian]
+# A judgment over server-authored text, like the model tier's; the lite
+# models fail this job the way they fail the risk evaluation (measured),
+# so leave this on a flash-class model.
+#name = "gemini-3.7-flash"
+#thinking = "low"

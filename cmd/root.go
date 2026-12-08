@@ -103,7 +103,10 @@ var commandTerminal = terminalWriter
 
 func init() {
 	rootCmd.Flags().StringVar(&flagConfig, "config", "", "config file path (default ~/.config/nagent/config.toml)")
-	rootCmd.Flags().StringVar(&flagModel, "model", "", "override the configured model name")
+	// --model is gone (design §23.5). The flag stays defined and hidden so
+	// that giving it is answered with what to do, not "unknown flag".
+	rootCmd.Flags().StringVar(&flagModel, "model", "", "removed: the models come from the model settings file [model] set names")
+	_ = rootCmd.Flags().MarkHidden("model")
 	rootCmd.Flags().StringVar(&flagThinking, "thinking", "", "override [model.main].thinking for this run: minimal|low|medium|high|xhigh (and none or max on a kind=openai profile), or 'default' to clear a configured level (supported levels are model-dependent)")
 	rootCmd.Flags().StringVar(&flagMCP, "mcp", "", "override [mcp].enabled for this run: on|off (off skips every MCP server spawn — useful for -p pipelines)")
 	rootCmd.Flags().BoolVar(&flagNoSandbox, "no-sandbox", false, "disable the sandbox-exec wrapper for shell_exec (debugging only, unsafe)")
@@ -141,6 +144,11 @@ func reloadWarnings(report string) string {
 const workDirNoteFloor = 10 << 20 // 10 MiB
 
 func runREPL(cmd *cobra.Command, args []string) error {
+	// --model is gone (design §23.5): it answers before any configuration
+	// is read, so the answer is the same whatever the configuration.
+	if f := cmd.Flags().Lookup("model"); f != nil && f.Changed {
+		return modelFlagRemoved(flagConfig)
+	}
 	if err := emptyConfigFlag(cmd); err != nil {
 		return err
 	}
@@ -1433,18 +1441,31 @@ func buildWithoutFailedRoots(added []sandbox.AddedRoot, build func([]sandbox.Add
 // runREPL (gem-agent ADR-0124 §2.1): the session reads this, never the globals
 // cobra binds.
 type runFlags struct {
-	config, model, thinking, mcp, prompt, resume string
-	noSandbox, continueLast, auto                bool
-	writable, readOnly, autoRO                   bool
-	allow, addDir, readDir                       []string
+	config, thinking, mcp, prompt, resume string
+	noSandbox, continueLast, auto         bool
+	writable, readOnly, autoRO            bool
+	allow, addDir, readDir                []string
 	// worker is set for a worker's child (`nagent worker exec`, design
 	// §11.5): the same session as -p, narrowed to the runbook.
 	worker *workerChild
 }
 
+// modelFlagRemoved is what --model answers (design §23.5): the flag is
+// gone, where the models come from now, and the configuration file in
+// effect. named is --config's value. The default file is said by its
+// place without asking for the home directory, so the answer is the same
+// when there is none to find.
+func modelFlagRemoved(named string) error {
+	path := named
+	if path == "" {
+		path = filepath.Join("~", ".config", "nagent", "config.toml")
+	}
+	return fmt.Errorf("--model is no longer a flag: the models come from the model settings file that [model] set names in %s (models/<name>.toml beside it). To run on other models, change set there, or start with --config naming a configuration file that names another model settings file", path)
+}
+
 func readFlags() runFlags {
 	return runFlags{
-		config: flagConfig, model: flagModel, thinking: flagThinking, mcp: flagMCP,
+		config: flagConfig, thinking: flagThinking, mcp: flagMCP,
 		prompt: flagPrompt, resume: flagResume,
 		noSandbox: flagNoSandbox, continueLast: flagContinue, auto: flagAuto,
 		writable: flagWritable, readOnly: flagReadOnly, autoRO: flagAutoRO,

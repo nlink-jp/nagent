@@ -11,14 +11,14 @@ import (
 // off, and a command named by its absolute path.
 func TestWorkerNotify(t *testing.T) {
 	clearEnv(t)
-	cfg, err := LoadAsWorker(writeConfig(t, setBase))
+	cfg, err := Load(writeConfig(t, setBase))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !cfg.Worker.Notify.DesktopOn() || cfg.Worker.Notify.Command != nil {
 		t.Fatalf("%+v", cfg.Worker.Notify)
 	}
-	cfg, err = LoadAsWorker(writeConfig(t, setBase+"\n[worker.notify]\ndesktop = false\ncommand = [\"/usr/local/bin/tell\", \"--to\", \"ops\"]\n"))
+	cfg, err = Load(writeConfig(t, setBase+"\n[worker.notify]\ndesktop = false\ncommand = [\"/usr/local/bin/tell\", \"--to\", \"ops\"]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestWorkerNotify(t *testing.T) {
 		"command = \"/usr/local/bin/tell\"\n",
 		"sound = true\n",
 	} {
-		if _, err := LoadAsWorker(writeConfig(t, setBase+"\n[worker.notify]\n"+bad)); err == nil {
+		if _, err := Load(writeConfig(t, setBase+"\n[worker.notify]\n"+bad)); err == nil {
 			t.Errorf("%q loaded", bad)
 		}
 	}
