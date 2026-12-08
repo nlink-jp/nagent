@@ -207,7 +207,7 @@ func resolveMain(table string, profiles map[string]Profile, u UseConfig) (Use, e
 			p = only
 		}
 	case len(profiles) == 0:
-		return Use{}, fmt.Errorf("no backend profile: write a [backend.<name>] table (kind = \"vertex\" or \"openai\") in the model settings file")
+		return Use{}, fmt.Errorf("no backend profile: write a [backend.<name>] table (kind = \"vertex\" or \"openai\") in this file")
 	default:
 		return Use{}, fmt.Errorf("%s.backend is required when more than one profile is defined (have: %s)", key, names(profiles))
 	}

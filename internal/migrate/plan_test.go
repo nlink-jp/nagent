@@ -504,6 +504,71 @@ func TestTheLastLineWithoutANewline(t *testing.T) {
 	}
 }
 
+// A file written with CRLF line endings keeps them: the lines this
+// command writes itself end as the file's do, and the model settings
+// file does not open on an empty line.
+func TestAFileWithCRLFKeepsItsLineEndings(t *testing.T) {
+	crlf := func(s string) string { return strings.ReplaceAll(s, "\n", "\r\n") }
+	onlyCRLF := func(t *testing.T, what, text string) {
+		t.Helper()
+		if strings.Contains(strings.ReplaceAll(text, "\r\n", ""), "\n") {
+			t.Errorf("%s has a line that ends without CR:\n%q", what, text)
+		}
+	}
+	for name, text := range map[string]string{
+		"the tables first":      cloudLogging,
+		"the tables last":       "[sandbox]\nenabled = true\n\n[telemetry.cloud_logging]\nenabled = true\n\n" + oneBackendTables,
+		"no newline at the end": "[sandbox]\nenabled = true\n\n[telemetry.cloud_logging]\nenabled = true\n\n" + strings.TrimSuffix(oneBackendTables, "\n"),
+		"sets":                  twoBackends,
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := put(t, crlf(text))
+			p := build(t, path)
+			onlyCRLF(t, "config.toml", p.New)
+			if strings.Contains(p.New, "\r\n\r\n\r\n[model]") {
+				t.Errorf("[model] is set apart by two empty lines:\n%q", p.New)
+			}
+			for _, f := range p.Files {
+				onlyCRLF(t, f.Path, f.Text)
+				if strings.HasPrefix(f.Text, "\r") || strings.HasPrefix(f.Text, "\n") {
+					t.Errorf("%s opens on an empty line:\n%q", f.Path, f.Text)
+				}
+			}
+			if err := p.Apply(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := config.Load(path); err != nil {
+				t.Errorf("the moved configuration does not load: %v", err)
+			}
+		})
+	}
+}
+
+// What is before [model] and already ends with an empty line is not given
+// a second, whichever way its lines end.
+func TestTheInsertionIsSetApartByOneEmptyLine(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		table := "[model]" + nl + "set = \"x\"" + nl
+		for before, want := range map[string]string{
+			"":                     table,
+			"a = 1":                nl + nl + table,
+			"a = 1" + nl:           nl + table,
+			"a = 1" + nl + nl:      table,
+			"a = 1" + nl + nl + nl: table,
+		} {
+			if got := insertion(before, "", "x", nl); got != want {
+				t.Errorf("after %q: %q, want %q", before, got, want)
+			}
+		}
+		if got, want := insertion("", "b = 2"+nl, "x", nl), table+nl; got != want {
+			t.Errorf("before a line: %q, want %q", got, want)
+		}
+	}
+}
+
+// oneBackendTables are the model settings of a file with one profile.
+const oneBackendTables = "[backend.gemini]\nkind = \"vertex\"\nproject = \"example-project\"\n\n[model.main]\nname = \"gemini-x\"\n"
+
 const cloudLogging = `[backend.gemini]
 kind = "vertex"
 project = "example-project"
@@ -646,6 +711,11 @@ func TestWhatDoesNotResolveStops(t *testing.T) {
 			}
 			if !strings.Contains(msg, "run `nagent migrate` again") {
 				t.Errorf("the error does not say to run again: %v", err)
+			}
+			// There is no model settings file yet: what is missing is
+			// written in the file being moved, and both halves say so.
+			if strings.Contains(msg, "in the model settings file") || !strings.Contains(msg, "write what is missing in ") {
+				t.Errorf("the error sends the operator to a file that is not there yet: %v", err)
 			}
 			for _, word := range append(config.RemovedEnvNames(), "GOOGLE_CLOUD", "environment", "variable", "set-in-the-shell") {
 				if strings.Contains(msg, word) {
@@ -843,6 +913,59 @@ func TestAFileThatAppearsIsNotReplaced(t *testing.T) {
 		if strings.Contains(name, ".migrate-") {
 			t.Errorf("left behind: %s", name)
 		}
+	}
+}
+
+// On a file system with no hard links (exFAT, some network shares) the
+// files are written all the same, and a file that appeared is still left
+// as it is (the importer's rule, from its pre-release review).
+func TestWritingWithoutHardLinks(t *testing.T) {
+	saved := linkFile
+	linkFile = func(string, string) error {
+		return &os.LinkError{Op: "link", Err: errors.New("operation not supported")}
+	}
+	t.Cleanup(func() { linkFile = saved })
+
+	path := put(t, twoBackends)
+	// A mode the umask would not give a new file: it is set, not left
+	// to the create.
+	if err := os.Chmod(path, 0o660); err != nil {
+		t.Fatal(err)
+	}
+	p := build(t, path)
+	if err := p.Apply(); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range p.Files {
+		if got := read(t, f.Path); got != f.Text {
+			t.Errorf("%s holds %q", f.Path, got)
+		}
+		if fi, err := os.Stat(f.Path); err != nil || fi.Mode().Perm() != 0o660 {
+			t.Errorf("%s: mode %v, %v; want the configuration file's", f.Path, fi.Mode().Perm(), err)
+		}
+	}
+	if got := read(t, p.Backup); got != twoBackends {
+		t.Error("the copy does not hold the file as it was")
+	}
+	if _, err := config.Load(path); err != nil {
+		t.Errorf("the moved configuration does not load: %v", err)
+	}
+	for name := range tree(t, filepath.Dir(path)) {
+		if strings.Contains(name, ".migrate-") {
+			t.Errorf("left behind: %s", name)
+		}
+	}
+
+	again := put(t, oneBackend)
+	q := build(t, again)
+	if err := os.Mkdir(filepath.Join(filepath.Dir(again), "models"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(q.Files[0].Path, []byte("# appeared\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Apply(); err == nil || read(t, q.Files[0].Path) != "# appeared\n" || read(t, again) != oneBackend {
+		t.Errorf("a file that appeared was replaced, or config.toml was: %v", err)
 	}
 }
 

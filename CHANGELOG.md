@@ -33,7 +33,10 @@ All notable changes to this project are documented here. The format follows
   not load starts again by itself (as it does on an upgrade, after
   running work ends; `worker.state` reason `config`), so its audit log,
   its notification settings and the notice in `status` are those of the
-  configuration as moved.
+  configuration as moved. `--config ""` and `--set ""` are refused
+  rather than read as the default. The lines `migrate` adds end as the
+  file's own lines do (LF or CRLF), and it writes on file systems
+  without hard links too.
 
 ### Changed
 

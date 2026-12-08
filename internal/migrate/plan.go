@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -87,6 +88,9 @@ type Plan struct {
 	EnvSet []string
 
 	mode os.FileMode
+	// nl ends the lines this command writes itself: the file's own line
+	// ending, so a file written with CRLF is not left with both.
+	nl string
 	// added are the spans of New that are not in the old text: [model]
 	// and the project line, as offsets in New, in order.
 	added [][2]int
@@ -124,7 +128,10 @@ func Build(configPath, set string, getenv func(string) string) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Plan{ConfigPath: configPath, Target: target, Old: text, mode: fi.Mode().Perm()}
+	p := &Plan{ConfigPath: configPath, Target: target, Old: text, mode: fi.Mode().Perm(), nl: "\n"}
+	if strings.Contains(text, "\r\n") {
+		p.nl = "\r\n"
+	}
 
 	// Step 1: is there anything of the old shape?
 	whole, err := decode(text)
@@ -224,7 +231,7 @@ func (p *Plan) assemble(doc *Doc, old *config.OldShape) error {
 			sets[s.Path[1]] = append(sets[s.Path[1]], s)
 		}
 	}
-	p.Files = append(p.Files, newFile(p.ConfigPath, p.Set, "", main))
+	p.Files = append(p.Files, newFile(p.ConfigPath, p.Set, "", main, p.nl))
 
 	for _, set := range old.SetNames() {
 		if len(sets[set]) == 0 {
@@ -246,7 +253,7 @@ func (p *Plan) assemble(doc *Doc, old *config.OldShape) error {
 		for _, s := range sets[set] {
 			segs = append(segs, asModel(s))
 		}
-		p.Files = append(p.Files, newFile(p.ConfigPath, set, "[models."+set+"]", segs))
+		p.Files = append(p.Files, newFile(p.ConfigPath, set, "[models."+set+"]", segs, p.nl))
 	}
 
 	// config.toml: what stays, with [model] where the first table left
@@ -258,12 +265,12 @@ func (p *Plan) assemble(doc *Doc, old *config.OldShape) error {
 		switch {
 		case s.Move && !placed:
 			placed = true
-			p.Inserted = insertion(b.String(), nextKept(doc.Segments[i+1:]), p.Set)
+			p.Inserted = insertion(b.String(), nextKept(doc.Segments[i+1:]), p.Set, p.nl)
 			p.added = append(p.added, [2]int{b.Len(), b.Len() + len(p.Inserted)})
 			b.WriteString(p.Inserted)
 		case s.Move:
 		case !wrote && s.Kind == Table && slices.Equal(s.Path, []string{"telemetry", "cloud_logging"}):
-			line, err := projectLine(p.CloudLoggingProject)
+			line, err := projectLine(p.CloudLoggingProject, p.nl)
 			if err != nil {
 				return err
 			}
@@ -272,7 +279,7 @@ func (p *Plan) assemble(doc *Doc, old *config.OldShape) error {
 			b.WriteString(strings.Join(s.Lines[:h+1], ""))
 			at := b.Len()
 			if !strings.HasSuffix(s.Lines[h], "\n") {
-				b.WriteString("\n")
+				b.WriteString(p.nl)
 			}
 			b.WriteString(line)
 			p.added = append(p.added, [2]int{at, b.Len()})
@@ -290,8 +297,9 @@ func (p *Plan) assemble(doc *Doc, old *config.OldShape) error {
 }
 
 // newFile is the model settings file name of the configuration file at
-// configPath, made of segs as they are written.
-func newFile(configPath, name, from string, segs []Segment) File {
+// configPath, made of segs as they are written; nl ends a line this
+// command has to end itself.
+func newFile(configPath, name, from string, segs []Segment, nl string) File {
 	f := File{Name: name, Path: config.ModelSetPath(configPath, name), From: from}
 	var b strings.Builder
 	for _, s := range segs {
@@ -301,12 +309,12 @@ func newFile(configPath, name, from string, segs []Segment) File {
 		// Only the file's last line can be without its newline, and the
 		// table it ends may be followed by another here.
 		if !strings.HasSuffix(t, "\n") {
-			b.WriteString("\n")
+			b.WriteString(nl)
 		}
 	}
 	// A table brings the blank lines above it; the first has nothing to
 	// be set apart from.
-	f.Text = strings.TrimLeft(b.String(), "\n")
+	f.Text = strings.TrimLeft(b.String(), "\r\n")
 	return f
 }
 
@@ -344,20 +352,29 @@ func nextKept(segs []Segment) string {
 }
 
 // insertion is the [model] table that names the model settings file,
-// set apart by a blank line from what is before it and what follows.
-func insertion(before, after, set string) string {
+// set apart by a blank line from what is before it and what follows. nl
+// ends each line written.
+func insertion(before, after, set, nl string) string {
 	var b strings.Builder
 	if before != "" && !strings.HasSuffix(before, "\n") {
-		b.WriteString("\n")
+		b.WriteString(nl)
+		before += nl
 	}
-	if before != "" && !strings.HasSuffix(before, "\n\n") {
-		b.WriteString("\n")
+	if before != "" && !endsWithBlankLine(before) {
+		b.WriteString(nl)
 	}
-	fmt.Fprintf(&b, "[model]\nset = %q\n", set)
+	fmt.Fprintf(&b, "[model]%sset = %q%s", nl, set, nl)
 	if after != "" && strings.TrimSpace(strings.SplitN(after, "\n", 2)[0]) != "" {
-		b.WriteString("\n")
+		b.WriteString(nl)
 	}
 	return b.String()
+}
+
+// endsWithBlankLine reports whether text, which ends a line, ends with
+// an empty one: the line ending twice, LF or CRLF.
+func endsWithBlankLine(text string) bool {
+	last := strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r")
+	return strings.HasSuffix(last, "\n")
 }
 
 // plainProject is a project a line can be written for without a rule of
@@ -365,11 +382,11 @@ func insertion(before, after, set string) string {
 var plainProject = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 
 // projectLine is the line that names the Cloud Logging project.
-func projectLine(project string) (string, error) {
+func projectLine(project, nl string) (string, error) {
 	if !plainProject.MatchString(project) {
 		return "", fmt.Errorf("the project Cloud Logging wrote to holds characters this command does not write for you\nnothing was written: write [telemetry.cloud_logging].project and run `nagent migrate` again")
 	}
-	return fmt.Sprintf("project = %q\n", project), nil
+	return fmt.Sprintf("project = %q%s", project, nl), nil
 }
 
 // verify holds the texts to what the file meant (design §23.10, step 5).
@@ -615,16 +632,50 @@ func (p *Plan) Apply() error {
 	return replace(p.Target, p.New, p.mode)
 }
 
+// linkFile is os.Link; a test replaces it to stand for a file system
+// without hard links.
+var linkFile = os.Link
+
 // writeNew writes text to path, which must not be there: a file that
-// appeared since the plan was made is left as it is.
+// appeared since the plan was made is left as it is. A hard link fails
+// where a rename would replace; on a file system with no hard links
+// (exFAT, some network shares) an exclusive create fails the same way,
+// as the importer's does.
 func writeNew(path, text string, mode os.FileMode) error {
 	tmp, err := writeTemp(path, text, mode)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp) }()
-	// A hard link fails where a rename would replace.
-	if err := os.Link(tmp, path); err != nil {
+	linkErr := linkFile(tmp, path)
+	if linkErr == nil {
+		return nil
+	}
+	if errors.Is(linkErr, fs.ErrExist) {
+		return fmt.Errorf("write %s: %w", path, linkErr)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("write %s: %w", path, err)
+	} else if err != nil {
+		return fmt.Errorf("write %s: %w (and without a hard link: %v)", path, linkErr, err)
+	}
+	fail := func(err error) error {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if _, err := f.WriteString(text); err != nil {
+		return fail(err)
+	}
+	if err := f.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil

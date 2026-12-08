@@ -444,7 +444,10 @@ a new hook) is an architecture change and takes the same rows as a
   manual's migration guide shows the two files" (2.8, which also has the
   steps for moving by hand) and the load's "the manual's chapter on
   models" (2.4, 15.1–15.3): keep those sections when the manual is
-  reorganised.
+  reorganised. `migrate` writes the lines it adds with the file's own
+  line ending (`Plan.nl`), and its `writeNew` falls back to an exclusive
+  create where there are no hard links, as the importer's does; `--config
+  ""` and `--set ""` are refused, not read as "the default".
 - **A worker that started without its configuration restarts once it
   loads** (design §23.10; `Runner.ConfigLoads`). The telemetry sink, the
   notifier and the notice "the configuration does not load" are made

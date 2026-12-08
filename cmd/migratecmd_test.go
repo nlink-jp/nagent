@@ -5,11 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/migrate"
+	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/spf13/cobra"
 )
 
@@ -195,6 +197,144 @@ func TestMigrateConfigAndSet(t *testing.T) {
 	}
 	if migrated(t, def) {
 		t.Error("the default file was migrated too")
+	}
+}
+
+// A configuration of the shape through v0.11 with two profiles, a use on
+// each, and two named sets. Placeholders only.
+const migrateOldConfigWithSets = `[backend.gemini]
+kind = "vertex"
+project = "example-project"
+bucket = "example-bucket"
+
+[backend.local]
+kind = "openai"
+base_url = "http://localhost:1234/v1"
+
+[model.main]
+backend = "gemini"
+name = "gemini-x"
+thinking = "high"
+
+[model.risk]
+backend = "local"
+name = "judge"
+
+[models.local.main]
+backend = "local"
+name = "local-model"
+
+[models.mixed.main]
+backend = "gemini"
+name = "gemini-y"
+[models.mixed.summary]
+backend = "local"
+name = "small"
+
+[sandbox]
+enabled = true
+`
+
+// An approved runbook entry runs only while each use's destination is
+// the one the worker loaded (useDests, destChanges). What the command
+// itself writes gives every use of every set, and of the file config.toml
+// names, the destination the old file gave — so the entries approved
+// before the move stay approved after it (design §23.10). This is the
+// command's own output, not a stand-in split.
+func TestMigratedFilesKeepTheDestinationsApprovedEntriesRunOn(t *testing.T) {
+	path := migrateFixture(t)
+	if err := os.WriteFile(path, []byte(migrateOldConfigWithSets), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old, err := config.ResolveOldShape(migrateOldConfigWithSets, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := map[string][]runbook.UseDest{config.DefaultModelSet: useDests(old.Main)}
+	for name, a := range old.Sets {
+		was[name] = useDests(a)
+	}
+	if len(was) != 3 {
+		t.Fatalf("%d assignments in the old file; want [model.*] and two sets", len(was))
+	}
+	if out, err := runMigrateWith(t, "", false, func() { flagMigrateYes = true }); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, before := range was {
+		a, err := cfg.ModelSet(name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		after := useDests(a)
+		if changes := destChanges(before, after); len(changes) > 0 {
+			t.Errorf("%s: a run would be stopped as sending data elsewhere: %v", name, changes)
+		}
+		// And what the operator was shown when approving: the profile,
+		// the model and the level of each use.
+		if !reflect.DeepEqual(before, after) {
+			t.Errorf("%s:\n was %+v\n now %+v", name, before, after)
+		}
+	}
+	// The check is not blind: another project is a change it reports.
+	other := strings.Replace(migrateOldConfigWithSets, "example-project", "other-project", 1)
+	moved, err := config.ResolveOldShape(other, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destChanges(was[config.DefaultModelSet], useDests(moved.Main))) == 0 {
+		t.Error("a changed project is not seen as a change")
+	}
+}
+
+// `--config ""` and `--set ""` are what an unset shell variable passes.
+// Neither falls back to the default: with --yes the default file would
+// be moved in place of the one meant, without a word (design §22).
+func TestMigrateRefusesAnEmptyConfigOrSet(t *testing.T) {
+	for flag, want := range map[string]string{
+		"config": "--config was given an empty path",
+		"set":    "--set was given an empty name",
+	} {
+		t.Run(flag, func(t *testing.T) {
+			def := migrateFixture(t)
+			prev := migrateStdinIsTerminal
+			migrateStdinIsTerminal = func(io.Reader) bool { return false }
+			f := migrateCmd.Flags().Lookup(flag)
+			if f == nil {
+				t.Fatalf("migrate has no --%s", flag)
+			}
+			reset := func() {
+				migrateStdinIsTerminal = prev
+				_ = migrateCmd.Flags().Set(flag, "")
+				f.Changed = false
+				flagMigrateConfig, flagMigrateSet, flagMigrateDryRun, flagMigrateYes = "", "", false, false
+			}
+			t.Cleanup(reset)
+			flagMigrateYes = true
+			if err := migrateCmd.Flags().Set(flag, ""); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			migrateCmd.SetOut(&out)
+			t.Cleanup(func() { migrateCmd.SetOut(nil) })
+			err := runMigrate(migrateCmd, nil)
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("--%s \"\": %v; want it refused\n%s", flag, err, out.String())
+			}
+			if migrated(t, def) {
+				t.Error("the default file was migrated")
+			}
+			// Left out, the flag is not this check's business.
+			reset()
+			flagMigrateYes = true
+			if err := runMigrate(migrateCmd, nil); err != nil || !migrated(t, def) {
+				t.Errorf("without --%s: %v", flag, err)
+			}
+		})
 	}
 }
 
