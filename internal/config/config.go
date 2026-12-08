@@ -772,7 +772,11 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 	// The flags go in before the uses are resolved, so --thinking's word
 	// is checked against main's kind and a use that follows main takes
 	// the same level (design §23.3, step 7).
+	var asWritten error
 	if ov.Thinking != "" {
+		// Whether the file resolves as written says whose word a failure
+		// below is about: the file's, or the flag's.
+		asWritten = mf.settle().err
 		if ov.Thinking == "default" {
 			mf.Model.Main.Thinking = ""
 		} else {
@@ -781,8 +785,18 @@ func LoadWithOverrides(path string, ov Overrides) (*Config, error) {
 		mf.note("model.main.thinking", FromFlag)
 	}
 	set := mf.settle()
-	if set.err != nil {
+	switch {
+	case set.err == nil:
+	case ov.Thinking == "":
 		return nil, set.err
+	case asWritten != nil:
+		// The file does not resolve as written, and not with the flag's
+		// word either: what the file says is what there is to mend.
+		return nil, asWritten
+	default:
+		// The error names the key and the file, for the kind of main's
+		// profile; the word came from the flag.
+		return nil, fmt.Errorf("--thinking %s: %w", ov.Thinking, set.err)
 	}
 	if ov.Thinking == "" {
 		// As written: what the name resolves to for anyone who asks.

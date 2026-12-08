@@ -197,7 +197,8 @@ model settings file (design §22, §23.3).
 
 **Nothing is read from the environment** (design §23.5). Up to v0.11 the
 following variables were read as well. Now, while any of them is set, every
-command stops at its entry (`--help` and `--version` apart), naming the
+command stops at its entry (`--help`, `--version`, `nagent help` and shell
+completion apart), naming the
 variables that are set and the key that takes each one's place — never a
 value.
 

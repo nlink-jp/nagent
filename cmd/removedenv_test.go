@@ -49,6 +49,14 @@ func TestEveryCommandStopsOnARemovedVariable(t *testing.T) {
 	t.Setenv("NAGENT_API_KEY", "sk-must-not-show")
 	for _, c := range all {
 		err := hookOf(c).PersistentPreRunE(c, nil)
+		if describesOnly(c) {
+			// cobra's own help and completion commands, there once a
+			// test has run the root: they are let through.
+			if err != nil {
+				t.Errorf("%s: stopped: %v", c.CommandPath(), err)
+			}
+			continue
+		}
 		if err == nil {
 			t.Errorf("%s: runs with NAGENT_API_KEY set", c.CommandPath())
 			continue
@@ -94,6 +102,27 @@ func TestCommandsStopBeforeTheirWorkOnARemovedVariable(t *testing.T) {
 		}
 		if msg := err.Error(); !strings.Contains(msg, "NAGENT_MODEL (write [model.main].name)") || strings.Contains(msg+out, "a-model-that-must-not-show") {
 			t.Errorf("nagent %s: %s\n%s", strings.Join(args, " "), msg, out)
+		}
+	}
+	// The commands cobra supplies answer too: `nagent help` is `nagent
+	// --help`, and a completion script calls __complete on every TAB.
+	for _, args := range [][]string{
+		{"help"},
+		{"help", "worker"},
+		{"completion", "zsh"},
+		{cobra.ShellCompRequestCmd, "wor"},
+		{cobra.ShellCompNoDescRequestCmd, "wor"},
+	} {
+		out, err := runCmd(t, args...)
+		if err != nil || strings.Contains(out, "NAGENT_MODEL") {
+			t.Errorf("nagent %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+	// A command of nagent's own is not let through for being named like
+	// one of them.
+	for _, c := range []*cobra.Command{rootCmd, workerCmd, migrateCmd} {
+		if describesOnly(c) {
+			t.Errorf("%s is let through", c.CommandPath())
 		}
 	}
 	// --version and --help answer as before: they are how an operator

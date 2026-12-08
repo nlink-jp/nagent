@@ -41,10 +41,33 @@ func inertStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 // stops here with one of them set, whether or not it reads the
 // configuration, and before the places that read it and go on without
 // it — `nagent worker runbooks confirm` would otherwise complain of a
-// configuration it never loaded. --help and --version do not come here.
+// configuration it never loaded. --help and --version do not come here,
+// and the commands cobra supplies are let through like them: `nagent
+// help` is `nagent --help`, and a shell that completes a word must not
+// be answered with this error on every TAB.
 func commandEntry(cmd *cobra.Command, _ []string) error {
 	commandStreams(cmd, commandTerminal)
+	if describesOnly(cmd) {
+		return nil
+	}
 	return config.CheckRemovedEnv(os.Getenv)
+}
+
+// describesOnly reports whether cmd is one of the commands cobra
+// supplies under the root — help, completion and its shells, and the two
+// a completion script calls: they describe the commands or complete a
+// word, and read no setting.
+func describesOnly(cmd *cobra.Command) bool {
+	for c := cmd; c != nil && c.Parent() != nil; c = c.Parent() {
+		if c.Parent() != c.Root() {
+			continue
+		}
+		switch c.Name() {
+		case "help", "completion", cobra.ShellCompRequestCmd, cobra.ShellCompNoDescRequestCmd:
+			return true
+		}
+	}
+	return false
 }
 
 // commandStreams makes the command's streams inert, and the root's,

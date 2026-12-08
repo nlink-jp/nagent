@@ -8,7 +8,7 @@
 # instead of being silently ignored.
 
 # ---------------------------------------------------------------------
-# The model settings file (manual 15.2). set names models/<name>.toml in
+# The model settings file (manual 15.1). set names models/<name>.toml in
 # this file's directory — for ~/.config/nagent/config.toml, that is
 # ~/.config/nagent/models/<name>.toml. Required: nothing is used in its
 # place. The file holds the [backend.<name>] and [model.<use>] tables;

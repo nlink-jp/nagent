@@ -448,6 +448,16 @@ a new hook) is an architecture change and takes the same rows as a
   line ending (`Plan.nl`), and its `writeNew` falls back to an exclusive
   create where there are no hard links, as the importer's does; `--config
   ""` and `--set ""` are refused, not read as "the default".
+- **A model settings file's syntax error gives the place, never the
+  text** (`modelFile.decoded`). The TOML decoder repeats up to 40
+  characters of a value it cannot read as a number or a date (measured:
+  `api_key = 9…` without its quotes came back whole in "invalid
+  number"), and the error of a named file is shown where a model reads
+  it: the runbook desk's list of model settings files, a runbook's
+  notes. So a `*toml.ParseError` from one of these files is reported as
+  its path, line and column only. Do not "improve" that message with the
+  decoder's own. `config.toml` keeps the decoder's message: it holds no
+  key once the model settings are moved.
 - **A worker that started without its configuration restarts once it
   loads** (design §23.10; `Runner.ConfigLoads`). The telemetry sink, the
   notifier and the notice "the configuration does not load" are made
@@ -1474,9 +1484,8 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   they do. **The words of one kind come from `backend.ThinkingWords(kind)`**
   (design §21.3): the common ones, and on kind=openai `none` below and
   `max` above them. Never rebuild that list where it is read — the
-  configuration error, the `/thinking` and /settings choices, the
-  `NAGENT_REASONING_EFFORT` error and the importer's "not carried" line
-  each call it, and each has a test that reads its text for `max`. A
+  configuration error, the `/thinking` and /settings choices and the
+  importer's "not carried" line each call it, and each has a test that reads its text for `max`. A
   kind=openai-only word (`backend.OpenAIOnlyThinking`) has no Vertex wire
   value and is not in the /help line; the same test asks for it in the
   flag's help and the usage line only. No test

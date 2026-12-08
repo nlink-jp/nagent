@@ -77,7 +77,7 @@ func listModelSets(dir string) (names []string, reserved bool) {
 	for _, e := range entries {
 		n, ok := strings.CutSuffix(e.Name(), ".toml")
 		switch {
-		case !ok || e.IsDir():
+		case !ok || e.IsDir() || !leadsToAFile(dir, e):
 		case n == DefaultModelSet:
 			reserved = true
 		case modelSetName.MatchString(n):
@@ -86,6 +86,18 @@ func listModelSets(dir string) (names []string, reserved bool) {
 	}
 	sort.Strings(names)
 	return names, reserved
+}
+
+// leadsToAFile reports whether e, an entry of dir, is a file, or a link
+// that leads to one. A link is followed when the file is read (design
+// §23.7); one that leads nowhere, or to a directory, is not a model
+// settings file to list — "x does not exist (there now: x)" said both.
+func leadsToAFile(dir string, e os.DirEntry) bool {
+	if e.Type()&os.ModeSymlink == 0 {
+		return true
+	}
+	fi, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // there is what an error says is in dir.
@@ -206,6 +218,16 @@ func decodeModelText(text, path, name string) (*modelFile, error) {
 func (m *modelFile) decoded(md toml.MetaData, err error) error {
 	path, name := m.path, m.name
 	var unknown *toml.UnknownKeysError
+	var syntax *toml.ParseError
+	if errors.As(err, &syntax) {
+		// The decoder repeats up to 40 characters of a value it cannot
+		// read as a number or a date. In this file that can be a key
+		// written without its quotes, and this error is shown where a
+		// model reads it (the runbook desk's list, a runbook's notes): the
+		// place is given, and what is written there is not (measured:
+		// `api_key = 9…` came back whole in "invalid number").
+		return fmt.Errorf("parse %s: line %d, column %d is not valid TOML (what is written there is not repeated here, since this file may hold a key)", path, syntax.Line, syntax.Column)
+	}
 	if err != nil && !errors.As(err, &unknown) {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}

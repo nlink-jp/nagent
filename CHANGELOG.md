@@ -37,6 +37,16 @@ All notable changes to this project are documented here. The format follows
   rather than read as the default. The lines `migrate` adds end as the
   file's own lines do (LF or CRLF), and it writes on file systems
   without hard links too.
+- **A syntax error in a model settings file is reported by its place
+  only** — the path, the line and the column — and what is written there
+  is not repeated. The decoder quotes a value it cannot read as a number
+  or a date, which in this file can be a key written without its quotes,
+  and the error of a named file is shown where a model reads it (the
+  list `/runbook` drafting works from, a runbook's notes).
+- **`--thinking` with a word main's profile does not take names the
+  flag**, then the key and the file as before. A link in `models/` that
+  leads nowhere, or to a directory, is no longer listed among the model
+  settings files that are there.
 
 ### Changed
 
@@ -66,9 +76,10 @@ All notable changes to this project are documented here. The format follows
   a failed attempt — and the item goes back to review uncounted. A run on
   a named file no longer stops because the file `set` names is broken.
 - **`--model` is removed.** The flag is still accepted so that a start
-  with it stops with what to do instead of "unknown flag": write the name
-  in the model settings file's `[model.main]`, or start on another
-  `config.toml`. It stops before any file is read. Resuming a session
+  with it stops with what to do instead of "unknown flag": change `set`
+  in `config.toml` to another model settings file, or start with
+  `--config` on a configuration file that names another. It stops before
+  any file is read. Resuming a session
   recorded with another model says the same instead of naming the flag.
 - **No model setting is read from the environment** (design §23.5).
   `NAGENT_MODEL`, `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`,
@@ -80,7 +91,8 @@ All notable changes to this project are documented here. The format follows
   stops while one of the eight `NAGENT_` variables is set**, naming the
   ones that are set and the key each value goes in (never a value):
   running on would mean running on other settings than the variable
-  names. `--help` and `--version` still answer. The two `GOOGLE_CLOUD_`
+  names. `--help`, `--version`, `nagent help` and shell completion still
+  answer. The two `GOOGLE_CLOUD_`
   variables are left alone and not read.
 - **`GOOGLE_VERTEX_BASE_URL` stops a Vertex AI client from being made.**
   The Vertex SDK sends every request to the URL in that variable; nagent

@@ -152,6 +152,35 @@ func TestModelSetNames(t *testing.T) {
 	if got := strings.Join(ModelSetNames(path), ","); got != "gemini,local" {
 		t.Errorf("names = %s", got)
 	}
+	// A link is listed when it leads to a file, as it is read; not when
+	// it leads nowhere or to a directory.
+	elsewhere := filepath.Join(t.TempDir(), "shared.toml")
+	if err := os.WriteFile(elsewhere, []byte(good), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{
+		"linked.toml":   elsewhere,
+		"dangling.toml": filepath.Join(t.TempDir(), "gone.toml"),
+		"todir.toml":    t.TempDir(),
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(ModelSetNames(path), ","); got != "gemini,linked,local" {
+		t.Errorf("names with links = %s", got)
+	}
+	if err := os.WriteFile(path, []byte("[model]\nset = \"dangling\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "now: gemini, linked, local") {
+		t.Errorf("a link that leads nowhere is listed as there: %v", err)
+	}
+	for _, link := range []string{"linked.toml", "dangling.toml", "todir.toml"} {
+		if err := os.Remove(filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -436,9 +465,18 @@ func TestThinkingFlagIsAppliedBeforeResolving(t *testing.T) {
 		t.Errorf("as written: %+v, %v", written.Main, err)
 	}
 	// "none" is a word of kind=openai only: on a Vertex main the flag is
-	// refused, naming the key and the file.
-	if _, err := LoadWithOverrides(vertex, Overrides{Thinking: "none"}); err == nil || !strings.Contains(err.Error(), "[model.main].thinking") {
+	// refused, naming the flag first — the word was typed, not written in
+	// the file — and then the key and the file, for the profile's kind.
+	if _, err := LoadWithOverrides(vertex, Overrides{Thinking: "none"}); err == nil || !strings.HasPrefix(err.Error(), "--thinking none: ") || !strings.Contains(err.Error(), "[model.main].thinking") {
 		t.Errorf("--thinking none on vertex: %v", err)
+	}
+	// A file that does not resolve as written is the file's fault, with
+	// or without the flag.
+	broken := writeConfig(t, "[backend.g]\nkind = \"vertex\"\nproject = \"p\"\n[model.main]\nname = \"m\"\nthinking = \"none\"\n")
+	for _, ov := range []Overrides{{}, {Thinking: "max"}} {
+		if _, err := LoadWithOverrides(broken, ov); err == nil || strings.Contains(err.Error(), "--thinking") || !strings.Contains(err.Error(), `[model.main].thinking`) || !strings.Contains(err.Error(), `got "none"`) {
+			t.Errorf("a file refused as written, with %+v: %v", ov, err)
+		}
 	}
 	openai := writeConfig(t, "[backend.l]\nkind = \"openai\"\n[model.main]\nname = \"m\"\n")
 	if cfg, err := LoadWithOverrides(openai, Overrides{Thinking: "none"}); err != nil || cfg.Uses.Risk.Thinking != "none" {
@@ -514,6 +552,60 @@ func TestBaseURLErrorHidesSecrets(t *testing.T) {
 	_, err := Load(writeConfig(t, "[backend.l]\nkind = \"openai\"\nbase_url = \"ftp://me:pw-secret@host/v1?key=k-secret\"\n[model.main]\nname = \"m\"\n"))
 	if err == nil || !strings.Contains(err.Error(), `got "ftp://host/v1"`) || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A model settings file that does not parse is named with the place, and
+// what is written there is not repeated: the decoder quotes a value it
+// cannot read as a number or a date, which here can be a key written
+// without its quotes, and the error of a named file is shown where a model
+// reads it (the runbook desk's list, a runbook's notes). Placeholders
+// only: nothing here is a key.
+func TestASyntaxErrorInAModelSettingsFileGivesThePlaceOnly(t *testing.T) {
+	clearEnv(t)
+	for name, line := range map[string]string{
+		"an unquoted value that starts with a digit": `api_key = 9PLACEHOLDERnotakey0123`,
+		"a number too large":                         `api_key = 12345678901234567890123`,
+		"a date that is not one":                     `api_key = 2026-13-45T99PLACEHOLDER`,
+		"a string left open":                         `api_key = "PLACEHOLDERnotakey`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "config.toml")
+			if err := os.WriteFile(path, []byte("[model]\nset = \"other\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			configtest.WriteModels(t, path, "other", setBase)
+			file := ModelSetPath(path, "local")
+			text := "[backend.local]\nkind = \"openai\"\nbase_url = \"http://localhost:1234/v1\"\n" + line + "\n\n[model.main]\nbackend = \"local\"\nname = \"m\"\n"
+			if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = cfg.ModelSet("local")
+			if err == nil {
+				t.Fatal("the file loaded")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, file) || !strings.Contains(msg, "line 4, column ") {
+				t.Errorf("the place is not given: %s", msg)
+			}
+			for _, written := range []string{"PLACEHOLDER", "1234567890", "2026-13"} {
+				if strings.Contains(msg, written) {
+					t.Errorf("what is written in the file is repeated (%q): %s", written, msg)
+				}
+			}
+			// The same when it is the file config.toml names.
+			if err := os.WriteFile(path, []byte("[model]\nset = \"local\"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Load(path); err == nil || strings.Contains(err.Error(), "PLACEHOLDER") || !strings.Contains(err.Error(), "line 4, column ") {
+				t.Errorf("as the named file: %v", err)
+			}
+		})
 	}
 }
 

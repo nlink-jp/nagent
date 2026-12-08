@@ -3221,8 +3221,9 @@ well; they no longer are.
 | `NAGENT_LLM_TRACE` | `[backend.<name>].trace` |
 | `NAGENT_REASONING_EFFORT` | `[model.main].thinking` |
 
-- **While any of these eight is set, every nagent command stops** (`--help`
-  and `--version` apart). Running on would mean running on another model or
+- **While any of these eight is set, every nagent command stops** (`--help`,
+  `--version`, `nagent help` and shell completion apart). Running on would
+  mean running on another model or
   another destination than the variable names. The error names the variables
   that are set and the key that takes each one's place; it shows no value.
   Write the keys in the model settings file and unset the variables. If your
