@@ -227,11 +227,17 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	sink, cfgErr := workerSink()
 	defer sink.Shutdown()
 	var notices []string
+	var configLoads func() bool
 	if cfgErr != nil {
 		// The worker keeps running on the local log, and says why its
 		// configured telemetry is not in use (pre-release review).
 		notices = append(notices, "the configuration does not load, so only the local log is written: "+cfgErr.Error())
 		fmt.Fprintln(cmd.ErrOrStderr(), notices[0])
+		// The sink, this notice and the notifier below are made once,
+		// here. When the configuration loads at a later reload (after
+		// `nagent migrate`, say), the worker starts again on it rather
+		// than keep all three as they are (design §23.10).
+		configLoads = func() bool { _, err := workerTelemetryConfig(); return err == nil }
 	}
 	exe, _ := os.Executable()
 	sig := make(chan os.Signal, 4)
@@ -252,6 +258,7 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
 		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
+		ConfigLoads: configLoads,
 	}
 	code := r.Run(context.Background())
 	// A notification in flight stops with the worker; what was not sent
@@ -323,22 +330,27 @@ func (e sinkEvents) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }
 
+// workerTelemetryConfig is the worker's telemetry as the machine's
+// configuration gives it, or why that configuration does not load.
+func workerTelemetryConfig() (telemetry.Config, error) {
+	path, err := config.DefaultPath()
+	if err != nil {
+		return telemetry.Config{}, err
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return telemetry.Config{}, err
+	}
+	return telemetryConfig(cfg)
+}
+
 // workerSink is the worker's telemetry, configured like a session's; a
 // config that does not load still keeps the local log (as import does),
 // and the reason is returned so the worker can say so.
 func workerSink() (*telemetry.Sink, error) {
-	tcfg, loaded := telemetry.Config{}, false
-	var cfgErr error
-	if path, err := config.DefaultPath(); err != nil {
-		cfgErr = err
-	} else if cfg, err := config.Load(path); err != nil {
-		cfgErr = err
-	} else if c, err := telemetryConfig(cfg); err != nil {
-		cfgErr = err
-	} else {
-		tcfg, loaded = c, true
-	}
-	if !loaded {
+	tcfg, cfgErr := workerTelemetryConfig()
+	if cfgErr != nil {
+		tcfg = telemetry.Config{}
 		if root, err := statedir.Root(); err == nil {
 			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: 16 << 20, RetainDays: 30}
 		}

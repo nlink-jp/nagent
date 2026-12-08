@@ -29,6 +29,11 @@ All notable changes to this project are documented here. The format follows
   to the move, with the steps for moving a file by hand, and 18.11 has
   the order on a machine with the worker installed: update,
   `nagent migrate`, `nagent worker reload`, `nagent worker status`.
+  On that `reload`, a worker that started while the configuration did
+  not load starts again by itself (as it does on an upgrade, after
+  running work ends; `worker.state` reason `config`), so its audit log,
+  its notification settings and the notice in `status` are those of the
+  configuration as moved.
 
 ### Changed
 

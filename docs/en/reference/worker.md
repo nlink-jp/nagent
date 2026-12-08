@@ -192,6 +192,16 @@ once.
   no attempt is spent. `status` and `runbooks` give the reason and point at
   `nagent migrate`; after the move, type `nagent worker reload`
   ([the configuration reference](configuration.md#moving-a-configtoml-from-v011-or-earlier)).
+- A worker that started without being able to load its configuration starts
+  again by itself when the runbook set is read again and the configuration
+  loads by then. Where its audit log goes, its notification settings and the
+  notice in `status` are made at its start, and would stay those of the
+  configuration that did not load. It starts again the way it does when the
+  version changes: it starts nothing new and waits for the running child to
+  end. If `status` right after `reload` says
+  `the configuration loads now; the worker restarts on it once running work ends`,
+  look again a few seconds later. A worker whose configuration loaded does
+  not start again on `reload`.
 - A child gets neither `GOOGLE_CLOUD_*` nor `GOOGLE_VERTEX_BASE_URL`, also
   under a `nagent worker run` started by hand. It reads `config.toml` and the
   one model settings file its run uses.
@@ -1505,7 +1515,7 @@ session; events inside a child (`session.start`, `tool.call`,
 
 | Event | Fields |
 |---|---|
-| `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`), `version` |
+| `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`, `config`), `version` |
 | `trigger.fired` | `kind` (`time`, `discovery`, `state`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`) |
 | `trigger.missed` | `kind`, `schedule`, `count`, `from`, `to`, `reason` (the table under [The clock and schedules](#the-clock-and-schedules)) |
 | `discovery.result` | `runbook`, `run_id`, `reported`, `accepted`, `duplicate`, `dropped`, `runbook_disabled` |

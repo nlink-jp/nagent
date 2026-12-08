@@ -176,6 +176,14 @@ worker は状態ディレクトリの `worker/lock` を `flock` で排他に取�
   待ち、試行は減りません。`status` と `runbooks` が、理由と `nagent migrate` の案内を
   出します。移したら `nagent worker reload` を打ちます
   （[設定リファレンス](configuration.ja.md#v011-までの-configtoml-を移す)）。
+- 設定を読み込めないまま起動した worker は、手順書セットを読み直したときに設定が
+  読み込めるようになっていると、自分で起動し直します。監査ログの出力先、通知の設定、
+  `status` の知らせは起動のときに作るもので、読み込めなかった設定のままだからです。
+  起動し直し方は、版が入れ替わったときと同じです。新しいものを起こさず、動いている
+  子が終わるのを待ちます。`reload` のすぐ後の `status` に
+  `the configuration loads now; the worker restarts on it once running work ends`
+  と出ていたら、数秒おいてもう一度見ます。設定を読み込めていた worker は、`reload` では
+  起動し直しません。
 - 子に `GOOGLE_CLOUD_*` と `GOOGLE_VERTEX_BASE_URL` は渡りません。`nagent worker run` を
   手で動かしたときも同じです。子は `config.toml` と、その実行が使うモデル設定ファイル
   1 つだけを読みます。
@@ -1340,7 +1348,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 
 | 出来事 | 項目 |
 |---|---|
-| `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`）、`version` |
+| `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、`version` |
 | `trigger.fired` | `kind`（`time`・`discovery`・`state`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`） |
 | `trigger.missed` | `kind`、`schedule`、`count`、`from`・`to`、`reason`（[時計と予定](#時計と予定)の表） |
 | `discovery.result` | `runbook`、`run_id`、`reported`・`accepted`・`duplicate`・`dropped`・`runbook_disabled` |

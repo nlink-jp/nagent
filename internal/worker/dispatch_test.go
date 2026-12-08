@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -1399,6 +1400,80 @@ func TestTheSetsNoticeFollowsAReload(t *testing.T) {
 		waitFor(t, func() bool { fp, _ := h.d.SetState(); return fp == set.Fingerprint })
 		waitFor(t, func() bool { return !strings.Contains(notices(), "not in use") })
 		sig <- syscall.SIGTERM
+	})
+}
+
+// A worker that started on a configuration that did not load made its
+// telemetry, its notifier and its notice for that start. Once the set is
+// read again and the configuration loads (after `nagent migrate`, say),
+// it leaves as on an upgrade, for launchd to start it on what is on disk
+// now: `nagent worker reload` is all the operator types (design §23.10).
+func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
+	start := func(t *testing.T, loads func() bool) (*harness, *recEvents, *Runner) {
+		h, _ := newFakeHarness(t, 50, rbTask("label", "x"))
+		h.d = h.dispatcher(h.d.Ledger)
+		h.d.Load = func() (*runbook.Set, error) { return nil, errors.New("the configuration does not load") }
+		_ = WriteDesired(h.dir, Running, time.Now())
+		ev := &recEvents{}
+		return h, ev, &Runner{Dir: h.dir, Dispatch: h.d, Events: ev, ConfigLoads: loads,
+			Notices: []string{"the configuration does not load, so only the local log is written"}}
+	}
+	reload := func(t *testing.T, h *harness, sig chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(h.dir); return err == nil })
+		if err := RequestReload(h.dir); err != nil {
+			t.Error(err)
+		}
+		sig <- syscall.SIGUSR1
+		waitFor(t, func() bool { _, err := os.Lstat(filepath.Join(h.dir, reloadFile)); return err != nil })
+	}
+	last := func(ev *recEvents) string { return ev.states[len(ev.states)-1] }
+
+	t.Run("it loads at the reload: the worker restarts", func(t *testing.T) {
+		var asked atomic.Int32
+		h, ev, r := start(t, func() bool { asked.Add(1); return true })
+		code := runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) { reload(t, h, sig) })
+		if code != ExitRestart || !strings.HasSuffix(last(ev), ">exited:config") {
+			t.Fatalf("code %d events %v", code, ev.states)
+		}
+		if asked.Load() != 1 {
+			t.Errorf("the configuration was read %d times for one reload", asked.Load())
+		}
+	})
+	t.Run("it still does not load: the worker stays", func(t *testing.T) {
+		h, ev, r := start(t, func() bool { return false })
+		runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+			reload(t, h, sig)
+			waitFor(t, func() bool {
+				hb, _ := ReadHeartbeat(h.dir)
+				return strings.Contains(strings.Join(hb.Notices, " | "), "does not load, so only the local log")
+			})
+			sig <- syscall.SIGTERM
+		})
+		if strings.Contains(strings.Join(ev.states, " "), ":config") || !strings.HasSuffix(last(ev), ":signal") {
+			t.Fatalf("events %v", ev.states)
+		}
+	})
+	t.Run("a worker whose configuration loaded is not asked", func(t *testing.T) {
+		h, ev, r := start(t, nil)
+		runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+			reload(t, h, sig)
+			sig <- syscall.SIGTERM
+		})
+		if strings.Contains(strings.Join(ev.states, " "), ":config") {
+			t.Fatalf("events %v", ev.states)
+		}
+	})
+	t.Run("it is read at a reload, not on every tick", func(t *testing.T) {
+		var asked atomic.Int32
+		h, _, r := start(t, func() bool { asked.Add(1); return true })
+		runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+			waitFor(t, func() bool { _, err := ReadHeartbeat(h.dir); return err == nil })
+			time.Sleep(40 * time.Millisecond) // several ticks
+			sig <- syscall.SIGTERM
+		})
+		if asked.Load() != 0 {
+			t.Errorf("read %d times without a reload", asked.Load())
+		}
 	})
 }
 

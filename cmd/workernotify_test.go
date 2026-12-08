@@ -37,6 +37,38 @@ func TestWorkerNotifierReadsTheMachinesConfig(t *testing.T) {
 	}
 }
 
+// What a worker that started without its configuration asks at a reload
+// is whether the machine's configuration loads: not while the model
+// settings are still in config.toml (the shape through v0.11), and again
+// once they are moved (design §23.10).
+func TestWorkerTelemetryConfigFollowsTheFileOnDisk(t *testing.T) {
+	home := underHome(t, "home")
+	ledgerHomeAt(t, home, "")
+	if _, err := workerTelemetryConfig(); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(ledgerConfigText("")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workerTelemetryConfig(); err == nil || !strings.Contains(err.Error(), "nagent migrate") {
+		t.Fatalf("with the model settings in config.toml: %v", err)
+	}
+	if err := os.WriteFile(path, moved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workerTelemetryConfig(); err != nil {
+		t.Fatalf("once moved: %v", err)
+	}
+}
+
 // Every kind has its words and the command to type next, never the one
 // that overturns (J11); a gathered notice says how many more.
 func TestNoticeText(t *testing.T) {

@@ -50,6 +50,14 @@ type Runner struct {
 	// Notices are shown in the heartbeat from the start: something the
 	// command found before the loop, such as a config that does not load.
 	Notices []string
+	// ConfigLoads reports whether the configuration loads now. Only a
+	// worker that started without it sets this: what such a worker made
+	// at its start (where its telemetry goes, its notifier, the notice
+	// that says why) is for a configuration no longer on disk, so once
+	// the runbook set is read again and the configuration loads, the
+	// worker starts again on it, the way it does on an upgrade (design
+	// §23.10). Nil for a worker whose configuration loaded.
+	ConfigLoads func() bool
 	// Signals carries SIGTERM, SIGINT and SIGUSR1.
 	Signals <-chan os.Signal
 	Tick    time.Duration
@@ -148,6 +156,18 @@ func (r *Runner) Run(ctx context.Context) int {
 	defer t.Stop()
 	start := time.Now() // its monotonic reading measures awake time
 	upgrading, binaryMissing := false, false
+	// reconfig is set once the configuration that did not load at start
+	// loads: the worker leaves as on an upgrade, for launchd to start it
+	// again on that configuration (design §23.10).
+	reconfig := false
+	reread := func() {
+		fresh, notes := sup.Reload()
+		sched.Schedules = keepValid(fresh, &notes)
+		setNotes = notes
+		if r.ConfigLoads != nil && r.ConfigLoads() {
+			reconfig = true
+		}
+	}
 
 	for {
 		select {
@@ -160,9 +180,7 @@ func (r *Runner) Run(ctx context.Context) int {
 				if sup != nil {
 					sup.Refresh()
 					if takeReload(r.Dir) {
-						fresh, notes := sup.Reload()
-						sched.Schedules = keepValid(fresh, &notes)
-						setNotes = notes
+						reread()
 					}
 				}
 				break
@@ -191,9 +209,7 @@ func (r *Runner) Run(ctx context.Context) int {
 		}
 
 		if rt, ok := r.Dispatch.(LoadRetrier); ok && sup != nil && rt.RetryLoad(r.now()) {
-			fresh, notes := sup.Reload()
-			sched.Schedules = keepValid(fresh, &notes)
-			setNotes = notes
+			reread()
 		}
 
 		var hbNotices []string
@@ -240,15 +256,22 @@ func (r *Runner) Run(ctx context.Context) int {
 		var fires []Fire
 		var missed []Missed
 		save := false
-		if !upgrading {
+		// Leaving for a new version or for a configuration that loads
+		// now is one wait: nothing new starts, and the worker ends once
+		// running work has.
+		leaving := upgrading || reconfig
+		if !leaving {
 			// While waiting to change versions the schedule is not
 			// evaluated: what falls due is the new version's to count
 			// and catch up, not a fire recorded as paused (pre-release
 			// review).
 			fires, missed, save = sched.Tick(wall, time.Since(start), paused)
 		}
-		if upgrading {
+		switch {
+		case upgrading:
 			hbNotices = append(hbNotices, "a new version of nagent is installed; the worker restarts on it once running work ends")
+		case reconfig:
+			hbNotices = append(hbNotices, "the configuration loads now; the worker restarts on it once running work ends")
 		}
 		if sched.Behind > 0 {
 			hbNotices = append(hbNotices, fmt.Sprintf("the clock is %s behind the time the schedules last reached; they wait for it, so nothing fires twice", sched.Behind.Round(time.Minute)))
@@ -261,7 +284,7 @@ func (r *Runner) Run(ctx context.Context) int {
 			}
 		}
 		if sup != nil {
-			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, upgrading)...)
+			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, leaving)...)
 		}
 		for _, m := range missed {
 			if r.Events != nil {
@@ -279,8 +302,12 @@ func (r *Runner) Run(ctx context.Context) int {
 		}
 		_ = WriteHeartbeat(r.Dir, hb)
 
-		if upgrading && !r.busy() {
-			r.event(current, "exited", "upgrade")
+		if leaving && !r.busy() {
+			reason := "upgrade"
+			if !upgrading {
+				reason = "config"
+			}
+			r.event(current, "exited", reason)
 			return ExitRestart
 		}
 	}

@@ -445,6 +445,19 @@ a new hook) is an architecture change and takes the same rows as a
   steps for moving by hand) and the load's "the manual's chapter on
   models" (2.4, 15.1–15.3): keep those sections when the manual is
   reorganised.
+- **A worker that started without its configuration restarts once it
+  loads** (design §23.10; `Runner.ConfigLoads`). The telemetry sink, the
+  notifier and the notice "the configuration does not load" are made
+  once in `runWorkerRun`; a reload replaces the runbook set and nothing
+  else. After `nagent migrate` and `nagent worker reload`, a worker that
+  kept running would say the configuration does not load, write no
+  Cloud Logging and ignore `[worker.notify]` until something restarted
+  it. So `runWorkerRun` sets `ConfigLoads` only when the configuration
+  did not load, the loop asks it only when the set is read again, and a
+  yes takes the upgrade's way out (nothing new starts, the running child
+  ends, exit 75, `worker.state` reason `config`). Do not ask it on every
+  tick, and do not set it for a worker whose configuration loaded: an
+  edit to `[worker.notify]` still takes `stop` and `resume`.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary
