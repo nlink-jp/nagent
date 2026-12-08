@@ -26,7 +26,7 @@ const logName = "nagent"
 
 func newGCPExporter(ctx context.Context, project, version, sessionID, projectDir string) (sdklog.Exporter, error) {
 	if project == "" {
-		return nil, fmt.Errorf("telemetry backend gcp needs main's Vertex AI project")
+		return nil, fmt.Errorf("the Cloud Logging exporter needs a project: write [telemetry.cloud_logging].project")
 	}
 	client, err := logging.NewClient(ctx, project)
 	if err != nil {
