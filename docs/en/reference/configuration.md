@@ -504,6 +504,15 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `import gem-agent\|lagent` | copy the older runtime's configuration and state into nagent's; `--dry-run` lists and writes nothing; `--project` copies this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` (see [below](#importing-from-gem-agent-or-lagent)) |
 | `migrate` | move the model settings of a `config.toml` written for v0.11 or earlier into model settings files beside it; `--dry-run` shows and writes nothing, `--config <path>` names another file, `--set <name>` names the model settings file, `--yes` writes without asking (see [below](#moving-a-configtoml-from-v011-or-earlier)) |
 
+A flag that takes a string and is given an empty one ends any command with an
+error before it starts its work (`-p "$UNSET"`, `--resume ""`, `--add-dir ""`,
+`--allow ""` and so on; design §24). The text has the form
+`<flag> was given an empty <what>: <what to do>`. Read as "the flag is not
+there", `-p ""` would start interactively, piped input would be read as lines
+the operator typed, and `[agent].auto_approve` would apply. `--model` alone
+answers "removed" whatever its value. A positional argument (`nagent ""`) and
+a value of blanks only are as before.
+
 ## Moving a config.toml from v0.11 or earlier
 
 Up to v0.11 the `[backend.<name>]`, `[model.<use>]` and

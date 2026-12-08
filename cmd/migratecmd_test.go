@@ -321,7 +321,11 @@ func TestMigrateRefusesAnEmptyConfigOrSet(t *testing.T) {
 			var out bytes.Buffer
 			migrateCmd.SetOut(&out)
 			t.Cleanup(func() { migrateCmd.SetOut(nil) })
-			err := runMigrate(migrateCmd, nil)
+			// As the command runs: its entry, then its work.
+			err := emptyFlag(migrateCmd)
+			if err == nil {
+				err = runMigrate(migrateCmd, nil)
+			}
 			if err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("--%s \"\": %v; want it refused\n%s", flag, err, out.String())
 			}

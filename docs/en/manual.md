@@ -4582,6 +4582,14 @@ command; both are in the tool call's record. The audit log has the matching
 `-p` and the form that passes the request as an argument
 (`nagent "<request>"`) cannot be used together.
 
+An option that takes a value does not start when the value is empty, as with
+`-p "$PROMPT"` or `--resume "$ID"` when the shell variable is empty. Read as
+an option that is not there, a run meant for `-p` would start interactively,
+and input piped in would be read as lines you typed. The options of the other
+commands, `nagent trust` and `nagent migrate` among them, are the same. In a
+script where the variable can be empty, leave the whole option out
+(`${ALLOW:+--allow "$ALLOW"}`).
+
 ## Appendix B Slash commands
 
 | Command | What it does |

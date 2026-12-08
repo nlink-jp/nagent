@@ -3652,3 +3652,51 @@ The verifier found no new way for data to go somewhere else in silence, no new w
 - **The order of the plan**: the check of step 2 relied on the command of step 6, so the reading and the check of the blocks are built in step 2 (§23.13, §23.16).
 - **Tests that were missing**: the intake's evaluation child, the loads of an interactive session and of the worker being the same, an approved entry that is waiting (§23.12).
 - **Small points**: the source shown by `/settings`, what is given as the place of the examples, the notice when there is a `models/default.toml`, the text when there is no `config.toml`, the list of sections that get one line, and the ground for a worker's child not receiving the variables (§23.3, §23.5, §23.8, §23.11).
+
+## 24. A flag given with an empty value (2026-12-08)
+
+> Status: decided by the operator (2026-12-08). From a finding of the second independent verification before release (A, outside its range), judged "fix it so that it is refused". What §22 decided for `--config` is widened to every flag that takes a string.
+
+- **Now**: a flag that takes a string reads an empty value as "the flag is not there". A `-p "$UNSET"` with the shell variable empty does this.
+- **What happens** (confirmed by reading the code):
+  - `-p ""`: the start is interactive, not a one-shot run. Input piped in is read as lines the operator typed (answers to approvals included). `[agent].auto_approve` applies to interactive sessions only, so it applies. Data passed for a one-shot run is treated as the operator's input.
+  - `--resume ""`: the session named is not resumed, and a new session starts.
+  - `--thinking ""`, `--mcp ""`: nothing is overridden.
+  - `--add-dir ""`, `--read-dir ""`: the current directory is added (an empty path resolves to the current directory).
+  - `--allow ""`: no tool is added.
+- **What changes**: when a flag that takes a string is given with an empty value, the command ends with an error before it starts its work. With the flag left out, nothing changes.
+- **Where the check lives**: at the command's entry, once (the same place as the check of the removed variables in §23.5, called after it). It applies to every flag of every command, and to flags added later. A check written per flag leaves the flag that was forgotten reading an empty value without a word. The per-command checks that `--config` (the main command, `nagent trust`, `nagent migrate`) and `nagent migrate --set` had are replaced by it. Their texts do not change.
+- **What is checked**:
+  - A flag that takes one value: it is given, and the value is empty.
+  - A flag that can be repeated (`--add-dir`, `--read-dir`, `--allow`, `nagent worker preflight --dir`): it is given, and it has no item, or it has an empty item.
+- **The text**: `<flag> was given an empty <what>: <what to do>`. The flag is its short name where it has one (`-p`), and its long name otherwise.
+
+  | Flag | What | What to do |
+  |---|---|---|
+  | `--config` | `path` | `name the config file, or leave the flag out for the default location` (as in §22) |
+  | `--set` | `name` | `name the model settings file, or leave the flag out to name it after main's profile` (as in §23.10) |
+  | `-p` | `prompt` | `give the prompt to run, or leave -p out for an interactive session` |
+  | `--resume` | `session id` | `name the session (see: nagent sessions), or leave the flag out for a new session` |
+  | `--thinking` | `level` | `name a level, or leave the flag out for the one the model settings file gives` |
+  | `--mcp` | `value` | `say on or off, or leave the flag out for what [mcp].enabled says` |
+  | `--add-dir`, `--read-dir`, `--dir` | `path` | `name the directory, or leave the flag out` |
+  | `--allow` | `tool name` | `name the tools, or leave the flag out` |
+  | any other | `value` | `give it a value, or leave the flag out` |
+- **What is left out**:
+  - `--model`. When it is given, the answer is "removed" whatever its value (§23.5).
+  - The help and completion commands (what the entry does not stop, §23.5).
+  - Flags that take a boolean or a number. They cannot take an empty value.
+- **What does not change**:
+  - Positional arguments. `nagent "$UNSET"` is, as before, an interactive start with no first message. Both are interactive, and the shape does not change (gem-agent ADR-0064).
+  - A value of blanks only (`-p " "`). It is not read as "the flag is not there", and the run stays a one-shot.
+  - `--allow a --allow ""`. The empty occurrence adds no item, and `a` applies. The reading of the flag keeps nothing of the empty occurrence, so it is not told apart. `--allow "a,"` is refused as an empty tool name, as before.
+  - A worker's child. The worker passes a spec, not flags. What an empty field of the spec means (an empty configuration path is the default location, §22) does not change.
+- **Compatibility**: a script that passed a variable that can be empty straight to a flag now stops. Leave the whole flag out when the variable is empty (`${VAR:+--allow "$VAR"}`). It goes in the CHANGELOG.
+- **Tests**:
+  - Walking every command and giving each flag that takes a string an empty value, the entry refuses it. A flag added later is in this test from the moment it is added.
+  - With a value it passes. Not given, it passes.
+  - `--model ""` keeps the "removed" text.
+  - `-p ""` is refused before any configuration is read.
+  - The two shapes of a flag that can be repeated (no item; an empty item).
+  - The texts of the table.
+  - Mutations: the check taken out of the entry. Flags that take one value only. The empty item of a repeated flag not looked at. `--model` not left out.

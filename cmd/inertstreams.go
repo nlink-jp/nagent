@@ -44,13 +44,18 @@ func inertStreams(cmd *cobra.Command, isTerminal func(io.Writer) bool) {
 // configuration it never loaded. --help and --version do not come here,
 // and the commands cobra supplies are let through like them: `nagent
 // help` is `nagent --help`, and a shell that completes a word must not
-// be answered with this error on every TAB.
+// be answered with this error on every TAB. Last, a flag given with an
+// empty value (design §24): it stops here too, on any command, before
+// the command reads it as a flag that was left out.
 func commandEntry(cmd *cobra.Command, _ []string) error {
 	commandStreams(cmd, commandTerminal)
 	if describesOnly(cmd) {
 		return nil
 	}
-	return config.CheckRemovedEnv(os.Getenv)
+	if err := config.CheckRemovedEnv(os.Getenv); err != nil {
+		return err
+	}
+	return emptyFlag(cmd)
 }
 
 // describesOnly reports whether cmd is one of the commands cobra

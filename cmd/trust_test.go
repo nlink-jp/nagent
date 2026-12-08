@@ -236,27 +236,21 @@ func TestMistypedConfigStartsNothing(t *testing.T) {
 
 // --config "" is what `--config "$UNSET"` passes. An empty name means
 // "the default one" inside the runtime, so both commands refuse the flag
-// given empty instead of starting on a config the operator did not mean.
+// given empty instead of starting on a config the operator did not mean
+// (design §22; the check is the entry's, design §24).
 func TestEmptyConfigFlagIsRefused(t *testing.T) {
-	// Without the check the root command would go on to start a session.
-	// Nothing here is a configuration, so it could only stop.
-	t.Setenv("HOME", t.TempDir())
 	for name, c := range map[string]*cobra.Command{"root": rootCmd, "trust": trustCmd} {
 		f := c.Flags().Lookup("config")
 		if f == nil {
 			t.Fatalf("%s has no --config", name)
 		}
-		if err := emptyConfigFlag(c); err != nil {
+		if err := emptyFlag(c); err != nil {
 			t.Errorf("%s without --config: %v", name, err)
 		}
 		if err := c.Flags().Set("config", ""); err != nil {
 			t.Fatal(err)
 		}
-		run := runREPL
-		if c == trustCmd {
-			run = runTrust
-		}
-		err := run(c, nil)
+		err := emptyFlag(c)
 		f.Changed = false
 		if err == nil || !strings.Contains(err.Error(), "--config was given an empty path") {
 			t.Errorf("%s with --config \"\": %v; want it refused", name, err)
@@ -270,7 +264,7 @@ func TestEmptyConfigFlagIsRefused(t *testing.T) {
 	if err := trustCmd.Flags().Set("config", there); err != nil {
 		t.Fatal(err)
 	}
-	err := emptyConfigFlag(trustCmd)
+	err := emptyFlag(trustCmd)
 	_ = trustCmd.Flags().Set("config", "")
 	trustCmd.Flags().Lookup("config").Changed = false
 	if err != nil {

@@ -143,14 +143,15 @@ func reloadWarnings(report string) string {
 // the directories exist but nothing has accumulated.
 const workDirNoteFloor = 10 << 20 // 10 MiB
 
+// removedFlag is the name of the flag that is defined only to be
+// refused: --model (design §23.5).
+const removedFlag = "model"
+
 func runREPL(cmd *cobra.Command, args []string) error {
 	// --model is gone (design §23.5): it answers before any configuration
 	// is read, so the answer is the same whatever the configuration.
-	if f := cmd.Flags().Lookup("model"); f != nil && f.Changed {
+	if f := cmd.Flags().Lookup(removedFlag); f != nil && f.Changed {
 		return modelFlagRemoved(flagConfig)
-	}
-	if err := emptyConfigFlag(cmd); err != nil {
-		return err
 	}
 	return runSession(cmd, args, readFlags())
 }

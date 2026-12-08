@@ -480,6 +480,13 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `import gem-agent\|lagent` | 旧い実行環境の設定と状態を nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す（[下](#gem-agent-か-lagent-から取り込む)） |
 | `migrate` | v0.11 までの書き方の `config.toml` にあるモデルの設定を、隣のモデル設定ファイルへ移す。`--dry-run` は見せるだけで何も書かない。`--config <path>` は別のファイルを指す。`--set <名前>` はモデル設定ファイルの名前を決める。`--yes` は尋ねずに書く（[下](#v011-までの-configtoml-を移す)） |
 
+文字列を取るフラグに空の値を渡すと、どのコマンドも、仕事を始める前に誤りで終わります
+（`-p "$UNSET"`、`--resume ""`、`--add-dir ""`、`--allow ""` など。詳細設計 §24）。
+文は `<フラグ> was given an empty <何が>: <どうするか>` の形です。空の値を「フラグが
+無い」と読むと、`-p ""` は対話の起動になり、パイプの入力が運用者の打った行として
+読まれ、`[agent].auto_approve` が効きます。`--model` だけは、値が何であっても
+「やめた」と答えます。位置の引数（`nagent ""`）と、空白だけの値は変わりません。
+
 ## v0.11 までの config.toml を移す
 
 v0.11 までは、`[backend.<name>]`・`[model.<use>]`・`[models.<set>.<use>]` の表を

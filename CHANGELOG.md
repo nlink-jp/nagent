@@ -96,6 +96,20 @@ All notable changes to this project are documented here. The format follows
   names. `--help`, `--version`, `nagent help` and shell completion still
   answer. The two `GOOGLE_CLOUD_`
   variables are left alone and not read.
+- **A flag given with an empty value stops the command** (design §24).
+  `-p "$PROMPT"` with the shell variable empty used to be read as no
+  `-p`: the start was interactive, input piped in was read as lines you
+  typed (answers to approvals included), and `[agent].auto_approve`
+  applied. `--resume ""` started a new session, `--thinking ""` and
+  `--mcp ""` overrode nothing, `--add-dir ""` and `--read-dir ""` added
+  the current directory, and `--allow ""` allowed nothing. Every flag
+  that takes a string, on every command, is now refused when it is given
+  empty, before the command does anything: `-p was given an empty
+  prompt: give the prompt to run, or leave -p out for an interactive
+  session`. **A script that passes a variable that can be empty straight
+  to a flag now stops**; leave the whole flag out when it is empty
+  (`${ALLOW:+--allow "$ALLOW"}`). A positional argument and a value of
+  blanks only are read as before.
 - **`GOOGLE_VERTEX_BASE_URL` stops a Vertex AI client from being made.**
   The Vertex SDK sends every request to the URL in that variable; nagent
   takes the destination from the model settings file alone, so it stops

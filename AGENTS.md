@@ -501,6 +501,20 @@ a new hook) is an architecture change and takes the same rows as a
   commands those are by their path (`suppliedByCobra`), not by asking
   `describesOnly` — a test that asks the function under test what to
   expect checks nothing.
+- **A flag given with an empty value is refused at the commands' entry,
+  for every flag at once** (`emptyFlag`, design §24). Inside the runtime
+  an empty string means "nothing given" (a worker's spec says "the
+  default configuration" that way), so `-p "$UNSET"` was an interactive
+  start that read piped input as the operator's lines, and `--resume ""`
+  a new session. Do not add a check per flag: `emptyFlag` walks the flags
+  that were given, so a new string flag is covered, and held by the test
+  that walks every command's flags, the day it is added. Give it words in
+  `emptyFlagWords` only if leaving it out means something worth saying.
+  `--model` is skipped (it answers "removed" whatever it holds). The
+  check asks `Changed` as well as `Visit`: tests take a flag back by
+  clearing `Changed`, which does not take it out of the set `Visit`
+  walks. A test that calls a command's run function directly does not
+  pass the entry; call `emptyFlag` first where the refusal matters.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary
@@ -1492,8 +1506,8 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   "no backend profile" from v0.6.0 until this was found. A worker's spec
   names no configuration (`RunbookDispatcher.Config` is unset in
   `cmd/worker.go`), and the tests' `asTheWorkerWrites` leaves it empty
-  for that reason: do not fill it in. `emptyConfigFlag` refuses
-  `--config ""` at the two commands. `nagent trust` asks the file two
+  for that reason: do not fill it in. The commands' entry refuses
+  `--config ""` (`emptyFlag`, design §24). `nagent trust` asks the file two
   things through `config.ReadFileTrust` (is the project listed, is
   content compared), which decodes the file alone and returns its
   error: do not go back to `config.Load*` there and drop the error — a

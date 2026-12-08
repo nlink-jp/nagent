@@ -69,15 +69,10 @@ func init() {
 var migrateStdinIsTerminal = stdinIsTerminal
 
 func runMigrate(cmd *cobra.Command, _ []string) error {
-	// `--config "$UNSET"` must not move the default file in place of the
-	// one meant (design §22), and `--set "$UNSET"` must not name the
-	// model settings file after main's profile without a word.
-	if err := emptyConfigFlag(cmd); err != nil {
-		return err
-	}
-	if f := cmd.Flags().Lookup("set"); f != nil && f.Changed && f.Value.String() == "" {
-		return errors.New("--set was given an empty name: name the model settings file, or leave the flag out to name it after main's profile")
-	}
+	// An empty --config or --set does not come here: the command's
+	// entry refuses a flag given empty (design §24), so `--config
+	// "$UNSET"` cannot move the default file in place of the one meant,
+	// nor `--set "$UNSET"` name the file after main's profile.
 	path := flagMigrateConfig
 	if path == "" {
 		var err error
