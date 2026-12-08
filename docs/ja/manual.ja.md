@@ -222,12 +222,22 @@ Gemini で動かすときの準備です。手元のモデルだけを使うな�
 
 ### 2.4 設定ファイルを作る
 
-設定ファイルは `~/.config/nagent/config.toml` です。最小限の内容は
-次の 2 つだけです。
+設定は、2 つのファイルに分けて書きます。
+
+| ファイル | 書くこと |
+|---|---|
+| `~/.config/nagent/config.toml` | システムの設定（サンドボックス、承認、MCP サーバー、画面など）と、使うモデル設定ファイルの名前 |
+| `~/.config/nagent/models/<名前>.toml` | モデル設定ファイル。どのモデルを使い、データをどこへ送るかを書きます |
+
+最小限の内容は次のとおりです。
 
 ```sh
-mkdir -p ~/.config/nagent
+mkdir -p ~/.config/nagent/models
 cat > ~/.config/nagent/config.toml <<'EOF'
+[model]
+set = "gemini"
+EOF
+cat > ~/.config/nagent/models/gemini.toml <<'EOF'
 [backend.gemini]
 kind     = "vertex"
 project  = "your-project-id"
@@ -238,6 +248,9 @@ name = "gemini-3.8-flash"
 EOF
 ```
 
+- `[model]` の `set` は、使うモデル設定ファイルの名前です。`set = "gemini"` と書くと、
+  `config.toml` の隣の `models/gemini.toml` を読みます。名前は自分で付けます
+  （英小文字・数字・`-` で 32 文字まで。`default` は使えません）。
 - `[backend.gemini]` は、バックエンドのプロファイル（モデルにつなぐ先）です。
   `gemini` は自分で付ける名前で、`kind = "vertex"` は Vertex AI であることを表します。
 - `project` は、Vertex AI を呼ぶ Google Cloud プロジェクトの ID です。
@@ -247,8 +260,9 @@ EOF
   ある Gemini のモデル ID を書きます。
 
 代わりに、この機械の LM Studio（または mlx-serve、Ollama）が動かすモデルで
-使うときは、プロファイルをもう一方の kind にします。`name` には、サーバが
-一覧に載せているモデルの ID を書きます。
+使うときは、モデル設定ファイルのプロファイルをもう一方の kind にします。`name` には、
+サーバが一覧に載せているモデルの ID を書きます。たとえば `models/local.toml` に
+次のように書き、`config.toml` の `set` を `"local"` にします。
 
 ```toml
 [backend.local]
@@ -265,14 +279,31 @@ name = "<サーバが一覧に載せているモデルの ID>"
 ホストされた口）にも向けられます。その設定と限界は
 [15.17](#1517-手元でない-openai-互換の送り先) にあります。
 
-すべての項目に説明を付けたひな形が、リポジトリの
-[config.example.toml](../../config.example.toml) にあります。項目の一覧は
-[15 章](#15-設定リファレンス)です。設定ファイルに知らない項目名があると、
+**モデルを替えるとき。** モデル設定ファイルは、いくつ置いても構いません。セッションが
+読むのは、`set` が指す 1 つだけです。替え方は 2 つあります。
+
+- `config.toml` の `set` を書き換える。
+- 別のモデル設定ファイルを指す設定ファイルをもう 1 つ作り、`--config <パス>` で起動する。
+  モデル設定ファイルは、その設定ファイルの隣の `models/` から読みます。
+
+モデルや接続先を、フラグや環境変数で変えることはできません
+（[15.11](#1511-モデルの設定は環境変数から読まない)）。起動ごとに変えられるのは、
+考える深さだけです（`--thinking`）。
+
+すべての項目に説明を付けたひな形が、リポジトリにあります。システムの設定は
+[config.example.toml](../../config.example.toml)、モデル設定ファイルは
+[examples/models/gemini.toml](../../examples/models/gemini.toml) と
+[examples/models/local.toml](../../examples/models/local.toml) です。項目の一覧は
+[15 章](#15-設定リファレンス)です。どちらのファイルでも、知らない項目名があると、
 nagent は起動時にその名前を示して止まります。打ち間違いが黙って無視される
 ことはありません。
 
+**v0.11 までの nagent から更新したとき。** モデルの設定を `config.toml` に書いていた
+ファイルは、`nagent migrate` で 2 つに分けます
+（[2.8](#28-v011-までの設定ファイルを移す)）。
+
 **gem-agent か lagent から移るとき。** `nagent import gem-agent`（または
-`lagent`）が、旧い設定からこのファイルを書きます。MCP サーバー、指示ファイル、
+`lagent`）が、旧い設定からこの 2 つのファイルを書きます。MCP サーバー、指示ファイル、
 スキル、リスクの規則、承認の方針、メモリーも写します。`--dry-run` を付けると、
 一覧を出すだけで何も書きません。
 
@@ -282,8 +313,9 @@ nagent import gem-agent
 ```
 
 旧い側のファイルは読むだけです。nagent の側にすでにあるファイルは置き換えず、
-一覧にその名前を出します。もう一方も取り込むと、そのサーバーが 2 つ目の
-プロファイルとして足されます（`[backend.gemini]` と `[backend.local]`）。
+一覧にその名前を出します。もう一方も取り込むと、そのサーバーのモデル設定ファイルが
+足されます（`models/gemini.toml` と `models/local.toml`）。`config.toml` は置き換えない
+ので、足されたほうを使うには `set` を書き換えます。一覧がそう知らせます。
 変わる点も一覧に出ます。lagent からなら、リスク評価のモデルは
 `thinking = "none"` のまま、`[approval].model_tier` には nagent のキーが無く、
 `advertise = "deferred"` は `"on-request"` になります。nagent はこの設定のとき、
@@ -311,6 +343,9 @@ nagent -p "1 から 10 までの合計は？"
 | 接続を拒まれたというエラー（手元のサーバー） | サーバーが動いていないか、`[backend.<name>].base_url` が別のポートを指しています。サーバーを起動し、モデルを読み込みます |
 | モデルが見つからないというエラー（404） | `[model.main].name` が違うか、`[backend.<name>].location` がそのモデルを提供していません（[15.2](#152-backendname--接続先)） |
 | 設定ファイルの項目名を示すエラー | 項目名の打ち間違いです。示された名前を直します |
+| 設定ファイルが無い、またはモデル設定ファイルを名指していないというエラー | [2.4](#24-設定ファイルを作る) の 2 つのファイルを作ります |
+| モデルの設定はもう `config.toml` に書かないというエラー | v0.11 までの形のファイルです。`nagent migrate` で移します（[2.8](#28-v011-までの設定ファイルを移す)） |
+| 環境変数の名前を挙げて起動しない | モデルの設定を環境変数から読まなくなりました。挙げられた変数を unset し、示された項目をモデル設定ファイルに書きます（[15.11](#1511-モデルの設定は環境変数から読まない)） |
 
 ほかの症状は[付録 F](#付録-f-困ったとき)にあります。
 
@@ -322,6 +357,9 @@ nagent worker uninstall              # worker を入れていれば、先に
 brew uninstall nagent                # 取り除く
 ```
 
+v0.11 までの版から更新したときは、続けて設定ファイルを移します
+（[2.8](#28-v011-までの設定ファイルを移す)）。
+
 worker を入れていたら（[18.12](#1812-外す)）、`brew uninstall` の前に
 `nagent worker uninstall` を走らせます。そうしないと launchd への登録
 （`~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`）が残り、launchd が、もう無い
@@ -331,7 +369,7 @@ worker を入れていたら（[18.12](#1812-外す)）、`brew uninstall` の�
 
 | ディレクトリ | 中身 |
 |---|---|
-| `~/.config/nagent/` | 設定、MCP サーバーの定義、スキル、承認の設定 |
+| `~/.config/nagent/` | 設定、モデル設定ファイル、MCP サーバーの定義、スキル、承認の設定 |
 | `~/.local/state/nagent/` | セッションの記録、メモリ、作業ディレクトリ |
 
 ### 2.7 シェルの補完を入れる（任意）
@@ -344,6 +382,85 @@ nagent completion zsh > "${fpath[1]}/_nagent"
 ```
 
 ほかのシェルは `nagent completion --help` に書いてあります。
+
+### 2.8 v0.11 までの設定ファイルを移す
+
+v0.11 までの nagent は、モデルの設定（`[backend.<name>]`・`[model.<用途>]`・
+`[models.<組>.<用途>]` の表）を `config.toml` に書いていました。今は、隣の
+モデル設定ファイル `models/<名前>.toml` に書きます（[2.4](#24-設定ファイルを作る)）。
+これらの表が残っている `config.toml` では、nagent は起動せず、`nagent migrate` を
+案内します。更新したら、次のように移します。
+
+**打つもの。**
+
+```sh
+nagent migrate --dry-run     # 書くものを見せるだけで、何も書かない
+nagent migrate               # 同じ一覧を見せ、尋ねてから書く
+```
+
+**書くもの。**
+
+| ファイル | 中身 |
+|---|---|
+| `models/<名前>.toml` | `[backend.*]` と `[model.*]` の表。注釈も含めて、書いてあったとおりに移します。名前は、main が使うプロファイルの名前です。`--set <名前>` で変えられます |
+| `models/<組>.toml` | `[models.<組>.*]` の組ごとに 1 つ。その組が使うプロファイルも一緒に書きます。手順書の `model_set` は、これまでの名前のまま通じます |
+| `config.toml.before-migrate` | 元のままのファイル |
+| `config.toml` | モデルの表を除いたもの。除いた場所に `[model]` と `set` が入ります。ほかの行は変わりません |
+
+**済んだしるし。** 最後に `done: N file(s) written` と出ます。`nagent` が起動し、
+起動時の表示の `model settings` の行に、モデル設定ファイルの名前が出ます
+（[4.9](#49-起動時の表示)）。
+
+知っておくことを挙げます。
+
+- **書く前に確かめます。** 新しいファイルが読み込めることと、用途ごとの
+  プロファイル・モデル・考える深さ・文脈の窓が、元のファイルと同じに決まることを
+  確かめてから書きます。確かめが通らなければ、何も書きません。そのため、承認済みの
+  手順書の指紋は変わりません。
+- **すでにあるファイルは置き換えません。** 書こうとする中身と同じならそのままにし、
+  違えば止まります。`config.toml` は最後に置き換えるので、途中で止まったときは、
+  原因を直してもう一度打てば終えられます。
+- **Cloud Logging のプロジェクト。** `[telemetry.cloud_logging]` が有効で `project` を
+  書いていなかったときは、これまで使われていたプロジェクトを、そこに書き足します
+  （[16.3](#163-cloud-logging-へ送る)）。
+- **モデルの設定のための環境変数は、先に unset します。** `NAGENT_MODEL` など 8 つの
+  どれかが設定されていると、`nagent migrate` も含めて、どのコマンドも止まります
+  （[15.11](#1511-モデルの設定は環境変数から読まない)）。
+- **環境変数に頼っていた値は移りません。** プロファイルの `project` や main のモデルの
+  名前を環境変数で与えていたファイルは、書かれたままでは決まらないので、移さずに
+  そう知らせます。その値を `config.toml` に書いてから、もう一度打ちます。
+- **`GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION`。** シェルに設定されていると、
+  その名前を知らせます。nagent はもう読まないので、移した後のプロジェクトと場所は、
+  ファイルに書いてあるものになります。これまでその変数の値で動いていたなら、
+  モデル設定ファイルの `project` と `location` を確かめます。
+- **設定ファイルが複数あるとき。** 移すのは 1 回に 1 つです。`--config <パス>` で指して、
+  それぞれに打ちます。
+- **端末の無いところでは**、`--yes` を付けたときだけ書きます。
+
+**worker を入れているとき。** 移したあと、worker に読み込み直させます。
+
+```sh
+nagent worker reload
+nagent worker status
+```
+
+古い形のファイルのあいだ、worker は手順書セットを使わず、何も起こしません。承認済みの
+タスクは台帳で待ち、試行は減りません（[18.11](#1811-nagent-を更新したあと)）。
+
+**手で移すとき。** `nagent migrate` は、移せない書き方（素の `[backend]`・`[model]` の表、
+点でつないだキー、インラインの表）では、何も書かずにそう知らせます。そのときは
+手で移します。
+
+1. `config.toml` の写しを取ります。
+2. `~/.config/nagent/models/<名前>.toml` を作り、`config.toml` の `[backend.<name>]` と
+   `[model.<用途>]` の表を、そこへ移します。
+3. `[models.<組>.<用途>]` の組は、組ごとに `models/<組>.toml` を作り、表の名前を
+   `[model.<用途>]` に変えて移します。その組が使うプロファイル（`[backend.<name>]`）も、
+   そのファイルに書きます。モデル設定ファイルは、それだけで完結します。
+4. `config.toml` からそれらの表を消し、`[model]` の表に `set = "<名前>"` を書きます。
+5. `[telemetry.cloud_logging]` を有効にしているなら、その表に `project` を書きます。
+6. `nagent` を起動して確かめます。worker を入れていれば、`nagent worker runbooks` でも
+   確かめ、`nagent worker reload` を打ちます。
 
 ## 3. 最初のセッション
 
@@ -1532,8 +1649,9 @@ worker」で始まり、`nagent sessions` に出ます。
 - **記録したディレクトリでしか再開できません。** 別のディレクトリの
   セッションを指定すると、そのことを知らせて止まります。
 - **記録したのと同じモデルで再開します。** 設定のモデルを変えた後で、前の
-  セッションを再開するときは、表示されるとおり `--model` で元のモデルを
-  指定します。別のモデルで続けたいときは、新しいセッションを始めます。
+  セッションを再開するときは、モデル設定ファイルの `[model.main].name` を元の
+  モデルに戻すか、元のモデルを書いたモデル設定ファイルを指す設定ファイルを
+  `--config` で使います。別のモデルで続けたいときは、新しいセッションを始めます。
 - **モードは引き継ぎません。** 自動承認と読み取り専用は、再開するときの
   設定とフラグで決まります。前回 ON にしていても、今回の起動でそうして
   いなければ OFF です。
@@ -1933,8 +2051,11 @@ git log --oneline -20 | nagent --mcp off -p "最近の変更を 3 行にまと�
 # 答えをファイルに取る（ツールの記録は画面に残る）
 nagent -p "CHANGELOG の最新の項目を日本語に訳して" < /dev/null > latest.ja.md
 
-# その実行だけ別のモデルや考える深さを使う
-nagent --model <モデルの ID> --thinking high -p "この設計の弱点を挙げて" < /dev/null
+# その実行だけ考える深さを変える
+nagent --thinking high -p "この設計の弱点を挙げて" < /dev/null
+
+# その実行だけ別のモデルを使う（別のモデル設定ファイルを指す設定ファイルで）
+nagent --config ~/.config/nagent/local.toml -p "この設計の弱点を挙げて" < /dev/null
 ```
 
 - `--mcp off` は、MCP サーバーを 1 つも起動しません。起動が速くなり、
@@ -1974,9 +2095,10 @@ nagent --model <モデルの ID> --thinking high -p "この設計の弱点を挙
   以後の変化を捉えます（[11.3](#113-中身が変わったらもう一度確かめる)）。
 - **広すぎる場所。** ホームディレクトリや `/` では、単発実行は起動を
   拒否します。プロジェクトのディレクトリに移動してから実行します。
-- **設定は環境変数だけでも足ります。** `NAGENT_PROJECT` と
-  `NAGENT_MODEL` があれば、設定ファイルが無くても動きます
-  （[付録 E](#付録-e-環境変数)）。
+- **モデルの設定はファイルから読みます。** cron などから動かすときも、設定ファイルと
+  モデル設定ファイルを置きます（[2.4](#24-設定ファイルを作る)）。環境変数からは
+  読まず、モデルの設定のための変数が残っていると起動しません
+  （[15.11](#1511-モデルの設定は環境変数から読まない)）。
 
 ---
 
@@ -2672,7 +2794,8 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 
 | ファイル | 中身 | 書く人 |
 |---|---|---|
-| `~/.config/nagent/config.toml` | この章で説明する設定 | あなた |
+| `~/.config/nagent/config.toml` | システムの設定と、使うモデル設定ファイルの名前 | あなた |
+| `~/.config/nagent/models/<名前>.toml` | モデル設定ファイル。接続先とモデル（[15.2](#152-backendname--接続先)・[15.3](#153-modeluse--モデル)） | あなた |
 | `~/.config/nagent/policy.toml` | ツールごとの決まり、プロジェクトの信用、MCP の除外のうち、画面から変えたもの | nagent。手で直しても構いません |
 | `~/.config/nagent/mcp.json` | MCP サーバーの定義（[12 章](#12-mcp-サーバーをつなぐ)） | あなた |
 | `~/.config/nagent/risk-rules.md` | リスクルール（[7.4](#74-リスクルールで判断を寄せる)） | あなた |
@@ -2682,25 +2805,52 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 
 同じ設定が複数の場所にあるときは、次の順で、上にあるものが使われます。
 
-1. コマンドのフラグ（`--model` など）
-2. 環境変数 `NAGENT_*`
-3. 環境変数 `GOOGLE_CLOUD_*`
-4. 設定ファイル
-5. 既定の値
+1. コマンドのフラグ（`--thinking` など）
+2. 設定ファイル
+3. 既定の値
 
+- モデルと接続先は、モデル設定ファイルに書いたものだけで決まります。フラグでも
+  環境変数でも変えられません
+  （[15.11](#1511-モデルの設定は環境変数から読まない)）。
 - 別の設定ファイルを使うには、`--config <パス>` を付けます。そのファイルが
-  無いと、起動しません。無くてもよいのは、既定の場所のファイルだけです。
-  空のパス（シェルの変数が空のときの `--config "$CONF"` など）も断ります。
-- 設定ファイルに知らない項目があると、起動時にエラーになります。
-  値が正しくないときも、項目の名前を示して止まります。
+  無いと、起動しません。空のパス（シェルの変数が空のときの `--config "$CONF"` など）も
+  断ります。既定の場所のファイルが無いときも、モデル設定ファイルを名指すものが
+  無いので、セッションは始まりません。
+- 設定ファイルにもモデル設定ファイルにも、知らない項目があると、起動時にエラーに
+  なります。値が正しくないときも、項目の名前を示して止まります。
 - 今効いている設定と、それがどこで決まったかは、`/settings` で見られます
   （[15.12](#1512-画面で設定を見る変える)）。
+
+**モデル設定ファイルを名指す。** `config.toml` の `[model]` の表に、使うファイルの
+名前を書きます。
+
+```toml
+[model]
+set = "gemini"      # config.toml の隣の models/gemini.toml
+```
+
+| 項目 | 既定 | 内容 |
+|---|---|---|
+| `[model].set` | （必須） | 使うモデル設定ファイルの名前。設定ファイルの隣の `models/<名前>.toml` を読みます。英小文字・数字・`-` で 32 文字まで。`default` は使えません |
+
+- モデル設定ファイルに書けるのは、`[backend.<name>]` と `[model.<用途>]` の表だけです。
+  システムの設定は書けません。逆に、`config.toml` にこれらの表を書くと、起動時に
+  エラーになります（v0.11 までの形です。[2.8](#28-v011-までの設定ファイルを移す) の
+  手順で移します）。
+- ファイルは、いくつ置いても構いません。読むのは、`set` が指す 1 つと、worker の
+  手順書が `model_set` で名指したものだけです。名指されていないファイルの誤りは、
+  名指されるまで分かりません。
+- モデルを替えるには、`set` を書き換えるか、別のモデル設定ファイルを指す設定ファイルを
+  `--config` で使います（[2.4](#24-設定ファイルを作る)）。
+- `models/` は、設定のディレクトリと同じく、モデルの書き込みから守られます
+  （[6.4](#64-シェルコマンドの-3-つのレーン)）。
 
 以下の表で「既定」とあるのは、何も書かなかったときの値です。
 
 ### 15.2 [backend.<name>] — 接続先
 
-バックエンドのプロファイルは、つなぐ先のサーバを名指します。`<name>` は自分で
+バックエンドのプロファイルは、つなぐ先のサーバを名指します。モデル設定ファイル
+（[15.1](#151-設定のファイルと優先順位)）に書きます。`<name>` は自分で
 付けます。プロファイルが 1 つならどの用途もそれを使い、2 つ以上あるときは
 `[model.main].backend` で main のものを選びます。
 
@@ -2713,8 +2863,8 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 | `bucket` | （なし） | 音声と動画を置く Cloud Storage のバケット名（`vertex`。main のプロファイルのものを使います — [5.4](#54-音声と動画を渡す)） |
 | `provider` | `lmstudio` | OpenAI 互換のサーバの種類（`openai`）。`lmstudio`、`mlxserve`、`ollama`、`openai` のどれかです。決めるのは、文脈の窓をどこに聞くかだけです。ただの `openai` のサーバには聞く先が無いので、`[model.main].context_window` を書く必要があります |
 | `base_url` | `http://localhost:1234/v1` | サーバの API の根元（`openai`）。`/v1` が無ければ補います |
-| `api_key` | （なし） | サーバに bearer トークンとして送ります（`openai`）。ローカルのサーバには要りません。ここに書いたキーは、`read` レーンのコマンド（`cat` など）から読めます。秘密にしたいキーは `NAGENT_API_KEY` で渡してください（[15.11](#1511-環境変数で設定する)） |
-| `api_key_file` | （なし） | そのキーを入れたファイル（`openai`）。`NAGENT_API_KEY` の無い worker のためのもの（[15.13](#1513-worker--常駐の-worker)）。持ち主はあなたで、権限は 0600、置き場所は `~/.config/nagent/keys/` の下。`api_key` と一緒には書けません。`NAGENT_API_KEY` があれば、そちらを使います |
+| `api_key` | （なし） | サーバに bearer トークンとして送ります（`openai`）。ローカルのサーバには要りません。モデル設定ファイルは、`read` レーンのコマンド（`cat` など）から読めます。秘密にしたいキーはここに書かず、`api_key_file` で渡してください |
+| `api_key_file` | （なし） | そのキーを入れたファイル（`openai`）。持ち主はあなたで、権限は 0600、置き場所は `~/.config/nagent/keys/` の下です（`read` レーンのコマンドからは読めません）。`api_key` と一緒には書けません |
 | `trace` | （なし） | 要求と、サーバの生の応答を、ファイルにして書くディレクトリ（`openai`。ディレクトリは 0700、ファイルは 0600）。送った会話がそのまま入ります。サーバが実際に何を返したかを読むためのものです |
 
 もう一方の kind の項目を書くと、起動時のエラーになります。
@@ -2745,8 +2895,8 @@ JSON には `session_id` と `transcript_path` が入っているので、セッ
 
 ### 15.3 [model.<use>] — モデル
 
-4 つの用途が、それぞれモデルを名指します。モデルを呼ぶ仕事は、どれも
-このどれかの上で動きます。
+4 つの用途が、それぞれモデルを名指します。モデル設定ファイルの `[model.<用途>]` の
+表に書きます。モデルを呼ぶ仕事は、どれもこのどれかの上で動きます。
 
 | 表 | その上で動く仕事 |
 |---|---|
@@ -2784,29 +2934,31 @@ main の値を使いますが、`thinking` だけはそのモデルの既定に�
 するとは限りません。
 
 **worker のためのモデルの組。** worker の手順書は、セッションとは別のモデルで
-動かせます。組は `[models.<組>.<用途>]` と書き、用途とキーは `[model.*]` と
-同じ 4 つです。手順書は `model_set` で組を名指しします
-（[リファレンス](reference/worker.ja.md#モデルの組)）。
+動かせます。モデルの組は、モデル設定ファイルそのものです。手順書は `model_set` で
+ファイルの名前を名指しします（[リファレンス](reference/worker.ja.md#モデルの組)）。
+たとえば `model_set = "local"` の手順書は、`models/local.toml` のモデルで動きます。
 
 ```toml
-[models.local.main]
-backend = "local"
+# ~/.config/nagent/models/local.toml
+[backend.local]
+kind = "openai"
+
+[model.main]
 name = "google/gemma-4-26b-a4b"
 ```
 
-- 組はそれだけで完結します。`[model.*]` から何も受け継がず、`main` の無い組は
-  誤りです。組の中の用途は上と同じに決まります：書いていない用途は main、
-  librarian は risk です。
-- 組の名前は英小文字・数字・`-` で、32 文字までです。`default` は予約済みで、
-  `[model.*]` を指します。
-- どの組も、設定を読むときに確かめます。決まらない組があると、`[model.*]` の
-  誤りと同じく nagent は起動しません。
-- 環境変数（[15.11](#1511-環境変数で設定する)）は、main のプロファイルを名指す
-  組にも、決して届きません。
+- モデル設定ファイルは、それだけで完結します。ほかのファイルからは何も受け継がず、
+  使うプロファイルも、そのファイルに書きます。`main` の無いファイルは誤りです。
+  用途は上と同じに決まります：書いていない用途は main、librarian は risk です。
+- `model_set` を書かないか `default` と書いた手順書は、`[model]` の `set` が指す
+  ファイルで動きます。
+- 手順書が名指したファイルは、手順書セットを読むときに確かめます。無いファイルや、
+  決まらないファイルを名指す手順書があると、手順書セット全体が無効になります。
+  セッションの起動は止まりません。
 - Cloud Logging のプロジェクト（[16.3](#163-cloud-logging-へ送る)）は
-  `[telemetry.cloud_logging]` に書いたもので、組を替えても変わりません。
-- セッションはいつも `[model.*]` で動きます。`/settings` と起動時の表示も
-  それを示します。
+  `[telemetry.cloud_logging]` に書いたもので、モデルの組を替えても変わりません。
+- セッションはいつも、`[model]` の `set` が指すファイルで動きます。`/settings` と
+  起動時の表示もそれを示します。
 
 ### 15.4 [sandbox] — サンドボックス
 
@@ -2900,33 +3052,38 @@ UV_CACHE_DIR  = "uv"
 `[telemetry]` は [16 章](#16-監査ログ)、`[hooks]` は
 [14 章](#14-フックで自分の規則を組み込む)で説明しています。
 
-### 15.11 環境変数で設定する
+### 15.11 モデルの設定は環境変数から読まない
 
-次のものは、環境変数でも設定できます。プロファイルの項目は main の
-プロファイルに効き、そのプロファイルの kind が合うときだけ使います。
-合わないものは、起動時に名前を挙げて知らせ、使いません。プロジェクトと
-モデルの 2 つがあれば、設定ファイルが無くても起動できます（場所は、書か
-なければ `global` です）。
+モデルと接続先は、モデル設定ファイルに書いたものだけで決まります。v0.11 までは
+次の環境変数からも読んでいましたが、今は読みません。
 
-| 設定 | 環境変数 |
+| 読まなくなった環境変数 | 代わりに書く項目（モデル設定ファイル） |
 |---|---|
-| `[backend.<name>].project`（`vertex`） | `NAGENT_PROJECT`。無ければ `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location`（`vertex`） | `NAGENT_LOCATION`。無ければ `GOOGLE_CLOUD_LOCATION` |
-| `[backend.<name>].provider`（`openai`） | `NAGENT_PROVIDER` |
-| `[backend.<name>].base_url`（`openai`） | `NAGENT_BASE_URL` |
-| `[backend.<name>].api_key`（`openai`） | `NAGENT_API_KEY` |
-| `[backend.<name>].trace`（`openai`） | `NAGENT_LLM_TRACE` |
-| `[model.main].name` | `NAGENT_MODEL` |
-| `[model.main].thinking`（`openai`） | `NAGENT_REASONING_EFFORT` |
+| `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_PROVIDER` | `[backend.<name>].provider` |
+| `NAGENT_BASE_URL` | `[backend.<name>].base_url` |
+| `NAGENT_API_KEY` | `[backend.<name>].api_key_file`（キーを入れた 0600 のファイルを名指す） |
+| `NAGENT_LLM_TRACE` | `[backend.<name>].trace` |
+| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` |
 
-秘密にしたいキーは `NAGENT_API_KEY` に置いてください。nagent はこれを
-読みますが、起動するコマンドには渡しません。設定ファイルのほうは、`read`
-レーンのコマンドから読めるままです。
+- **この 8 つのどれかが設定されていると、nagent のどのコマンドも止まります**
+  （`--help` と `--version` は別です）。そのまま動くと、変数が名指すのとは別の
+  モデルや送り先で動くことになるためです。エラーは、設定されている変数の名前と、
+  代わりに書く項目を挙げます。値は出しません。項目をモデル設定ファイルに書き、
+  変数を unset します。シェルの設定ファイル（`~/.zshrc` など）に書いてあれば、
+  そこからも消します。
+- `GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION` も読みません。ほかのツールも使う
+  変数なので、設定されていても止まりません。プロジェクトと場所は、プロファイルの
+  `project` と `location` に書きます。
+- `GOOGLE_VERTEX_BASE_URL` が設定されていると、`vertex` のプロファイルにつなぐところで
+  止まります。Vertex AI の送り先を、設定に書いていない所へ変える変数だからです。
+- `--model` フラグもありません。付けて起動すると、モデル設定ファイルを案内して
+  止まります。起動ごとに変えられるのは、考える深さだけです（`--thinking`。
+  [15.3](#153-modeluse--モデル)）。
 
-これらが設定するのは `[model.*]` と main のプロファイルだけで、モデルの組は
-受け取りません（[15.3](#153-modeluse--モデル)）。worker は、これらをどれも
-読みません。設定ファイルだけで動きます（[15.13](#1513-worker--常駐の-worker)）。
-
+モデルを替えるには、モデル設定ファイルを替えます（[2.4](#24-設定ファイルを作る)）。
 ほかの環境変数は[付録 E](#付録-e-環境変数)にあります。
 
 ### 15.12 画面で設定を見る・変える
@@ -2948,8 +3105,8 @@ UV_CACHE_DIR  = "uv"
 | 表示 | 意味 |
 |---|---|
 | `flag` | 起動時のフラグ |
-| `env:…` | 環境変数 |
 | `config.toml`、`policy.toml` | そのファイル |
+| `models/<名前>.toml` | そのモデル設定ファイル |
 | プロジェクトのファイルの名前 | プロジェクトの `.nagent.toml`。信用されずに無視されたときは、そのことも表示します |
 | `pattern` | `*` を使った決まりに当たった |
 | `session` | このセッションの中で変えた |
@@ -2997,17 +3154,17 @@ command = ["/Users/you/.config/nagent/notify.sh"]    # 任意
 
 - `[worker]` は `~/.config/nagent/config.toml` にだけ書けます。プロジェクトの
   `.nagent.toml` では設定できません。
-- worker が読むのは、既定の設定ファイル `~/.config/nagent/config.toml` だけです。
-  `--config` は無く、launchd はシェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数を
-  渡しません（`GOOGLE_VERTEX_BASE_URL` も、worker の実行に渡りません）。
-  `install` はその形で設定を読み、それらが無いと読めない設定を断ります。
-  `nagent worker` の各コマンドと、セッションの `/runbook`・`/ledger`・`/worker` も
-  同じ形で読むので、示すものは worker が読むものと同じです。`NAGENT_STATE_DIR`
-  も worker には届きません。`nagent worker` のコマンドは、それを設定せずに打ちます。
-- 手順書が別のモデルで動くためのモデルの組は `[models.<組>.<用途>]` に書きます
-  （[15.3](#153-modeluse--モデル)）。OpenAI 互換のサーバーのキーは、launchd の下には
-  `NAGENT_API_KEY` が無いので、`~/.config/nagent/keys/` の下の `0600` のファイルに
-  置き、プロファイルの `api_key_file` で名指します（[15.2](#152-backendname--接続先)）。
+- worker が読むのは、既定の設定ファイル `~/.config/nagent/config.toml` と、その隣の
+  `models/` のモデル設定ファイルだけです。`--config` はありません。launchd は
+  シェルの環境変数を渡さないので、`GOOGLE_CLOUD_*` と `GOOGLE_VERTEX_BASE_URL` は
+  worker の実行に渡りません。`nagent worker` の各コマンドと、セッションの
+  `/runbook`・`/ledger`・`/worker` も既定の設定ファイルを読むので、示すものは
+  worker が読むものと同じです。`NAGENT_STATE_DIR` も worker には届きません。
+  `nagent worker` のコマンドは、それを設定せずに打ちます。
+- 手順書が別のモデルで動くためのモデルの組は、モデル設定ファイルです
+  （[15.3](#153-modeluse--モデル)）。OpenAI 互換のサーバーのキーは、
+  `~/.config/nagent/keys/` の下の `0600` のファイルに置き、プロファイルの
+  `api_key_file` で名指します（[15.2](#152-backendname--接続先)）。
 - `[worker.notify]` は worker の起動時に読みます。変えたら `nagent worker stop` の
   あと `nagent worker resume` を打ちます。
 
@@ -3055,7 +3212,7 @@ worker が何をするかは、**手順書セット**で決めます。1 つの�
 `kind = "openai"` のプロファイルは、手元の機械のサーバーだけでなく、OpenAI の形の
 チャットの API で答えるホストされた口にも向けられます。nagent の側に、そのための
 特別な設定はありません。ここでは Amazon Bedrock の Amazon Ergo 1.0 を例にします
-（2026-12-07 に確かめた組み合わせです）。
+（2026-12-07 に確かめた組み合わせです）。モデル設定ファイルに、次のように書きます。
 
 ```toml
 [backend.bedrock]
@@ -3073,7 +3230,7 @@ context_window = 1000000
   答えないので、書かないと nagent は起動しません（[15.2](#152-backendname--接続先)）。
 - `name` は、推論のプロファイルの ID です。モデルの ID そのもの
   （`amazon.ergo-1.0`）では呼べず、400 が返ります。
-- キーは `api_key_file` か `NAGENT_API_KEY` で渡します。Bedrock の短期の API キーは
+- キーは `api_key_file` で渡します。Bedrock の短期の API キーは
   12 時間以内に切れ、作ったリージョンでしか使えません。`base_url` のリージョンを
   それに合わせます。
 
@@ -3384,14 +3541,13 @@ worker が何をするかは、3 つのもので決まります。
 1. **ログインしているあいだだけ動きます。** worker は Mac がスリープしている
    あいだとログアウトしているあいだは止まります。逃した時刻は、戻ったときに
    1 回だけ取り戻します。
-2. **設定ファイルだけで動くようにします。** worker が読むのは
-   `~/.config/nagent/config.toml` だけで、シェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の
-   変数は届きません。プロジェクトやモデルを環境変数で与えているなら、設定ファイルに
-   書きます（[15.2](#152-backendname--接続先)・[15.3](#153-modeluse--モデル)）。
+2. **設定を既定の場所に置きます。** worker が読むのは
+   `~/.config/nagent/config.toml` と、その隣の `models/` のモデル設定ファイルだけです
+   （[15.1](#151-設定のファイルと優先順位)）。v0.11 までの形の `config.toml` は、
+   先に移します（[2.8](#28-v011-までの設定ファイルを移す)）。
 3. **手元のサーバーのキーはファイルに置きます。** OpenAI 互換のサーバーにキーが
-   要るなら、`NAGENT_API_KEY` は worker に届かないので、キーを
-   `~/.config/nagent/keys/` の下のファイルに書き、`chmod 600` にして、プロファイルの
-   `api_key_file` で名指します（[15.2](#152-backendname--接続先)）。
+   要るなら、キーを `~/.config/nagent/keys/` の下のファイルに書き、`chmod 600` にして、
+   プロファイルの `api_key_file` で名指します（[15.2](#152-backendname--接続先)）。
 4. **MCP サーバーの資格情報を絞ります。** worker が MCP でできることは、MCP
    サーバーに渡した資格情報が許すことそのものです。手順書の仕事に要る権限だけの
    トークンにし、読むだけの仕事と書く仕事で権限が違うなら、同じサーバーを資格情報を
@@ -3399,9 +3555,10 @@ worker が何をするかは、3 つのもので決まります。
    `github-write`）。手順書セットや nagent の設定を書ける資格情報は、決して渡しません。
 5. **費用を決めます。** 1 日に使うトークンの上限（`daily_tokens`）と、1 日に動かす
    回数の上限（`daily_runs`）を決めておきます。最初は小さめにします。
-6. **使うモデルを決めます。** worker はふだん `[model.*]` のモデルで動きます。
-   手順書ごとに、手元のサーバーなど別のモデルで動かしたいときは、設定にモデルの組
-   （`[models.<組>.<用途>]`）を書きます（[15.3](#153-modeluse--モデル)）。
+6. **使うモデルを決めます。** worker はふだん、`[model]` の `set` が指すモデル設定
+   ファイルのモデルで動きます。手順書ごとに、手元のサーバーなど別のモデルで
+   動かしたいときは、`models/` にモデル設定ファイルをもう 1 つ置き、手順書の
+   `model_set` にその名前を書きます（[15.3](#153-modeluse--モデル)）。
 
 ### 18.2 worker を入れる
 
@@ -3822,6 +3979,23 @@ TUI のセッションでは `/worker` で同じものを画面で見られ、�
 Homebrew で更新すると（`brew upgrade`）、worker は動いている仕事を終えてから、
 新しい版で自分から起動し直します。
 
+**v0.11 までの版から更新したとき。** 先に設定ファイルを移します。モデルの設定が
+`config.toml` に残っているあいだ、新しい版の worker は設定を読み込めず、手順書セットを
+使わないので、何も起こしません。承認済みのタスクは台帳で待ち、試行は減りません。
+`nagent worker status` と `nagent worker runbooks` が、理由と `nagent migrate` の案内を
+出します。次の順で打ちます。
+
+```sh
+nagent migrate --dry-run     # 書くものを見る
+nagent migrate               # 尋ねられてから書く
+nagent worker reload
+nagent worker status
+```
+
+移しても、承認済みの手順書の指紋は変わりません。用途ごとの送り先が元と同じに
+決まることを、`nagent migrate` が書く前に確かめるためです。詳しくは
+[2.8](#28-v011-までの設定ファイルを移す) にあります。
+
 **打つもの。**
 
 ```sh
@@ -3870,7 +4044,8 @@ worker が 1 時間ごとに見て、30 日を過ぎたものを消します。`
 
 | 症状 | 原因と対処 |
 |---|---|
-| `install` が、シェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数無しでは設定を読めないと言う | worker には環境変数が届きません。それらで与えているもの（プロジェクト、モデル）を `~/.config/nagent/config.toml` に書き、もう一度 `install` します |
+| `status` や `runbooks` が、モデルの設定はもう `config.toml` に書かないと言う | v0.11 までの形の設定ファイルです。worker は手順書セットを使わず、何も起こしません。`nagent migrate` で移し、`nagent worker reload` を打ちます（[18.11](#1811-nagent-を更新したあと)） |
+| `nagent worker` のコマンドが、環境変数の名前を挙げて止まる | モデルの設定のための変数（`NAGENT_MODEL` など）がシェルに残っています。unset して打ち直します（[15.11](#1511-モデルの設定は環境変数から読まない)） |
 | `install` が、手順書セットを読めないと言う | `nagent worker runbooks` が誤りを全部言います。直して、もう一度 `install` します |
 | `install` や `preflight` が、あるディレクトリで止まる | macOS の確認に答えていません。確認に答え、`nagent worker preflight` を打ちます |
 | preflight が、あるディレクトリを許されていないと言う | 確認に「許可しない」と答えています。システム設定の「プライバシーとセキュリティ」→「ファイルとフォルダ」で nagent を許可し、`nagent worker preflight` を打ちます。そこに nagent が無ければ、`tccutil reset SystemPolicyDocumentsFolder`（デスクトップなら `…DesktopFolder`、ダウンロードなら `…DownloadsFolder`、外付けの装置なら `…RemovableVolumes`）で、そのフォルダについてのすべてのアプリの答えを消してから、`nagent worker preflight` を打ちます |
@@ -3881,7 +4056,7 @@ worker が 1 時間ごとに見て、30 日を過ぎたものを消します。`
 | 手順書が保留になっている（確かめていない） | 手で直した、MCP サーバーの定義やモデルの組の向け先が変わった（発見が `feeds` で名指すタスクの手順書なら、`set.toml` の評価の観点の `model_set` も）、手順書の権限の決まり方が変わる版に nagent を更新した、のどれかです。`nagent worker runbooks confirm <名前>` で中身を見て確かめます |
 | 見つけたタスクが動かない | `nagent worker ledger show <id>` を見ます。評価器の審査を待っている、評価しない理由がある（手順書を確かめていない・使っていない・発見の手順書が消えた）、`operator_review` であなたの承認を待っている、のどれかを言います。待ち（`queued`）なのに動かないときは、`nagent worker status` を見ます。その日の残りが `tokens_per_run` に足りず翌日を待っていれば、`notice: N queued task(s) wait for the next day: …` の行が出ます |
 | 評価器が答えない（`evaluator_unavailable`、通知） | 評価器のモデル（受け取る手順書の組の `risk`）に届いていないか、求めた形で答えていません。5 分後と 30 分後にやり直し、3 回目で却下します。接続先を直すか、思考ありのモデルにします。却下されたタスクは `--overrule` で戻せます |
-| セット全体が無効になった（`status` が、セットが読めないと言う） | 手順書か `set.toml` に誤りが 1 つでもあると、セット全体を使いません。`nagent worker runbooks` が誤りを全部言います。読み込み直しで無効になったときは、worker は前のセットのまま動いています。設定からモデルの組を消すか名前を変えると、それを名指す手順書でセットが無効になります |
+| セット全体が無効になった（`status` が、セットが読めないと言う） | 手順書か `set.toml` に誤りが 1 つでもあると、セット全体を使いません。`nagent worker runbooks` が誤りを全部言います。読み込み直しで無効になったときは、worker は前のセットのまま動いています。モデル設定ファイルを消すか名前を変えると、それを名指す手順書でセットが無効になります |
 | 通知が届かない | システム設定の「通知」で Script Editor を許可し、`nagent worker preflight` で試します。集中モードでは隠れることがあります。自分のコマンドなら、絶対パスで書いているか、10 秒以内に終わるか、`status` の送れなかった数を見ます |
 | `nagent worker` のコマンドが、動いている worker のことを何も出さない | シェルに `NAGENT_STATE_DIR` が設定されています。設定せずに打ちます |
 | `brew uninstall` の後も、launchd が nagent を起動しようとし続ける | `launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker` を打ち、`~/Library/LaunchAgents/jp.nlink.nagent.worker.plist` を消します |
@@ -4156,6 +4331,7 @@ TUI でだけ使えます。単発実行（`-p`）、行単位の画面（標準
 | `nagent workdirs clean [ID…] [--yes]` | 作業ディレクトリを、確かめてから消す。ID は先頭の 4 文字以上でもよい。`--yes` で確かめずに消す |
 | `nagent import gem-agent\|lagent [--dry-run]` | gem-agent か lagent の設定と状態を、nagent の場所に写す。`--dry-run` は一覧を出すだけで何も書かない（[付録 H](#付録-h-gem-agentlagent-から移るとき)） |
 | `nagent import --project [gem-agent\|lagent]` | このプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` に写す |
+| `nagent migrate [--dry-run] [--yes] [--config <パス>] [--set <名前>]` | v0.11 までの形の `config.toml` にあるモデルの設定を、隣のモデル設定ファイルへ移す。`--dry-run` は見せるだけで何も書かない（[2.8](#28-v011-までの設定ファイルを移す)） |
 | `nagent completion <シェル>` | シェルの補完スクリプトを出力する |
 | `nagent --version` | 版を表示する |
 
@@ -4173,10 +4349,9 @@ TUI でだけ使えます。単発実行（`-p`）、行単位の画面（標準
 | `--auto-read-only` | 読み取り専用の監視を ON にする（対話のみ） |
 | `--add-dir <パス>` | 書けるディレクトリを足す。繰り返せる |
 | `--read-dir <パス>` | 読むだけのディレクトリを足す。繰り返せる |
-| `--model <ID>` | その起動だけ、モデルを変える |
 | `--thinking <値>` | その起動だけ、考える深さを変える（`openai` のプロファイルでは `none` と `max` も）。`default` で設定を取り消す |
 | `--mcp <on\|off>` | その起動だけ、MCP サーバーを使うかどうかを変える |
-| `--config <パス>` | 別の設定ファイルを使う。無いファイルを指すと起動しない。空のパスも断る |
+| `--config <パス>` | 別の設定ファイルを使う。モデル設定ファイルは、そのファイルの隣の `models/` から読む。無いファイルを指すと起動しない。空のパスも断る |
 | `--no-sandbox` | サンドボックスを切る（不具合の調査用。普段は使わない） |
 | `-h`, `--help` | 使い方を表示 |
 | `-v`, `--version` | 版を表示 |
@@ -4324,13 +4499,14 @@ MCP サーバーのツールは `mcp__サーバー名__ツール名` という�
 
 | パス | 中身 |
 |---|---|
-| `config.toml` | 設定 |
+| `config.toml` | システムの設定と、使うモデル設定ファイルの名前 |
+| `models/<名前>.toml` | モデル設定ファイル（接続先とモデル）。設定のディレクトリと同じく、モデルの書き込みから守られます |
 | `policy.toml` | nagent が書く設定（ツールごとの決まり、プロジェクトの信用と信用したファイルの指紋、MCP の除外） |
 | `mcp.json` | MCP サーバーの定義 |
 | `risk-rules.md` | リスクルール |
 | `AGENTS.md` など | すべてのプロジェクトに効く指示ファイル |
 | `skills/<名前>/` | スキル |
-| `keys/` | worker のためのキーのファイル（`api_key_file`）。`read` レーンのコマンドからは読めません |
+| `keys/` | サーバーのキーのファイル（`api_key_file`）。`read` レーンのコマンドからは読めません |
 
 ### 記録と状態（`~/.local/state/nagent/`）
 
@@ -4368,11 +4544,6 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 
 | 変数 | 内容 |
 |---|---|
-| `NAGENT_PROJECT`、`GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
-| `NAGENT_LOCATION`、`GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
-| `NAGENT_MODEL` | `[model.main].name` |
-| `NAGENT_PROVIDER`、`NAGENT_BASE_URL`、`NAGENT_API_KEY`、`NAGENT_LLM_TRACE` | `[backend.<name>].provider`、`base_url`、`api_key`、`trace`（`openai`） |
-| `NAGENT_REASONING_EFFORT` | `openai` のプロファイルでの `[model.main].thinking` |
 | `NAGENT_STATE_DIR` | 記録と状態の置き場所を変える（試験用） |
 | `NAGENT_MCP_STDERR` | `1` にすると、MCP サーバーのエラー出力をターミナルに出す |
 | `GOOGLE_APPLICATION_CREDENTIALS` | 認証情報のファイル（Google の認証の標準の変数） |
@@ -4381,6 +4552,12 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | `RUNEWIDTH_EASTASIAN` | 罫線などの記号の幅の数え方を変える（表示がずれるときの調整用） |
 | `GOOGLE_CLOUD_QUOTA_PROJECT` | GCS のバケットへの送りで、課金するプロジェクト。設定していなければ、その送りのあいだだけプロファイルの `project` を使う |
 | `SHELL` | `nagent worker install` が環境変数を読むログインシェル（[18.2](#182-worker-を入れる)） |
+
+モデルと接続先は、環境変数から読みません。`NAGENT_MODEL`・`NAGENT_PROJECT`・
+`NAGENT_LOCATION`・`NAGENT_PROVIDER`・`NAGENT_BASE_URL`・`NAGENT_API_KEY`・
+`NAGENT_LLM_TRACE`・`NAGENT_REASONING_EFFORT` のどれかが設定されていると、nagent は
+起動しません。`GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION` は、設定されていても
+読みません（[15.11](#1511-モデルの設定は環境変数から読まない)）。
 
 ### nagent が、起動するコマンドに伝えるもの
 
@@ -4394,11 +4571,8 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 | `TMPDIR`、`TMP`、`TEMP` | `read` レーンのコマンドでは、そのセッション専用の一時ディレクトリ |
 | `GOCACHE` など | `[sandbox.scratch_caches]` に書いたキャッシュの場所（シェルコマンドにだけ伝わります） |
 
-あなたのシェルの環境変数は、そのまま伝わります。nagent 自身の設定の
-ための変数（`NAGENT_PROJECT`、`NAGENT_LOCATION`、`NAGENT_MODEL`、
-`NAGENT_PROVIDER`、`NAGENT_BASE_URL`、`NAGENT_API_KEY`、`NAGENT_LLM_TRACE`、
-`NAGENT_REASONING_EFFORT`、`NAGENT_STATE_DIR`、`NAGENT_MCP_STDERR`）だけは、
-伝わりません。
+あなたのシェルの環境変数は、そのまま伝わります。nagent 自身のための変数
+（`NAGENT_STATE_DIR`、`NAGENT_MCP_STDERR`）だけは、伝わりません。
 
 ## 付録 F 困ったとき
 
@@ -4408,6 +4582,10 @@ nagent 自身が、プロジェクトの中に記録や状態のファイルを�
 |---|---|
 | `could not find default credentials` | `gcloud auth application-default login` を実行します |
 | 設定の項目名を示すエラー | 項目名か値の間違いです。示された項目を直します |
+| 設定ファイルが無い、モデル設定ファイルを名指していない、名指したファイルが無いというエラー | `config.toml` の `[model]` の `set` と、`models/<名前>.toml` を確かめます（[2.4](#24-設定ファイルを作る)） |
+| モデルの設定はもう `config.toml` に書かないというエラー | v0.11 までの形のファイルです。`nagent migrate` で移します（[2.8](#28-v011-までの設定ファイルを移す)） |
+| 環境変数の名前を挙げて起動しない | モデルの設定のための変数です。unset し、示された項目をモデル設定ファイルに書きます（[15.11](#1511-モデルの設定は環境変数から読まない)） |
+| `--model` はもうフラグではないというエラー | モデルは、モデル設定ファイルで決まります。`set` を書き換えるか、`--config` で別の設定ファイルを使います（[2.4](#24-設定ファイルを作る)） |
 | サンドボックスを適用できないというエラー | macOS の `sandbox-exec` が使えない環境です。原因を調べる間だけ `--no-sandbox` で起動できますが、すべてのコマンドを尋ねるようになります |
 | ホームディレクトリで起動を拒否された | プロジェクトのディレクトリに移動してから起動します |
 | 足すディレクトリが断られて起動しない | [9.3](#93-足せない場所) を見てください |
@@ -4473,7 +4651,7 @@ worker の症状と対処は [18.13](#1813-困ったとき) にまとめてい�
 
 | 症状 | 原因と対処 |
 |---|---|
-| `install` が、シェルの `NAGENT_*`・`GOOGLE_CLOUD_*` の変数無しでは worker が設定を読めないと言う | worker が読むのは `~/.config/nagent/config.toml` だけです。それらの変数で与えているもの（プロジェクト、モデル）を、そこに書きます（[15.13](#1513-worker--常駐の-worker)） |
+| `status` や `runbooks` が、モデルの設定はもう `config.toml` に書かないと言う | v0.11 までの形の設定ファイルです。`nagent migrate` で移し、`nagent worker reload` を打ちます（[18.11](#1811-nagent-を更新したあと)） |
 | `status` が、手順書セットが無い、または誤りがあると言う | セッションで手順書を作るか（[18.3](#183-最初の手順書を作る)）、`[worker].runbooks` を確かめます。`nagent worker runbooks` が、どこが悪いかを全部言います |
 | 予定の時刻に何も動かなかった | `nagent worker status` が、worker の最近の出来事（今日と昨日の手元の監査ログから、最後の 8 件）を出し、逃した時刻とその理由（眠っていた・止めていた・動いていなかった・手順書を確かめていなかった、など）もその中に出ます。確かめていない手順書は確かめます（[18.4](#184-手順書を確かめる)）。もっと古いものはログにあります（[16.2](#162-ローカルのログ)） |
 | `install` や `preflight` があるディレクトリで止まる、または許されていないと言う | macOS が、nagent がそこを開いてよいかを尋ねているか、「許可しない」と答えられています。ダイアログに答えます。「許可しない」のときは [18.13](#1813-困ったとき) を見てください |
@@ -4531,7 +4709,7 @@ lagent が足したもののうち gem-agent の結果を変えないものは�
 ```sh
 nagent import gem-agent --dry-run   # 写すものを一覧にするだけで、何も書かない
 nagent import gem-agent
-nagent import lagent                # 2 回目はプロファイルを並べて足す
+nagent import lagent                # 2 回目はモデル設定ファイルを足す
 ```
 
 まず `--dry-run` を付けて走らせます。写すものの一覧を出し、何も書きません。
@@ -4544,7 +4722,7 @@ nagent import lagent                # 2 回目はプロファイルを並べて�
 
 | 何を | どこから | どこへ | nagent にすでにあるとき |
 |---|---|---|---|
-| 設定 | `config.toml` | `~/.config/nagent/config.toml`。プロファイルと用途の形に変換する | ランタイムのサーバーを、それ専用のプロファイル（`[backend.gemini]` か `[backend.local]`）として末尾に足す。ほかは変えない |
+| 設定 | `config.toml` | 2 つのファイルに変換する。接続先と用途は `~/.config/nagent/models/gemini.toml`（gem-agent から）か `models/local.toml`（lagent から）、ほかは `~/.config/nagent/config.toml` | `config.toml` は置き換えない。モデル設定ファイルは、同じ名前のものが無ければ書き、使うには `set` を書き換えるよう知らせる |
 | MCP サーバー | `mcp.json` | `~/.config/nagent/mcp.json` | 写さない |
 | すべてのプロジェクトに効く指示ファイル | `AGENTS.md`・`AGENT.md`・`CLAUDE.md`・`GEMINI.md` | `~/.config/nagent/` | そのファイルは写さない |
 | スキル | `skills/<名前>/` の 1 つずつ | `~/.config/nagent/skills/<名前>/`（リンクではなく写しを作る） | そのスキルは写さない |
@@ -4584,9 +4762,11 @@ nagent import lagent                # 2 回目はプロファイルを並べて�
 nagent import gem-agent — dry run, nothing written
 note     from ~/.config/gem-agent and ~/.local/state/gem-agent
 note     to ~/.config/nagent and ~/.local/state/nagent
-convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/models/gemini.toml
          [gcp].project → [backend.gemini].project = "my-project"
          [model].name → [model.main].name = "gemini-…"
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+         [model] set = "gemini" names ~/.config/nagent/models/gemini.toml
 copy     ~/.config/gem-agent/mcp.json → ~/.config/nagent/mcp.json
 copy     ~/.config/gem-agent/skills/alpha → ~/.config/nagent/skills/alpha
 copy     ~/.config/gem-agent/policy.toml → ~/.config/nagent/policy.toml
@@ -4599,14 +4779,17 @@ copy     persistent-file snapshots: 1 project(s) → ~/.local/state/nagent
 note     not imported: transcripts, work directories, usage records, caches
 ```
 
-先頭の語が、その項目をどうするかを示します。`convert`（nagent の形に書き直す）、
-`copy`（写す）、`add`（nagent の `config.toml` にプロファイルを足す）、`skip`（写さない。
+先頭の語が、その項目をどうするかを示します。`convert`（nagent の形に書き直す。
+設定は 2 つのファイルになるので 2 行）、`copy`（写す）、`skip`（写さない。
 理由が続く）、`note`（知らせ）です。項目の下の行は、何を移したか、何を外したかです。
 写さない項目があっても終了の状態は 0 で、書き込みに失敗したときだけ 0 以外になります。
 
 **両方から取り込む。** 片方を取り込んでから、もう片方を取り込みます。2 回目は nagent の
-`config.toml` を見つけ、そのサーバーを 2 つ目のプロファイルとして足します。ほかは nagent に
-まだ無いものだけを写すので、両方に同じ名前のメモリーやスキルがあると、1 回目のものが残り、
+`config.toml` を見つけ、それは置き換えずに、そのサーバーのモデル設定ファイルだけを書きます
+（1 回目が gem-agent なら、2 回目は `models/local.toml`）。旧い設定の残り（システムの設定）は
+写さず、何があったかを一覧に出します。足されたモデル設定ファイルを使うには、`config.toml` の
+`set` を書き換えるか、それを指す設定ファイルをもう 1 つ作って `--config` で起動します
+（[2.4](#24-設定ファイルを作る)）。ほかは nagent にまだ無いものだけを写すので、両方に同じ名前のメモリーやスキルがあると、1 回目のものが残り、
 2 回目のものは「写さない」と示されます。両方残したいときは、nagent の側の写しの名前を変えて
 （たとえば `tone.md` を `tone-gem-agent.md` に）、2 回目をもう一度走らせます。取り込みは
 何度走らせても安全です。すでにあるものは飛ばします。
@@ -4629,12 +4812,17 @@ note     not imported: transcripts, work directories, usage records, caches
 
 ### gem-agent を使っていた人へ
 
-- 名前が変わります。`~/.config/nagent/`、`~/.local/state/nagent/`、`.nagent.toml`、
-  環境変数は `NAGENT_`（`GEMAGENT_PROJECT` は `NAGENT_PROJECT` に。`GOOGLE_CLOUD_PROJECT`
-  と `GOOGLE_CLOUD_LOCATION` は引き続き読みます）。フックとスクリプトが読む変数は
-  `NAGENT_WORK_DIR`・`NAGENT_SESSION_ID`・`NAGENT_PROJECT_DIR` です。
-- 設定の形が変わります。`[gcp]` と `[model]` の代わりに `[backend.<name>]` と
-  `[model.<用途>]`、`[telemetry]` の代わりに送り先ごとの表（[16 章](#16-監査ログ)）です。
+- 名前が変わります。`~/.config/nagent/`、`~/.local/state/nagent/`、`.nagent.toml` です。
+  フックとスクリプトが読む変数は `NAGENT_WORK_DIR`・`NAGENT_SESSION_ID`・
+  `NAGENT_PROJECT_DIR` です。
+- プロジェクトとモデルは、環境変数から読みません。`GEMAGENT_PROJECT`・
+  `GEMAGENT_LOCATION`・`GEMAGENT_MODEL`、`GOOGLE_CLOUD_PROJECT`・`GOOGLE_CLOUD_LOCATION` で
+  与えていた値は、モデル設定ファイルに書きます
+  （[15.11](#1511-モデルの設定は環境変数から読まない)）。`nagent import` は、旧い設定に
+  その値が無いとき、欠けたままのファイルを書き、どの項目を書けばよいかを一覧で知らせます。
+- 設定の形が変わります。`[gcp]` と `[model]` の代わりに、モデル設定ファイルの
+  `[backend.<name>]` と `[model.<用途>]`（[2.4](#24-設定ファイルを作る)）、`[telemetry]` の
+  代わりに送り先ごとの表（[16 章](#16-監査ログ)）です。
   `nagent import` がどちらも変換します。旧い形のファイルは、知らないキーの名前を示して起動を
   止めます（`[telemetry]` は、代わりに書く表も示します）。
 - 増えるもの: 用途ごとの割り当てを起動時と `/settings` に表示します。監査ログを既定で手元に
@@ -4663,7 +4851,10 @@ note     not imported: transcripts, work directories, usage records, caches
 既定ですべて見せます（lagent の `deferred` は nagent の `on-request` で、`nagent import` が
 そう書きます。この設定では MCP のツールを `mcp_call` で呼びます）。`summarize_file` と `agentic_file_search` は `openai` のプロファイルでも
 登録します。`version` サブコマンドはありません（`--version` を使います）。監査ログを既定で
-書きます。`/remember` と `/forget` は残ります。
+書きます。`/remember` と `/forget` は残ります。接続先とモデルは、環境変数から読みません。
+`LAGENT_BASE_URL`・`LAGENT_MODEL`・`LAGENT_API_KEY` などで与えていた値は、モデル設定
+ファイルに書きます。キーは `api_key_file` で名指したファイルに置きます
+（[15.11](#1511-モデルの設定は環境変数から読まない)）。
 
 ### unset する環境変数
 

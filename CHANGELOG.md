@@ -25,7 +25,10 @@ All notable changes to this project are documented here. The format follows
   it writes only with `--yes`; a file already there is never replaced, and
   a run that stopped part way is finished by running it again. With
   `[telemetry.cloud_logging]` enabled and no `project`, the project nagent
-  took from the profiles is written there.
+  took from the profiles is written there. The manual's 2.8 is the guide
+  to the move, with the steps for moving a file by hand, and 18.11 has
+  the order on a machine with the worker installed: update,
+  `nagent migrate`, `nagent worker reload`, `nagent worker status`.
 
 ### Changed
 

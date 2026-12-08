@@ -22,15 +22,22 @@ chat API (LM Studio, mlx-serve, Ollama), with the model loaded.
 
 ## The config file
 
-Start from the template in the repository:
+The configuration is in two files. `~/.config/nagent/config.toml` holds the
+system settings and names a model settings file with `set` in `[model]`. The
+file it names, `~/.config/nagent/models/<name>.toml`, holds where to connect
+(`[backend.<name>]`) and the model of each use (`[model.<use>]`) (design
+§23.2).
+
+Start from the templates in the repository:
 
 ```sh
-mkdir -p ~/.config/nagent
-cp config.example.toml ~/.config/nagent/config.toml
-cp mcp.example.json    ~/.config/nagent/mcp.json   # optional, MCP servers
+mkdir -p ~/.config/nagent/models
+cp config.example.toml         ~/.config/nagent/config.toml
+cp examples/models/gemini.toml ~/.config/nagent/models/gemini.toml   # or examples/models/local.toml
+cp mcp.example.json            ~/.config/nagent/mcp.json             # optional, MCP servers
 ```
 
-`~/.config/nagent/config.toml`:
+`~/.config/nagent/models/gemini.toml` (a model settings file):
 
 ```toml
 [backend.gemini]          # a profile; the name is yours (manual 15.2)
@@ -44,9 +51,9 @@ location = "global"        # default; Gemini 3 and 4: "global", "us", or "eu" on
 # kind     = "openai"
 # provider = "lmstudio"     # default; lmstudio | mlxserve | ollama | openai
 # base_url = "http://localhost:1234/v1"   # default
-# api_key  = ""             # local servers need none; a secret goes in NAGENT_API_KEY
+# api_key  = ""             # local servers need none; a secret goes in a file named with api_key_file
 # trace    = ""             # a directory for every request and raw reply, 0600
-# api_key_file = "~/.config/nagent/keys/local"  # the key for the worker, which has no NAGENT_API_KEY; yours, 0600
+# api_key_file = "~/.config/nagent/keys/local"  # a file holding the key; yours, 0600. Not together with api_key
 
 [model.main]
 name = "<gemini model id>"
@@ -72,6 +79,26 @@ name = "<gemini model id>"
 # thinking = "minimal"
 # The rest runs on main, at main's level (/thinking included): agentic_file_search's
 # sub-agent, web_search and compaction have no table of their own.
+```
+
+- A model settings file takes the tables `[backend.<name>]` and
+  `[model.<use>]` only. A name takes lowercase letters, digits and `-`, at
+  most 32; `default` is reserved (a runbook's `model_set = "default"` means
+  the file `set` names).
+- The files read are the one `set` names, and those a worker's runbook names
+  with `model_set`. No other file is read until something names it (design
+  §23.3).
+- To change models, change `set`, or use `--config` with a config file that
+  names another model settings file. The model settings file is read from
+  `models/` beside that config file.
+- `models/` is protected from the model's writes, like the configuration
+  directory (design §23.7).
+
+`~/.config/nagent/config.toml`:
+
+```toml
+[model]
+set = "gemini"             # required; names models/gemini.toml beside this file
 
 [sandbox]
 enabled = true             # default; off = no read lane, every shell_exec asks (manual 7.6)
@@ -157,32 +184,40 @@ pin_trusted_files = true   # default; false = a trusted directory stays trusted 
 # "mcp__tor-exit-lookup__*" = "never"   # per-tool policy — see approval.md
 ```
 
-Precedence: flags (`--model`) > `NAGENT_*` > `GOOGLE_CLOUD_*` >
-config file > defaults. Unknown keys in the file are rejected (strict
-decode), and invalid values fail at startup with the key named — a
-typo must not surface as a confusing runtime failure far from its
+Precedence: flags > config file > defaults. The models, and where they are
+reached, are decided by the model settings file alone: no flag (`--thinking`
+apart) and no environment variable changes them. Unknown keys in either file
+are rejected (strict decode), and invalid values fail at startup with the key
+named — a typo must not surface as a confusing runtime failure far from its
 cause.
 
-These keys, and only these, can come from the environment. A profile
-key sets main's profile, and only when its kind is the one the variable
-belongs to; a variable that does not apply is named in a startup note
-and not used (design §2.4).
+With no `config.toml` at the default location, the start stops, saying that
+the file is not there and where to write `set` in `[model]`: nothing names a
+model settings file (design §22, §23.3).
 
-| Key | Environment |
+**Nothing is read from the environment** (design §23.5). Up to v0.11 the
+following variables were read as well. Now, while any of them is set, every
+command stops at its entry (`--help` and `--version` apart), naming the
+variables that are set and the key that takes each one's place — never a
+value.
+
+| Removed variable | The key to write instead (model settings file) |
 |---|---|
-| `[backend.<name>].project` (vertex) | `NAGENT_PROJECT`, then `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` (vertex) | `NAGENT_LOCATION`, then `GOOGLE_CLOUD_LOCATION` |
-| `[backend.<name>].provider` (openai) | `NAGENT_PROVIDER` |
-| `[backend.<name>].base_url` (openai) | `NAGENT_BASE_URL` |
-| `[backend.<name>].api_key` (openai) | `NAGENT_API_KEY` |
-| `[backend.<name>].trace` (openai) | `NAGENT_LLM_TRACE` |
-| `[model.main].name` | `NAGENT_MODEL` |
-| `[model.main].thinking` (openai) | `NAGENT_REASONING_EFFORT` |
+| `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_PROVIDER` | `[backend.<name>].provider` |
+| `NAGENT_BASE_URL` | `[backend.<name>].base_url` |
+| `NAGENT_API_KEY` | `[backend.<name>].api_key_file` (naming a file of mode 0600 that holds the key) |
+| `NAGENT_LLM_TRACE` | `[backend.<name>].trace` |
+| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` |
 
-The project and the model are enough to run with no config file at
-all, which is what a CI or container start needs: with no profile
-written, the project makes an implicit kind=vertex profile named
-`default`. Everything else is the file's.
+- `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are not read either.
+  Other tools use them, so a start with them set is not stopped.
+- With `GOOGLE_VERTEX_BASE_URL` set, making a Vertex client stops: the SDK
+  takes its destination from that variable.
+- The `--model` flag is gone too. It stays defined, and a start with it stops
+  and points at the model settings file.
 
 `/settings` shows every setting with the layer its value came from,
 live. Machine-persisted decisions (policy edits, project trust) live in
@@ -455,9 +490,8 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `--allow <names>` | per-run approval grants: tool names or `mcp__server__*` prefixes that never ask this run (repeatable or comma-separated; the Block floor still applies — gem-agent ADR-0053) |
 | `-c` / `--continue` | resume this project's most recent session |
 | `--resume <id>` | resume a specific session |
-| `--model <id>` | override the configured model |
 | `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` or `max` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
-| `--config <path>` | use another config file. A named file that does not exist stops the start (only the file at the default location may be absent), and so does an empty path (`--config ""`) |
+| `--config <path>` | use another config file. The model settings file is read from `models/` beside it. A named file that does not exist stops the start, and so does an empty path (`--config ""`) |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
 | `--add-dir <path>` | add a directory outside the project as a `write` root (repeatable; joins `[directories].write`): the file tools and the write and operator lanes write it like the project, with its persistent names (`AGENTS.md`, `.mcp.json`, `.git/hooks`, …) protected the same way. Nothing in it is loaded — not its instruction files, MCP servers or skills (gem-agent ADR-0099) |
@@ -527,7 +561,7 @@ standard output; `--dry-run` prints it and writes nothing.
 
 | What | From (gem-agent; lagent likewise) | To |
 |---|---|---|
-| configuration | `~/.config/gem-agent/config.toml` | `~/.config/nagent/config.toml`, converted (below) |
+| configuration | `~/.config/gem-agent/config.toml` | `~/.config/nagent/models/gemini.toml` (`models/local.toml` from lagent) and `~/.config/nagent/config.toml`, converted (below) |
 | MCP servers | `~/.config/gem-agent/mcp.json` | `~/.config/nagent/mcp.json` |
 | instruction files | `~/.config/gem-agent/{AGENTS,AGENT,CLAUDE,GEMINI}.md` | `~/.config/nagent/` |
 | skills | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`, copied, not linked (gem-agent ADR-0076); a skill reached through a link is copied from where it points, a link inside a skill is not followed |
@@ -548,15 +582,21 @@ non-zero only when a write fails.
 
 **The conversion.** The sections the runtimes share with nagent (`[sandbox]`,
 `[agent]`, `[mcp]`, `[tui]`, `[telemetry]`, `[approval]`, `[hooks]`,
-`[directories]`) carry over as written. The new file is checked with
-nagent's own loader before it is written, and it is mode 0600. The older
-file's comments are not carried. A value the older runtime took from its
+`[directories]`) carry over as written into `config.toml`, which also gets
+`set` in `[model]`. The profiles and uses go in a model settings file:
+`models/gemini.toml` (from gem-agent) or `models/local.toml` (from lagent)
+(design §23.9). The two files are checked as a pair with nagent's own loader
+before they are written, and they are mode 0600. The older file's comments
+are not carried. A value the older runtime took from its
 environment rather than its file — gem-agent's project from
 `GEMAGENT_PROJECT` or `GOOGLE_CLOUD_PROJECT`, either runtime's model from
 `GEMAGENT_MODEL` or `LAGENT_MODEL` — is left unwritten, and the list says
-to write it or set `NAGENT_PROJECT` / `NAGENT_MODEL`; nagent starts once
-it is there. Anything else that would keep the file from loading leaves
-config.toml unwritten, with the reason.
+which key of which file to write. nagent reads no model setting from the
+environment, so it does not start until the key is written.
+`[telemetry.cloud_logging].project` is treated the same way when gem-agent's
+`[gcp]` has no `project` and its telemetry has `backend = "gcp"`. Anything
+else that would keep the files from loading leaves both unwritten, with the
+reason.
 
 - gem-agent: `[gcp]` and `[model].safety` become `[backend.gemini]`
   (`kind = "vertex"`); `[model].name`, `thinking` and `context_window` become
@@ -577,10 +617,15 @@ config.toml unwritten, with the reason.
   with `--auto` the model judges every Review call.
 - The list prints every moved value; an `api_key` is named, never printed.
 
-**Both imports.** The second import finds `config.toml` there and adds its
-profile alone — appended to the file, which is otherwise left as it is, and
-only when the result still loads. The rest of its configuration is listed,
-with the keys to write to run a use on the new profile.
+**Both imports.** The second import finds `config.toml` there, does not
+replace it, and writes its model settings file alone (`models/local.toml`
+when the first was gem-agent). The rest of its configuration is not carried,
+and the list says what it held, and that `set` in `config.toml` is what to
+change to use the added file. A model settings file of the same name that is
+already there is not written, and the list says so. When `config.toml` alone
+was removed and the import run again, the list says that the model settings
+file the new `config.toml` names is not one this import wrote, and was not
+replaced.
 
 **The older runtime's variables.** The import names the ones set in the
 shell (`GEMAGENT_*`, `LAGENT_*`), never their values. nagent does not read
@@ -736,13 +781,10 @@ where it happens:
 | The identity line of the system prompt | Says the model runs on an OpenAI-compatible server, not that it is Gemini |
 
 **The API key.** The configuration home stays readable to the read lane
-(gem-agent ADR-0076), so an `api_key` written in `config.toml` can be
-read by a read-lane shell command such as `cat` — and by the model that
-asked for it. Give a key that must stay secret with `NAGENT_API_KEY`
-instead: it is one of the runtime's own variables, which are removed
-from every child's environment (gem-agent ADR-0087). The worker runs
-under launchd, where that variable does not exist; for it, name a key
-file with `api_key_file` (design §10.6). The file must be yours, mode
+(gem-agent ADR-0076), so an `api_key` written in a model settings file can
+be read by a read-lane shell command such as `cat` — and by the model that
+asked for it. For a key that must stay secret, name a key file with
+`api_key_file` (design §10.6). The file must be yours, mode
 0600 or stricter, and sit where the sandbox already denies reads —
 `~/.config/nagent/keys/`, a credential directory — so the read lane
 cannot reach it. Every link and `..` in the path is resolved first, and
@@ -750,10 +792,11 @@ the real file must lie in a credential directory under the real home; a
 link that leads anywhere the read lane can read is refused, and so is a
 file with more than one name (a hard link). The file is opened without
 following a link and without blocking (a FIFO is refused, not waited
-on). Writing both `api_key` and `api_key_file` is an error;
-`NAGENT_API_KEY` still wins over the file.
+on). Writing both `api_key` and `api_key_file` is an error. The
+`NAGENT_API_KEY` variable is not read, and nagent does not start while it
+is set (design §23.5).
 
-**The trace.** With `trace` (or `NAGENT_LLM_TRACE`) set, every attempt
+**The trace.** With `trace` set, every attempt
 writes `<time>-<n>-request.json` and `<time>-<n>-response.sse` into that
 directory: the request body and the reply exactly as the server sent
 it. They hold the whole conversation, reasoning included, so the

@@ -47,7 +47,7 @@ bash run.sh /path/to/gem-agent /path/to/lagent   # raw/*.tsv を作り、この�
 | 項目 | gem-agent | 出典 | lagent | 出典 | 区分 | nagent での扱い（案） |
 |---|---|---|---|---|---|---|
 | （ルート） `--config` | `--config（String、既定 ""）` | cmd/root.go:95 | `--config（String、既定 ""）` | cmd/root.go:94 | 両方 | 同名で持つ（既定を `~/.config/nagent/config.toml` に） |
-| （ルート） `--model` | `--model（String、既定 ""）` | cmd/root.go:96 | `--model（String、既定 ""）` | cmd/root.go:95 | 両方 | **要判断**：プロファイル化した後、どの用途のどのプロファイルのモデルを上書きするかを詳細設計で決める（主モデルの用途が自然） |
+| （ルート） `--model` | `--model（String、既定 ""）` | cmd/root.go:96 | `--model（String、既定 ""）` | cmd/root.go:95 | 両方 | **要判断**：プロファイル化した後、どの用途のどのプロファイルのモデルを上書きするかを詳細設計で決める（主モデルの用途が自然）。**追補 F でやめた**：定義だけを残し、付けた起動を案内つきで断る（詳細設計 §23.5） |
 | （ルート） `--thinking` | `--thinking（String、既定 ""）` | cmd/root.go:97 | — |  | gem-agent のみ | **要判断**：gem-agent の段階語（minimal…xhigh・default）と lagent の reasoning_effort は語彙が違う。kind=openai のプロファイルで何に写すか決める |
 | （ルート） `--mcp` | `--mcp（String、既定 ""）` | cmd/root.go:98 | `--mcp（String、既定 ""）` | cmd/root.go:96 | 両方 | 同名で持つ |
 | （ルート） `--no-sandbox` | `--no-sandbox（Bool、既定 false）` | cmd/root.go:99 | `--no-sandbox（Bool、既定 false）` | cmd/root.go:97 | 両方 | 同名で持つ |
@@ -210,18 +210,18 @@ bash run.sh /path/to/gem-agent /path/to/lagent   # raw/*.tsv を作り、この�
 
 | 項目 | gem-agent | 出典 | lagent | 出典 | 区分 | nagent での扱い（案） |
 |---|---|---|---|---|---|---|
-| プロジェクト（Vertex） | `GEMAGENT_PROJECT` | internal/config/config.go:690 | — |  | gem-agent のみ | **要判断**：Vertex のプロファイルが複数あり得る。NAGENT_PROJECT がどのプロファイルに効くか決める |
-| プロジェクト（Google 標準） | `GOOGLE_CLOUD_PROJECT` | internal/config/config.go:688 | — |  | gem-agent のみ | **要判断**：同上（標準の名前なので名前は残す。効き先を決める） |
-| ロケーション（Vertex） | `GEMAGENT_LOCATION` | internal/config/config.go:691 | — |  | gem-agent のみ | **要判断**：GEMAGENT_PROJECT と同じ |
-| ロケーション（Google 標準） | `GOOGLE_CLOUD_LOCATION` | internal/config/config.go:689 | — |  | gem-agent のみ | **要判断**：同上 |
-| モデル名 | `GEMAGENT_MODEL` | internal/config/config.go:692 | `LAGENT_MODEL` | internal/config/config.go:546 | 形が違う：効き先のキーが違う（model.name / llm.model） | **要判断**：NAGENT_MODEL に改名。どのプロファイルに効くかは --model と同じ判断 |
-| OpenAI 互換の provider | — |  | `LAGENT_PROVIDER` | internal/config/config.go:544 | lagent のみ | **要判断**：プロファイル単位の値を 1 つの環境変数で上書きする形を決める（NAGENT_ に改名は確か） |
-| OpenAI 互換の base_url | — |  | `LAGENT_BASE_URL` | internal/config/config.go:545 | lagent のみ | **要判断**：同上 |
-| OpenAI 互換の api_key | — |  | `LAGENT_API_KEY` | internal/config/config.go:547 | lagent のみ | **要判断**：同上 |
-| reasoning_effort | — |  | `LAGENT_REASONING_EFFORT` | internal/config/config.go:548 | lagent のみ | **要判断**：同上（--thinking の語彙の判断にも依る） |
+| プロジェクト（Vertex） | `GEMAGENT_PROJECT` | internal/config/config.go:690 | — |  | gem-agent のみ | **要判断**：Vertex のプロファイルが複数あり得る。NAGENT_PROJECT がどのプロファイルに効くか決める。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| プロジェクト（Google 標準） | `GOOGLE_CLOUD_PROJECT` | internal/config/config.go:688 | — |  | gem-agent のみ | **要判断**：同上（標準の名前なので名前は残す。効き先を決める）。**追補 F でやめた**：読まない。設定されていても起動は止めない（詳細設計 §23.5） |
+| ロケーション（Vertex） | `GEMAGENT_LOCATION` | internal/config/config.go:691 | — |  | gem-agent のみ | **要判断**：GEMAGENT_PROJECT と同じ。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| ロケーション（Google 標準） | `GOOGLE_CLOUD_LOCATION` | internal/config/config.go:689 | — |  | gem-agent のみ | **要判断**：同上。**追補 F でやめた**：読まない。設定されていても起動は止めない（詳細設計 §23.5） |
+| モデル名 | `GEMAGENT_MODEL` | internal/config/config.go:692 | `LAGENT_MODEL` | internal/config/config.go:546 | 形が違う：効き先のキーが違う（model.name / llm.model） | **要判断**：NAGENT_MODEL に改名。どのプロファイルに効くかは --model と同じ判断。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| OpenAI 互換の provider | — |  | `LAGENT_PROVIDER` | internal/config/config.go:544 | lagent のみ | **要判断**：プロファイル単位の値を 1 つの環境変数で上書きする形を決める（NAGENT_ に改名は確か）。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| OpenAI 互換の base_url | — |  | `LAGENT_BASE_URL` | internal/config/config.go:545 | lagent のみ | **要判断**：同上。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| OpenAI 互換の api_key | — |  | `LAGENT_API_KEY` | internal/config/config.go:547 | lagent のみ | **要判断**：同上。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
+| reasoning_effort | — |  | `LAGENT_REASONING_EFFORT` | internal/config/config.go:548 | lagent のみ | **要判断**：同上（--thinking の語彙の判断にも依る）。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
 | 状態のディレクトリ | `GEMAGENT_STATE_DIR` | internal/statedir/statedir.go:30 | `LAGENT_STATE_DIR` | internal/statedir/statedir.go:32 | 両方 | NAGENT_ に改名（NAGENT_STATE_DIR） |
 | MCP サーバの stderr の扱い | `GEMAGENT_MCP_STDERR` | internal/mcp/client.go:181 | `LAGENT_MCP_STDERR` | internal/mcp/client.go:212 | 両方 | NAGENT_ に改名 |
-| LLM の要求・応答の記録先 | — |  | `LAGENT_LLM_TRACE` | internal/llm/openai.go:116 | lagent のみ | **要判断**：NAGENT_LLM_TRACE に改名するとして、kind=vertex で何を書くか（いまは OpenAI 互換の要求 JSON と SSE だけ） |
+| LLM の要求・応答の記録先 | — |  | `LAGENT_LLM_TRACE` | internal/llm/openai.go:116 | lagent のみ | **要判断**：NAGENT_LLM_TRACE に改名するとして、kind=vertex で何を書くか（いまは OpenAI 互換の要求 JSON と SSE だけ）。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5） |
 | 子へ渡す：セッションの作業ディレクトリ | `GEMAGENT_WORK_DIR` | cmd/root.go:1256 | `LAGENT_WORK_DIR` | cmd/root.go:1150 | 両方 | NAGENT_ に改名（子・フック・スクリプトの読み手には名前の変更になる） |
 | 子へ渡す：セッション ID | `GEMAGENT_SESSION_ID` | internal/session/session.go:161 | `LAGENT_SESSION_ID` | internal/session/session.go:164 | 両方 | NAGENT_ に改名（同上） |
 | 子へ渡す：プロジェクトのディレクトリ | `GEMAGENT_PROJECT_DIR` | cmd/startup.go:397 | `LAGENT_PROJECT_DIR` | cmd/startup.go:389 | 両方 | NAGENT_ に改名（同上） |

@@ -440,14 +440,19 @@ a new hook) is an architecture change and takes the same rows as a
   `GOOGLE_CLOUD_LOCATION` are named in `plan.go`'s `googleEnv` and nowhere
   else in the code (`TestGoogleCloudVariablesAreNamedInOnePlace`): only
   whether one is set is asked, to say that sessions from that shell ran on
-  it.
+  it. Two messages send the operator to the manual — `migrate`'s "the
+  manual's migration guide shows the two files" (2.8, which also has the
+  steps for moving by hand) and the load's "the manual's chapter on
+  models" (2.4, 15.1–15.3): keep those sections when the manual is
+  reorganised.
 - **`nagent import` writes only through its plan, and never over a file**
   (design §4.3). Every write is a temporary file linked to its name
   (`writeNew`: the link fails if the name was taken) or a temporary
-  directory renamed into place; the profile appended to an existing
-  config.toml checks the file is still the size the plan read. A new
-  item kind is planned in `Build` with its reason in the list, and a
-  converted config goes through `config.CheckText` before it is written.
+  directory renamed into place. An existing config.toml is never
+  appended to: the second import writes its model settings file alone,
+  and the list says to change `set` (design §23.9). A new item kind is
+  planned in `Build` with its reason in the list, and the two converted
+  files go through `config.CheckText` as a pair before they are written.
   gem-agent's one-table `[telemetry]` is converted to the destination
   table it chose (`convert.go` `telemetry`).
 - Behaviour differences between gem-agent and lagent are already settled in

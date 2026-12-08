@@ -21,15 +21,21 @@ Credentials（`gcloud auth application-default login`）と `roles/aiplatform.us
 
 ## 設定ファイル
 
+設定は 2 つのファイルに分かれます。`~/.config/nagent/config.toml` がシステムの設定を
+持ち、`[model]` の `set` でモデル設定ファイルを名指します。名指されたファイル
+`~/.config/nagent/models/<name>.toml` が、接続先（`[backend.<name>]`）と用途ごとの
+モデル（`[model.<use>]`）を持ちます（設計 §23.2）。
+
 リポジトリ同梱のテンプレートから始められます:
 
 ```sh
-mkdir -p ~/.config/nagent
-cp config.example.toml ~/.config/nagent/config.toml
-cp mcp.example.json    ~/.config/nagent/mcp.json   # 任意: MCP サーバー
+mkdir -p ~/.config/nagent/models
+cp config.example.toml         ~/.config/nagent/config.toml
+cp examples/models/gemini.toml ~/.config/nagent/models/gemini.toml   # または examples/models/local.toml
+cp mcp.example.json            ~/.config/nagent/mcp.json             # 任意: MCP サーバー
 ```
 
-`~/.config/nagent/config.toml`:
+`~/.config/nagent/models/gemini.toml`（モデル設定ファイル）:
 
 ```toml
 [backend.gemini]          # プロファイル。名前は自分で付ける（マニュアル 15.2）
@@ -43,9 +49,9 @@ location = "global"        # デフォルト; Gemini 3・4 系は "global" / "us
 # kind     = "openai"
 # provider = "lmstudio"     # 既定; lmstudio | mlxserve | ollama | openai
 # base_url = "http://localhost:1234/v1"   # 既定
-# api_key  = ""             # ローカルのサーバには不要; 秘密のキーは NAGENT_API_KEY へ
+# api_key  = ""             # ローカルのサーバには不要; 秘密のキーは api_key_file へ
 # trace    = ""             # 要求と生の応答を書くディレクトリ、0600
-# api_key_file = "~/.config/nagent/keys/local"  # NAGENT_API_KEY の無い worker のためのキー。持ち主はあなた、0600
+# api_key_file = "~/.config/nagent/keys/local"  # キーのファイル。持ち主はあなた、0600。api_key と一緒には書けない
 
 [model.main]
 name = "<gemini model id>"
@@ -71,6 +77,23 @@ name = "<gemini model id>"
 # thinking = "minimal"
 # 残りは main の上で、main の思考レベル（/thinking を含む）で動く: agentic_file_search の
 # サブエージェント・web_search・履歴の圧縮は、自分の表を持たない。
+```
+
+- モデル設定ファイルが取るのは、`[backend.<name>]` と `[model.<use>]` の表だけです。
+  名前は英小文字・数字・`-`、32 文字まで。`default` は予約済みです（手順書の
+  `model_set = "default"` は、`set` が指すファイルを意味します）。
+- 読むのは、`set` が指す 1 つと、worker の手順書が `model_set` で名指したものだけです。
+  ほかのファイルは、名指されるまで読みません（設計 §23.3）。
+- モデルを替えるには、`set` を書き換えるか、別のモデル設定ファイルを指す設定ファイルを
+  `--config` で使います。モデル設定ファイルは、その設定ファイルの隣の `models/` から
+  読みます。
+- `models/` は、設定のディレクトリと同じく、モデルの書き込みから守ります（設計 §23.7）。
+
+`~/.config/nagent/config.toml`:
+
+```toml
+[model]
+set = "gemini"             # 必須。隣の models/gemini.toml を名指す
 
 [sandbox]
 enabled = true             # デフォルト。無効なら read レーンが無く全 shell_exec が確認（マニュアル 7.6）
@@ -154,30 +177,35 @@ pin_trusted_files = true   # デフォルト。false = 信頼したディレク�
 # "mcp__tor-exit-lookup__*" = "never"   # ツール別ポリシー — approval.ja.md 参照
 ```
 
-優先順位: フラグ（`--model`）> `NAGENT_*` > `GOOGLE_CLOUD_*` >
-config file > defaults。設定ファイル内の未知キーはエラーになり
-（strict decode）、不正な値はキー名を名指しして起動時に失敗します —
+優先順位: フラグ > 設定ファイル > 既定値。モデルと接続先は、モデル設定ファイルだけで
+決まり、フラグ（`--thinking` を除く）でも環境変数でも変わりません。どちらのファイルでも、
+未知キーはエラーになり（strict decode）、不正な値はキー名を名指しして起動時に失敗します —
 タイポが原因から遠い実行時エラーとして現れてはいけません。
 
-環境変数から来られるキーは次のものだけです。プロファイルのキーは main の
-プロファイルに効き、その kind が変数の kind と合うときだけ使います。合わない
-変数は起動時の注記で名前を挙げ、使いません（設計 §2.4）。
+既定の場所に `config.toml` が無いときは、ファイルが無いことと、`[model]` の `set` を書く
+場所を言って止まります。モデル設定ファイルを名指すものが無いからです（設計 §22・§23.3）。
 
-| キー | 環境変数 |
+**環境変数からは読みません**（設計 §23.5）。v0.11 までは、次の変数からも読んでいました。
+今は、どれかが設定されていると、どのコマンドも入口で止まり（`--help` と `--version` を
+除く）、設定されている変数の名前と、代わりに書くキーを挙げます。値は出しません。
+
+| やめた環境変数 | 代わりに書くキー（モデル設定ファイル） |
 |---|---|
-| `[backend.<name>].project`（vertex） | `NAGENT_PROJECT`、次に `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location`（vertex） | `NAGENT_LOCATION`、次に `GOOGLE_CLOUD_LOCATION` |
-| `[backend.<name>].provider`（openai） | `NAGENT_PROVIDER` |
-| `[backend.<name>].base_url`（openai） | `NAGENT_BASE_URL` |
-| `[backend.<name>].api_key`（openai） | `NAGENT_API_KEY` |
-| `[backend.<name>].trace`（openai） | `NAGENT_LLM_TRACE` |
-| `[model.main].name` | `NAGENT_MODEL` |
-| `[model.main].thinking`（openai） | `NAGENT_REASONING_EFFORT` |
+| `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_PROVIDER` | `[backend.<name>].provider` |
+| `NAGENT_BASE_URL` | `[backend.<name>].base_url` |
+| `NAGENT_API_KEY` | `[backend.<name>].api_key_file`（キーを入れた 0600 のファイルを名指す） |
+| `NAGENT_LLM_TRACE` | `[backend.<name>].trace` |
+| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` |
 
-プロジェクトとモデルがあれば設定ファイル無しでも起動できます（CI や
-コンテナ起動が必要とするのはこれです）。プロファイルが 1 つも書かれて
-いなければ、プロジェクトから `default` という名前の kind=vertex の
-プロファイルを暗黙に作ります。他はすべてファイルのものです。
+- `GOOGLE_CLOUD_PROJECT` と `GOOGLE_CLOUD_LOCATION` も読みません。ほかのツールも使う変数
+  なので、設定されていても止まりません。
+- `GOOGLE_VERTEX_BASE_URL` が設定されていると、Vertex のクライアントを作る所で止まります。
+  SDK がこの変数で送り先を変えるためです。
+- `--model` フラグもやめました。定義だけを残してあり、付けた起動は、モデル設定ファイルを
+  案内して止まります。
 
 `/settings` は全設定を出所付きでライブ表示します。機械が永続化する
 決定（ポリシー編集・プロジェクト信用）は nagent 所有の
@@ -439,9 +467,8 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--allow <names>` | 実行単位の承認付与: この実行だけ聞かないツール名または `mcp__server__*` 前置（繰り返し・カンマ区切り可。Block 床は引き続き有効 — gem-agent ADR-0053） |
 | `-c` / `--continue` | このプロジェクトの最新セッションを再開 |
 | `--resume <id>` | 特定セッションを再開 |
-| `--model <id>` | 設定モデルの上書き |
 | `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`（kind=openai の main では `none` と `max` も）、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
-| `--config <path>` | 別の設定ファイルを使う。名指したファイルが無いと起動しない（無くてよいのは既定の場所のファイルだけ）。空のパス（`--config ""`）も断る |
+| `--config <path>` | 別の設定ファイルを使う。モデル設定ファイルは、そのファイルの隣の `models/` から読む。名指したファイルが無いと起動しない。空のパス（`--config ""`）も断る |
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |
 | `--add-dir <path>` | プロジェクト外のディレクトリを `write` のルートとして足す（繰り返し指定可。`[directories].write` に加わる）。ファイルツールと write・operator レーンがプロジェクトと同じく書き、永続ファイルの名前（`AGENTS.md`・`.mcp.json`・`.git/hooks` など）も同じく守る。中のものは何も読み込まない — 指示ファイルも MCP サーバも skill も読まない（gem-agent ADR-0099） |
@@ -506,7 +533,7 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 
 | 写すもの | 写し元（gem-agent。lagent も同じ形） | 写し先 |
 |---|---|---|
-| 設定 | `~/.config/gem-agent/config.toml` | `~/.config/nagent/config.toml`（下の変換を通す） |
+| 設定 | `~/.config/gem-agent/config.toml` | `~/.config/nagent/models/gemini.toml`（lagent からは `models/local.toml`）と `~/.config/nagent/config.toml`（下の変換を通す） |
 | MCP サーバー | `~/.config/gem-agent/mcp.json` | `~/.config/nagent/mcp.json` |
 | 指示ファイル | `~/.config/gem-agent/{AGENTS,AGENT,CLAUDE,GEMINI}.md` | `~/.config/nagent/` |
 | スキル | `~/.config/gem-agent/skills/<name>/` | `~/.config/nagent/skills/<name>/`。リンクにせず複写する（gem-agent ADR-0076）。リンクで置かれたスキルはリンク先から写し、スキルの中のリンクはたどらない |
@@ -525,12 +552,17 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 あっても 0 で、書き込みに失敗したときだけ 0 以外です。
 
 **変換。** nagent と共通の節（`[sandbox]`・`[agent]`・`[mcp]`・`[tui]`・`[telemetry]`・
-`[approval]`・`[hooks]`・`[directories]`）は、書かれたまま写ります。新しいファイルは、
-書く前に nagent 自身の読み込みで確かめ、権限は 0600 です。旧いファイルのコメントは写りません。
+`[approval]`・`[hooks]`・`[directories]`）は、書かれたまま `config.toml` に写り、そこに
+`[model]` の `set` を足します。接続先と用途の表は、モデル設定ファイル
+`models/gemini.toml`（gem-agent から）か `models/local.toml`（lagent から）に書きます
+（設計 §23.9）。2 つのファイルは、書く前に nagent 自身の読み込みで組として確かめ、権限は
+0600 です。旧いファイルのコメントは写りません。
 旧い実行環境がファイルではなく環境変数から取っていた値（gem-agent の project を `GEMAGENT_PROJECT` か
 `GOOGLE_CLOUD_PROJECT` から、モデル名を `GEMAGENT_MODEL` か `LAGENT_MODEL` から）は書かずに残し、
-書くか `NAGENT_PROJECT`・`NAGENT_MODEL` を設定するよう一覧で知らせます。それがそろえば nagent は起動します。
-ほかの理由で読み込めないときは、理由を示して config.toml を書きません。
+どのファイルのどのキーに書けばよいかを一覧で知らせます。nagent はモデルの設定を環境変数から
+読まないので、書くまで起動しません。gem-agent の `[gcp]` に `project` が無く、テレメトリが
+`backend = "gcp"` のときの `[telemetry.cloud_logging].project` も、同じ扱いです。
+ほかの理由で読み込めないときは、理由を示して、どちらのファイルも書きません。
 
 - gem-agent: `[gcp]` と `[model].safety` は `[backend.gemini]`（`kind = "vertex"`）に、
   `[model].name`・`thinking`・`context_window` は `[model.main]` に、`risk`・`summary`・
@@ -547,9 +579,12 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
   呼び出しすべてをモデルが判定します。
 - 一覧には、移した値をすべて出します。`api_key` は名前だけで、値は出しません。
 
-**両方の取り込み。** 2 回目の取り込みは、`config.toml` があるので、自分のプロファイルだけを
-足します。ファイルの末尾に書き足し、ほかは変えません。足した結果が読み込めるときだけ足します。
-残りの設定は一覧に出し、新しいプロファイルで用途を動かすために書くキーも示します。
+**両方の取り込み。** 2 回目の取り込みは、`config.toml` があるので、それを置き換えず、
+自分のモデル設定ファイルだけを書きます（1 回目が gem-agent なら `models/local.toml`）。
+旧い設定の残りは写さず、何があったかを一覧に出します。足したモデル設定ファイルを使うには
+`config.toml` の `set` を書き換える、とも知らせます。同じ名前のモデル設定ファイルがすでに
+あれば、書かずに知らせます。`config.toml` だけを消してやり直したときは、新しい `config.toml` が
+指すモデル設定ファイルが、この取り込みの書いたものではなく、置き換えていないことを知らせます。
 
 **旧い実行環境の環境変数。** シェルに設定されているもの（`GEMAGENT_*`・`LAGENT_*`）の
 名前だけを出し、値は出しません。nagent はそれらを読まず、子プロセスの環境からも外さないので、
@@ -696,21 +731,19 @@ Vertex はリクエストとレスポンスの両方にコンテンツフィル�
 | システムプロンプトの自己紹介の行 | Gemini ではなく、OpenAI 互換のサーバで動くモデルだと言います |
 
 **API キー。** 設定のホームは read レーンから読めるままです（gem-agent
-ADR-0076）。そのため、`config.toml` に書いた `api_key` は、`cat` のような
+ADR-0076）。そのため、モデル設定ファイルに書いた `api_key` は、`cat` のような
 read レーンのシェルのコマンドから読めます。それを求めたモデルからも読めます。
-秘密にしたいキーは `NAGENT_API_KEY` で渡してください。これはランタイム自身の
-変数で、子プロセスの環境からはすべて外します（gem-agent ADR-0087）。worker は
-launchd の下で動き、そこにはこの変数がありません。worker のためには、
-`api_key_file` でキーのファイルを名指してください（詳細設計 §10.6）。持ち主は
+秘密にしたいキーは、`api_key_file` でキーのファイルを名指してください
+（詳細設計 §10.6）。持ち主は
 あなたで、権限は 0600 かそれより狭く、サンドボックスがすでに読み取りを拒む場所
 （資格情報のディレクトリである `~/.config/nagent/keys/`）に置きます。そうすれば
 read レーンから読めません。パスのリンクと `..` は先にすべて解き、本当のファイルが
 本当のホームの下の資格情報のディレクトリにあることを求めます。read レーンが読める
 場所に行き着くリンクは断り、2 つ以上の名前を持つファイル（ハードリンク）も断ります。
 ファイルはリンクを辿らず、待たずに開きます（FIFO は待たずに断ります）。`api_key` と `api_key_file` を両方書くとエラーです。
-`NAGENT_API_KEY` があれば、ファイルよりそちらを使います。
+環境変数 `NAGENT_API_KEY` は読みません。設定されていると、起動しません（設計 §23.5）。
 
-**トレース。** `trace`（または `NAGENT_LLM_TRACE`）を設定すると、1 回の
+**トレース。** `trace` を設定すると、1 回の
 試行ごとに `<時刻>-<番号>-request.json` と `<時刻>-<番号>-response.sse` を
 そのディレクトリに書きます。要求の本文と、サーバが送ったとおりの応答です。
 会話が推論も含めてそのまま入るので、ディレクトリは 0700、ファイルは 0600 で

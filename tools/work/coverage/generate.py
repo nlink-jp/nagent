@@ -92,6 +92,24 @@ class Row:
 
 SECTIONS = OrderedDict()
 
+# 表を作った後で決まり、行に書き足したこと（節のキーと項目 → 「扱い」の欄の末尾に足す文）。
+# 要判断の一覧には足さない：一覧は、表を作ったときに決めきれなかったものの控えである。
+_F_ENV = "。**追補 F でやめた**：読まない。設定されていれば起動を止め、モデル設定ファイルの鍵を案内する（詳細設計 §23.5）"
+_F_GOOGLE = "。**追補 F でやめた**：読まない。設定されていても起動は止めない（詳細設計 §23.5）"
+AFTER = {
+    ("flags", "（ルート） `--model`"): "。**追補 F でやめた**：定義だけを残し、付けた起動を案内つきで断る（詳細設計 §23.5）",
+    ("env", "プロジェクト（Vertex）"): _F_ENV,
+    ("env", "プロジェクト（Google 標準）"): _F_GOOGLE,
+    ("env", "ロケーション（Vertex）"): _F_ENV,
+    ("env", "ロケーション（Google 標準）"): _F_GOOGLE,
+    ("env", "モデル名"): _F_ENV,
+    ("env", "OpenAI 互換の provider"): _F_ENV,
+    ("env", "OpenAI 互換の base_url"): _F_ENV,
+    ("env", "OpenAI 互換の api_key"): _F_ENV,
+    ("env", "reasoning_effort"): _F_ENV,
+    ("env", "LLM の要求・応答の記録先"): _F_ENV,
+}
+
 
 def section(key, title):
     SECTIONS[key] = {"title": title, "rows": [], "notes": [], "method": ""}
@@ -714,6 +732,7 @@ for key, sec in SECTIONS.items():
     for r in sec["rows"]:
         kb = r.kubun + (f"：{md(r.shape)}" if r.kubun == "形が違う" else "")
         plan = ("**要判断**" + md(r.plan[3:])) if r.judge else md(r.plan)
+        plan += AFTER.get((key, r.item), "")
         w(f"| {r.item} | {r.gem or '—'} | {r.gsrc} | {r.lag or '—'} | {r.lsrc} | {kb} | {plan} |")
     w("")
     for n in sec["notes"]:

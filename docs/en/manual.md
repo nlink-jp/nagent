@@ -228,12 +228,22 @@ permissions of your Google account. Do the following three things. Replace
 
 ### 2.4 Create the configuration file
 
-The configuration file is `~/.config/nagent/config.toml`. The minimum is
-just these two sections.
+The configuration is written in two files.
+
+| File | What goes in it |
+|---|---|
+| `~/.config/nagent/config.toml` | The system settings (the sandbox, approval, MCP servers, the screen and so on), and the name of the model settings file to use |
+| `~/.config/nagent/models/<name>.toml` | A model settings file: which models are used, and where the data is sent |
+
+The minimum is this.
 
 ```sh
-mkdir -p ~/.config/nagent
+mkdir -p ~/.config/nagent/models
 cat > ~/.config/nagent/config.toml <<'EOF'
+[model]
+set = "gemini"
+EOF
+cat > ~/.config/nagent/models/gemini.toml <<'EOF'
 [backend.gemini]
 kind     = "vertex"
 project  = "your-project-id"
@@ -244,6 +254,10 @@ name = "gemini-3.8-flash"
 EOF
 ```
 
+- `set` in `[model]` is the name of the model settings file to use.
+  `set = "gemini"` reads `models/gemini.toml` beside `config.toml`. The name is
+  yours (lowercase letters, digits and `-`, at most 32; `default` cannot be
+  used).
 - `[backend.gemini]` is a backend profile: the server a model is reached on.
   `gemini` is a name you choose; `kind = "vertex"` says it is Vertex AI.
 - `project` is the ID of the Google Cloud project that calls Vertex AI.
@@ -253,8 +267,9 @@ EOF
   write the ID of a Gemini model from Vertex AI's model list.
 
 To run on a model served by LM Studio (or mlx-serve, Ollama) on this machine
-instead, the profile is of the other kind; `name` is the model's ID as the
-server lists it:
+instead, the profile in the model settings file is of the other kind; `name`
+is the model's ID as the server lists it. Write this in `models/local.toml`,
+say, and make `set` in `config.toml` `"local"`:
 
 ```toml
 [backend.local]
@@ -272,14 +287,32 @@ endpoint that answers the same API, such as Amazon Bedrock. Its settings and
 limits are in
 [15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac).
 
-A template with a comment on every key is in the repository as
-[config.example.toml](../../config.example.toml). The list of keys is in
-[chapter 15](#15-configuration-reference). If the configuration file contains a key
-name nagent does not know, it names that key at startup and stops. A typo is
-never silently ignored.
+**Changing models.** You may keep any number of model settings files. A
+session reads only the one `set` names. There are two ways to change:
+
+- Change `set` in `config.toml`.
+- Keep a second configuration file that names another model settings file, and
+  start with `--config <path>`. The model settings file is read from `models/`
+  beside that configuration file.
+
+No flag and no environment variable changes a model or where it is reached
+([15.11](#1511-model-settings-are-not-read-from-the-environment)). Only the
+thinking depth moves per start (`--thinking`).
+
+Templates with a comment on every key are in the repository: the system
+settings in [config.example.toml](../../config.example.toml), and model
+settings files in [examples/models/gemini.toml](../../examples/models/gemini.toml)
+and [examples/models/local.toml](../../examples/models/local.toml). The list of
+keys is in [chapter 15](#15-configuration-reference). If either file contains a
+key name nagent does not know, it names that key at startup and stops. A typo
+is never silently ignored.
+
+**Updating from nagent v0.11 or earlier.** A `config.toml` that held the model
+settings is split in two with `nagent migrate`
+([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)).
 
 **Coming from gem-agent or lagent.** `nagent import gem-agent` (or `lagent`)
-writes this file for you from the older runtime's, and copies its MCP
+writes these two files for you from the older runtime's, and copies its MCP
 servers, instruction files, skills, risk rules, approval policy and
 memories. `--dry-run` shows the list first and writes nothing:
 
@@ -290,8 +323,9 @@ nagent import gem-agent
 
 The older runtime's files are only read, and a file nagent already has is
 never replaced: the list names it instead. Running the other import as well
-adds its server as a second profile (`[backend.gemini]` and
-`[backend.local]`). The list also says what changes: for lagent, the risk
+adds its server's model settings file (`models/gemini.toml` and
+`models/local.toml`). `config.toml` is not replaced, so to use the added one
+you change `set`; the list says so. The list also says what changes: for lagent, the risk
 model keeps `thinking = "none"`, `[approval].model_tier` has no nagent key,
 and `advertise = "deferred"` becomes `"on-request"`, under which nagent has
 the model call MCP tools through `mcp_call` — measured with Gemini only, so
@@ -321,6 +355,9 @@ following.
 | An error saying the connection was refused (a local server) | The server is not running, or `[backend.<name>].base_url` names another port. Start the server and load the model |
 | An error saying the model was not found (404) | `[model.main].name` is wrong, or `[backend.<name>].location` does not serve that model ([15.2](#152-backendname--where-to-connect)) |
 | An error naming a key in the configuration file | The key name is mistyped. Correct the name it shows |
+| An error saying there is no configuration file, or that it names no model settings file | Create the two files of [2.4](#24-create-the-configuration-file) |
+| An error saying the model settings are no longer written in `config.toml` | The file has the shape of v0.11 and earlier. Move it with `nagent migrate` ([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)) |
+| It names environment variables and does not start | Model settings are no longer read from the environment. Unset the variables it names, and write the keys it shows in the model settings file ([15.11](#1511-model-settings-are-not-read-from-the-environment)) |
 
 Other symptoms are in [Appendix F](#appendix-f-troubleshooting).
 
@@ -332,6 +369,9 @@ nagent worker uninstall              # first, if you installed the worker
 brew uninstall nagent                # uninstall
 ```
 
+After updating from v0.11 or earlier, move the configuration file next
+([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)).
+
 If you installed the worker ([18.12](#1812-removing-it)), run
 `nagent worker uninstall` before `brew uninstall`. Otherwise its launchd entry,
 `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist`, stays, and launchd keeps
@@ -342,7 +382,7 @@ if you do not need them.
 
 | Directory | Contents |
 |---|---|
-| `~/.config/nagent/` | Configuration, MCP server definitions, skills, approval settings |
+| `~/.config/nagent/` | Configuration, model settings files, MCP server definitions, skills, approval settings |
 | `~/.local/state/nagent/` | Session records, memory, work directories |
 
 ### 2.7 Shell completion (optional)
@@ -355,6 +395,93 @@ nagent completion zsh > "${fpath[1]}/_nagent"
 ```
 
 Other shells are described in `nagent completion --help`.
+
+### 2.8 Moving a configuration file from v0.11 or earlier
+
+Up to v0.11, nagent kept the model settings — the tables `[backend.<name>]`,
+`[model.<use>]` and `[models.<set>.<use>]` — in `config.toml`. They are now
+written in a model settings file beside it, `models/<name>.toml`
+([2.4](#24-create-the-configuration-file)). With those tables still in
+`config.toml`, nagent does not start, and points at `nagent migrate`. After
+updating, move the file like this.
+
+**What to type.**
+
+```sh
+nagent migrate --dry-run     # shows what it would write, and writes nothing
+nagent migrate               # shows the same list, asks, then writes
+```
+
+**What it writes.**
+
+| File | Contents |
+|---|---|
+| `models/<name>.toml` | The `[backend.*]` and `[model.*]` tables, moved as they were written, comments included. The name is that of the profile main uses; `--set <name>` gives another |
+| `models/<set>.toml` | One for each `[models.<set>.*]` set, with the profiles the set uses. A runbook's `model_set` goes on naming it by the same name |
+| `config.toml.before-migrate` | The file as it was |
+| `config.toml` | The same file without the model tables, with `[model]` and `set` where they were. No other line changes |
+
+**How you know it is done.** The last line is `done: N file(s) written`.
+`nagent` starts, and the `model settings` line printed at startup names the
+model settings file ([4.9](#49-what-is-printed-at-startup)).
+
+Things to know:
+
+- **It checks before it writes.** The new files have to load, and every use
+  has to resolve to the same profile, model, thinking depth and context window
+  as in the old file. If the check fails, nothing is written. That is why the
+  fingerprints of approved runbooks do not change.
+- **A file that is already there is not replaced.** If it holds exactly what
+  would be written it is left and the run goes on; if not, the run stops.
+  `config.toml` is replaced last, so a run that stopped part way is finished
+  by putting the cause right and typing the command again.
+- **Cloud Logging's project.** With `[telemetry.cloud_logging]` enabled and no
+  `project` written, the project that was being used is written there
+  ([16.3](#163-sending-to-cloud-logging)).
+- **Unset the model settings' environment variables first.** While any of the
+  eight (`NAGENT_MODEL` and the rest) is set, every command stops,
+  `nagent migrate` included
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
+- **Values that came from the environment are not moved.** A file that left a
+  profile's `project` or main's model name to an environment variable does
+  not resolve as written, so it is not moved, and the command says so. Write
+  the value in `config.toml` and type the command again.
+- **`GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`.** If one is set in the
+  shell, the command names it. nagent no longer reads them, so after the move
+  the project and the location are the ones the files say. If your sessions
+  were running on the variable's value, check `project` and `location` in the
+  model settings file.
+- **With several configuration files**, one is moved at a time: name each with
+  `--config <path>`.
+- **Where there is no terminal**, it writes only with `--yes`.
+
+**With the worker installed.** After the move, have the worker load again.
+
+```sh
+nagent worker reload
+nagent worker status
+```
+
+While the file has the old shape, the worker does not use the runbook set and
+starts nothing. Approved tasks wait in the ledger, and no attempt is spent
+([18.11](#1811-after-upgrading-nagent)).
+
+**Moving by hand.** `nagent migrate` writes nothing, and says so, for
+spellings it cannot move: a bare `[backend]` or `[model]` table, dotted keys,
+and inline tables. Move those by hand.
+
+1. Keep a copy of `config.toml`.
+2. Create `~/.config/nagent/models/<name>.toml`, and move the
+   `[backend.<name>]` and `[model.<use>]` tables of `config.toml` into it.
+3. For each `[models.<set>.<use>]` set, create `models/<set>.toml` and move
+   its tables there under the name `[model.<use>]`. Write the profiles the set
+   uses (`[backend.<name>]`) in that file too: a model settings file is
+   complete in itself.
+4. Remove those tables from `config.toml`, and write `set = "<name>"` in a
+   `[model]` table.
+5. If `[telemetry.cloud_logging]` is enabled, write `project` in that table.
+6. Start `nagent` to check. With the worker installed, check with
+   `nagent worker runbooks` too, and type `nagent worker reload`.
 
 ## 3. Your first session
 
@@ -1597,9 +1724,10 @@ about resuming:
 - **It can be resumed only in the directory where it was recorded.** If you
   specify a session from another directory, it tells you so and stops.
 - **It resumes with the same model it was recorded with.** To resume an
-  earlier session after changing the model in the configuration, specify the
-  original model with `--model`, as the message shows. To continue with a
-  different model, start a new session.
+  earlier session after changing the model in the configuration, put the
+  original model back in `[model.main].name` of the model settings file, or
+  use `--config` with a configuration file whose model settings file names
+  it. To continue with a different model, start a new session.
 - **Modes are not carried over.** Auto-approve and read-only are decided by
   the configuration and flags at the time you resume. Even if they were ON
   last time, they are OFF unless this start turns them on.
@@ -2026,8 +2154,11 @@ git log --oneline -20 | nagent --mcp off -p "summarise the recent changes in 3 l
 # take the answer into a file (the tool record stays on the screen)
 nagent -p "translate the latest CHANGELOG entry into Japanese" < /dev/null > latest.ja.md
 
-# use a different model or thinking depth for that run only
-nagent --model <model ID> --thinking high -p "name the weak points of this design" < /dev/null
+# change the thinking depth for that run only
+nagent --thinking high -p "name the weak points of this design" < /dev/null
+
+# use a different model for that run only (a configuration file that names another model settings file)
+nagent --config ~/.config/nagent/local.toml -p "name the weak points of this design" < /dev/null
 ```
 
 - `--mcp off` starts no MCP server at all. Startup is faster and the tool list
@@ -2068,9 +2199,12 @@ The exit code does not tell you whether an operation was denied. Look at the
   that later changes are caught ([11.3](#113-asked-again-when-content-changes)).
 - **Places that are too broad.** In the home directory or `/`, a one-shot run
   refuses to start. Change to the project directory and then run it.
-- **Environment variables alone are enough for configuration.** With
-  `NAGENT_PROJECT` and `NAGENT_MODEL`, it works without a configuration
-  file ([Appendix E](#appendix-e-environment-variables)).
+- **The model settings are read from files.** Run from cron or the like, it
+  needs the configuration file and the model settings file all the same
+  ([2.4](#24-create-the-configuration-file)). Nothing is read from the
+  environment, and it does not start while a variable for the model settings
+  is still set
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
 
 ---
 
@@ -2796,7 +2930,8 @@ to keep a copy of the session record somewhere else.
 
 | File | Contents | Who writes it |
 |---|---|---|
-| `~/.config/nagent/config.toml` | The settings described in this chapter | You |
+| `~/.config/nagent/config.toml` | The system settings, and the name of the model settings file to use | You |
+| `~/.config/nagent/models/<name>.toml` | A model settings file: where to connect and the models ([15.2](#152-backendname--where-to-connect), [15.3](#153-modeluse--the-models)) | You |
 | `~/.config/nagent/policy.toml` | The per-tool policy, project trust and MCP exclusions that were changed from the screen | nagent. You may also edit it by hand |
 | `~/.config/nagent/mcp.json` | MCP server definitions ([chapter 12](#12-connecting-mcp-servers)) | You |
 | `~/.config/nagent/risk-rules.md` | Risk rules ([7.4](#74-risk-rules)) | You |
@@ -2807,26 +2942,56 @@ to keep a copy of the session record somewhere else.
 When the same setting is in several places, the one higher in the following
 order is used.
 
-1. Command flags (`--model` and so on)
-2. The `NAGENT_*` environment variables
-3. The `GOOGLE_CLOUD_*` environment variables
-4. The configuration file
-5. The default value
+1. Command flags (`--thinking` and so on)
+2. The configuration file
+3. The default value
 
+- The models, and where they are reached, are decided by the model settings
+  file alone. No flag and no environment variable changes them
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
 - To use a different configuration file, add `--config <path>`. If that file
-  does not exist, nagent does not start. Only the file at the default
-  location may be absent. An empty path (`--config "$CONF"` with the shell
-  variable empty, say) is refused too.
-- An unknown key in the configuration file is an error at startup. When a
-  value is not valid, too, it names the key and stops.
+  does not exist, nagent does not start. An empty path (`--config "$CONF"`
+  with the shell variable empty, say) is refused too. With no file at the
+  default location either, nothing names a model settings file, and no
+  session starts.
+- An unknown key in the configuration file or in a model settings file is an
+  error at startup. When a value is not valid, too, it names the key and
+  stops.
 - `/settings` shows the settings in effect now and where each was decided
   ([15.12](#1512-viewing-and-changing-settings-on-screen)).
+
+**Naming the model settings file.** The `[model]` table of `config.toml`
+holds the name of the file to use.
+
+```toml
+[model]
+set = "gemini"      # models/gemini.toml beside config.toml
+```
+
+| Key | Default | What it is |
+|---|---|---|
+| `[model].set` | (required) | The name of the model settings file to use: `models/<name>.toml` beside the configuration file is read. Lowercase letters, digits and `-`, at most 32; `default` cannot be used |
+
+- A model settings file takes the tables `[backend.<name>]` and
+  `[model.<use>]` only; no system setting goes in it. The other way round,
+  those tables in `config.toml` are an error at startup (the shape of v0.11
+  and earlier: move it as
+  [2.8](#28-moving-a-configuration-file-from-v011-or-earlier) describes).
+- You may keep any number of files. The ones read are the one `set` names,
+  and those a worker's runbook names with `model_set`. A fault in a file
+  nothing names is not found until something names it.
+- To change models, change `set`, or use `--config` with a configuration file
+  that names another model settings file
+  ([2.4](#24-create-the-configuration-file)).
+- `models/` is protected from the model's writes, like the configuration
+  directory ([6.4](#64-the-three-lanes-of-a-shell-command)).
 
 In the tables below, "Default" is the value when nothing is written.
 
 ### 15.2 [backend.<name>] — where to connect
 
-A backend profile names a server. `<name>` is yours; with one profile every
+A backend profile names a server. It is written in the model settings file
+([15.1](#151-files-and-precedence)). `<name>` is yours; with one profile every
 use runs on it, and with more, `[model.main].backend` picks main's.
 
 | Key | Default | What it is |
@@ -2838,8 +3003,8 @@ use runs on it, and with more, `[model.main].backend` picks main's.
 | `bucket` | (none) | The name of the Cloud Storage bucket where audio and video are placed (`vertex`; main's profile's is used — [5.4](#54-audio-and-video)) |
 | `provider` | `lmstudio` | The kind of OpenAI-compatible server (`openai`): `lmstudio`, `mlxserve`, `ollama` or `openai`. It decides only where the context window is asked. A plain `openai` server has nowhere to ask, so `[model.main].context_window` is required with it |
 | `base_url` | `http://localhost:1234/v1` | The server's API root (`openai`). A base without `/v1` is completed |
-| `api_key` | (none) | Sent to the server as a bearer token (`openai`). Local servers need none. A key written here can be read by a `read` lane command such as `cat`: give a secret one with `NAGENT_API_KEY` instead ([15.11](#1511-settings-from-the-environment)) |
-| `api_key_file` | (none) | A file holding that key (`openai`), for the worker, which has no `NAGENT_API_KEY` ([15.13](#1513-worker--the-resident-worker)). It must be yours, mode 0600, under `~/.config/nagent/keys/`. Not together with `api_key`; `NAGENT_API_KEY` still wins |
+| `api_key` | (none) | Sent to the server as a bearer token (`openai`). Local servers need none. A model settings file can be read by a `read` lane command such as `cat`: do not write a secret key here, give it with `api_key_file` |
+| `api_key_file` | (none) | A file holding that key (`openai`). It must be yours, mode 0600, under `~/.config/nagent/keys/` (`read` lane commands cannot read it). Not together with `api_key` |
 | `trace` | (none) | A directory that receives every request and the raw reply as files (`openai`; directory 0700, files 0600). They hold the whole conversation as sent; it is for reading what a server actually answered |
 
 A key that belongs to the other kind is an error at startup.
@@ -2870,8 +3035,9 @@ The settings and limits of a server that is not on your Mac are in
 
 ### 15.3 [model.<use>] — the models
 
-Four uses each name their model, and every piece of work that calls a model
-runs on one of them:
+Four uses each name their model, in the `[model.<use>]` tables of the model
+settings file, and every piece of work that calls a model runs on one of
+them:
 
 | Table | The work that runs on it |
 |---|---|
@@ -2912,28 +3078,33 @@ error.
 too. A cheap model is not certain to review safely.
 
 **Model sets for the worker.** The worker's runbooks can run on other models
-than your sessions. A set is written as `[models.<set>.<use>]`, with the same
-four uses and keys as `[model.*]`, and a runbook names it with `model_set`
-([the reference](reference/worker.md#model-sets)):
+than your sessions. A model set is a model settings file: a runbook names the
+file's name with `model_set` ([the reference](reference/worker.md#model-sets)).
+A runbook with `model_set = "local"`, say, runs on the models of
+`models/local.toml`:
 
 ```toml
-[models.local.main]
-backend = "local"
+# ~/.config/nagent/models/local.toml
+[backend.local]
+kind = "openai"
+
+[model.main]
 name = "google/gemma-4-26b-a4b"
 ```
 
-- A set is complete in itself: it takes nothing from `[model.*]`, and a set
-  without `main` is an error. Within it the uses resolve as above: an
-  unwritten use is main, and the librarian is risk.
-- A set's name takes lowercase letters, digits and `-`, at most 32 of them.
-  `default` is reserved: it means `[model.*]`.
-- Every set is checked when the configuration loads. One that does not
-  resolve stops nagent from starting, as a fault in `[model.*]` does.
-- The environment variables ([15.11](#1511-settings-from-the-environment))
-  never reach a set, even one that names main's profile.
+- A model settings file is complete in itself: it takes nothing from another
+  file, and the profiles it uses are written in it. A file without `main` is
+  an error. Within it the uses resolve as above: an unwritten use is main, and
+  the librarian is risk.
+- A runbook with no `model_set`, or with `default`, runs on the file `set` in
+  `[model]` names.
+- A file a runbook names is checked when the runbook set is read. A runbook
+  naming a file that is not there, or one that does not resolve, makes the
+  whole runbook set invalid. It does not stop a session from starting.
 - Cloud Logging's project ([16.3](#163-sending-to-cloud-logging)) is the one
-  written in `[telemetry.cloud_logging]`, and a set does not change it.
-- A session always runs on `[model.*]`; `/settings` and the banner show that.
+  written in `[telemetry.cloud_logging]`, and a model set does not change it.
+- A session always runs on the file `set` in `[model]` names; `/settings` and
+  the banner show that.
 
 ### 15.4 [sandbox] — the sandbox
 
@@ -3029,34 +3200,42 @@ All the screen settings take effect from the next start.
 `[telemetry]` is explained in [chapter 16](#16-audit-logs), and `[hooks]`
 in [chapter 14](#14-building-in-your-own-rules-with-hooks).
 
-### 15.11 Settings from the environment
+### 15.11 Model settings are not read from the environment
 
-The following can also be set from environment variables. The profile ones
-set main's profile, and only when it is of their kind; one that does not
-apply is named at startup and not used. With the project and the model, it
-can start without a configuration file (the location, if not given, is
-`global`).
+The models, and where they are reached, are decided by the model settings
+file alone. Up to v0.11 the following environment variables were read as
+well; they no longer are.
 
-| Setting | Environment variable |
+| Variable no longer read | The key to write instead (model settings file) |
 |---|---|
-| `[backend.<name>].project` (`vertex`) | `NAGENT_PROJECT`. Failing that, `GOOGLE_CLOUD_PROJECT` |
-| `[backend.<name>].location` (`vertex`) | `NAGENT_LOCATION`. Failing that, `GOOGLE_CLOUD_LOCATION` |
-| `[backend.<name>].provider` (`openai`) | `NAGENT_PROVIDER` |
-| `[backend.<name>].base_url` (`openai`) | `NAGENT_BASE_URL` |
-| `[backend.<name>].api_key` (`openai`) | `NAGENT_API_KEY` |
-| `[backend.<name>].trace` (`openai`) | `NAGENT_LLM_TRACE` |
-| `[model.main].name` | `NAGENT_MODEL` |
-| `[model.main].thinking` (`openai`) | `NAGENT_REASONING_EFFORT` |
+| `NAGENT_MODEL` | `[model.main].name` |
+| `NAGENT_PROJECT` | `[backend.<name>].project` |
+| `NAGENT_LOCATION` | `[backend.<name>].location` |
+| `NAGENT_PROVIDER` | `[backend.<name>].provider` |
+| `NAGENT_BASE_URL` | `[backend.<name>].base_url` |
+| `NAGENT_API_KEY` | `[backend.<name>].api_key_file` (naming a file of mode 0600 that holds the key) |
+| `NAGENT_LLM_TRACE` | `[backend.<name>].trace` |
+| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` |
 
-`NAGENT_API_KEY` is the place for a key that must stay secret: nagent reads
-it and never passes it to the commands it starts, while the configuration
-file stays readable to `read` lane commands.
+- **While any of these eight is set, every nagent command stops** (`--help`
+  and `--version` apart). Running on would mean running on another model or
+  another destination than the variable names. The error names the variables
+  that are set and the key that takes each one's place; it shows no value.
+  Write the keys in the model settings file and unset the variables. If your
+  shell's own files (`~/.zshrc` and the like) set them, remove them there too.
+- `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are not read either.
+  Other tools use them, so nagent does not stop when they are set. The project
+  and the location go in the profile's `project` and `location`.
+- With `GOOGLE_VERTEX_BASE_URL` set, nagent stops where it connects to a
+  `vertex` profile: the variable would send Vertex AI's traffic somewhere the
+  configuration does not say.
+- There is no `--model` flag either. A start with it stops and points at the
+  model settings file. Only the thinking depth moves per start (`--thinking`,
+  [15.3](#153-modeluse--the-models)).
 
-They set `[model.*]` and main's profile only; no model set takes them
-([15.3](#153-modeluse--the-models)). The worker reads none of these: it runs
-on the configuration file alone ([15.13](#1513-worker--the-resident-worker)).
-
-The other environment variables are in [Appendix E](#appendix-e-environment-variables).
+To change models, change the model settings file
+([2.4](#24-create-the-configuration-file)). The other environment variables
+are in [Appendix E](#appendix-e-environment-variables).
 
 ### 15.12 Viewing and changing settings on screen
 
@@ -3077,8 +3256,8 @@ The brackets on the right are where the value was decided.
 | Shown | Meaning |
 |---|---|
 | `flag` | A flag at startup |
-| `env:…` | An environment variable |
 | `config.toml`, `policy.toml` | That file |
+| `models/<name>.toml` | That model settings file |
 | The name of the project's file | The project's `.nagent.toml`. When it was ignored for lack of trust, that is shown too |
 | `pattern` | It matched a policy that uses `*` |
 | `session` | Changed within this session |
@@ -3128,18 +3307,17 @@ command = ["/Users/you/.config/nagent/notify.sh"]    # optional
 - `[worker]` is set only in `~/.config/nagent/config.toml`; a project's
   `.nagent.toml` cannot set it.
 - The worker reads only the default configuration file,
-  `~/.config/nagent/config.toml`: it has no `--config`, and launchd gives it
-  none of your shell's `NAGENT_*` or `GOOGLE_CLOUD_*` variables (nor do the
-  worker's runs get `GOOGLE_VERTEX_BASE_URL`). `install` loads the file that
-  way and refuses one that works only with them. The `nagent worker` commands,
-  and `/runbook`, `/ledger` and `/worker` in a session, read it the same way,
-  so what they show is what the worker loads. `NAGENT_STATE_DIR` does not reach
+  `~/.config/nagent/config.toml`, and the model settings files in `models/`
+  beside it: it has no `--config`. launchd gives it none of your shell's
+  environment, so `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL` do not reach
+  the worker's runs. The `nagent worker` commands, and `/runbook`, `/ledger`
+  and `/worker` in a session, read the default configuration file too, so
+  what they show is what the worker loads. `NAGENT_STATE_DIR` does not reach
   the worker either: type the `nagent worker` commands without it.
-- The model sets a runbook can run on are written as `[models.<set>.<use>]`
-  ([15.3](#153-modeluse--the-models)). Under launchd there is no
-  `NAGENT_API_KEY`: a key for an OpenAI-compatible server goes in a `0600` file
-  under `~/.config/nagent/keys/`, named with `api_key_file` in the profile
-  ([15.2](#152-backendname--where-to-connect)).
+- The model sets a runbook can run on are model settings files
+  ([15.3](#153-modeluse--the-models)). A key for an OpenAI-compatible server
+  goes in a `0600` file under `~/.config/nagent/keys/`, named with
+  `api_key_file` in the profile ([15.2](#152-backendname--where-to-connect)).
 - `[worker.notify]` is read when the worker starts: after changing it, type
   `nagent worker stop`, then `nagent worker resume`.
 
@@ -3189,7 +3367,8 @@ changed there.
 A `kind = "openai"` profile can point at a hosted endpoint that answers the
 chat API in OpenAI's form, as well as at a server on this machine. nagent has
 no special setting for it. The example here is Amazon Ergo 1.0 on Amazon
-Bedrock (the combination checked on 2026-12-07).
+Bedrock (the combination checked on 2026-12-07). It is written in a model
+settings file:
 
 ```toml
 [backend.bedrock]
@@ -3208,7 +3387,7 @@ context_window = 1000000
   ([15.2](#152-backendname--where-to-connect)).
 - `name` is the ID of an inference profile. The model's own ID
   (`amazon.ergo-1.0`) cannot be called and gets a 400.
-- The key goes in `api_key_file` or `NAGENT_API_KEY`. A Bedrock short-term API
+- The key goes in `api_key_file`. A Bedrock short-term API
   key expires within 12 hours and works only in the region it was made in;
   the region in `base_url` has to match.
 
@@ -3543,15 +3722,15 @@ Check these first.
 1. **It runs only while you are logged in.** The worker stops while the Mac
    sleeps and while you are logged out. Times it missed are caught up once,
    when it is back.
-2. **Make the configuration file enough on its own.** The worker reads only
-   `~/.config/nagent/config.toml`; your shell's `NAGENT_*` and
-   `GOOGLE_CLOUD_*` variables do not reach it. If you give the project or the
-   model through environment variables, write them in the configuration file
-   ([15.2](#152-backendname--where-to-connect), [15.3](#153-modeluse--the-models)).
+2. **Keep the configuration at the default location.** The worker reads only
+   `~/.config/nagent/config.toml` and the model settings files in `models/`
+   beside it ([15.1](#151-files-and-precedence)). A `config.toml` in the shape
+   of v0.11 and earlier is moved first
+   ([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)).
 3. **Put a local server's key in a file.** If an OpenAI-compatible server
-   needs a key, `NAGENT_API_KEY` does not reach the worker: write the key in a
-   file under `~/.config/nagent/keys/`, `chmod 600` it, and name it with
-   `api_key_file` in the profile ([15.2](#152-backendname--where-to-connect)).
+   needs a key, write the key in a file under `~/.config/nagent/keys/`,
+   `chmod 600` it, and name it with `api_key_file` in the profile
+   ([15.2](#152-backendname--where-to-connect)).
 4. **Narrow the MCP servers' credentials.** What the worker can do through
    MCP is exactly what the credentials you gave the MCP servers allow. Give a
    token with only what the runbook's work needs; where reading and writing
@@ -3561,9 +3740,11 @@ Check these first.
    configuration.
 5. **Decide what it may spend.** Settle the most tokens a day
    (`daily_tokens`) and the most runs a day (`daily_runs`). Start small.
-6. **Decide the models.** The worker normally runs on `[model.*]`. To run a
-   runbook on other models — a local server, say — write a model set
-   (`[models.<set>.<use>]`) in the configuration ([15.3](#153-modeluse--the-models)).
+6. **Decide the models.** The worker normally runs on the models of the model
+   settings file `set` in `[model]` names. To run a runbook on other models —
+   a local server, say — keep a second model settings file in `models/` and
+   write its name in the runbook's `model_set`
+   ([15.3](#153-modeluse--the-models)).
 
 ### 18.2 Installing the worker
 
@@ -4000,6 +4181,25 @@ worker reload). After adding a runbook directory or project, also type
 When you upgrade with Homebrew (`brew upgrade`), the worker finishes what it
 is doing and restarts on the new version by itself.
 
+**After updating from v0.11 or earlier.** Move the configuration file first.
+While the model settings are still in `config.toml`, the worker on the new
+version cannot load its configuration; it does not use the runbook set, and
+starts nothing. Approved tasks wait in the ledger, and no attempt is spent.
+`nagent worker status` and `nagent worker runbooks` give the reason and point
+at `nagent migrate`. Type these in order.
+
+```sh
+nagent migrate --dry-run     # see what it would write
+nagent migrate               # it asks, then writes
+nagent worker reload
+nagent worker status
+```
+
+The move does not change the fingerprints of approved runbooks:
+`nagent migrate` checks, before it writes, that every use still resolves to
+the destination it had. The details are in
+[2.8](#28-moving-a-configuration-file-from-v011-or-earlier).
+
 **What to type.**
 
 ```sh
@@ -4050,7 +4250,8 @@ looks every hour, once it is 30 days old. Neither is removed after
 
 | Symptom | Cause and fix |
 |---|---|
-| `install` says the configuration does not load without your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables | Environment variables do not reach the worker. Write what you give with them (project, model) in `~/.config/nagent/config.toml`, and `install` again |
+| `status` or `runbooks` says the model settings are no longer written in `config.toml` | The configuration file has the shape of v0.11 and earlier. The worker does not use the runbook set and starts nothing. Move it with `nagent migrate`, then type `nagent worker reload` ([18.11](#1811-after-upgrading-nagent)) |
+| A `nagent worker` command names environment variables and stops | Variables for the model settings (`NAGENT_MODEL` and the rest) are still set in the shell. Unset them and type the command again ([15.11](#1511-model-settings-are-not-read-from-the-environment)) |
 | `install` says the runbook set does not load | `nagent worker runbooks` lists every fault. Fix them and `install` again |
 | `install` or `preflight` stops at a directory | A macOS dialog is waiting for an answer. Answer it, then type `nagent worker preflight` |
 | preflight says a directory is not permitted | The dialog was answered "Don't Allow". Allow nagent in System Settings > Privacy & Security > Files and Folders, then type `nagent worker preflight`. If nagent is not listed there, `tccutil reset SystemPolicyDocumentsFolder` (`…DesktopFolder` for the Desktop, `…DownloadsFolder` for Downloads, `…RemovableVolumes` for an external drive) clears that folder's answers for every app; then type `nagent worker preflight` |
@@ -4061,7 +4262,7 @@ looks every hour, once it is 30 days old. Neither is removed after
 | A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
 | A discovered task does not run | See `nagent worker ledger show <id>`. It says whether it waits for the evaluators, is not evaluated for a reason (its runbook is unconfirmed or turned off, its discovery runbook is gone), or waits for your approval under `operator_review`. For one that is queued (`queued`) and still does not run, see `nagent worker status`: if less than its `tokens_per_run` is left of the day and it waits for the next, a `notice: N queued task(s) wait for the next day: …` line says so |
 | The evaluators do not answer (`evaluator_unavailable`, a notification) | The evaluator's model (the `risk` use of the taking runbook's set) cannot be reached, or does not answer in the form asked for. It is tried again after 5 and 30 minutes and rejected the third time. Fix the connection or use a model with thinking; a rejected task comes back with `--overrule` |
-| The whole set is invalid (`status` says the set does not load) | A single fault in a runbook or `set.toml` keeps the whole set out of use. `nagent worker runbooks` lists every fault. If a reload made it invalid, the worker keeps running the set it had. Removing or renaming a model set in the configuration makes a runbook that names it invalidate the set |
+| The whole set is invalid (`status` says the set does not load) | A single fault in a runbook or `set.toml` keeps the whole set out of use. `nagent worker runbooks` lists every fault. If a reload made it invalid, the worker keeps running the set it had. Removing or renaming a model settings file makes a runbook that names it invalidate the set |
 | Notifications do not arrive | Allow Script Editor in System Settings, Notifications, and try with `nagent worker preflight`; a Focus mode may hide them. For your own command, check that it is an absolute path, that it ends within 10 seconds, and the count not sent in `status` |
 | `nagent worker` commands show nothing of the running worker | `NAGENT_STATE_DIR` is set in your shell. Type them without it |
 | launchd keeps trying to start nagent after `brew uninstall` | Type `launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker` and delete `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist` |
@@ -4339,6 +4540,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `nagent workdirs clean [ID…] [--yes]` | Delete work directories after confirming. An ID may be given by its first 4 or more characters. `--yes` deletes without confirming |
 | `nagent import gem-agent\|lagent [--dry-run]` | Copy gem-agent's or lagent's configuration and state into nagent's places. `--dry-run` lists and writes nothing ([Appendix H](#appendix-h-coming-from-gem-agent-or-lagent)) |
 | `nagent import --project [gem-agent\|lagent]` | Copy this project's `.gem-agent.toml` or `.lagent.toml` to `.nagent.toml` |
+| `nagent migrate [--dry-run] [--yes] [--config <path>] [--set <name>]` | Move the model settings of a `config.toml` in the shape of v0.11 and earlier to model settings files beside it. `--dry-run` shows and writes nothing ([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)) |
 | `nagent completion <shell>` | Print a shell completion script |
 | `nagent --version` | Show the version |
 
@@ -4356,10 +4558,9 @@ command; both are in the tool call's record. The audit log has the matching
 | `--auto-read-only` | Turn the read-only watcher ON (interactive only) |
 | `--add-dir <path>` | Add a writable directory. Repeatable |
 | `--read-dir <path>` | Add a read-only directory. Repeatable |
-| `--model <ID>` | For that start only, change the model |
 | `--thinking <value>` | For that start only, change the thinking depth (`none` and `max` too on an `openai` profile). `default` cancels the setting |
 | `--mcp <on\|off>` | For that start only, change whether MCP servers are used |
-| `--config <path>` | Use a different configuration file. A file that does not exist stops the start, and so does an empty path |
+| `--config <path>` | Use a different configuration file. The model settings file is read from `models/` beside it. A file that does not exist stops the start, and so does an empty path |
 | `--no-sandbox` | Turn the sandbox off (for investigating faults. Not for everyday use) |
 | `-h`, `--help` | Show usage |
 | `-v`, `--version` | Show the version |
@@ -4511,13 +4712,14 @@ have them.
 
 | Path | Contents |
 |---|---|
-| `config.toml` | Settings |
+| `config.toml` | The system settings, and the name of the model settings file to use |
+| `models/<name>.toml` | Model settings files (where to connect and the models). Protected from the model's writes, like the configuration directory |
 | `policy.toml` | Settings that nagent writes (the per-tool policy, project trust and the digests of trusted files, MCP exclusions) |
 | `mcp.json` | MCP server definitions |
 | `risk-rules.md` | Risk rules |
 | `AGENTS.md` and so on | Instruction files that apply to every project |
 | `skills/<name>/` | Skills |
-| `keys/` | Key files for the worker (`api_key_file`); `read` lane commands cannot read them |
+| `keys/` | Key files for servers (`api_key_file`); `read` lane commands cannot read them |
 
 ### Records and state (`~/.local/state/nagent/`)
 
@@ -4554,11 +4756,6 @@ sandbox ([17.3](#173-checking-the-state-of-the-sandbox)).
 
 | Variable | What it is |
 |---|---|
-| `NAGENT_PROJECT`, `GOOGLE_CLOUD_PROJECT` | `[backend.<name>].project` |
-| `NAGENT_LOCATION`, `GOOGLE_CLOUD_LOCATION` | `[backend.<name>].location` |
-| `NAGENT_MODEL` | `[model.main].name` |
-| `NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE` | `[backend.<name>].provider`, `base_url`, `api_key`, `trace` (`openai`) |
-| `NAGENT_REASONING_EFFORT` | `[model.main].thinking` on an `openai` profile |
 | `NAGENT_STATE_DIR` | Changes where records and state are kept (for testing) |
 | `NAGENT_MCP_STDERR` | With `1`, the error output of MCP servers is sent to the terminal |
 | `GOOGLE_APPLICATION_CREDENTIALS` | The credential file (the standard variable of Google authentication) |
@@ -4567,6 +4764,13 @@ sandbox ([17.3](#173-checking-the-state-of-the-sandbox)).
 | `RUNEWIDTH_EASTASIAN` | Changes how the width of symbols such as box-drawing lines is counted (for adjusting when the display is misaligned) |
 | `GOOGLE_CLOUD_QUOTA_PROJECT` | The project billed for an upload to a GCS bucket. When it is not set, the profile's `project` is used for that upload alone |
 | `SHELL` | The login shell `nagent worker install` reads the environment from ([18.2](#182-installing-the-worker)) |
+
+The models, and where they are reached, are not read from the environment.
+While any of `NAGENT_MODEL`, `NAGENT_PROJECT`, `NAGENT_LOCATION`,
+`NAGENT_PROVIDER`, `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE` and
+`NAGENT_REASONING_EFFORT` is set, nagent does not start. `GOOGLE_CLOUD_PROJECT`
+and `GOOGLE_CLOUD_LOCATION` are not read, set or not
+([15.11](#1511-model-settings-are-not-read-from-the-environment)).
 
 ### What nagent passes to the commands it starts
 
@@ -4580,11 +4784,9 @@ These are passed to shell commands, MCP servers and hooks.
 | `TMPDIR`, `TMP`, `TEMP` | For `read` lane commands, the scratch directory dedicated to the session |
 | `GOCACHE` and so on | The cache locations written in `[sandbox.scratch_caches]` (passed to shell commands only) |
 
-The environment variables of your shell are passed on as they are. Only the
-variables for nagent's own configuration (`NAGENT_PROJECT`,
-`NAGENT_LOCATION`, `NAGENT_MODEL`, `NAGENT_PROVIDER`, `NAGENT_BASE_URL`,
-`NAGENT_API_KEY`, `NAGENT_LLM_TRACE`, `NAGENT_REASONING_EFFORT`,
-`NAGENT_STATE_DIR`, `NAGENT_MCP_STDERR`) are not passed on.
+The environment variables of your shell are passed on as they are. Only
+nagent's own variables (`NAGENT_STATE_DIR`, `NAGENT_MCP_STDERR`) are not
+passed on.
 
 ## Appendix F Troubleshooting
 
@@ -4594,6 +4796,10 @@ variables for nagent's own configuration (`NAGENT_PROJECT`,
 |---|---|
 | `could not find default credentials` | Run `gcloud auth application-default login` |
 | An error naming a configuration key | The key name or the value is wrong. Correct the key it shows |
+| An error saying there is no configuration file, that it names no model settings file, or that the file it names is not there | Check `set` in `[model]` of `config.toml`, and `models/<name>.toml` ([2.4](#24-create-the-configuration-file)) |
+| An error saying the model settings are no longer written in `config.toml` | The file has the shape of v0.11 and earlier. Move it with `nagent migrate` ([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)) |
+| It names environment variables and does not start | They are variables for the model settings. Unset them, and write the keys it shows in the model settings file ([15.11](#1511-model-settings-are-not-read-from-the-environment)) |
+| An error saying `--model` is no longer a flag | The models are decided by the model settings file. Change `set`, or use another configuration file with `--config` ([2.4](#24-create-the-configuration-file)) |
 | An error saying the sandbox cannot be applied | The environment cannot use macOS's `sandbox-exec`. You can start with `--no-sandbox` just while you investigate the cause, but every command will then ask |
 | It refused to start in the home directory | Change to the project directory and then start |
 | A directory to add was refused and it does not start | See [9.3](#93-places-that-cannot-be-added) |
@@ -4659,7 +4865,7 @@ The worker's symptoms and their fixes are gathered in
 
 | Symptom | Cause and what to do |
 |---|---|
-| `install` says the worker runs without your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables and does not load that way | The worker reads only `~/.config/nagent/config.toml`. Write there what you now give with those variables (the project, the model) ([15.13](#1513-worker--the-resident-worker)) |
+| `status` or `runbooks` says the model settings are no longer written in `config.toml` | The configuration file has the shape of v0.11 and earlier. Move it with `nagent migrate`, then type `nagent worker reload` ([18.11](#1811-after-upgrading-nagent)) |
 | `status` says there is no runbook set, or that it has a fault | Make a runbook in a session ([18.3](#183-making-your-first-runbook)), or check `[worker].runbooks`; `nagent worker runbooks` lists every fault |
 | Nothing ran at a scheduled time | `nagent worker status` shows the latest worker events (the last eight, from today's and yesterday's local audit log), missed times and why among them (asleep, stopped, not running, the runbook not confirmed, and so on). Confirm a runbook that is not confirmed ([18.4](#184-confirming-a-runbook)). Older events are in the log ([16.2](#162-the-local-log)) |
 | `install` or `preflight` stops at a directory, or says it is not permitted | macOS is asking, or was told "Don't Allow", whether nagent may open it. Answer the dialog; for "Don't Allow", see [18.13](#1813-troubleshooting) |
@@ -4718,7 +4924,7 @@ from the backend a property of the profile's kind.
 ```sh
 nagent import gem-agent --dry-run   # list what would be copied; write nothing
 nagent import gem-agent
-nagent import lagent                # a second import adds its profile beside the first
+nagent import lagent                # a second import adds its model settings file
 ```
 
 Run it with `--dry-run` first: it prints the list of what it would copy and
@@ -4732,7 +4938,7 @@ are the same under `lagent`.
 
 | What | From | To | If nagent already has it |
 |---|---|---|---|
-| Configuration | `config.toml` | `~/.config/nagent/config.toml`, converted to profiles and uses | The runtime's server is added at the end as a profile of its own (`[backend.gemini]` or `[backend.local]`); nothing else in it changes |
+| Configuration | `config.toml` | Converted to two files: the profiles and uses in `~/.config/nagent/models/gemini.toml` (from gem-agent) or `models/local.toml` (from lagent), the rest in `~/.config/nagent/config.toml` | `config.toml` is not replaced. The model settings file is written unless one of that name is there, and the list says to change `set` to use it |
 | MCP servers | `mcp.json` | `~/.config/nagent/mcp.json` | Not copied |
 | Instruction files for every project | `AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md` | `~/.config/nagent/` | That file is not copied |
 | Skills | `skills/<name>/`, each one | `~/.config/nagent/skills/<name>/` (copied, not linked) | That skill is not copied |
@@ -4772,9 +4978,11 @@ lines left out):
 nagent import gem-agent — dry run, nothing written
 note     from ~/.config/gem-agent and ~/.local/state/gem-agent
 note     to ~/.config/nagent and ~/.local/state/nagent
-convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/models/gemini.toml
          [gcp].project → [backend.gemini].project = "my-project"
          [model].name → [model.main].name = "gemini-…"
+convert  ~/.config/gem-agent/config.toml → ~/.config/nagent/config.toml
+         [model] set = "gemini" names ~/.config/nagent/models/gemini.toml
 copy     ~/.config/gem-agent/mcp.json → ~/.config/nagent/mcp.json
 copy     ~/.config/gem-agent/skills/alpha → ~/.config/nagent/skills/alpha
 copy     ~/.config/gem-agent/policy.toml → ~/.config/nagent/policy.toml
@@ -4787,14 +4995,19 @@ copy     persistent-file snapshots: 1 project(s) → ~/.local/state/nagent
 note     not imported: transcripts, work directories, usage records, caches
 ```
 
-The first word says what happens: `convert` (written in nagent's shape),
-`copy`, `add` (a profile appended to the `config.toml` nagent has), `skip`
-(not copied, with the reason) and `note`. The lines under an item say what it
+The first word says what happens: `convert` (written in nagent's shape — two
+lines, since the configuration becomes two files), `copy`, `skip` (not
+copied, with the reason) and `note`. The lines under an item say what it
 moved or left out. The command ends with status 0 even when items are
 skipped, and non-zero only when a write fails.
 
 **From both runtimes.** Import one, then the other. The second finds
-nagent's `config.toml` and adds its server as a second profile; it copies
+nagent's `config.toml`, does not replace it, and writes only its server's
+model settings file (`models/local.toml` when the first was gem-agent). The
+rest of the older configuration — the system settings — is not carried, and
+the list says what it held. To use the added model settings file, change
+`set` in `config.toml`, or keep a second configuration file that names it and
+start with `--config` ([2.4](#24-create-the-configuration-file)). It copies
 only what nagent does not have yet, so a memory or skill with the same name in
 both is kept from the first import and listed as not copied by the second. To
 keep both, rename nagent's copy (for example `tone.md` to
@@ -4819,11 +5032,18 @@ How each configuration key is converted is in the
 
 ### For a gem-agent operator
 
-- The names change: `~/.config/nagent/`, `~/.local/state/nagent/`, `.nagent.toml`,
-  and `NAGENT_` for the variables (`GEMAGENT_PROJECT` becomes `NAGENT_PROJECT`;
-  `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION` are still read). Hooks and
-  scripts read `NAGENT_WORK_DIR`, `NAGENT_SESSION_ID` and `NAGENT_PROJECT_DIR`.
-- The configuration's shape changes: `[backend.<name>]` and `[model.<use>]` in
+- The names change: `~/.config/nagent/`, `~/.local/state/nagent/` and
+  `.nagent.toml`. Hooks and scripts read `NAGENT_WORK_DIR`, `NAGENT_SESSION_ID`
+  and `NAGENT_PROJECT_DIR`.
+- The project and the model are not read from the environment. What you gave
+  with `GEMAGENT_PROJECT`, `GEMAGENT_LOCATION` and `GEMAGENT_MODEL`, or with
+  `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`, is written in the model
+  settings file
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)). Where the
+  older configuration does not hold such a value, `nagent import` writes the
+  file without it and lists the key to write.
+- The configuration's shape changes: `[backend.<name>]` and `[model.<use>]`,
+  in a model settings file ([2.4](#24-create-the-configuration-file)), in
   place of `[gcp]` and `[model]`, and one table per audit destination in place
   of `[telemetry]` ([16](#16-audit-logs)). `nagent import` converts both; an old
   file stops the start and names the keys it does not know (for
@@ -4858,7 +5078,11 @@ which `nagent import` writes, and under which MCP tools are called through
 `mcp_call`); `summarize_file` and `agentic_file_search` are
 registered on an `openai` profile too; there is no `version` subcommand
 (`--version`); an audit log is written by default. `/remember` and `/forget`
-stay.
+stay. The server and the model are not read from the environment: what you
+gave with `LAGENT_BASE_URL`, `LAGENT_MODEL`, `LAGENT_API_KEY` and the like is
+written in the model settings file, the key in a file named with
+`api_key_file`
+([15.11](#1511-model-settings-are-not-read-from-the-environment)).
 
 ### Variables to unset
 

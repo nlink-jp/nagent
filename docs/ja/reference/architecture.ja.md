@@ -307,9 +307,10 @@ flush は 3 秒上限。
 
 ## 設定と drop-in
 
-`~/.config/nagent/config.toml`、strict decode（未知キーはエラー）、優先順位は
-flags > `NAGENT_*` > `GOOGLE_CLOUD_*` > file > defaults。モデル名は常に設定由来で
-あり、コードに埋め込まない。
+`~/.config/nagent/config.toml` と、それが `[model]` の `set` で名指すモデル設定ファイル
+`models/<name>.toml`。どちらも strict decode（未知キーはエラー）で、優先順位は
+flags > file > defaults。モデルと接続先は、モデル設定ファイルだけで決まり、環境変数からは
+読まない（設計 §23）。モデル名は常に設定由来であり、コードに埋め込まない。
 
 プロジェクト側に必要な設定は無い。`AGENTS.md` / `AGENT.md` / `CLAUDE.md` /
 `GEMINI.md` を `~/.config/nagent/` → 親ディレクトリを外側から → プロジェクト

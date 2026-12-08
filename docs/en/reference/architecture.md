@@ -352,9 +352,12 @@ block the session; shutdown flushes with a 3s cap.
 
 ## Configuration and drop-in behaviour
 
-`~/.config/nagent/config.toml`, strict decode (unknown keys are
-errors), precedence flags > `NAGENT_*` > `GOOGLE_CLOUD_*` > file >
-defaults. Model names are always configured, never compiled in.
+`~/.config/nagent/config.toml`, and the model settings file it names with
+`set` in `[model]`, `models/<name>.toml`. Both are decoded strictly (unknown
+keys are errors), and the precedence is flags > file > defaults. The models,
+and where they are reached, are decided by the model settings file alone;
+nothing is read from the environment (design §23). Model names are always
+configured, never compiled in.
 
 Nothing per-project is required. `AGENTS.md` / `AGENT.md` / `CLAUDE.md` /
 `GEMINI.md` are collected from `~/.config/nagent/`, then ancestor

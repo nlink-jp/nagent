@@ -72,11 +72,11 @@ nagent (one Go module, one binary, macOS arm64)
 
 ### 3.1 internal/backend (profiles and uses)
 
-- **Contract**: reads and checks the `[backend.<name>]` profiles. It assigns a profile, a model and a thinking level to each of four uses: the main model (main), risk evaluation (risk), summarisation (summary) and the tool librarian (librarian).
+- **Contract**: reads and checks the `[backend.<name>]` profiles, from the model settings file `config.toml` names (design §23.2). It assigns a profile, a model and a thinking level to each of four uses: the main model (main), risk evaluation (risk), summarisation (summary) and the tool librarian (librarian).
   - The assignment rule is gem-agent's current rule, carried over as it is (gem-agent ADR-0082, 0083).
   - A use with nothing written uses the same as main; only librarian uses the same as risk.
   - A use with any item written becomes a slot of its own, and a thinking level left unwritten becomes the model's default (design §2.2).
-- **Contract**: shows each use's assignment in the same form at startup, in `/settings`, in the transcript header and in telemetry, together with where each value came from (configuration, flag, environment variable, default).
+- **Contract**: shows each use's assignment in the same form at startup, in `/settings`, in the transcript header and in telemetry, together with where each value came from (the model settings file, a flag, the default; nothing is read from the environment — design §23.5).
 - **Never returns**: a silent switch. When the named profile cannot be reached, it does not fall back to another one. As with gem-agent's `[model].risk`, evaluation fails closed (gem-agent ADR-0082).
 - **Thinking level**: the configuration vocabulary is gem-agent's (minimal, low, medium, high, xhigh) plus `none` and `max` for kind=openai (design §21.3). `default`, as in gem-agent, is accepted only by the flag and the slash command. On a kind=openai profile the backend maps the level to reasoning_effort (design §2.3).
 

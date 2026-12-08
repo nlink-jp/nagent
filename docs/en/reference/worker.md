@@ -178,23 +178,27 @@ once.
 ### How the configuration is read, and the environment
 
 - The worker reads only the default configuration file,
-  `~/.config/nagent/config.toml`. It has no `--config`.
-- Under launchd your shell's `NAGENT_*` and `GOOGLE_CLOUD_*` variables do not
-  exist, and the worker reads the configuration as if they did not. `install`
-  reads it the same way and, before registering anything, refuses a
-  configuration that works only with them (a project or model given only by
-  `NAGENT_PROJECT` or `NAGENT_MODEL`, say) and a runbook set the worker would
-  not load. `nagent worker runbooks|reload|ledger|preflight`, and `/runbook`,
-  `/ledger` and `/worker`, read it the same way, so what they show is what the
-  worker loads.
-- A child gets none of `NAGENT_*`, `GOOGLE_CLOUD_*` or `GOOGLE_VERTEX_BASE_URL`
-  either, also under a `nagent worker run` started by hand, and reads the
-  configuration the same way itself.
+  `~/.config/nagent/config.toml`, and the model settings files in `models/`
+  beside it. It has no `--config`.
+- No model setting is read from the environment (design §23.5). `install`
+  refuses, before registering anything, a configuration that does not load
+  and a runbook set the worker would not load.
+  `nagent worker runbooks|reload|ledger|preflight`, and `/runbook`, `/ledger`
+  and `/worker`, read the default configuration file too, so what they show
+  is what the worker loads.
+- While the model settings are still in `config.toml` (the shape of v0.11 and
+  earlier), the worker cannot load its configuration; it does not use the
+  runbook set, and starts nothing. Approved entries wait in the ledger, and
+  no attempt is spent. `status` and `runbooks` give the reason and point at
+  `nagent migrate`; after the move, type `nagent worker reload`
+  ([the configuration reference](configuration.md#moving-a-configtoml-from-v011-or-earlier)).
+- A child gets neither `GOOGLE_CLOUD_*` nor `GOOGLE_VERTEX_BASE_URL`, also
+  under a `nagent worker run` started by hand. It reads `config.toml` and the
+  one model settings file its run uses.
 - `NAGENT_STATE_DIR` does not reach the worker either. `nagent worker`
   commands typed in a shell that sets it look at another state directory than
   the worker's.
-- A key for an OpenAI-compatible server: under launchd there is no
-  `NAGENT_API_KEY`. Put the key in a file of yours, mode `0600`, under
+- A key for an OpenAI-compatible server: put the key in a file of yours, mode `0600`, under
   `~/.config/nagent/keys/`, and name it with `api_key_file` in the profile.
   The `read` lane cannot read that directory; a link that leads there, and a
   file with a second name (a hard link), are refused.
@@ -364,10 +368,10 @@ strict TOML, an unknown key an error. A set without it is invalid.
 | `[budget].daily_intake` | integer | optional | 100 | Positive: evaluation children started a day |
 | `[breaker].consecutive` | integer | optional | 3 | 1 to 20: one runbook's failures in a row that stop the worker |
 | `[intake].operator_review` | boolean | optional | `false` | When true, an entry every evaluator approved still waits for your approval |
-| `[intake.default.<perspective>].model_set` | string | optional | — | Evaluate one of the five default perspectives on a model set of the configuration |
+| `[intake.default.<perspective>].model_set` | string | optional | — | Evaluate one of the five default perspectives on the model set it names (the name of a model settings file) |
 | `name` in `[[intake.perspective]]` | string | required | — | Lowercase letters, digits and `-` (starting with a letter or digit), at most 32; a default's name or a duplicate is an error |
 | `prompt` in `[[intake.perspective]]` | string | required | — | The criteria, not empty; at most 4 KiB, UTF-8 |
-| `model_set` in `[[intake.perspective]]` | string | optional | — | A model set of the configuration |
+| `model_set` in `[[intake.perspective]]` | string | optional | — | A model set (the name of a model settings file) |
 
 - At most eight perspectives may be added (`[[intake.perspective]]`).
 - A `model_set` naming a set the configuration does not define makes the
@@ -444,7 +448,7 @@ Read the issue, choose the one label that fits it, and set it.
 | `read_dirs` | array of strings | optional | none | Directories the child may only read |
 | `can` | array of strings | `can` or `tools` required | none | Fixed words ([What it can do](#what-it-can-do-can)); a duplicate is an error |
 | `tools` | array of strings | as above | none | Tool names ([Tools](#tools)); a duplicate is an error |
-| `model_set` | string | optional | `default` | A model set of the configuration; `default` is `[model.*]` |
+| `model_set` | string | optional | `default` | A model set (the name of a model settings file); `default` is the file `set` in `[model]` of `config.toml` names |
 | `enabled` | boolean | optional | in use | `false` turns it off ([Runbooks turned off](#runbooks-turned-off)) |
 | `feeds` | array of strings | required for `discovery` | — | The task runbooks its findings may go into: task runbooks of the set only |
 | `max_tasks` | integer | optional (`discovery` only) | 20 | 1 to 100: findings taken from one run |
@@ -580,20 +584,25 @@ A `discovery` child gets `submit_task`. Its arguments, all UTF-8:
 
 ### Model sets
 
-`model_set` in the head names one of the configuration's model sets
-(`[models.<set>.<use>]`). Without it, or with `default`, the runbook runs on
-`[model.*]`.
+A model set is a model settings file. `model_set` in the head names the
+file's name (the `<name>` of `~/.config/nagent/models/<name>.toml`). Without
+it, or with `default`, the runbook runs on the file `set` in `[model]` of
+`config.toml` names.
 
-- A set has the uses `main`, `risk`, `summary` and `librarian`, and stands
-  alone (it takes nothing from `[model.*]`; a set without `main` is a
-  configuration error). A set's name is lowercase letters, digits and `-`, at
-  most 32, and may not be `default`. How to write one is in
+- A model settings file has the uses `main`, `risk`, `summary` and
+  `librarian`, and stands alone (it takes nothing from another file, and the
+  profiles it uses are written in it; a file without `main` is an error). A
+  name is lowercase letters, digits and `-`, at most 32, and may not be
+  `default`. How to write one is in
   [the manual, 15.3](../manual.md#153-modeluse--the-models).
-- Environment variables do not reach a set. The Cloud Logging project comes
-  from `[model.*]` and does not change with a set.
-- A name the configuration does not define makes the whole set invalid,
-  naming the runbook. Remove or rename a set and a reload keeps the set the
-  worker had, while a worker started afresh starts nothing until it is fixed.
+- No model setting is read from the environment. The Cloud Logging project is
+  the one written in `[telemetry.cloud_logging]` and does not change with a
+  set.
+- A file a runbook names is read and checked when the runbook set is read. A
+  name with no file, or a file that does not load or resolve, makes the whole
+  set invalid, naming the runbook. A file nothing names is not read. Remove
+  or rename a file and a reload keeps the set the worker had, while a worker
+  started afresh starts nothing until it is fixed.
 - A use's **destination** is in the fingerprint: on Vertex AI the project and
   location (for main also the bucket attachments are uploaded to), on an
   OpenAI-compatible server the scheme, host and port (the default port
@@ -847,7 +856,7 @@ configuration and files as they are now with its spec.
 
 | Difference | Reason code |
 |---|---|
-| The model set it names is not in the configuration | `model_set_missing` |
+| The model settings file its run uses is not there, does not load or does not resolve (a `default` child too) | `model_set_missing` |
 | A use's destination differs from when the worker loaded the set | `model_set_changed` |
 | The hash of a named MCP server's definitions (in the global list and the project's `.mcp.json`, as written) differs | `mcp_changed` |
 
@@ -860,7 +869,7 @@ configuration and files as they are now with its spec.
 - While that reload fails (removing a set makes the runbook set invalid), the
   runbook is held, its scheduled times missed as `model_set_held`, and
   `status` says so.
-- A child whose configuration does not load at all ends before the check
+- A child whose `config.toml` itself does not load ends before the check
   (`exit_<n>`).
 
 ### How a run ends
@@ -1006,8 +1015,9 @@ a model call; one rejection rejects it.
 
 1. A discovery's findings enter the ledger as `review`.
 2. When the slot is free, an evaluation child (`nagent worker exec` of kind
-   `intake`) starts before any queued entry. It reads the configuration as the
-   worker does, checks each perspective's model set and destination, and calls
+   `intake`) starts before any queued entry. It reads `config.toml` and the
+   model settings files its perspectives use, checks each perspective's model
+   set and destination, and calls
    the perspectives in turn. It reads and starts no project instruction file,
    memory, skill, hook or MCP server, has no tools, and keeps no conversation
    record.
@@ -1077,7 +1087,7 @@ The answer is JSON only: `{"verdict", "confidence", "code", "reason"}`.
 ### Models
 
 - By default, the `risk` use of the taking runbook's model set (`[model.risk]`
-  for a runbook naming none). The task's text and the two runbooks go only
+  of the file `set` names, for a runbook naming none). The task's text and the two runbooks go only
   where that runbook already sends data.
 - A perspective given a set (`model_set` under `[intake.default.<perspective>]`
   or `[[intake.perspective]]`) sends tasks to that set's `risk` destination.
