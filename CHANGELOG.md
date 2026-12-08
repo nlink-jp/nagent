@@ -148,6 +148,18 @@ All notable changes to this project are documented here. The format follows
   wrote none for its whole life without a word. It now goes to the
   worker's output and into `nagent worker status`, with what restarts the
   worker (`nagent worker stop`, then `nagent worker resume`).
+- **`nagent worker status` no longer calls a worker that has just started
+  "not responding".** The worker writes its first heartbeat a second
+  after it starts; until then `status` read the heartbeat the earlier
+  process left, said `not responding (… last heartbeat 0s ago)` and
+  pointed at `nagent worker stop` — right after `resume`, an upgrade, or
+  the `reload` that `nagent migrate` tells the operator to type. It now
+  says `worker: starting` for the first 10 seconds after the process
+  started, and `not responding (… no heartbeat since it started)` after
+  that; an earlier process's heartbeat time is no longer shown as the
+  running worker's. `pause` and `resume` say the same, and saving a
+  runbook waits for a starting worker's first heartbeat instead of
+  reporting that the worker is not running (design §10.3).
 
 ## [0.11.0] - 2026-12-08
 

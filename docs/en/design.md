@@ -463,8 +463,14 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 - **`status`** shows the following on one screen:
   - whether it is registered, and launchd's state (pid, number of starts, last exit reason; from `launchctl print`)
   - `desired` (says so when it cannot be read)
-  - the worker's heartbeat (`worker/heartbeat`; written on every tick: pid, start time, the time, version, next scheduled fires, running children, and warnings (the binary is gone, `desired` cannot be read)). If the heartbeat's pid and start time do not match `worker/lock`, the heartbeat is treated as stale. If its time is old, it says "not responding".
+  - the worker's heartbeat (`worker/heartbeat`; written on every tick: pid, start time, the time, version, next scheduled fires, running children, and warnings (the binary is gone, `desired` cannot be read)). If the heartbeat's pid and start time do not match `worker/lock`, the heartbeat is treated as stale. If its time is old, it says "not responding". When the process launchd runs has no heartbeat of its own yet, "Starting" below decides.
   - recent fires and missed fires (from the local telemetry log)
+- **Starting**: the worker writes its first heartbeat on its first tick, a second after it starts. Until then the heartbeat on disk is an earlier process's, or there is none.
+  - When the process launchd runs has no heartbeat of its own yet, it is "starting" for the first 10 seconds after the process started (the same length after which a heartbeat is stale), and "not responding" after that.
+  - The process's start time is read from `ps`. When it cannot be read, the worker is "not responding".
+  - An earlier process's heartbeat time is not shown as this process's last heartbeat. It is said to have no heartbeat of its own.
+  - The writer of a runbook set (§12.6) does not take a starting worker for a stopped one, and waits for its heartbeat within its wait of a few seconds.
+  - Before this was decided, for about a second after a start `status` said a running worker was not responding and said how to stop it (found in the check on the real machine before v0.12.0).
 - **What works from any state**: the expectation for each pair of state and control is set out in a table and checked by tests and on the machine (§10.11).
 
 | State \ control | `status` | `pause` | `resume` | `stop` |
@@ -473,7 +479,8 @@ Each step's detailed design is added at the start of that step (RFP §4). Only t
 | Running (running) | Shows everything | Stops new fires | No change | Stops children, ends with 0 |
 | Paused (paused) | Shows everything | No change | Resumes fires | Stops children, ends with 0 |
 | Stopped (stopped, launchd waiting) | Says it is stopped | Writes `desired` (does not start it) | Starts it with `kickstart` | No change |
-| Not responding (stale heartbeat) | Says it is not responding | Writes `desired`; takes effect when it responds again | Writes `desired` | `SIGKILL` at 35 s; restarts and ends with 0 |
+| Not responding (stale heartbeat; no heartbeat of its own more than 10 seconds after it started) | Says it is not responding | Writes `desired`; takes effect when it responds again | Writes `desired` | `SIGKILL` at 35 s; restarts and ends with 0 |
+| Starting (within 10 seconds of its start, no heartbeat of its own yet) | Says it is starting | Writes `desired`; the worker reads it within a second | Writes `desired`; the worker reads it within a second | Stops it, ends with 0 |
 | Waiting to be restarted | Says it is waiting | Writes `desired` | Writes `desired` | Writes `desired`; ends with 0 even when started |
 | Waiting to replace the version (§10.9) | Says it is waiting | Stops new fires | No change | Stops children, ends with 0 (not 75) |
 | Running by hand | Says it is running by hand | Sends to the checked pid | Writes `desired` | Sends to the checked pid |

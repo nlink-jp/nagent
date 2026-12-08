@@ -125,11 +125,18 @@ type next.
 | Running | Shows everything | Stops new children | No change | Stops the children, exits 0 |
 | Paused | Shows everything | No change | Resumes | Stops the children, exits 0 |
 | Stopped (launchd waiting) | Says it is stopped | Writes `desired` (does not start it) | Starts it with `kickstart` | No change |
-| Not responding (heartbeat older than 10 seconds) | Says it is not responding | Writes `desired`; takes effect when it responds | Writes `desired` | `SIGKILL` after 35 seconds; restarted, it exits 0 |
+| Not responding (heartbeat older than 10 seconds; no heartbeat of its own more than 10 seconds after it started) | Says it is not responding | Writes `desired`; takes effect when it responds | Writes `desired` | `SIGKILL` after 35 seconds; restarted, it exits 0 |
+| Starting (within 10 seconds of its start, no heartbeat of its own yet) | Says it is starting (`worker: starting`) | Writes `desired`; the worker reads it within a second | Writes `desired`; the worker reads it within a second | Stops it, exits 0 |
 | Waiting to be restarted | Says it is waiting | Writes `desired` | Writes `desired` | Writes `desired`; when it starts, it exits 0 |
 | Waiting to swap versions | Says it is waiting | Stops new children | No change | Stops the children, exits 0 |
 | Breaker tripped | The breaker and its failures first | Writes `desired` (the breaker stays) | Clears the breaker and resumes | Exits 0 (the breaker stays) |
 | Run by hand | Says it is run by hand | Signals the checked pid | Writes `desired` and sends `SIGUSR1` to the checked pid | Signals the checked pid |
+
+The worker writes its first heartbeat a second after it starts. Until then
+`status` says `worker: starting`, and `worker: running` within a few seconds.
+With no heartbeat more than 10 seconds after its start, it says
+`not responding (… no heartbeat since it started)`. The time of a heartbeat
+an earlier process left is not given as this worker's.
 
 ### launchd
 
@@ -201,8 +208,9 @@ once.
   end. While it waits, `status` says
   `the configuration loads now; the worker restarts on it once running work ends`.
   With no child it ends at once, so a `status` right after `reload` can say
-  `worker: not running; launchd restarts it` for the few seconds until
-  launchd starts it again. Either way, look again a few seconds later. A
+  `worker: starting` until the worker started again writes its first
+  heartbeat, or `worker: not running; launchd restarts it` while launchd
+  has yet to start it. In each case, look again a few seconds later. A
   worker whose configuration loaded does not start again on `reload`.
 - A worker that launchd did not start (a `nagent worker run` started by
   hand) has nothing to start it again once it ends, so it does not start

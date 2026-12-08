@@ -447,8 +447,9 @@ nagent worker status
 古い形のファイルのあいだ、worker は手順書セットを使わず、何も起こしません。承認済みの
 タスクは台帳で待ち、試行は減りません（[18.11](#1811-nagent-を更新したあと)）。
 `reload` を打つと、worker は移した後の設定で自分から起動し直します。すぐ後の `status` は、
-起動し直しているあいだ `worker: not running; launchd restarts it` と出すことが
-あります。数秒おいてもう一度 `status` を打ちます。動いている仕事があれば、worker は
+起動し直しているあいだ `worker: starting`（起動したばかり）か
+`worker: not running; launchd restarts it`（launchd が起こし直すのを待っている）と
+出すことがあります。数秒おいてもう一度 `status` を打ちます。動いている仕事があれば、worker は
 それが終わるのを待ち、そのあいだ `status` に `the configuration loads now; …` と
 出ます。
 
@@ -3942,7 +3943,7 @@ nagent worker status
 | 出るもの | 読み方 |
 |---|---|
 | `BREAKER: …`（あれば先頭） | 遮断して止まっています。続いた失敗の一覧を読み、直してから `nagent worker resume` を打ちます |
-| `worker: running …` | 動いています。`not responding` なら応答していません。`stopped` なら止めたままです |
+| `worker: running …` | 動いています。`starting` なら起動したばかりで、数秒で `running` になります。`not responding` なら応答していません。`stopped` なら止めたままです |
 | `desired: …` | 望む状態（`running`・`paused`・`stopped`）。`unreadable` と出たら読めないので、一時停止として振る舞っています |
 | `version: …` | 動いている worker の版（動いていなければ `last ran: …`） |
 | `next: … at …` | 次に動く予定 |
@@ -4001,9 +4002,9 @@ nagent worker status
 ```
 
 `reload` を打つと、worker は移した後の設定で自分から起動し直します（動いている仕事が
-あれば、終わるのを待ちます）。`status` に `worker: not running; launchd restarts it`、
-または `the configuration loads now; …` と出ているあいだは、数秒おいてもう一度
-打ちます。
+あれば、終わるのを待ちます）。`status` に `worker: starting`、
+`worker: not running; launchd restarts it`、または `the configuration loads now; …` と
+出ているあいだは、数秒おいてもう一度打ちます。
 
 移しても、承認済みの手順書の指紋は変わりません。用途ごとの送り先が元と同じに
 決まることを、`nagent migrate` が書く前に確かめるためです。詳しくは

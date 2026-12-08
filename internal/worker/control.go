@@ -62,6 +62,11 @@ type situation struct {
 	desired Desired
 	hb      Heartbeat
 	hbErr   error
+	// started is when the process launchd runs began, read only while
+	// that process has no heartbeat of its own; startKnown is false when
+	// ps could not say.
+	started    time.Time
+	startKnown bool
 }
 
 func (c *Controller) look() situation {
@@ -78,7 +83,20 @@ func (c *Controller) look() situation {
 	}
 	s.desired = ReadDesired(c.Dir)
 	s.hb, s.hbErr = ReadHeartbeat(c.Dir)
+	if s.svcErr == nil && !s.byHand && s.svc.PID > 0 && !s.current() {
+		s.started, s.startKnown = procStarted(s.svc.PID)
+	}
 	return s
+}
+
+// procStartLayout is how ps prints a start time in the locale and zone
+// ProcStart fixes.
+const procStartLayout = "Mon Jan _2 15:04:05 2006"
+
+// procStarted reports when a process began, false when ps does not say.
+func procStarted(pid int) (time.Time, bool) {
+	t, err := time.Parse(procStartLayout, ProcStart(pid))
+	return t, err == nil
 }
 
 // current reports whether the heartbeat is the running worker's own:
@@ -99,6 +117,15 @@ func (c *Controller) responding(s situation) bool {
 	return s.current() && c.now().Sub(s.hb.At) <= heartbeatFresh
 }
 
+// starting reports whether the process launchd runs has only just begun:
+// it has no heartbeat of its own yet — it writes its first on its first
+// tick, and look reads its start only then — and began no longer ago
+// than a heartbeat may be old. Past that, or when its start cannot be
+// read, it is not responding (design §10.3).
+func (c *Controller) starting(s situation) bool {
+	return s.startKnown && c.now().Sub(s.started) <= heartbeatFresh
+}
+
 // Status reports the worker's state.
 func (c *Controller) Status() Report {
 	var r Report
@@ -115,8 +142,10 @@ func (c *Controller) Status() Report {
 		r.say("worker: not registered — run `nagent worker install`")
 	case s.svc.PID > 0 && c.responding(s):
 		r.say("worker: running (pid %d, %d start(s))", s.svc.PID, s.svc.Runs)
+	case c.starting(s):
+		r.say("worker: starting (pid %d, %d start(s))", s.svc.PID, s.svc.Runs)
 	case s.svc.PID > 0:
-		r.say("worker: not responding (pid %d; last heartbeat %s) — `nagent worker stop` ends it", s.svc.PID, heartbeatAge(c.now(), s))
+		r.say("worker: not responding (pid %d; %s) — `nagent worker stop` ends it", s.svc.PID, heartbeatAge(c.now(), s))
 	case s.desired.Readable && s.desired.State == Stopped:
 		r.say("worker: stopped — `nagent worker resume` starts it")
 	default:
@@ -144,11 +173,14 @@ func (c *Controller) Status() Report {
 	return r
 }
 
+// heartbeatAge says how old the running worker's heartbeat is. An
+// earlier process's is not this one's: its time is not given as the
+// last heartbeat (design §10.3).
 func heartbeatAge(now time.Time, s situation) string {
-	if s.hbErr != nil {
-		return "none"
+	if !s.current() {
+		return "no heartbeat since it started"
 	}
-	return now.Sub(s.hb.At).Round(time.Second).String() + " ago"
+	return "last heartbeat " + now.Sub(s.hb.At).Round(time.Second).String() + " ago"
 }
 
 func orNone(s string) string {
@@ -177,9 +209,12 @@ func (c *Controller) Pause() (Report, error) {
 		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
 			r.say("could not notify the worker (%v); it reads worker/desired within a second", err)
 		}
-		if c.responding(s) {
+		switch {
+		case c.responding(s):
 			r.say("paused: no new fires; running work finishes")
-		} else {
+		case c.starting(s):
+			r.say("desired set to paused; the worker is starting, and reads it within a second")
+		default:
 			r.say("desired set to paused; the worker is not responding, and it takes effect when it does")
 		}
 	default:
@@ -224,9 +259,12 @@ func (c *Controller) Resume() (Report, error) {
 		if err := c.Launchd.Kill("SIGUSR1"); err != nil {
 			r.say("could not notify the worker (%v); it reads worker/desired within a second", err)
 		}
-		if c.responding(s) {
+		switch {
+		case c.responding(s):
 			r.say("running")
-		} else {
+		case c.starting(s):
+			r.say("desired set to running; the worker is starting, and reads it within a second")
+		default:
 			r.say("desired set to running; the worker is not responding — `nagent worker stop` ends it")
 		}
 	default:
@@ -286,7 +324,16 @@ func (c *Controller) InEffect(want, version string, wait time.Duration) (bool, s
 	for {
 		s := c.look()
 		if !c.responding(s) {
-			return false, "the worker is not running; it loads the set when it starts"
+			if !c.starting(s) {
+				return false, "the worker is not running; it loads the set when it starts"
+			}
+			// A worker that has just started is waited for like one that
+			// has not reloaded yet (design §10.3).
+			if !c.now().Before(deadline) {
+				return false, "the worker is starting; it loads the set as it starts"
+			}
+			c.sleep(250 * time.Millisecond)
+			continue
 		}
 		if s.hb.SetFingerprint == want {
 			return true, ""

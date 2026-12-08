@@ -466,7 +466,8 @@ While the file has the old shape, the worker does not use the runbook set and
 starts nothing. Approved tasks wait in the ledger, and no attempt is spent
 ([18.11](#1811-after-upgrading-nagent)).
 On `reload` the worker starts again by itself, on the configuration as moved.
-A `status` right after it can say `worker: not running; launchd restarts it`
+A `status` right after it can say `worker: starting` (it has just started) or
+`worker: not running; launchd restarts it` (launchd has yet to start it)
 while the worker is starting again; type `status` again a few seconds later.
 When work is running, the worker waits for it to end, and `status` says
 `the configuration loads now; …` meanwhile.
@@ -4143,7 +4144,7 @@ Read it from the top:
 | What it shows | What it means |
 |---|---|
 | `BREAKER: …` (first, if any) | The breaker stopped it. Read the failures in a row, fix the cause, then type `nagent worker resume` |
-| `worker: running …` | It runs. `not responding`: it does not respond. `stopped`: it is kept stopped |
+| `worker: running …` | It runs. `starting`: it has just started, and runs within a few seconds. `not responding`: it does not respond. `stopped`: it is kept stopped |
 | `desired: …` | The desired state (`running`, `paused`, `stopped`). `unreadable` means it cannot be read, and the worker behaves as paused |
 | `version: …` | The version the running worker is (`last ran: …` when it is not running) |
 | `next: … at …` | The next scheduled run |
@@ -4206,7 +4207,7 @@ nagent worker status
 
 On `reload` the worker starts again by itself, on the configuration as moved
 (it waits for running work to end first). While `status` says
-`worker: not running; launchd restarts it` or
+`worker: starting`, `worker: not running; launchd restarts it` or
 `the configuration loads now; …`, type it again a few seconds later.
 
 The move does not change the fingerprints of approved runbooks:

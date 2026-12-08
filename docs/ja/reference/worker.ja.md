@@ -117,11 +117,17 @@ launchd がすぐ起こし直しますが、最初に `desired` を読んで `st
 | 動いている | すべて出す | 新しい子を止める | 変わらない | 子を止めて 0 で終わる |
 | 一時停止 | すべて出す | 変わらない | 再開する | 子を止めて 0 で終わる |
 | 止めている（launchd は待機） | 止めていると言う | `desired` を書く（起こさない） | `kickstart` で起こす | 変わらない |
-| 応答しない（心拍が 10 秒より古い） | 応答していないと言う | `desired` を書く。効くのは応答が戻ったとき | `desired` を書く | 35 秒で `SIGKILL`。起こし直されても 0 で終わる |
+| 応答しない（心拍が 10 秒より古い。起動して 10 秒を過ぎても自分の心拍が無い） | 応答していないと言う | `desired` を書く。効くのは応答が戻ったとき | `desired` を書く | 35 秒で `SIGKILL`。起こし直されても 0 で終わる |
+| 起動中（起動して 10 秒以内で、自分の心拍がまだ無い） | 起動中と言う（`worker: starting`） | `desired` を書く。worker は 1 秒以内に読む | `desired` を書く。worker は 1 秒以内に読む | 止めて 0 で終わる |
 | 起こし直しの待ち | 待ちと言う | `desired` を書く | `desired` を書く | `desired` を書く。起きても 0 で終わる |
 | 版の入れ替えの待ち | 待ちと言う | 新しい子を止める | 変わらない | 子を止めて 0 で終わる |
 | 遮断している | 先頭に遮断と続いた失敗を出す | `desired` を書く（遮断は残る） | 遮断を解き再開する | 0 で終わる（遮断は残る） |
 | 手で動かしている | 手で動かしていると言う | 確かめた pid に送る | `desired` を書き、確かめた pid に `SIGUSR1` を送る | 確かめた pid に送る |
+
+worker が最初の心拍を書くのは、起動して 1 秒後です。それまでの `status` は
+`worker: starting` と出し、数秒で `worker: running` になります。起動して 10 秒を
+過ぎても心拍が無ければ、`not responding (… no heartbeat since it started)` と
+出します。前のプロセスが残した心拍の時刻は、今の worker のものとして出しません。
 
 ### launchd との関係
 
@@ -182,9 +188,10 @@ worker は状態ディレクトリの `worker/lock` を `flock` で排他に取�
   起動し直し方は、版が入れ替わったときと同じです。新しいものを起こさず、動いている
   子が終わるのを待ちます。待っているあいだ、`status` に
   `the configuration loads now; the worker restarts on it once running work ends`
-  と出ます。子が無ければすぐに終わるので、`reload` のすぐ後の `status` は、launchd が
-  起こし直すまでの数秒、`worker: not running; launchd restarts it` と出すことが
-  あります。どちらのときも、数秒おいてもう一度見ます。設定を読み込めていた worker は、
+  と出ます。子が無ければすぐに終わるので、`reload` のすぐ後の `status` は、
+  起こし直された worker が最初の心拍を書くまで `worker: starting` と、launchd が
+  起こし直すのを待たせているあいだ `worker: not running; launchd restarts it` と
+  出すことがあります。どのときも、数秒おいてもう一度見ます。設定を読み込めていた worker は、
   `reload` では起動し直しません。
 - launchd が起こしていない worker（`nagent worker run` を手で動かしたもの）は、
   終わると起こし直すものがないので、起動し直しません。動き続け、止めて起動し直す
