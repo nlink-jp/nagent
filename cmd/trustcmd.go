@@ -72,8 +72,8 @@ func trustReport(projectDir, cfgPath string, accept bool, out io.Writer) error {
 	// The file is read for that list and for pin_trusted_files alone,
 	// and one that cannot be read or decoded stops the command (design
 	// §22): the whole configuration was loaded here and any error of it
-	// dropped, so a broken file, or one a start completes with --model,
-	// answered without the list.
+	// dropped, so a broken file, or one whose model settings do not
+	// resolve, answered without the list.
 	fileTrust, err := config.ReadFileTrust(cfgPath, projectDir)
 	if err != nil {
 		return err

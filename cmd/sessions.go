@@ -155,8 +155,10 @@ func resolveResume(dir, projectDir, model, id string) (session.Meta, error) {
 			meta.ID, meta.Header.Project, projectDir, meta.ID)
 	}
 	if meta.Header.Model != "" && meta.Header.Model != model {
-		return meta, fmt.Errorf("session %s was recorded with %s; this run uses %s — resume it with --model %s",
-			meta.ID, meta.Header.Model, model, meta.Header.Model)
+		// The model comes from the model settings file alone (design
+		// §23.5), so that is where the remedy is.
+		return meta, fmt.Errorf("session %s was recorded with %s; this run uses %s — a session is resumed on the model it was recorded with: write name = %q in [model.main] of the model settings file in use, or start on a config.toml (--config) whose model settings file names it. To go on with %s, start a new session",
+			meta.ID, meta.Header.Model, model, meta.Header.Model, model)
 	}
 
 	// The history itself is NOT loaded here: loading before Reopen's

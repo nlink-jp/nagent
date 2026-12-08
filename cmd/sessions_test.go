@@ -79,8 +79,16 @@ func TestResolveResumeRefusesADifferentModel(t *testing.T) {
 	if err == nil {
 		t.Fatal("resumed a session recorded with a different model")
 	}
-	if !strings.Contains(err.Error(), "gemini-recorded") || !strings.Contains(err.Error(), "--model") {
-		t.Errorf("error must name the recorded model and the way forward: %v", err)
+	// The way forward is where the model is written — the model settings
+	// file — and not the flag that is gone (design §23.5).
+	msg := err.Error()
+	for _, want := range []string{"recorded with gemini-recorded", "this run uses gemini-other", `name = "gemini-recorded" in [model.main] of the model settings file`, "start a new session"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the error lacks %q: %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "--model") {
+		t.Errorf("the error names a flag that is gone: %s", msg)
 	}
 }
 

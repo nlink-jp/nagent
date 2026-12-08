@@ -150,3 +150,45 @@ func TestGoogleCloudVariablesAreNamedInOnePlace(t *testing.T) {
 		t.Errorf("%s names the two variables %d time(s), want each once: the list this test keeps the only one moved", only, found[only])
 	}
 }
+
+// --model is gone with the variables (design §23.5). The flag stays
+// defined so that a start with it is refused with what to do; nothing
+// else in the code names it. A message that still said "resume it with
+// --model" sent the operator to a flag that refuses them — found while
+// the manual was rewritten, with no test to have caught it.
+func TestTheRemovedFlagIsNamedOnlyWhereItIsRefused(t *testing.T) {
+	const only = "cmd/root.go"
+	flag := regexp.MustCompile(`--model([^-\w]|$)`)
+	root := repoRoot(t)
+	var found []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if p != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "testdata" || d.Name() == "dist" || rel == "docs") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if flag.Match(data) {
+			found = append(found, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != 1 || found[0] != only {
+		t.Errorf("--model is named in %v, want %s alone: the flag is refused there, and nothing else may send an operator to it (design §23.5)", found, only)
+	}
+}

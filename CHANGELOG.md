@@ -57,7 +57,8 @@ All notable changes to this project are documented here. The format follows
 - **`--model` is removed.** The flag is still accepted so that a start
   with it stops with what to do instead of "unknown flag": write the name
   in the model settings file's `[model.main]`, or start on another
-  `config.toml`. It stops before any file is read.
+  `config.toml`. It stops before any file is read. Resuming a session
+  recorded with another model says the same instead of naming the flag.
 - **No model setting is read from the environment** (design §23.5).
   `NAGENT_MODEL`, `NAGENT_PROJECT`, `NAGENT_LOCATION`, `NAGENT_PROVIDER`,
   `NAGENT_BASE_URL`, `NAGENT_API_KEY`, `NAGENT_LLM_TRACE`,
