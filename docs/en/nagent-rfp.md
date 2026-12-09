@@ -1000,7 +1000,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum H: giving a session a title, and showing it in the terminal's window title (2026-12-10)
 
-> Status: draft (2026-12-10). H-Q1 to H-Q4 were decided by the user (H.5). H-Q5 to H-Q7 are decided at approval
+> Status: approved (2026-12-10). Decisions H-Q1 to H-Q7 were made by the user (H.5)
 > Origin: the user's proposal "a way to give a session a name (title), and to show that title in the terminal's window title as well" (2026-12-10)
 
 ### H.1 Problem Statement
@@ -1075,11 +1075,14 @@ The two judgments do not see each other's answers. The second's input does not c
 - **H-Q4 Resume**: shown in the listing only. The recommended option.
   - Not chosen: let `--resume` take a title. It needs a rule for when several sessions share a title.
 
-**Decided at approval (with the recommendation)**:
+**Decisions at approval (2026-12-10, by the user; each the recommended option)**:
 
-- **H-Q5 A way to clear the title**: none (recommended). Changing it is enough. Clearing it would bring the listing back to the clipped message, but automatic titling happens once, so no title would come after.
-- **H-Q6 A setting that turns automatic titling off**: yes (recommended), on by default. It is for an operator who wants to spare a local model the extra call.
-- **H-Q7 What automatic titling sends**: the first message and the beginning of the first answer (recommended; the length is decided in the design). The first message alone gives no title in H.1's "carry on from earlier" case.
+- **H-Q5 A way to clear the title**: none. Changing it is enough. Clearing it would bring the listing back to the clipped message, but automatic titling happens once, so no title would come after.
+  - Not chosen: let `/title` clear it.
+- **H-Q6 A setting that turns automatic titling off**: yes, on by default. It is for an operator who wants to spare a local model the extra call.
+  - Not chosen: no setting.
+- **H-Q7 What automatic titling sends**: the first message and the beginning of the first answer (the length is decided in the design). The first message alone gives no title in H.1's "carry on from earlier" case.
+  - Not chosen: the first message only.
 
 **Dependencies (other repositories' decisions, not steps of this plan)**:
 
@@ -1125,3 +1128,4 @@ The two judgments do not see each other's answers. The second's input does not c
 31. **Approval (2026-12-10)**: the user approved G-Q1 to G-Q4, each with the recommended option. The design (design §25) comes next.
 32. **The design's approval (2026-12-10)**: design §25 went through one independent verification (11 findings, none high). The user approved all 4 of its points for decision, each in its recommended form. Among them, the measurement's rule (at once only when the time until both are in is at least 15% shorter) is stricter than G-Q3's wording "in order if it is slower". It follows G-Q3's reason, that the cut-off is paid for even when the difference is within the noise, and with the approval it is how G-Q3 is read.
 33. **A session title (addendum H, 2026-12-10)**: the user proposed a way to give a session a title, and to show that title in the terminal's window title. Neither the old two runtimes nor nagent had discussed it before. I asked about 4 points, and the user decided H-Q1 to H-Q4. Only for H-Q1 the user chose both by hand and automatic, rather than the recommendation (by hand only).
+34. **Approval (2026-12-10)**: the user approved H-Q5 to H-Q7, each with the recommended option. Next come the measurement of whether the window title can be restored, and the design.
