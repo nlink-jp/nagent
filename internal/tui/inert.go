@@ -147,6 +147,16 @@ func inertRenderer(mk func(int) func(string) string, plain bool) func(int) func(
 // none, so any it produced came from the text it drew.
 func inertArt(s string) string { return inert.String(s) }
 
+// inertText wraps a callback that returns one line of text: the session's
+// title, tidied where it is born and made inert here again as everything
+// handed to the TUI is.
+func inertText(f func() string) func() string {
+	if f == nil {
+		return nil
+	}
+	return func() string { return inert.String(f()) }
+}
+
 // inertStrings wraps a callback that returns candidates: completion names
 // files and skills the model or a project can have created.
 func inertStrings(f func(string) []string) func(string) []string {

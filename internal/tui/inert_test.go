@@ -62,6 +62,7 @@ func messageCases() map[string]msgCase {
 		"Usage":           {msg: Usage{}},
 		"ContextWindow":   {msg: ContextWindow{}},
 		"Compacted":       {msg: Compacted{}},
+		"TitleChanged":    {msg: TitleChanged{}},
 		"Image":           {msg: Image{}},
 		"Output":          {msg: Output{}, shows: true},
 		"ApprovalRequest": {msg: ApprovalRequest{Resp: make(chan ApprovalAnswer, 1)}, shows: true},
@@ -359,7 +360,7 @@ func TestMessageFieldsAreKindsTheWalkerKnows(t *testing.T) {
 func TestEveryOptionsCallbackIsAccountedFor(t *testing.T) {
 	wrapped := map[string]bool{
 		"Slash": true, "ExpandInput": true, "CompletePath": true, "CompleteSlash": true,
-		"RefreshSettings": true, "ApplySetting": true,
+		"RefreshSettings": true, "ApplySetting": true, "Title": true,
 		"RenderFactory": true, // held to SGR by inertRenderer
 	}
 	exempt := map[string]string{
@@ -407,6 +408,7 @@ func TestEveryOptionsCallbackIsAccountedFor(t *testing.T) {
 		Settings:        &data,
 		RefreshSettings: func() SettingsData { return data },
 		ApplySetting:    func(SettingChange) (SettingsData, string) { return data, hostile },
+		Title:           func() string { return hostile },
 	})
 	applied, line := m.applySetting(SettingChange{})
 	got := fmt.Sprint(m.completePath(""), m.completeSlashFn(""), *m.settingsData, m.refreshSettings(), applied, line, m.footer())

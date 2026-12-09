@@ -306,6 +306,20 @@ func (s *surface) stream(ev llm.StreamEvent) {
 	}
 }
 
+// titleChanged asks the footer to show the session's title again (design
+// §26.3). Sent from a goroutine of its own: /title changes the title
+// inside the TUI's Update, where a Send never returns, and before the
+// program runs no Send returns either. Before setProgram, and after the
+// end, there is nothing to tell: the footer reads the title as it draws.
+func (s *surface) titleChanged() {
+	if s.ended.Load() {
+		return
+	}
+	if p := s.prog.Load(); p != nil {
+		go p.Send(tui.TitleChanged{})
+	}
+}
+
 func (s *surface) contextWindow(tokens int, assumed bool) {
 	if s.ended.Load() {
 		return

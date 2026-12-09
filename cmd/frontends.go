@@ -150,9 +150,23 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	// (design §20.12).
 	tuiCtx, stopRunners := context.WithCancel(sess.ctx)
 	var runners sync.WaitGroup
+	// The renderer writes through the sweep writer, which erases the
+	// rows a narrowing re-wrapped (gem-agent ADR-0094); the model arms it.
+	sweep := tui.NewSweepWriter(os.Stdout)
+	// The session's title goes to the footer, and with [tui].window_title
+	// to the window, written between two renderer flushes (design §26.8).
+	var win *windowTitle
+	if sess.cfg.TUI.WindowTitle {
+		win = newWindowTitle(sweep.Inject)
+	}
 	// Automatic titling runs under tuiCtx too, counted in runners
 	// (design §26.5).
-	sess.title.bind(tuiCtx, nil)
+	sess.title.bind(tuiCtx, func(title string) {
+		if win != nil {
+			win.Show(title)
+		}
+		sess.surf.titleChanged()
+	})
 	startTitle := func(f func()) { runners.Go(f) }
 	// The banner goes through the TUI (not stderr): bottom pinning
 	// counts every printed line, and the startup clear would wipe a
@@ -162,9 +176,6 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	// stderr stream accumulated every line for the whole session
 	// (review round 3).
 	bannerLines = append(bannerLines, notes.freeze()...)
-	// The renderer writes through the sweep writer, which erases the
-	// rows a narrowing re-wrapped (gem-agent ADR-0094); the model arms it.
-	sweep := tui.NewSweepWriter(os.Stdout)
 	// A dialog left waiting is told to the terminal (gem-agent ADR-0104): the
 	// runtime's own fixed bytes, written between two renderer
 	// flushes. "off" passes no notifier, so nothing is scheduled.
@@ -191,6 +202,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		AutoMode:      sess.ag.AutoApprove(),
 		AutoState:     sess.ag.AutoApprove,
 		ReadOnlyState: sess.ag.CeilingState,
+		Title:         sess.title.Get,
 		ToggleAuto: func() bool {
 			sess.ag.SetAutoApprove(!sess.ag.AutoApprove())
 			return sess.ag.AutoApprove()
@@ -289,7 +301,19 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	cl.push("restore the standard logger", quietStdLog(func(line string) {
 		_ = liveLog{get: func() agent.SessionLog { return sess.sessionLog }}.Log("library_log", map[string]any{"line": line})
 	}))
+	// A title the session started with (--title, a resumed one) is on the
+	// window from the start.
+	if win != nil {
+		if title := sess.title.Get(); title != "" {
+			win.Show(title)
+		}
+	}
 	_, err := prog.Run()
+	// Whatever ended the program — /quit, a signal, a panic Bubble Tea
+	// recovered — the window gets its title back (design §26.8).
+	if win != nil {
+		win.Restore()
+	}
 	stopRunners()
 	waitRunners(&runners, runnerGrace)
 	// What the exit says — the session_end hooks run in the cleanups —

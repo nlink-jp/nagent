@@ -331,6 +331,8 @@ func (s *settingsStore) data() tui.SettingsData {
 		"inline images (show_image, /show): auto, off, iterm, or kitty; asked once before the UI starts, so it applies at next start")
 	ro("session", "tui.notify", s.cfg.TUI.Notify, "tui.notify",
 		"how a dialog left six seconds without a keystroke is told to the terminal: bell, osc9, or off; applies at next start")
+	ro("session", "tui.window_title", strconv.FormatBool(s.cfg.TUI.WindowTitle), "tui.window_title",
+		"the session's title in the terminal window's title, given back at the end; the TUI only; applies at next start")
 	ro("session", "session.auto_title", strconv.FormatBool(s.cfg.Session.AutoTitle), "session.auto_title",
 		"an untitled session is titled from its first exchange, one call on the summary model; applies at next start")
 	// The diagram font is read once at start, where images draw

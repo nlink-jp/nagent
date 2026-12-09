@@ -325,6 +325,15 @@ images = "auto"
 # The TUI only: the plain REPL and -p never notify. Applies at the next start.
 notify = "bell"
 
+# Write the session's title (manual 8.9) to the terminal window's title as
+# well as the footer, and give the window its title back when the session
+# ends. iTerm2 and tmux get back the title they had; Terminal.app gets its
+# default title, not the one it had before. A session that is killed leaves
+# its title on the window. Inside tmux, the title is tmux's pane title,
+# which reaches the outer window only with tmux's set-titles on. The TUI
+# only. Applies at the next start.
+window_title = false
+
 # [tui.diagram]
 # The font mermaid diagrams are drawn in where images draw (manual 4.5): a
 # fence in a reply becomes a picture on iTerm2 and kitty. Read once at start,

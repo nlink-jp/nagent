@@ -240,7 +240,11 @@ type Options struct {
 	// agent, so a mirror would need three notifications to stay true.
 	// nil means the footer never shows it.
 	ReadOnlyState func() sandbox.Ceiling
-	ToggleAuto    func() bool
+	// Title reports the session's title, "" for none (design §26.7): the
+	// footer shows it after the marks. Read at each drawing, as the
+	// ceiling is.
+	Title      func() string
+	ToggleAuto func() bool
 	// CompletePath returns candidate project paths for an @-reference
 	// prefix (Tab completion in the input box).
 	CompletePath func(prefix string) []string
@@ -364,6 +368,7 @@ type Model struct {
 	autoMode        bool
 	autoState       func() bool
 	readOnlyState   func() sandbox.Ceiling
+	title           func() string
 	completePath    func(prefix string) []string
 	completeSlashFn func(prefix string) []string
 	// images is the protocol this session may draw inline images with
@@ -501,6 +506,7 @@ func New(opts Options) Model {
 		autoMode:        opts.AutoMode,
 		autoState:       opts.AutoState,
 		readOnlyState:   opts.ReadOnlyState,
+		title:           inertText(opts.Title),
 		completePath:    inertStrings(opts.CompletePath),
 		completeSlashFn: inertStrings(opts.CompleteSlash),
 		settingsData:    inertSettingsPtr(opts.Settings),
@@ -877,6 +883,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.window = msg.Tokens
 		m.windowAssumed = msg.Assumed
 		return m, nil
+
+	case TitleChanged:
+		return m, nil // the footer reads the title as it draws
 
 	case ToolCall:
 		// Flushed text and the tool event ride ONE write, keeping the
@@ -2949,6 +2958,15 @@ func (m Model) footer() string {
 		parts = append(parts, m.projectDir)
 	}
 	line := m.st.hint.Render(strings.Join(parts, " · "))
+	// The title (design §26.7): after the marks, ahead of everything else
+	// so a narrow screen cuts it last, in the ordinary foreground — it is
+	// what tells this window from the next — and cut so it never pushes
+	// the model and the context off.
+	if m.title != nil {
+		if title := m.title(); title != "" {
+			line = ansi.Truncate(title, footerTitleCells, "…") + m.st.hint.Render(" · ") + line
+		}
+	}
 	// One badge carrying both settings: the padlock is the ceiling right
 	// now, the word is which mode the session is in. With the watcher
 	// armed the ceiling moves without the operator touching it, so its
@@ -2997,6 +3015,9 @@ func (m Model) footer() string {
 	}
 	return line
 }
+
+// footerTitleCells is the most cells the footer gives the title.
+const footerTitleCells = 32
 
 // humanTokens renders a token count compactly (999 / 12.3k / 1.0M).
 func humanTokens(n int) string {

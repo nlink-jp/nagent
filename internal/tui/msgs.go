@@ -108,6 +108,11 @@ type Usage struct {
 	Cached int
 }
 
+// TitleChanged says the session's title changed (design §26.7): the footer
+// reads the title at each drawing, so the message only asks for one. An
+// automatic title arrives outside any turn, with nothing else to redraw.
+type TitleChanged struct{}
+
 // ContextWindow reports the model's input token limit once known.
 // Assumed marks a family-default guess (Vertex publisher metadata omits
 // inputTokenLimit) — the footer renders it with a "~" so an estimate

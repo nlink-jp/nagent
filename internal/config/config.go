@@ -383,6 +383,11 @@ type TUIConfig struct {
 	// OSC 9 desktop notification with a fixed body, then a BEL), or
 	// "off". Read once at start; the TUI only.
 	Notify string `toml:"notify"`
+	// WindowTitle writes the session's title to the terminal window's
+	// title, and gives the window its title back at the end (design
+	// §26.8). Off by default: Terminal.app does not give back a title
+	// set before nagent, and a killed session leaves its own. The TUI only.
+	WindowTitle bool `toml:"window_title"`
 	// Diagram picks the font mermaid diagrams are drawn in where Images
 	// draws (gem-agent ADR-0092 §6). User config only: the project config has no
 	// [tui] table. Deliberately not validated here — a display font is
@@ -1005,7 +1010,7 @@ var trackedKeys = []string{
 	"agent.auto_compact", "agent.compact_at_pct",
 	"agent.read_only", "agent.read_only_auto",
 	"mcp.enabled", "mcp.call_timeout_sec", "mcp.startup_timeout_sec", "mcp.advertise", "mcp.preload",
-	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify",
+	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify", "tui.window_title",
 	"session.auto_title",
 	"background.notice_turns", "background.max_jobs", "background.job_timeout_sec",
 	"tui.diagram.font", "tui.diagram.font_name", "tui.diagram.bold_font", "tui.diagram.bold_font_name",
