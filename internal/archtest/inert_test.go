@@ -22,6 +22,10 @@ func TestOnlyTheIngressesMakeTextInert(t *testing.T) {
 	allowed := map[string]bool{
 		"internal/tui/inert.go": true, // the TUI's messages, callbacks and renderers
 		"cmd/inertstreams.go":   true, // the plain REPL's and -p's streams
+		// A session's title reaches the window title and the sessions
+		// listing past both ingresses, so it is tidied where it is born
+		// (nagent ADR-0006).
+		"internal/session/title.go": true,
 	}
 	seen := map[string]bool{}
 	walkGo(t, func(path string, fset *token.FileSet, f *ast.File) {
