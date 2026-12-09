@@ -998,6 +998,93 @@ The two judgments do not see each other's answers. The second's input does not c
 
 - agent-report counts the risk calls and their times as now. If the form of a cut-off call's record changes, whether to read it is agent-report's decision.
 
+## Addendum H: giving a session a title, and showing it in the terminal's window title (2026-12-10)
+
+> Status: draft (2026-12-10). H-Q1 to H-Q4 were decided by the user (H.5). H-Q5 to H-Q7 are decided at approval
+> Origin: the user's proposal "a way to give a session a name (title), and to show that title in the terminal's window title as well" (2026-12-10)
+
+### H.1 Problem Statement
+
+- Today the only way to tell sessions apart is the clipped first message shown in the `nagent sessions` listing. The id does not carry the start time (gem-agent ADR-0071 §1).
+- The first message does not always say what the conversation turned into. An opening such as "carry on from earlier" gives nothing to pick it out of the listing by.
+- With several nagent sessions running side by side in terminal windows or tabs, which window holds which work cannot be told without looking inside. The window title is whatever the terminal sets (the shell or the command name).
+- nagent removes the control characters that change the window title from the model's answers and from tool results (gem-agent ADR-0093). Only the runtime's own bytes can change the window title.
+
+### H.2 Functional Specification
+
+- **Title**: an interactive session (TUI and plain) has a one-line title. The title is kept in the transcript and carries over a resume.
+- **Set by hand**:
+  - `/title <text>` changes it. `/title` alone shows the current title.
+  - `--title <text>` at startup sets it from the start. With `--resume` or `--continue`, it changes the resumed session's title.
+  - `--title` together with `-p` is refused (H-Q3). An empty `--title` is refused too (as `--config` is).
+- **Set automatically** (H-Q1): in a session with no title, the model gives it a short title after the first turn ends.
+  - It uses the `summary` use's model (the same as main when not written). No new destination is added.
+  - The operator does not wait for it. It runs after the turn has ended, and the conversation goes on if it fails.
+  - A title set by hand is never overwritten automatically. An automatic title can be changed by hand.
+  - It is done once per session.
+  - What is sent to the model (H-Q7), and how a failure is shown, are decided in the design.
+  - The usage record keeps it as a titling call (so that addendum D's records can count it).
+- **Listing** (H-Q4): `nagent sessions` shows a session's title in place of the clipped first message when it has one. A session without a title shows the clipped message as now. Resuming is by id as now; the title is not looked up.
+- **Window title** (H-Q2): only when enabled in the settings, the session's title is shown in the terminal's window title.
+  - Its text is the operator's or the model's, so the characters that drive the terminal (gem-agent ADR-0093's set), newlines and tabs are removed and the length is cut before it is written.
+  - It is rewritten each time the title changes.
+  - On exit the previous title is restored. Whether the way to restore it works in Terminal.app, iTerm2 and tmux is measured on real machines before the design (ADR-023). What is left behind in a terminal that cannot restore it is decided in the design after the measurement.
+  - Nothing is written when the output is not a terminal.
+- **Sessions out of scope**: `-p` and the worker's children are recorded as now (H-Q3). The `[-p]` and `[worker]` marks in the listing stay as now.
+
+### H.3 Design Decisions
+
+- **The title is appended to the transcript**: the transcript is an append-only file, and its first record (the header) is written at the start. The title is added as a new kind of record, and the last one counts. The header is not rewritten.
+- **The title's text is treated as text from outside**: an automatic title is text the model wrote, so like any other answer it is made inert before it reaches the terminal. A title set by hand goes the same way. Two ways would leave a gap in one of them.
+- **The window title is not shown by default** (H-Q2): whether the previous title can be restored on exit differs by terminal. If it cannot, nagent leaves the operator's terminal title rewritten.
+- **Automatic titling adds one model call**: on the summary use, once per session. Its input is limited to the first exchange. A setting turns it off (H-Q6).
+- **Out of scope**:
+  - Titles for `-p` and the worker's children (H-Q3). Naming a worker's child after its runbook is not taken up either.
+  - Resuming by title (H-Q4). Filtering or searching the listing by title.
+  - Showing state (thinking, waiting for approval) in the window title. Waiting for approval is already announced by `[tui].notify` (gem-agent ADR-0104).
+  - Making titles for the old two runtimes' records in `nagent import`.
+  - Changes to gem-agent and lagent.
+
+### H.4 Development Plan
+
+- Write the design (conceptual, detailed, plan), put it through one independent verification, and get approval before implementation (ADR-029). Points that need a decision go into a nagent ADR before implementation. One independent verification before the release.
+- **Measured before the design**: in Terminal.app, iTerm2 and tmux (inside Terminal.app and iTerm2), confirm the following.
+  - Whether OSC 2 writes the title.
+  - Whether xterm's title save and restore (CSI 22;2 t and CSI 23;2 t) brings back the previous title.
+  - In tmux, whether the title reaches the outer window depends on the `set-titles` setting. Measure with the default settings.
+- **Done when**:
+  - The tests confirm:
+    - A title set with `/title` or `--title` is kept in the transcript and carries over a resume. `--title` together with `-p`, and an empty `--title`, are refused.
+    - An automatic title is set once, after the first turn, in a session with no title. It does not overwrite a title set by hand. The conversation goes on when it fails. With the setting off, the model is not called.
+    - The listing shows the title, and the clipped message for a session without one.
+    - Given a title with control characters and newlines (a fake model answer), what is written as the window title is a single title sequence with no control characters in its text. Nothing is written when the setting is off, or when the output is not a terminal.
+    - Mutations: removing the inerting, and letting the automatic title overwrite one set by hand, each make a test fail.
+  - Confirmed on a real machine: in the measured terminals, the title appears and, where it can be restored, the previous title comes back on exit.
+
+### H.5 Decisions
+
+**Decisions (2026-12-10, by the user)**:
+
+- **H-Q1 How a title is set**: by hand, and automatically when there is none.
+  - The recommendation was "by hand only": it adds no model call and puts no model text in the terminal's title. The user chose automatic titling as well. The model text that reaches the title is handled by H.3's inerting.
+  - Not chosen: by hand only. Automatic only (no way to correct it by hand).
+- **H-Q2 Window title**: shown only when enabled in the settings. The recommended option.
+  - Not chosen: shown by default, with a setting to turn it off.
+- **H-Q3 Scope**: interactive sessions only. The recommended option.
+  - Not chosen: add `--title` to `-p`, and title a worker's child with its runbook's name.
+- **H-Q4 Resume**: shown in the listing only. The recommended option.
+  - Not chosen: let `--resume` take a title. It needs a rule for when several sessions share a title.
+
+**Decided at approval (with the recommendation)**:
+
+- **H-Q5 A way to clear the title**: none (recommended). Changing it is enough. Clearing it would bring the listing back to the clipped message, but automatic titling happens once, so no title would come after.
+- **H-Q6 A setting that turns automatic titling off**: yes (recommended), on by default. It is for an operator who wants to spare a local model the extra call.
+- **H-Q7 What automatic titling sends**: the first message and the beginning of the first answer (recommended; the length is decided in the design). The first message alone gives no title in H.1's "carry on from earlier" case.
+
+**Dependencies (other repositories' decisions, not steps of this plan)**:
+
+- agent-report and gem-usage-lens read transcripts. Whether they read the new kind of record and the usage of the titling call, and how they count them, is each repository's decision.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1037,3 +1124,4 @@ The two judgments do not see each other's answers. The second's input does not c
 30. **Running the risk evaluation's two judgments at once (addendum G, 2026-12-09)**: the user brought back the field agent-report (v0.6.0). Addendum D's records showed that most of the wait for an MCP call was the review rather than the server, and that waiting for a review took the sum of its two judgments. The user asked whether the way the risk evaluator is fitted in should be reconsidered. I recommended reconsidering how it waits rather than what it judges, and gave three options, the simplest first: set tools that only read to `"never"` (settings only), run the two judgments at once (the results do not change), and review the calls in one response together (a large effect, but it needs a design). The user asked for the second to be written up as an addendum.
 31. **Approval (2026-12-10)**: the user approved G-Q1 to G-Q4, each with the recommended option. The design (design §25) comes next.
 32. **The design's approval (2026-12-10)**: design §25 went through one independent verification (11 findings, none high). The user approved all 4 of its points for decision, each in its recommended form. Among them, the measurement's rule (at once only when the time until both are in is at least 15% shorter) is stricter than G-Q3's wording "in order if it is slower". It follows G-Q3's reason, that the cut-off is paid for even when the difference is within the noise, and with the approval it is how G-Q3 is read.
+33. **A session title (addendum H, 2026-12-10)**: the user proposed a way to give a session a title, and to show that title in the terminal's window title. Neither the old two runtimes nor nagent had discussed it before. I asked about 4 points, and the user decided H-Q1 to H-Q4. Only for H-Q1 the user chose both by hand and automatic, rather than the recommendation (by hand only).
