@@ -100,8 +100,11 @@ type models struct {
 	sideLog        liveLog
 	summaryModel   string
 	summaryBackend modelClient
-	tally          *usageTally
-	mediaUpload    func(callCtx context.Context, f *os.File, name, mime string) (string, error)
+	// titleBackend is what automatic titling calls: the summary use,
+	// on a client of its own that shows nothing (design §26.5).
+	titleBackend modelClient
+	tally        *usageTally
+	mediaUpload  func(callCtx context.Context, f *os.File, name, mime string) (string, error)
 }
 
 // frontEnd is the session's face: TUI or not, and what goes with it.
@@ -875,7 +878,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		}
 	}
 
-	return models{riskBackend: riskBackend, riskModel: riskModel, sideLog: sideLog, summaryModel: summaryModel, summaryBackend: summaryBackend, tally: tally, mediaUpload: mediaUpload}, nil
+	return models{riskBackend: riskBackend, riskModel: riskModel, sideLog: sideLog, summaryModel: summaryModel, summaryBackend: summaryBackend, titleBackend: titleClient(sess.backend, summaryBackend, uses.Summary), tally: tally, mediaUpload: mediaUpload}, nil
 }
 
 func chooseFrontEnd(sess *liveSession, cmd *cobra.Command, rs runSettings) frontEnd {

@@ -78,16 +78,15 @@ func runSessions(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// sessionTitles reads the title of each interactive session listed
-// (design §26.6), by path. Only the listing reads them: a title can be
-// anywhere in a transcript, so finding it reads the whole file, and
-// --continue and --resume do not need it. A worker's child has none.
+// sessionTitles reads the title of each session listed (design §26.6),
+// by path. Only the listing reads them: a title can be anywhere in a
+// transcript, so finding it reads the whole file, and --continue and
+// --resume do not need it. A -p run and a worker's child are read too:
+// --resume opens them interactively, where they can be titled
+// (independent verification, F3).
 func sessionTitles(metas []session.Meta, errOut io.Writer) map[string]string {
 	titles := map[string]string{}
 	for _, m := range metas {
-		if m.Header.Origin == session.OriginWorker {
-			continue
-		}
 		title, err := session.LastTitle(m.Path)
 		if err != nil {
 			fmt.Fprintf(errOut, "warning: cannot read the title of session %s: %v\n", session.Short(m.ID), err)

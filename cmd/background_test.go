@@ -438,7 +438,7 @@ func TestWireBackgroundOffersJobsByMaxJobs(t *testing.T) {
 }
 
 func TestTUINoticesOffWithoutAManager(t *testing.T) {
-	opts := tuiNotices(&liveSession{}, &sync.WaitGroup{}, func(tea.Msg) {}, func() string { return "" })
+	opts := tuiNotices(&liveSession{}, &sync.WaitGroup{}, func(tea.Msg) {}, func() string { return "" }, nil)
 	if opts.Start != nil || opts.StartWith != nil || opts.Clear != nil || opts.Counts != nil {
 		t.Error("a session without alarms wired the TUI's notices")
 	}

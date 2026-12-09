@@ -37,6 +37,11 @@ type sessionTitle struct {
 	log    agent.SessionLog
 	// onChange is the front end's: the footer and the window title.
 	onChange func(title string)
+	// announcing makes the announcements one at a time, each with the
+	// title as it is when it runs: two changes at once (/title while an
+	// automatic title lands) announced in the other order would leave the
+	// window on the title that lost (independent verification, F4).
+	announcing sync.Mutex
 }
 
 // attach sets the transcript the records go to.
@@ -80,11 +85,8 @@ func (t *sessionTitle) Set(text, source string) (string, error) {
 	t.mu.Lock()
 	t.text, t.source = title, source
 	t.write(session.KindTitle, session.TitleRecord{Title: title, Source: source})
-	notify := t.onChange
 	t.mu.Unlock()
-	if notify != nil {
-		notify(title)
-	}
+	t.announce()
 	return title, nil
 }
 
@@ -124,11 +126,8 @@ func (t *sessionTitle) SetAuto(gen uint64, text string) bool {
 	}
 	t.text, t.source, t.failed = title, session.TitleAuto, ""
 	t.write(session.KindTitle, session.TitleRecord{Title: title, Source: session.TitleAuto})
-	notify := t.onChange
 	t.mu.Unlock()
-	if notify != nil {
-		notify(title)
-	}
+	t.announce()
 	return true
 }
 
@@ -170,10 +169,22 @@ func (t *sessionTitle) Reset(log agent.SessionLog) {
 		t.cancel()
 		t.genCtx, t.cancel = context.WithCancel(t.parent)
 	}
-	notify := t.onChange
 	t.mu.Unlock()
-	if had && notify != nil {
-		notify("")
+	if had {
+		t.announce()
+	}
+}
+
+// announce tells the front end the title as it is now. The caller does
+// not hold mu.
+func (t *sessionTitle) announce() {
+	t.announcing.Lock()
+	defer t.announcing.Unlock()
+	t.mu.Lock()
+	title, notify := t.text, t.onChange
+	t.mu.Unlock()
+	if notify != nil {
+		notify(title)
 	}
 }
 

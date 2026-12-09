@@ -123,7 +123,11 @@ func (sess *liveSession) sweepBackground(dir string) string {
 // §20.4–§20.6, §20.11). Without a manager it is the zero options: the
 // TUI then holds, starts and shows nothing, and /clear runs as before.
 // Every runner is counted in runners, like the TUI's other runners.
-func tuiNotices(sess *liveSession, runners *sync.WaitGroup, send func(tea.Msg), runClear func() string) tui.NoticeOptions {
+//
+// afterTurn is the TUI's, called when an operator turn carrying notices
+// ends and before TurnDone, as StartTurn calls it: the operator typed
+// the message, and automatic titling counts it (design §26.5).
+func tuiNotices(sess *liveSession, runners *sync.WaitGroup, send func(tea.Msg), runClear func() string, afterTurn func(error)) tui.NoticeOptions {
 	if sess.bg == nil {
 		return tui.NoticeOptions{}
 	}
@@ -138,7 +142,11 @@ func tuiNotices(sess *liveSession, runners *sync.WaitGroup, send func(tea.Msg), 
 			runners.Go(func() {
 				err := sess.turnWith(ctx, input, notices, text)
 				requeueIfBlocked(err, notices, send)
-				send(tui.TurnDone{Err: turnErr(ctx, err)})
+				err = turnErr(ctx, err)
+				if afterTurn != nil {
+					afterTurn(err)
+				}
+				send(tui.TurnDone{Err: err})
 			})
 		},
 		Bound:  sess.cfg.Background.NoticeTurns,

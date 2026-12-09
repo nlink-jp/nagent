@@ -167,7 +167,12 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		}
 		sess.surf.titleChanged()
 	})
-	startTitle := func(f func()) { runners.Go(f) }
+	// An operator turn, whether or not it carries notices, may title the
+	// session. Called before TurnDone: the next turn starts only after
+	// it, so the history is read with nothing running (design §26.5).
+	afterTurn := func(err error) {
+		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { runners.Go(f) }, titleRunFor(sess, md))
+	}
 	// The banner goes through the TUI (not stderr): bottom pinning
 	// counts every printed line, and the startup clear would wipe a
 	// pre-printed banner anyway. Startup warnings join it for the
@@ -252,9 +257,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 					// failure is an interrupt, not a backend error.
 					err = context.Canceled
 				}
-				// Before TurnDone: the next turn starts only after it, so
-				// the history is read with nothing running (design §26.5).
-				afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, startTitle, titleRunFor(sess, md))
+				afterTurn(err)
 				prog.Send(tui.TurnDone{Err: err})
 			})
 		},
@@ -278,7 +281,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		Notices: tuiNotices(sess, &runners, func(m tea.Msg) { prog.Send(m) }, func() string {
 			out, _, _ := sess.slash("/clear", ld, md, as)
 			return out
-		}),
+		}, afterTurn),
 		Worker: sess.workerScreenFor(rs.cfgPath),
 		Slash:  func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
 	})
@@ -339,7 +342,9 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 	// when the REPL ends (design §26.5): sess.ctx is not.
 	titleCtx, stopTitle := context.WithCancel(sess.ctx)
 	var titles sync.WaitGroup
-	defer func() { stopTitle(); titles.Wait() }()
+	// Bounded as the TUI's runners are: a call that ignored its
+	// cancellation would otherwise hold the exit.
+	defer func() { stopTitle(); waitRunners(&titles, runnerGrace) }()
 	sess.title.bind(titleCtx, nil)
 	afterTurn := func(err error) {
 		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { titles.Go(f) }, titleRunFor(sess, md))

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nlk/guard"
@@ -147,5 +148,20 @@ func headRunes(s string, n int) string {
 
 // titleRunFor is the call's parts in a session: the summary use.
 func titleRunFor(sess *liveSession, md models) titleRun {
-	return titleRun{backend: md.summaryBackend, model: md.summaryModel, tally: md.tally, title: sess.title}
+	return titleRun{backend: md.titleBackend, model: md.summaryModel, tally: md.tally, title: sess.title}
+}
+
+// titleClient is the client automatic titling calls. Without
+// [model.summary] the summary use rides main's client itself, observer
+// included: summarize_file is called inside a turn, where the TUI drops a
+// side call's stream, but titling runs between turns and alongside the
+// next one, where its thoughts and retries would show as main's
+// (independent verification, F1). A slot derived from main's client
+// shows nothing — the same derivation a slot of [model.summary] on
+// main's profile gets. A slot of its own is one already.
+func titleClient(main, summary modelClient, use backend.Use) modelClient {
+	if use.Own {
+		return summary
+	}
+	return main.WithModel(use.Model).WithThinking(use.Thinking, "[model.summary].thinking")
 }
