@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,7 +22,11 @@ import (
 )
 
 // mockBackend replays scripted responses and archives every request.
+// The review's two judgments may call it at once (design §25.3), so it
+// holds a lock; a script that queues a different answer for each judgment
+// must not rely on which takes which.
 type mockBackend struct {
+	mu        sync.Mutex
 	responses []*llm.Response
 	calls     [][]llm.Message
 	systems   []string
@@ -29,6 +34,8 @@ type mockBackend struct {
 }
 
 func (m *mockBackend) ChatStream(ctx context.Context, system string, messages []llm.Message, defs []llm.ToolDef, onText func(string)) (*llm.Response, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.calls = append(m.calls, append([]llm.Message(nil), messages...))
 	m.systems = append(m.systems, system)
 	m.toolDefs = append(m.toolDefs, defs)

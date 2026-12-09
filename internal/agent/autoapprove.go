@@ -296,6 +296,18 @@ func (a *Agent) judgeFailed(ctx context.Context, v risk.Verdict, err error) Auto
 }
 
 func (a *Agent) evaluateRisk(ctx context.Context, tc llm.ToolCall, withContext bool) (riskVerdict, error) {
+	system, user, err := a.riskRequest(tc, withContext)
+	if err != nil {
+		return riskVerdict{}, err
+	}
+	return a.askRisk(ctx, system, user)
+}
+
+// riskRequest builds one judgment's request: the system prompt and the
+// wrapped payload. It is the only part of a judgment that reads the
+// agent's state, so the ladder calls it on its own goroutine and hands
+// askRisk nothing but strings (design §25.3).
+func (a *Agent) riskRequest(tc llm.ToolCall, withContext bool) (system, user string, err error) {
 	// The model's own declared purpose is removed before the evaluator
 	// sees the call (gem-agent ADR-0047 §3). Leaving it in would hand the model
 	// tier the proposer's self-justification as evidence — the
@@ -383,11 +395,18 @@ func (a *Agent) evaluateRisk(ctx context.Context, tc llm.ToolCall, withContext b
 	}
 	wrapped, err := tag.Wrap(payload)
 	if err != nil {
-		return riskVerdict{}, fmt.Errorf("isolation failed: %w", err)
+		return "", "", fmt.Errorf("isolation failed: %w", err)
 	}
+	return tag.Expand(prompt), wrapped, nil
+}
 
-	resp, err := a.tierBackend().ChatStream(llm.WithSource(ctx, session.UsageRisk), tag.Expand(prompt),
-		[]llm.Message{{Role: llm.RoleUser, Content: wrapped}}, nil, nil)
+// askRisk sends one judgment's request to the model tier, accounts for
+// it, and reads the verdict. It may run beside another askRisk (design
+// §25.3): what it touches is the backend, the stats under a.mu, and the
+// transcript, which takes its own lock.
+func (a *Agent) askRisk(ctx context.Context, system, user string) (riskVerdict, error) {
+	resp, err := a.tierBackend().ChatStream(llm.WithSource(ctx, session.UsageRisk), system,
+		[]llm.Message{{Role: llm.RoleUser, Content: user}}, nil, nil)
 	if err != nil {
 		return riskVerdict{}, err
 	}

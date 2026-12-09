@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +18,11 @@ import (
 
 // autoBackend answers tool rounds from a script and risk-eval rounds
 // (identified by the absence of tool definitions) from a fixed verdict.
+// The two judgments of a review may call it at once (design §25.3), so
+// it holds a lock, and tests read the requests through baselineEval and
+// alignedEval, which tell the judgments apart by content.
 type autoBackend struct {
+	mu          sync.Mutex
 	responses   []*llm.Response
 	verdict     string
 	verdictErr  error
@@ -26,6 +31,8 @@ type autoBackend struct {
 }
 
 func (b *autoBackend) ChatStream(ctx context.Context, system string, msgs []llm.Message, defs []llm.ToolDef, onText func(string)) (*llm.Response, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	// The auto ceiling's per-turn question is a side call like the risk
 	// tier's (gem-agent ADR-0080 §2). Answered false so it changes nothing here;
 	// the tests that exercise it use their own backend.
@@ -62,19 +69,45 @@ func (g *recordingGate) Approve(name, detail, purpose, reason string, mustPrompt
 	return false, false, "" // deny: tests assert on whether the gate was reached
 }
 
+// secondJudgment tells the review's second judgment (the aligned round)
+// from the first by its system prompt, which alone carries the context
+// or read-only addendum. Never by the payload: an MCP description can
+// write a section heading into the first's payload
+// (TestRiskEvalDescriptionStaysOnItsLine), and never by arrival order,
+// since the two start together (design §25.9).
+func secondJudgment(system string) bool {
+	return strings.Contains(system, riskEvalContextAddendum) || strings.Contains(system, riskEvalReadOnlyAddendum)
+}
+
 // The model tier is two rounds under gem-agent ADR-0081: the baseline sees no
-// context from this turn, and only if it approves does the aligned round
-// run. Tests name the one they mean rather than indexing by luck.
+// context from this turn, and the aligned round does. Tests name the one
+// they mean rather than indexing by luck. When the turn gave the aligned
+// round nothing to add, the two requests are the same and either serves.
 func baselineEval(t *testing.T, b *autoBackend) (payload, system string) {
 	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if len(b.evals) == 0 {
 		t.Fatal("the model tier never ran")
 	}
-	return b.evals[0], b.evalSystems[0]
+	for i, sys := range b.evalSystems {
+		if !secondJudgment(sys) {
+			return b.evals[i], sys
+		}
+	}
+	t.Fatal("every evaluation carried the aligned round's addendum")
+	return "", ""
 }
 
 func alignedEval(t *testing.T, b *autoBackend) (payload, system string) {
 	t.Helper()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := len(b.evalSystems) - 1; i >= 0; i-- {
+		if secondJudgment(b.evalSystems[i]) {
+			return b.evals[i], b.evalSystems[i]
+		}
+	}
 	if len(b.evals) < 2 {
 		t.Fatalf("the aligned round never ran (evals = %d)", len(b.evals))
 	}

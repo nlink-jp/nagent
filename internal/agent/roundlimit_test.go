@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -13,6 +14,7 @@ import (
 // rlBackend answers tool rounds from a script (repeating the last
 // response) and progress-review side-calls from a fixed verdict.
 type rlBackend struct {
+	mu        sync.Mutex
 	responses []*llm.Response
 	verdict   string
 	calls     int // tool rounds only
@@ -20,6 +22,8 @@ type rlBackend struct {
 }
 
 func (b *rlBackend) ChatStream(ctx context.Context, system string, msgs []llm.Message, defs []llm.ToolDef, onText func(string)) (*llm.Response, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	if len(defs) == 0 && strings.Contains(system, "review ONE running turn") {
 		if len(msgs) > 0 {
 			b.evals = append(b.evals, msgs[0].Content)
