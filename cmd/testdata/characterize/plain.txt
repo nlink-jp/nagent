@@ -38,6 +38,7 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
   /forget [global] <name>            remove a memory
   /skills    list installed skills (/skills reload re-discovers)
   /skill <name> [args]   invoke a skill directly
+  /title     show this session's title; /title <text> sets it
   /version   version and platform
   /clear     reset the conversation
   /quit      exit (/exit and Ctrl+D too)

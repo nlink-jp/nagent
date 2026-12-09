@@ -158,7 +158,7 @@ func TestWriteSessionsShowsIDAndPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b strings.Builder
-	writeSessions(&b, metas, false)
+	writeSessions(&b, metas, nil, false)
 	out := b.String()
 	// The listing shows the id shortened to what resume accepts (gem-agent ADR-0071).
 	for _, want := range []string{session.Short(id), "fix the parser", "gemini-x", "--resume"} {

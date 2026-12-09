@@ -79,6 +79,7 @@ var emptyFlagWords = map[string]emptyFlagWord{
 	"set":      {"name", "name the model settings file, or leave the flag out to name it after main's profile"},
 	"prompt":   {"prompt", "give the prompt to run, or leave -p out for an interactive session"},
 	"resume":   {"session id", "name the session (see: nagent sessions), or leave the flag out for a new session"},
+	"title":    {"title", "give the title, or leave the flag out"},
 	"thinking": {"level", "name a level, or leave the flag out for the one the model settings file gives"},
 	"mcp":      {"value", "say on or off, or leave the flag out for what [mcp].enabled says"},
 	"add-dir":  {"path", "name the directory, or leave the flag out"},

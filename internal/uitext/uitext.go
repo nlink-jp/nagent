@@ -157,14 +157,24 @@ type Messages struct {
 	JobsNoOutputFmt     string // id
 	JobsStoppedFmt      string // id
 	JobsSweptFmt        string // jobs stopped
-	ClearAskFmt         string // jobs, alarms, held notices
-	ClearCancel         string
-	ClearContinue       string
-	ClearStop           string
-	ClearCancelled      string
-	Interrupted         string // "(interrupted)" marker
-	ErrorPrefix         string // prefix before a turn/shell error
-	Bye                 string // parting word on quit
+	// /title (design §26.4).
+	TitleNone          string
+	TitleNowFmt        string // title
+	TitleSetFmt        string // title
+	TitleEmpty         string
+	TitleTooLongFmt    string // limit in characters
+	TitleAutoFailedFmt string // one of the three reasons below
+	TitleFailedError   string
+	TitleFailedEmpty   string
+	TitleFailedTimeout string
+	ClearAskFmt        string // jobs, alarms, held notices
+	ClearCancel        string
+	ClearContinue      string
+	ClearStop          string
+	ClearCancelled     string
+	Interrupted        string // "(interrupted)" marker
+	ErrorPrefix        string // prefix before a turn/shell error
+	Bye                string // parting word on quit
 	// ConnectionLost ends a turn whose connection the transport's
 	// health check gave up on (gem-agent ADR-0100 §3): what happened and the
 	// next step, never how it was detected.
@@ -786,6 +796,15 @@ var en = Messages{
 	JobsNoOutputFmt:     "%s has printed nothing yet",
 	JobsStoppedFmt:      "background job %s stopped — the model hears of it with the next turn",
 	JobsSweptFmt:        "stopped %d background job(s) left running by a nagent that ended without cleaning up",
+	TitleNone:           "this session has no title — /title <text> sets one",
+	TitleNowFmt:         "title: %s",
+	TitleSetFmt:         "title set: %s",
+	TitleEmpty:          "the title is empty — /title <text> sets one",
+	TitleTooLongFmt:     "the title is too long: at most %d characters",
+	TitleAutoFailedFmt:  "the automatic title was not set in this run: %s",
+	TitleFailedError:    "the model call failed",
+	TitleFailedEmpty:    "the model returned no title",
+	TitleFailedTimeout:  "the model did not answer in time",
 	ClearAskFmt:         "%d background job(s) running, %d alarm(s) set, %d notice(s) held. /clear starts a new conversation and reconnects the MCP servers — an asynchronous job an alarm waits for may be lost; kept jobs' output files move to the new conversation's work directory. What happens to them?",
 	ClearCancel:         "cancel (keep this conversation)",
 	ClearContinue:       "keep them (their notices reach the new conversation)",
@@ -911,6 +930,7 @@ var en = Messages{
   /forget [global] <name>            remove a memory
   /skills    list installed skills (/skills reload re-discovers)
   /skill <name> [args]   invoke a skill directly
+  /title     show this session's title; /title <text> sets it
   /version   version and platform
   /clear     reset the conversation
   /quit      exit (/exit and Ctrl+D too)
@@ -1269,6 +1289,15 @@ var ja = Messages{
 	JobsNoOutputFmt:     "%s はまだ何も出力していません",
 	JobsStoppedFmt:      "裏の仕事 %s を止めました — モデルには次のターンで伝わります",
 	JobsSweptFmt:        "後片づけをせずに終わった nagent が残した裏の仕事を %d 件止めました",
+	TitleNone:           "このセッションには題がありません。/title <文> で付けられます",
+	TitleNowFmt:         "題：%s",
+	TitleSetFmt:         "題を付けました：%s",
+	TitleEmpty:          "題が空です。/title <文> で付けられます",
+	TitleTooLongFmt:     "題が長すぎます。%d 字までです",
+	TitleAutoFailedFmt:  "この実行では自動で題を付けられませんでした：%s",
+	TitleFailedError:    "モデルの呼び出しが失敗しました",
+	TitleFailedEmpty:    "モデルが題を返しませんでした",
+	TitleFailedTimeout:  "モデルが時間内に答えませんでした",
 	ClearAskFmt:         "裏の仕事が %d 件動いていて、アラームが %d 本、たまった知らせが %d 件あります。/clear は新しい会話を始め、MCP のサーバーをつなぎ直します — アラームで待っている非同期のジョブは失われることがあります。続ける仕事の出力ファイルは新しい会話の作業ディレクトリへ移します。どうしますか",
 	ClearCancel:         "取りやめる（会話を消さない）",
 	ClearContinue:       "続ける（知らせは新しい会話に届く）",
@@ -1394,6 +1423,7 @@ var ja = Messages{
   /forget [global] <name>            メモリを削除
   /skills    インストール済みスキル一覧（/skills reload で再探索）
   /skill <name> [args]   スキルを直接起動
+  /title     このセッションの題を表示。/title <文> で付ける
   /version   バージョンとプラットフォーム
   /clear     会話履歴をリセット
   /quit      終了（/exit・Ctrl+D でも可）

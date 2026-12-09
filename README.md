@@ -26,6 +26,10 @@ nagent writes an audit log on this machine by default: one JSON line per event �
 
 Work that finishes after the turn — an MCP server's asynchronous job, a build, a test suite — no longer needs the model to wait by polling. In the TUI the model sets an alarm with the `alarm` tool, with a memo saying what to do, and ends its turn; or it runs a command with `shell_exec` and `background: true`, which returns at once while the command runs on in its lane and sandbox, its output going to a file in the session's work directory. When the alarm fires or the job ends, a notice reaches the model, with the end of a job's output: it starts a turn by itself once you have left the input box alone for a few seconds, or goes with your next message if you are busy or stopped the last turn. `[background].notice_turns` (default 20) bounds the turns notices may start between two of your messages; `max_jobs` (default 4) and `job_timeout_sec` (default an hour awake) bound the jobs. `/jobs` lists them, `/jobs output <id>` shows a job's output and `/jobs stop <id>` stops one, even mid-turn; `/clear` asks what happens to them. Jobs and alarms end with the session, and a session started after a nagent was killed stops the jobs it left running. See [the manual, chapter 19](docs/en/manual.md#19-alarms-background-jobs-and-notices).
 
+## Session titles
+
+An interactive session can carry a title. `/title <text>` sets it, `/title` shows it, and `--title <text>` sets it at the start (with `--resume` or `--continue`, on the resumed session; not with `-p`). `nagent sessions` shows a session's title where it would show the beginning of its first message. A title is at most 80 characters; the characters that drive a terminal are removed. `/clear` starts a new session without one.
+
 ## The resident worker
 
 ```bash

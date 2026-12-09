@@ -55,6 +55,8 @@ type runSettings struct {
 	ceiling      sandbox.Ceiling
 	initialInput string
 	ladder       *interruptLadder
+	// title is --title, checked (design §26.4).
+	title string
 }
 
 // admission is what the project was admitted with: its trust, its
@@ -138,6 +140,10 @@ func resolveRun(sess *liveSession, cmd *cobra.Command, fl runFlags, args []strin
 	if err != nil {
 		return runSettings{}, err
 	}
+	title, err := titleFlag(fl.title, oneShot)
+	if err != nil {
+		return runSettings{}, err
+	}
 	load := config.LoadWithOverrides
 	if fl.worker != nil {
 		// A worker's child reads the system part alone, and then the
@@ -183,7 +189,7 @@ func resolveRun(sess *liveSession, cmd *cobra.Command, fl runFlags, args []strin
 		},
 	}
 
-	return runSettings{cfgPath: cfgPath, oneShot: oneShot, autoOn: autoOn, uiLang: uiLang, ceiling: ceiling, initialInput: initialInput, ladder: ladder}, nil
+	return runSettings{cfgPath: cfgPath, oneShot: oneShot, autoOn: autoOn, uiLang: uiLang, ceiling: ceiling, initialInput: initialInput, ladder: ladder, title: title}, nil
 }
 
 func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSettings) (admission, error) {
@@ -401,6 +407,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 		default:
 			sess.curLog = lg
 			sess.sessionLog = lg
+			sess.title.attach(lg)
 			sess.sessionPath = lg.Path()
 			sess.sessionID = lg.ID()
 			// Exported before any MCP server starts, so a registration
@@ -421,6 +428,12 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 					fmt.Fprintf(sess.stderr, "warning: %s\n", n)
 				}
 				restored = history
+				// The title too, under the same flock (design §26.6).
+				title, err := session.LastTitle(lg.Path())
+				if err != nil {
+					fmt.Fprintf(sess.stderr, "warning: cannot read the session's title: %v\n", err)
+				}
+				sess.title.load(title)
 			}
 		}
 	}

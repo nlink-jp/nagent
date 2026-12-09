@@ -107,7 +107,7 @@ func TestHelpListsEveryCommand(t *testing.T) {
 	commands := []string{
 		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/forget", "/help", "/mcp",
 		"/ledger", "/memory", "/read-dir", "/readonly", "/remember", "/riskbook", "/runbook", "/quit", "/settings",
-		"/show", "/skill", "/skills", "/thinking", "/tools", "/usage", "/version", "/worker",
+		"/show", "/skill", "/skills", "/thinking", "/title", "/tools", "/usage", "/version", "/worker",
 	}
 	sort.Strings(commands)
 	for _, lang := range []Lang{JA, EN} {

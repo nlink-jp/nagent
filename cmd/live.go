@@ -140,6 +140,8 @@ type liveSession struct {
 	*persistentState
 	*projectContent
 	*mcpSet
+	// title is the session's title (design §26.3).
+	title *sessionTitle
 
 	ctx            context.Context
 	version        string
@@ -182,6 +184,7 @@ func newLiveSession() *liveSession {
 		persistentState: &persistentState{},
 		projectContent:  &projectContent{},
 		mcpSet:          &mcpSet{},
+		title:           &sessionTitle{},
 	}
 }
 
@@ -614,6 +617,11 @@ func (sess *liveSession) clear() string {
 		sess.sessionStartHooks("clear")
 		return render()
 	}
+	// A new transcript is open: the new session has no title, and an
+	// automatic titling call still running for the old one is cancelled
+	// and its answer dropped (design §26.3). Only here: the ways above
+	// continue in the same transcript, and keep its title.
+	sess.title.Reset(newLog)
 	// From here to the runner's rebuild the session's identity, its
 	// transcript and its work directory change: a grant — a late one
 	// from an abandoned call included — waits, and one from the old
@@ -754,6 +762,11 @@ func (sess *liveSession) slash(input string, ld loaded, md models, as assembled)
 	// middle of a turn too (design §20.10).
 	if f := strings.Fields(input); len(f) > 0 && f[0] == "/jobs" {
 		out, isErr := sess.jobsCommand(input)
+		return out, isErr, false
+	}
+	// /title is the session's, as /jobs is: its holder is here.
+	if isTitleCommand(input) {
+		out, isErr := sess.title.command(input, sess.msgs)
 		return out, isErr, false
 	}
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,

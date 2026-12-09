@@ -46,6 +46,7 @@ var (
 	flagPrompt    string
 	flagContinue  bool
 	flagResume    string
+	flagTitle     string
 	flagAuto      bool
 	flagWritable  bool
 	flagReadOnly  bool
@@ -120,6 +121,7 @@ func init() {
 	rootCmd.Flags().StringArrayVar(&flagReadDir, "read-dir", nil, "add a directory outside the project that the file tools and the read lane may read, and nothing may write (repeatable)")
 	rootCmd.Flags().BoolVarP(&flagContinue, "continue", "c", false, "resume this project's most recent interactive session (not a -p run or a worker run; --resume opens those)")
 	rootCmd.Flags().StringVar(&flagResume, "resume", "", "resume a specific session id (see: nagent sessions)")
+	rootCmd.Flags().StringVar(&flagTitle, "title", "", "give the interactive session a title (with --resume or --continue, the resumed one; not with -p)")
 }
 
 const shell = "/bin/bash"
@@ -199,6 +201,13 @@ func runSession(cmd *cobra.Command, args []string, fl runFlags) error {
 	op, err := openTranscript(sess, cl, fl)
 	if err != nil {
 		return err
+	}
+	// --title names the session now open: a new one, or the resumed one
+	// (design §26.4).
+	if rs.title != "" {
+		if _, err := sess.title.Set(rs.title, session.TitleFlag); err != nil {
+			return err
+		}
 	}
 	wa := prepareWorkDir(sess, cl, op)
 	cf, err := buildConfinement(sess, fl, rs, adm, wa)
@@ -920,7 +929,7 @@ func slashCompletions(getSkills func() []skills.Skill) func(string) []string {
 	commands := []string{
 		"/add-dir", "/auto", "/clear", "/compact", "/dirs", "/exit", "/forget", "/help", "/jobs", "/mcp", "/memory",
 		"/ledger", "/quit", "/read-dir", "/readonly", "/remember", "/riskbook", "/runbook", "/settings", "/show",
-		"/skill", "/skills", "/thinking", "/tools", "/usage", "/version", "/worker",
+		"/skill", "/skills", "/thinking", "/title", "/tools", "/usage", "/version", "/worker",
 	}
 	return func(prefix string) []string {
 		if rest, ok := strings.CutPrefix(prefix, "/skill "); ok {
@@ -1443,6 +1452,7 @@ func buildWithoutFailedRoots(added []sandbox.AddedRoot, build func([]sandbox.Add
 // cobra binds.
 type runFlags struct {
 	config, thinking, mcp, prompt, resume string
+	title                                 string
 	noSandbox, continueLast, auto         bool
 	writable, readOnly, autoRO            bool
 	allow, addDir, readDir                []string
@@ -1467,7 +1477,7 @@ func modelFlagRemoved(named string) error {
 func readFlags() runFlags {
 	return runFlags{
 		config: flagConfig, thinking: flagThinking, mcp: flagMCP,
-		prompt: flagPrompt, resume: flagResume,
+		prompt: flagPrompt, resume: flagResume, title: flagTitle,
 		noSandbox: flagNoSandbox, continueLast: flagContinue, auto: flagAuto,
 		writable: flagWritable, readOnly: flagReadOnly, autoRO: flagAutoRO,
 		allow: flagAllow, addDir: flagAddDir, readDir: flagReadDir,
