@@ -144,14 +144,20 @@ call. Each mutating call then goes through:
    available). It must both approve *and* be confident, or the call
    goes to tier 3. It is **two** rounds, composed (gem-agent ADR-0081): the
    *baseline* sees the call and your standing configuration but nothing
-   from this turn's conversation, and only if it approves does the
-   *aligned* round run with your typed request and the session mode. So
-   what reaches the evaluator through that context can remove an
-   approval and never create one — a floor of exactly the evaluator as
-   it was before gem-agent ADR-0038 — whatever the model concludes from it. A
-   baseline that escalates ends the call there: context may not rescue
-   it, so there is nothing to ask. A `safe` call runs no round at all;
-   the context never reaches it, so there is nothing to compose.
+   from this turn's conversation, the *aligned* round also sees your
+   typed request and the session mode, and the call runs only when both
+   approve. So what reaches the evaluator through that context can
+   remove an approval and never create one — a floor of exactly the
+   evaluator as it was before gem-agent ADR-0038 — whatever the model
+   concludes from it. The two rounds start together (nagent ADR-0005),
+   so the wait is the longer of the two, not their sum. A baseline that
+   escalates ends the call there: context may not rescue it, so the
+   aligned round is cut off and its answer is not used. On a kind=openai
+   backend the two run one after the other instead, and the aligned
+   round is not asked at all after an escalation: a local server
+   answered the two no sooner at once (design §25.7). A `safe` call runs
+   no round at all; the context never reaches it, so there is nothing to
+   compose.
 3. **The gate**: everything the ladder did not run. The gate is you
    *or* the session allowlist — if you already answered `a` for that
    tool name this session, the allowlist answers and no prompt is

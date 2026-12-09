@@ -1146,6 +1146,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		// The model tier's slot (gem-agent ADR-0082); nil rides Backend.
 		RiskBackend: md.riskBackend,
 		RiskModel:   md.riskModel,
+		RiskInOrder: riskInOrder(sess.cfg.Uses),
 		// Registered is not advertised under on-request (gem-agent ADR-0083);
 		// nil for both keeps today's behaviour.
 		Declare:   declarePredicate(sess.cfg, sess.adv),

@@ -249,6 +249,20 @@ A record here says what the **ladder** decided. A call it escalated is
 answered at the gate, which may be the session allowlist rather than
 the operator — `gate_decision` is the record that says which.
 
+The model tier's two rounds start together (nagent ADR-0005). When the
+baseline does not approve, the aligned round is cut off; it writes no
+`usage` record, since a call that did not finish reports no amount, and
+the ladder writes one `risk_cut` instead:
+
+    {"kind":"risk_cut","data":{"model":"gemini-…","call_ms":412}}
+
+`call_ms` is from the aligned round's start until it returned after the
+cut. An aligned round that finished before the cut writes its `usage`
+record as any call does, and no `risk_cut`. So the `risk` usage records
+before an `auto_decision` no longer count the rounds that decided it,
+and come in no fixed order. On a kind=openai backend the rounds run one
+after the other, and nothing is cut.
+
 When the model tier fails to judge (the judge's server or model
 rejects the request), the call is escalated and the session says so
 once — `risk evaluation failed, so the calls it would have judged are

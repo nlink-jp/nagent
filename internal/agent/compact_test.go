@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -12,13 +13,18 @@ import (
 	"github.com/nlink-jp/nagent/internal/telemetry"
 )
 
-// capturingLog records what the agent writes to the transcript.
+// capturingLog records what the agent writes to the transcript. Locked
+// as the real transcript logger is: the review's two judgments write
+// their usage records at once (nagent ADR-0005).
 type capturingLog struct {
+	mu    sync.Mutex
 	kinds []string
 	data  []any
 }
 
 func (c *capturingLog) Log(kind string, data any) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.kinds = append(c.kinds, kind)
 	c.data = append(c.data, data)
 	return nil

@@ -86,7 +86,14 @@ func TestMainAndRiskRecordsCarryTheirTimes(t *testing.T) {
 	if _, err := a.Run(context.Background(), "write", nil); err != nil {
 		t.Fatal(err)
 	}
-	requireTimesInOrder(t, usageRecords(t, log), tb.handed,
+	// The two risk rounds start together (nagent ADR-0005): each writes
+	// its record when it returns, so the pair may land in either order.
+	// Each must still carry its own call's times.
+	recs := usageRecords(t, log)
+	if len(recs) == 4 && len(tb.handed) == 4 && recs[1].CallMS != session.CeilMS(tb.handed[1].Call) {
+		recs[1], recs[2] = recs[2], recs[1]
+	}
+	requireTimesInOrder(t, recs, tb.handed,
 		session.UsageMain, session.UsageRisk, session.UsageRisk, session.UsageMain)
 }
 

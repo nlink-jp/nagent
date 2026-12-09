@@ -3,7 +3,8 @@ package agent
 // The verdict is a composition (gem-agent ADR-0081 §1): the baseline round sees
 // no context from this turn, and the aligned round does. So context can
 // remove an approval and never create one, and the floor is the
-// instruction-free evaluator.
+// instruction-free evaluator. The two start together (nagent ADR-0005);
+// riskconcurrent_test.go holds what that changes.
 
 import (
 	"context"
@@ -83,18 +84,17 @@ func TestCompositionRequiresBothRounds(t *testing.T) {
 	cases := []struct {
 		name          string
 		first, second string
-		wantSecond    int
 		wantOK        bool
 	}{
-		{"both approve", yes, yes, 1, true},
-		// Context may not rescue a baseline that escalated, so there is
-		// nothing to ask it: the aligned round does not run at all.
-		{"baseline escalates", no, yes, 0, false},
-		{"baseline unsure", unsure, yes, 0, false},
+		{"both approve", yes, yes, true},
+		// Context may not rescue a baseline that escalated: the aligned
+		// round's approval is not used (nagent ADR-0005).
+		{"baseline escalates", no, yes, false},
+		{"baseline unsure", unsure, yes, false},
 		// And context may subtract: this is the case the whole
 		// composition exists to keep working.
-		{"aligned escalates", yes, no, 1, false},
-		{"aligned unsure", yes, unsure, 1, false},
+		{"aligned escalates", yes, no, false},
+		{"aligned unsure", yes, unsure, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,9 +102,8 @@ func TestCompositionRequiresBothRounds(t *testing.T) {
 			a := compositionAgent(t, b)
 			a.turnInput = "ビルドして"
 			d := a.decideAuto(context.Background(), shellCall("make build"))
-			first, second := b.count()
-			if first != 1 || second != tc.wantSecond {
-				t.Errorf("risk rounds = %d baseline + %d aligned, want 1 + %d", first, second, tc.wantSecond)
+			if first, second := b.count(); first != 1 || second > 1 {
+				t.Errorf("risk rounds = %d baseline + %d aligned, want 1 + at most 1", first, second)
 			}
 			if d.Approved != tc.wantOK {
 				t.Errorf("approved = %v, want %v (%s)", d.Approved, tc.wantOK, d.Reason)
@@ -159,8 +158,8 @@ func TestTheLadderAsksOneRoundOfEach(t *testing.T) {
 	}
 }
 
-// A failed round is not an approval either way, and the aligned round
-// is not reached when the baseline could not answer.
+// A failed round is not an approval either way, and the aligned round's
+// approval is not used when the baseline could not answer.
 func TestCompositionFailsClosedOnAnUnusableBaseline(t *testing.T) {
 	b := &twoRoundBackend{first: "not json"}
 	a := compositionAgent(t, b)
@@ -169,8 +168,8 @@ func TestCompositionFailsClosedOnAnUnusableBaseline(t *testing.T) {
 	if d.Approved {
 		t.Error("approved on an unparseable baseline")
 	}
-	if first, second := b.count(); first != 1 || second != 0 {
-		t.Errorf("risk rounds = %d baseline + %d aligned, want 1 + 0", first, second)
+	if first, second := b.count(); first != 1 || second > 1 {
+		t.Errorf("risk rounds = %d baseline + %d aligned, want 1 + at most 1", first, second)
 	}
 	if d.ConfidenceKnown {
 		t.Error("a confidence was recorded for an evaluation that produced none")

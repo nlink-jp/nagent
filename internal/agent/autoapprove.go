@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/nlink-jp/nagent/internal/backend"
 	"strings"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/risk"
@@ -224,25 +225,111 @@ func (a *Agent) decideAutoLadder(ctx context.Context, tc llm.ToolCall) AutoDecis
 
 	// gem-agent ADR-0081: the verdict is a composition. The baseline round sees no
 	// instruction context — it is the evaluation this system made before
-	// gem-agent ADR-0038 — and only if it approves does the aligned round run. So
-	// context can remove an approval and never create one, whatever the
-	// model concludes from it, and the floor is the instruction-free
+	// gem-agent ADR-0038 — and the aligned round sees the operator's request
+	// and the session mode. The verdict approves only when both approve,
+	// so context can remove an approval and never create one, whatever
+	// the model concludes from it, and the floor is the instruction-free
 	// evaluator. A composition rather than a prompt asking the model to
 	// treat alignment as escalation-only, because the property has to
 	// hold against a model that ignores what it was asked.
-	baseline, err := a.evaluateRisk(ctx, tc, false)
+	//
+	// The two start together (nagent ADR-0005, design §25.3): the
+	// aligned round never reads the baseline's answer, so the order only
+	// ever saved the aligned call, and the guarantee rests on the join.
+	// When the baseline does not approve, the aligned round is cut off
+	// and neither its answer nor its failure is used — the outcome is
+	// the one running them in order gives.
+	build := a.riskBuild
+	if build == nil {
+		build = a.riskRequest
+	}
+	// Built here, on the ladder's goroutine: the aligned round's
+	// goroutine holds strings and the backend, and reads no agent state.
+	sys1, user1, err := build(tc, false)
 	if err != nil {
 		return a.judgeFailed(ctx, v, err)
 	}
-	if !baseline.Approve || baseline.Confidence < minConfidence {
-		// Context may not rescue this, so there is nothing to ask it.
+	sys2, user2, err2 := build(tc, true)
+	if a.riskInOrder || err2 != nil {
+		// In order: a local kind=openai server answers the two no sooner
+		// at once (design §25.7, measured 2026-12-10), and an aligned
+		// request that could not be built must not be asked about
+		// before the baseline has approved (G-Q2).
+		baseline, err := a.askRisk(ctx, sys1, user1)
+		if err != nil {
+			return a.judgeFailed(ctx, v, err)
+		}
+		if !riskPasses(baseline) {
+			// Context may not rescue this, so there is nothing to ask it.
+			return escalation(v, baseline)
+		}
+		if err2 != nil {
+			return a.judgeFailed(ctx, v, err2)
+		}
+		verdict, err := a.askRisk(ctx, sys2, user2)
+		return alignedOutcome(a, ctx, v, verdict, err)
+	}
+
+	cut, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type judged struct {
+		verdict riskVerdict
+		err     error
+		took    time.Duration
+	}
+	second := make(chan judged, 1)
+	go func() {
+		start := time.Now()
+		verdict, err := a.askRisk(cut, sys2, user2)
+		second <- judged{verdict, err, time.Since(start)}
+	}()
+	// The baseline runs on ctx, never cut: cutting the aligned round off
+	// must not stop the floor.
+	baseline, err := a.askRisk(ctx, sys1, user1)
+	if err != nil || !riskPasses(baseline) {
+		cancel()
+		// Waited for, so the aligned round never outlives the ladder: no
+		// record or statistic lands after the decision.
+		r := <-second
+		if r.err != nil {
+			// It left no usage record (a call that did not finish has no
+			// known amount, design §16.2); the cut-off is kept so it can
+			// be counted (design §25.6).
+			a.logRecord(recordRiskCut, map[string]any{
+				"model": a.tierModel(), "call_ms": session.CeilMS(r.took),
+			})
+		}
+		// judgeFailed on ctx, the operator's: an error the cut caused
+		// never reaches it, and a cancel of the operator's still reads as
+		// an interruption.
+		if err != nil {
+			return a.judgeFailed(ctx, v, err)
+		}
+		// Context may not rescue this, so its answer is not asked for.
 		return escalation(v, baseline)
 	}
-	verdict, err := a.evaluateRisk(ctx, tc, true)
+	r := <-second
+	return alignedOutcome(a, ctx, v, r.verdict, r.err)
+}
+
+// recordRiskCut is the transcript record of an aligned round cut off
+// because the baseline did not approve (design §25.6): no amounts, since
+// a call that did not finish reports none.
+const recordRiskCut = "risk_cut"
+
+// riskPasses is the bar one round must clear: an approval, and sure of
+// it (gem-agent ADR-0004 fail-closed).
+func riskPasses(v riskVerdict) bool {
+	return v.Approve && v.Confidence >= minConfidence
+}
+
+// alignedOutcome concludes from the aligned round once the baseline has
+// approved: as it did when the rounds ran in order.
+func alignedOutcome(a *Agent, ctx context.Context, v risk.Verdict, verdict riskVerdict, err error) AutoDecision {
 	if err != nil {
 		return a.judgeFailed(ctx, v, err)
 	}
-	if verdict.Approve && verdict.Confidence >= minConfidence {
+	if riskPasses(verdict) {
 		return AutoDecision{Approved: true, Tier: v.Tier, ModelConsulted: true,
 			Confidence: verdict.Confidence, ConfidenceKnown: true,
 			Reason: strings.TrimSpace(verdict.Reason)}

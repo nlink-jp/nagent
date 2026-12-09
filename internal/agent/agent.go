@@ -111,7 +111,14 @@ type Agent struct {
 	// at each call (tierBackend / tierModel), not at construction, so
 	// they follow backend and model wherever those are swapped.
 	riskBackend llm.Backend
-	riskModel   string
+	// riskInOrder runs the review's two judgments one after the other
+	// (nagent ADR-0005): cmd sets it for a kind=openai backend, where a
+	// local server answered the two no sooner at once (design §25.7).
+	riskInOrder bool
+	// riskBuild replaces riskRequest in tests, so a request that cannot
+	// be built can be made; nil in every runtime agent.
+	riskBuild func(tc llm.ToolCall, withContext bool) (system, user string, err error)
+	riskModel string
 	// declare, callable, route and afterTool are the Options of the same
 	// names (gem-agent ADR-0083; nagent design §18); nil means every
 	// registered tool is declared and callable, nothing is routed and no
@@ -340,6 +347,11 @@ type Options struct {
 	// under Model, as before.
 	RiskBackend llm.Backend
 	RiskModel   string
+	// RiskInOrder runs the review's two judgments one after the other
+	// instead of together (nagent ADR-0005, design §25.7): set for a
+	// kind=openai backend, where a local server answered the two no
+	// sooner at once.
+	RiskInOrder bool
 	// Declare, when set, decides which registered tools are declared to
 	// the model; nil declares everything (gem-agent ADR-0083 §1). It is
 	// not what may be called: under advertise = "on-request" no MCP tool
@@ -506,6 +518,7 @@ func New(opts Options) *Agent {
 		log:           opts.Log,
 		model:         opts.Model,
 		riskBackend:   opts.RiskBackend,
+		riskInOrder:   opts.RiskInOrder,
 		riskModel:     opts.RiskModel,
 		declare:       opts.Declare,
 		callable:      opts.Callable,
