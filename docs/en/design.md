@@ -3927,6 +3927,7 @@ Decisions:
   - The `model_retry` count has not grown noticeably from running in order (§25.5).
 - If §25.7 decided that kind=openai runs at once too, see the same on a local server.
 - The effect in the field is seen in the next field agent-report: whether the gap between an MCP call's wait and the server's run has shrunk.
+- **The result (2026-12-10)**: 21 reviews on kind=vertex. The two calls overlapped in all 21, and for the 20 approved the review's wait was about the longer of the two (median 14.0 s, against a median of 18.2 s for the two's sum; 28% shorter in total). `model_retry`: 0. The 1 escalation wrote `risk_cut`. The record is `docs/en/work/realcheck-addendumG-2026-12-10.md`.
 
 ### 25.14 What the first independent verification changed (2026-12-10)
 
