@@ -118,6 +118,32 @@ func TestRetryIsVisible(t *testing.T) {
 	}
 }
 
+// The review's two judgments run together, and the one cut off may
+// have shown a retry it never made (nagent ADR-0005): the tool's return
+// and the approval dialog clear the line, since no chunk will.
+func TestRetryLineClearsWhenTheToolReturnsOrAsks(t *testing.T) {
+	for _, after := range []tea.Msg{
+		ToolDone{},
+		ApprovalRequest{Tool: "mcp__x__y", Detail: "d", Resp: make(chan ApprovalAnswer, 1)},
+	} {
+		m, _ := runningModel(t)
+		next, _ := m.Update(ToolCall{Name: "mcp__x__y"})
+		m = next.(Model)
+		next, _ = m.Update(StreamUpdate{Kind: "retry", Attempt: 2, Max: 3, Cause: "429", DelayMS: 4000})
+		m = next.(Model)
+		if !strings.Contains(m.View(), "retry 2/3") {
+			t.Fatalf("retry not visible:\n%s", m.View())
+		}
+		next, _ = m.Update(after)
+		m = next.(Model)
+		// The field, not the view: the dialog's view does not draw the
+		// line, but it would come back once the dialog closed.
+		if m.retryLine != "" || strings.Contains(m.View(), "retry 2/3") {
+			t.Errorf("retry line survived %T", after)
+		}
+	}
+}
+
 func TestThoughtTailDisplaysAndYieldsToAnswer(t *testing.T) {
 	m, _ := runningModel(t)
 	next, _ := m.Update(StreamUpdate{Kind: "thought", Thought: "Reading the config loader first"})

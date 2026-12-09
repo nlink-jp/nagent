@@ -900,6 +900,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// stick at "waiting for the tool…" for the rest of the round).
 		m.toolRunning = false
 		m.lastChunk = time.Now() // the silence age restarts at the return
+		// A retry line from the tool's review has no stream left to
+		// clear it: the review's two judgments run together, and the one
+		// cut off may have scheduled a retry it never made (nagent
+		// ADR-0005, design §25.4).
+		m.retryLine = ""
 		if m.phase == phaseRunning {
 			m.status = m.msgs.StatusThinking
 		}
@@ -931,6 +936,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		req := msg
+		// Asked now, so no retry is pending: a line left from the review
+		// would sit beside the dialog (design §25.4).
+		m.retryLine = ""
 		m.approval = &req
 		m.approvalAt = time.Now()
 		m.approvalScroll = 0
