@@ -3950,7 +3950,7 @@ The implementation was verified once against this section and ADR-0005 (1 medium
 
 ## 26. Design for RFP addendum H: showing the session title in the footer and in the terminal's window title (2026-12-10)
 
-> Status: draft (2026-12-10). The points for decision are in §26.14. What one independent verification changed is in §26.16
+> Status: approved (2026-12-10). The user approved all 5 points for decision, each in its recommended form (§26.14). What one independent verification changed is in §26.16
 > Covers: RFP addendum H (approved, 2026-12-10). Decisions H-Q1 to H-Q8
 > Code checked at: v0.13.0 (d7b6c4a; the commits since touch only documents and `tools/work/titleprobe`)
 > Measurement: `docs/en/work/measurements-addendumH-2026-12-10.md`
@@ -4172,7 +4172,7 @@ The implementation was verified once against this section and ADR-0005 (1 medium
 8. One independent verification. Triage its findings and fix them.
 9. Confirm on a real machine (§26.15). Release (raise the 0.x minor).
 
-**Points for decision**:
+**Points for decision** (2026-12-10, the user approved all 5 in their recommended form):
 
 1. **On exit, write an empty title followed by the restore** (§26.8). This is the recommendation. In the measurement, without telling terminals apart, iTerm2 and tmux returned to the title before and Terminal.app to the terminal's default. Not chosen: restore only (Terminal.app keeps the title), empty title only (iTerm2 and tmux lose the title before), telling them apart by `TERM_PROGRAM` (the same result, plus handling for a wrong guess).
 2. **A run that resumes a session without a title tries again** (§26.5). This is the recommendation. A failure is usually transient, and there is no reason to leave the session untitled. The RFP's "once per session" is read as: once a title is set, it is never set again. Under this form, untitled records from before this release also make one summary call each when resumed (the manual's cost note says so). Not chosen: after one failure, never try again for that session (no try when `title_failed` exists).
