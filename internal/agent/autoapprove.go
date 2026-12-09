@@ -287,11 +287,24 @@ func (a *Agent) decideAutoLadder(ctx context.Context, tc llm.ToolCall) AutoDecis
 	// must not stop the floor.
 	baseline, err := a.askRisk(ctx, sys1, user1)
 	if err != nil || !riskPasses(baseline) {
-		cancel()
-		// Waited for, so the aligned round never outlives the ladder: no
-		// record or statistic lands after the decision.
-		r := <-second
-		if r.err != nil {
+		// An aligned round that has already answered is not cut off: it
+		// finished (its usage record is written) or failed on its own.
+		var r judged
+		running := false
+		select {
+		case r = <-second:
+		default:
+			running = true
+			cancel()
+			// Waited for, so the aligned round never outlives the
+			// ladder: no record or statistic lands after the decision.
+			r = <-second
+		}
+		// risk_cut is the cut-off alone: not a round that failed before
+		// the cut, nor one the operator's cancel stopped (design §25.4,
+		// §25.6). Told apart by whether it was still running, not by its
+		// error, whose form each backend chooses.
+		if running && r.err != nil && ctx.Err() == nil {
 			// It left no usage record (a call that did not finish has no
 			// known amount, design §16.2); the cut-off is kept so it can
 			// be counted (design §25.6).

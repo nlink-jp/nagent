@@ -215,9 +215,24 @@ func TestTheJudgmentsStartTogether(t *testing.T) {
 // kind=openai (design §25.7) keeps today's order, and the second is not
 // called at all when the first does not approve.
 func TestRiskInOrderRunsTheSecondAfterTheFirst(t *testing.T) {
+	// The first is held until the second arrives, which in order it
+	// never does: the hold ends only with the context, and the second is
+	// never asked. At once, the second arrives and both approve.
 	b := newPair(judge{answer: vYes}, judge{answer: vYes})
-	b.second.waitFor = b.returned[0] // would deadlock at once: the first is not held
+	b.first.waitFor = b.arrived[1]
 	a := newPairAgent(t, b, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	d := decideWithin(t, a.Agent, ctx, 3*time.Second)
+	if d.Approved || d.Reason != "risk evaluation interrupted" {
+		t.Fatalf("got %+v: the second ran while the first was still out", d)
+	}
+	if calls, _, _ := b.state(); calls[1] != 0 {
+		t.Errorf("the second was asked before the first answered (%d calls)", calls[1])
+	}
+	b = newPair(judge{answer: vYes}, judge{answer: vYes})
+	b.second.waitFor = b.returned[0]
+	a = newPairAgent(t, b, true)
 	if d := decideWithin(t, a.Agent, context.Background(), 3*time.Second); !d.Approved {
 		t.Fatalf("not approved: %s", d.Reason)
 	}
@@ -376,6 +391,10 @@ func TestACutSecondsFailureIsNotAnnounced(t *testing.T) {
 	if n := a.noticeCount(); n != 0 {
 		t.Errorf("notices = %d, want 0", n)
 	}
+	// It failed on its own, before any cut: nothing was cut off.
+	if n := a.log.count(recordRiskCut, nil); n != 0 {
+		t.Errorf("risk_cut written for a second that failed before the cut")
+	}
 	// The notice is still there for a real failure.
 	a.backend = newPair(judge{err: errors.New("judge down")}, judge{answer: vYes})
 	decideWithin(t, a.Agent, context.Background(), 3*time.Second)
@@ -415,9 +434,30 @@ func TestTheSecondFinishingFirst(t *testing.T) {
 	}
 }
 
+// TestASecondWhoseAnswerCannotBeReadIsNotCut: it finished, so its usage
+// record is written, and nothing was cut off — though its answer is an
+// error to the ladder (design §25.6).
+func TestASecondWhoseAnswerCannotBeReadIsNotCut(t *testing.T) {
+	b := newPair(judge{answer: vNo}, judge{answer: "not a verdict"})
+	b.first.waitFor = b.returned[1]
+	a := newPairAgent(t, b, false)
+	if d := decideWithin(t, a.Agent, context.Background(), 3*time.Second); d.Reason != "contradicts" {
+		t.Errorf("reason = %q, want the first's", d.Reason)
+	}
+	if n := a.log.count(session.KindUsage, riskUsage); n != 2 {
+		t.Errorf("risk usage records = %d, want 2", n)
+	}
+	if n := a.log.count(recordRiskCut, nil); n != 0 {
+		t.Errorf("risk_cut written for a second that finished")
+	}
+}
+
 // TestTheOperatorsCancelReachesBoth: an interruption, not a failure.
 func TestTheOperatorsCancelReachesBoth(t *testing.T) {
 	b := newPair(judge{untilCancel: true}, judge{untilCancel: true})
+	// The second outlasts the first, so the ladder finds it running
+	// when the first returns, as it does a round it would cut off.
+	b.second.release = b.returned[0]
 	a := newPairAgent(t, b, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { <-b.arrived[0]; <-b.arrived[1]; cancel() }()
@@ -430,6 +470,10 @@ func TestTheOperatorsCancelReachesBoth(t *testing.T) {
 	}
 	if n := a.noticeCount(); n != 0 {
 		t.Errorf("notices = %d, want 0", n)
+	}
+	// The operator stopped both; the ladder cut nothing off (§25.4).
+	if n := a.log.count(recordRiskCut, nil); n != 0 {
+		t.Errorf("risk_cut written for the operator's cancel")
 	}
 }
 

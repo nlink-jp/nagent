@@ -257,8 +257,11 @@ the ladder writes one `risk_cut` instead:
     {"kind":"risk_cut","data":{"model":"gemini-…","call_ms":412}}
 
 `call_ms` is from the aligned round's start until it returned after the
-cut. An aligned round that finished before the cut writes its `usage`
-record as any call does, and no `risk_cut`. So the `risk` usage records
+cut. An aligned round that had already answered writes no `risk_cut`:
+one that finished writes its `usage` record as any call does, even when
+its answer could not be read, and one that failed on its own writes
+neither. Nor does your own cancel, which stops both rounds: nothing was
+cut off. So the `risk` usage records
 before an `auto_decision` no longer count the rounds that decided it,
 and come in no fixed order. On a kind=openai backend the rounds run one
 after the other, and nothing is cut.
