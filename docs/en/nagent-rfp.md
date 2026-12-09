@@ -909,6 +909,95 @@ The user keeps the configuration for the cloud models and the one for the local 
 
 - If the transcript header gains the model settings file's name, whether gem-usage-lens and agent-report read it is theirs to decide.
 
+## Addendum G: running the risk evaluation's two judgments at once (2026-12-09)
+
+> Status: draft (2026-12-09, awaiting approval). Open decisions G-Q1 to G-Q4 are in G.5
+> Origin: a reading of the field agent-report (v0.6.0, which reads addendum D's records), and the user's question "should the way the risk evaluator is fitted in be reconsidered?" (2026-12-09)
+
+### G.1 Problem Statement
+
+In auto-approve mode, a call that the rule tier does not settle (an MCP tool, a command in the `write` lane, and so on) is reviewed by a separate model call. The review is a composition of two judgments (the form carried over from gem-agent ADR-0081 §1; the code is `decideAutoLadder` in `internal/agent/autoapprove.go`).
+
+- The first: a judgment shown no context from the conversation.
+- The second: a judgment shown the request the operator typed, and the read-only mode.
+- The call runs only when both approve and both confidences are at or above the threshold.
+- When the first does not approve, the second is not run.
+
+The two run one after the other, so waiting for a review takes the sum of the two judgments' times.
+
+What the field records showed (the numbers are a third party's, so only proportions are written here):
+
+- In about 97% of reviews the first approved and the second ran too. About 2.5% ended at the first.
+- About 90% of one judgment's time was the time until the first part of the response arrived (median).
+- The total time of reviews is about a fifth of the total time of the main model's calls.
+- Of the wait for an MCP call (median), the server's run was about a tenth. Most of the rest is likely the review. The records separate "waiting" from "running", but do not tie a review's time to each call, so this is an estimate.
+- The review's cost is small (about 1% of the main model's, in input tokens). The problem is the waiting.
+
+The two judgments do not see each other's answers. The second's input does not contain the first's answer (checked in the code: the input `evaluateRisk` builds). They run in order so that the second call is saved when the first does not approve. That is not what the composition's property (context can remove an approval but never create one) rests on. The property holds by how the two answers are joined (gem-agent ADR-0081 §3).
+
+### G.2 Functional Specification
+
+- **Start both at once**: for a call that needs a review by the model, start the first and the second judgment at the same time.
+- **The join does not change**: approve only when both approve and both confidences are at or above the threshold.
+- **When the first does not approve**: decide at that moment. The second's answer is not used. A second still running is cut off (G-Q1).
+- **What the operator sees is the same as when the two run in order**:
+  - The decision to approve or escalate.
+  - The reason shown on screen and in the approval dialog: the first's reason when the first does not approve; the second's reason when the first approves and the second does not.
+  - The fields of the `auto_decision` record.
+  - How a failed review itself is handled:
+    - A failure of the first escalates as a failure and is announced, as now.
+    - When the first approves and the second fails, as now.
+    - A failure of the second when the first did not approve would never have happened in order, so it enters neither the decision nor the notice (G-Q2).
+- **What remains different**: when the first does not approve, the second call runs until it is cut off. The usage records and the telemetry keep what ran. How a cut-off call is recorded is decided in the design.
+- **Cancelling**: the operator's interruption reaches both judgments. As now, an interruption is not announced as a failure.
+- **Scope**: everywhere a review runs today. The intake evaluators (design §15) are a separate mechanism and do not change.
+- **Backends**: both kind=vertex and kind=openai. On a local kind=openai server, however, two requests sent at once may be no faster, or slower. Measured before implementation, then decided (G-Q3).
+
+### G.3 Design Decisions
+
+- **Only the waiting changes, never the judgment**: the inputs, the prompts, the join and the threshold do not change. Nor does the rule tier, or keeping memory writes and operator-only operations away from the model. The guarantee of gem-agent ADR-0081 §2 (context can only strip an approval) holds by the join, so it does not change either.
+- **Gem-agent ADR-0081 §1's "the aligned round does not run" is amended**: that section says the second is not run when the first escalates. This addendum changes it to: the second is started, and its answer is not used. Written as a nagent ADR before implementation.
+- **The trade with cost**: what grows is only the second call where the first does not approve (about 2.5% in the field). A review's cost is about 1% of the main model's, so the growth is negligible overall.
+- **No setting to go back to the order** (G-Q4): the results are the same, so there is no reason to switch.
+- **Out of scope**:
+  - Reviewing several calls in one response together, at once. The effect is large, but it needs a design for judging again after the operator answers partway (`a` in a dialog, lifting read-only). Decided separately, after this addendum ships and the field numbers are seen.
+  - Remembering the first judgment within a session by tool name and arguments. Gem-agent ADR-0081 §1 says it can be done.
+  - Changing the judging model or its thinking level. That touches the judgment's quality.
+  - Skipping the review for tools that only read. The operator decides that today with `"never"` in `[approval.tools]`. Nothing is skipped on an MCP server's own description.
+  - The intake evaluators (design §15).
+  - Changes to gem-agent and lagent.
+
+### G.4 Development Plan
+
+- Write the design (concept, detail, plan), take one independent verification, and implement after approval (ADR-029). Write the nagent ADR before implementation. One independent verification before release.
+- **Measured before implementation** (G-Q3): on a local kind=openai server, compare the time of sending two review requests at once with sending them in order. If a paid model is used for a measurement, show the cost before running and get consent.
+- **Done when**:
+  - The tests confirm:
+    - The two start at once: with a fake client, the second request arrives before the first answer is returned.
+    - For the four combinations of approve and not, and at the edge of the confidence threshold, the decision, the reason and the `auto_decision` record are the same as when run in order.
+    - When the first does not approve, the second is cut off, and its answer and its failure enter neither the decision nor the notice.
+    - A failure of the first, a failure of the second after the first approved, and the operator's interruption each give the same result as now.
+    - Memory writes and operator-only operations never call the model (as now).
+    - Mutations: making the join "approve if either approves", using the second's answer after the first did not approve, and removing the cut-off each make a test fail.
+  - Confirmed on a real machine: run a session where reviews happen on the development machine, and see in addendum D's call-time records that waiting for a review shrank from "the sum of the two" to "the longer of the two". The effect in the field is seen in the next field agent-report.
+
+### G.5 Open decisions
+
+**Open decisions (the recommended option first in each)**:
+
+- **G-Q1 The second, when the first does not approve**: cut it off (recommended). Nothing waits for an answer that will not be used, and no tokens are paid for it.
+  - Not chosen: let it finish and throw the answer away. The build is a little simpler, but the whole of an unused call is paid.
+- **G-Q2 A failure of the second at that time**: it enters neither the decision nor the notice (recommended). The call would not have happened in order, so what the operator sees stays as now.
+  - Not chosen: announce it. A misconfigured judge is announced by the first's failure as well, so announcing it here tells nothing new.
+- **G-Q3 A local kind=openai server**: measure before implementation, and if sending at once is slower, kind=openai keeps running the two in order, as now (recommended).
+  - Not chosen: make every backend run them at once without measuring. If the local server handles one request at a time, the wait does not shrink and the cut-off second is a loss.
+- **G-Q4 A setting to go back to the order**: none (recommended). The results are the same, so there is no reason to switch, and the settings do not grow.
+  - Not chosen: put a switch in `[approval]` or elsewhere.
+
+**Dependencies (other repositories' decisions, not steps of this plan)**:
+
+- agent-report counts the risk calls and their times as now. If the form of a cut-off call's record changes, whether to read it is agent-report's decision.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -945,3 +1034,4 @@ The user keeps the configuration for the cloud models and the one for the local 
 27. **Taking the model settings out (addendum F, 2026-12-08)**: the user said that writing everything about models in `config.toml` was getting unwieldy, and proposed keeping the model definitions in another file and naming them. I went on to propose more machinery, one piece after another: named profiles, "the other uses" written in a profile, a model catalog, a new reading of `--model`. Each time the user went back to a simpler division. There were four observations. Is writing model settings in `config.toml` not wrong in itself? Wanting other MCP servers along with a model has an incidental reason: the local model's preprocessing is slow on that machine. Cloud Logging's project merely happens to point at main's project, so it should be written in the logging settings. Are `--model`, and taking some keys from the environment variables, not what causes the confusion? The user then gave the four points of F-D1. I had read the difference in MCP as a property of the model and twice recommended letting a profile carry it; that is withdrawn. Whether to remove `--model` and the environment variables is put as open decisions (F-Q1, F-Q2), as a recommendation that follows the user's observation.
 28. **Approval (2026-12-08)**: the user approved F-Q1 to F-Q8, each with the recommended option. The part of F-Q2 that stops on a removed variable that is set was approved after being pointed out as something the conversation had not covered.
 29. **The design's approval, and an addition to F-Q2 (2026-12-08)**: the independent verification of the design (design §23) found that `GOOGLE_VERTEX_BASE_URL` still moves Vertex's destination in an interactive session. It was not among the 10 of F.1, and F.3's "a forgotten one no longer changes where the data is sent" did not hold. It was raised as outside what had been approved, and the user approved all 8 of the design's points for decision, each in its recommended form. How this variable is handled was added to F-Q2 and F.3.
+30. **Running the risk evaluation's two judgments at once (addendum G, 2026-12-09)**: the user brought back the field agent-report (v0.6.0). Addendum D's records showed that most of the wait for an MCP call was the review rather than the server, and that waiting for a review took the sum of its two judgments. The user asked whether the way the risk evaluator is fitted in should be reconsidered. I recommended reconsidering how it waits rather than what it judges, and gave three options, the simplest first: set tools that only read to `"never"` (settings only), run the two judgments at once (the results do not change), and review the calls in one response together (a large effect, but it needs a design). The user asked for the second to be written up as an addendum.
