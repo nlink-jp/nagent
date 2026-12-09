@@ -232,3 +232,54 @@ func TestWindowTitleOffByDefault(t *testing.T) {
 		t.Errorf("the window title was written with window_title off")
 	}
 }
+
+// The restore is the statement right after prog.Run, under no condition
+// but that the window title is on: an error from Run — a signal, a panic
+// Bubble Tea recovered — restores too (design §26.8).
+func TestWindowTitleRestoresWhateverEndedTheProgram(t *testing.T) {
+	_, src := cmdSources(t)
+	f, err := parser.ParseFile(token.NewFileSet(), "frontends.go", src["frontends.go"], 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, d := range f.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "runTUI" {
+			continue
+		}
+		for i, st := range fn.Body.List {
+			as, ok := st.(*ast.AssignStmt)
+			if !ok || len(as.Rhs) != 1 {
+				continue
+			}
+			call, ok := as.Rhs[0].(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			if sel, ok := call.Fun.(*ast.SelectorExpr); !ok || sel.Sel.Name != "Run" {
+				continue
+			}
+			found = true
+			if i+1 >= len(fn.Body.List) {
+				t.Fatal("nothing follows prog.Run")
+			}
+			ifs, ok := fn.Body.List[i+1].(*ast.IfStmt)
+			if !ok || ifs.Else != nil || len(ifs.Body.List) != 1 {
+				t.Fatalf("the statement after prog.Run is not the restore")
+			}
+			cond, ok := ifs.Cond.(*ast.BinaryExpr)
+			if !ok || cond.Op != token.NEQ || cond.X.(*ast.Ident).Name != "win" {
+				t.Fatalf("the restore is under a condition other than win != nil")
+			}
+			es, ok := ifs.Body.List[0].(*ast.ExprStmt)
+			c, ok2 := es.X.(*ast.CallExpr)
+			if !ok || !ok2 || c.Fun.(*ast.SelectorExpr).Sel.Name != "Restore" {
+				t.Fatalf("the statement after prog.Run does not call Restore")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("prog.Run not found in runTUI")
+	}
+}
