@@ -3710,7 +3710,7 @@ The verifier found no new way for data to go somewhere else in silence, no new w
 
 ## 25. Design for RFP addendum G: running the risk evaluation's two judgments at once (2026-12-10)
 
-> Status: draft (2026-12-10, awaiting approval). The points for decision are in §25.12. What the one independent verification changed is in §25.14
+> Status: approved (2026-12-10). The user approved all 4 points for decision, each in its recommended form (§25.12). What the one independent verification changed is in §25.14
 > For: RFP addendum G (approved, 2026-12-10). Decisions G-Q1 to G-Q4
 > Version the code was checked in: v0.12.0 (2078284; the commits after it change documents only)
 
@@ -3911,7 +3911,7 @@ Decisions:
 7. One independent verification. Triage and fix the findings.
 8. Check on a real machine (§25.13). Release (raise the 0.x minor).
 
-**Points for decision**:
+**Points for decision** (2026-12-10; the user approved all 4, each in its recommended form):
 
 1. **Keep the cut-off in a diagnostic record, `risk_cut` (no amount fields)** (§25.6). This is the recommended form. Not chosen: record nothing; add a mark to `auto_decision`.
 2. **Add `go test -race ./internal/agent/` to `make check`**. This is the recommended form. A race in the new concurrent part is found only with `-race`. With today's code it takes about 8 seconds of test time (about 14 seconds on the wall clock). Not chosen: not adding it (a concurrency error cannot be held by the tests).
