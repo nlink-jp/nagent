@@ -3823,12 +3823,13 @@ Decisions:
 
 - **Measured at the start of implementation** (ADR-023; it costs nothing):
   - On the development machine's local servers (LM Studio and mlx-serve, whichever are running), send the review's request pairs (the first and the second; today's prompts, with two kinds of request: an MCP call and a `write`-lane command), in order and at once, alternating, 10 pairs each, and compare the medians per pair of "the time until both judgments are in" and "the time until the first's answer is in".
-  - The tool is a `live`-tagged test in `internal/agent` (`riskpair_live_test.go`), taking its backend from today's variables such as `OPENAI_TEST_BASE_URL`. The results are kept in `docs/{ja,en}/work/measurements-addendumG-2026-12-xx`.
+  - The tool is a `live`-tagged test in `internal/agent` (`riskpair_live_test.go`), taking its backend from today's variables such as `OPENAI_TEST_BASE_URL`. The results are kept in `docs/{ja,en}/work/measurements-addendumG-2026-12-10`.
   - **What follows a cut-off** is measured too: start the second, cut it off at once, and time the answer to a request sent right after, against the same without a cut-off. A server that handles one request at a time and keeps generating a canceled request would delay the next review or main call.
   - **How it is decided (decided before measuring; point for decision 3)**: kind=openai runs at once too only when all three hold on every measured server. If any one fails, it runs in order.
     - The median "time until both are in" when sent at once is at least 15% shorter than in order. A server where the difference is within the noise does not shrink the wait yet pays for the cut-off (G-Q3's own reason), so it runs in order.
     - The median "time until the first's answer is in" grows by no more than 1.5 times. This sees that the wait when the first does not approve does not grow.
     - The median for the request after a cut-off grows by no more than 1.5 times against no cut-off.
+- **The result** (2026-12-10, [record](work/measurements-addendumG-2026-12-10.md)): on LM Studio (inkling-2-mini), the median until both are in was only 6% shorter when sent at once, failing the first condition. The first's answer grew 1.38 times. mlx-serve was not running and was not measured, but once one server says "in order" the conclusion cannot change. **kind=openai runs in order.** The switch below is built (stage 5).
 - **If it is decided to run in order**:
   - Add `RiskInOrder bool` to `agent.Options`. When true, the ladder runs in today's order (when the first does not approve, the second is not called).
   - `cmd/startup.go` decides it from the kind of the backend the review's use resolved to (main's kind when the review rides main's backend) and passes it. A worker's child goes through `startup.go` too. `cmd/agentsearch.go`'s file-search child does not use auto-approve (`decideAuto` never runs), so it is not passed there.
