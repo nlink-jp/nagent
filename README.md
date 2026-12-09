@@ -29,7 +29,8 @@ Work that finishes after the turn — an MCP server's asynchronous job, a build,
 ## Session titles
 
 An interactive session can carry a title. `/title <text>` sets it, `/title` shows it, and `--title <text>` sets it at the start (with `--resume` or `--continue`, on the resumed session; not with `-p`). `nagent sessions` shows a session's title where it would show the beginning of its first message. A title is at most 80 characters; the characters that drive a terminal are removed. `/clear` starts a new session without one.
-`/clear` starts a new session without one.
+
+In the TUI the title shows in the footer, after the marks and ahead of the model name. With `[tui] window_title = true` it goes to the terminal window's title as well, and the window gets its title back when the session ends: iTerm2 and tmux return to the title they had, Terminal.app to its default. Inside tmux it becomes the pane's title, which reaches the outer window only with tmux's `set-titles on`.
 
 A session with no title is titled automatically: after the first turn that ends without an error, your first message and the beginning of the first answer (1,000 characters of each) go once to the summary model, and the short title it returns is set. It never replaces a title you set, and a failure only means no title (`/title` says why). This is one more call on the summary model per session — and once for an untitled session from an earlier version when it is resumed. `[session] auto_title = false` turns it off.
 
