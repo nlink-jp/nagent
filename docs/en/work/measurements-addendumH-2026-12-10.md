@@ -85,6 +85,21 @@
 - An empty OSC 2 makes the outer title `x:0:bash - ""`.
 - After tmux had ended, the outer window title stayed as tmux last wrote it. That is tmux's behaviour, whether nagent writes a title or not.
 
+### 2.4 An empty title, then restoring (an added measurement for the design)
+
+Measured the same day, to answer §4's question (`probe2.sh`). A title written before was set up (r1, `OSC 2 ; PRE-existing`), and after saving (`CSI 22;0 t`) and a title (`OSC 0`), an empty title and the restore were written **in this order, at once** (`OSC 0 ; BEL` followed by `CSI 23;0 t`). Last, the same two were written with nothing saved.
+
+| Step | Terminal.app | iTerm2 (window / session) | tmux (inside iTerm2, default settings; the title inside) |
+|---|---|---|---|
+| r1 the title before | `PRE-existing` | `PRE-existing` / `sleep` | `PRE-existing` |
+| r3 a title by `OSC 0` | `NP-session` | `NP-session` / `NP-session (sleep)` | `NP-session` |
+| r4 empty title, then restore | the terminal's default (the title before does not come back) | **`PRE-existing`** / `sleep` | **`PRE-existing`** |
+| r6 empty title, then restore, nothing saved | the terminal's default | the terminal's default | empty |
+
+- In iTerm2 and tmux, the restore after the empty title brings back the title before. Terminal.app ignores the restore, so the empty title returns it to the terminal's default.
+- Restoring with nothing saved leaves iTerm2 at its default and tmux empty. The restore is written only when something was saved.
+- `OSC 0` changes the session (tab) title in iTerm2 as well. Saving and restoring (`22;0`, `23;0`) bring both back.
+
 ## 3. What was learned
 
 - **Writing a title**: OSC 2 works in every terminal, whether ended by BEL or ST, and Japanese is shown as it is. Under tmux's defaults the title appears only inside tmux, not in the outer window.
@@ -93,6 +108,7 @@
   - An empty OSC 2 returns Terminal.app and iTerm2 to the terminal's default title. When the title before was the terminal's default, that is the same as before. When something had written a title before, that title does not come back. In tmux it empties the title inside tmux (it does not return to the default `<host name>`).
   - Sending an empty OSC 2 after restoring would, in iTerm2 and tmux, wipe the title just restored. The two cannot both be sent.
 - **Ending without restoring**: in Terminal.app and in iTerm2 alike, nagent's title stays on the window. H.3's reason for "not shown by default" holds in the measurement too.
+- **There is an order that restores without telling terminals apart** (§2.4): an empty title followed by the restore brings iTerm2 and tmux back to the title before, and Terminal.app back to the terminal's default. Under every terminal it is as good as, or better than, each of §4's (a) to (c).
 
 ## 4. For the design to decide (questions the measurement raised)
 
