@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
 ### Added
 
 - **A guide for moving from v0.11 to v0.12**
