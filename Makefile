@@ -11,7 +11,7 @@ DIST_DIR := dist
 CODESIGN_IDENTITY ?= Developer ID Application
 NOTARY_PROFILE    ?= nlink-jp-notary
 
-.PHONY: build build-all package verify-release test vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure mcpgroup-pick telemetry-bench vuln clean
+.PHONY: build build-all package verify-release test race vet lint docs-check gate-check check labels rowprobe pinprobe resizeprobe escprobe workerprobe intakemeasure mcpgroup-pick telemetry-bench vuln clean
 
 build:
 	@mkdir -p $(DIST_DIR)
@@ -85,6 +85,12 @@ verify-release:
 test:
 	go test ./...
 
+## race: the agent package under the race detector. The review's two
+## judgments run at once (nagent ADR-0005, design §25.9), and a race
+## there is found only with -race; the package takes about 15 seconds.
+race:
+	go test -race ./internal/agent/
+
 vet:
 	go vet ./...
 
@@ -107,7 +113,7 @@ docs-check:
 gate-check:
 	@scripts/verify-release-selftest.sh
 
-check: vet lint test docs-check gate-check build
+check: vet lint test race docs-check gate-check build
 
 ## labels: every operator-facing string in one document (dist/labels.md)
 ## for the read-through before a release: the ja/en UI catalog with verbs
