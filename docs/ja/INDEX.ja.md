@@ -67,3 +67,4 @@
 - [`ADR-0003`](adr/0003-declared-tools-are-the-childs-tool-set.ja.md) — 手順書が宣言したツールは子プロセスの道具の集合そのものにし、承認の梯子は飛ばさない（**Accepted**）
 - [`ADR-0004`](adr/0004-a-notice-turn-carries-no-operator-instruction.ja.md) — 知らせで始まったターンでは、知らせの中身を運用者の指示として扱わない（**Accepted**）
 - [`ADR-0005`](adr/0005-the-two-risk-judgments-start-together.ja.md) — リスク評価の 2 回の判定は同時に始め、結び方で合成する（**Accepted**）
+- [`ADR-0006`](adr/0006-a-session-title-is-outside-text.ja.md) — セッションの題は外から来た文として扱い、ウィンドウの題は空の題に続く復元で戻す（**Accepted**）

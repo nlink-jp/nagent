@@ -72,3 +72,4 @@ Project references:
 - [`ADR-0003`](adr/0003-declared-tools-are-the-childs-tool-set.md) — a runbook's declared tools are the child's tool set itself, and the approval ladder is not skipped (**Accepted**)
 - [`ADR-0004`](adr/0004-a-notice-turn-carries-no-operator-instruction.md) — in a turn started by a notice, the notice's content is not treated as the operator's instruction (**Accepted**)
 - [`ADR-0005`](adr/0005-the-two-risk-judgments-start-together.md) — the risk evaluation's two judgments start together and are composed by their join (**Accepted**)
+- [`ADR-0006`](adr/0006-a-session-title-is-outside-text.md) — a session's title is treated as text from outside, and the window title is restored by an empty title followed by the restore (**Accepted**)
