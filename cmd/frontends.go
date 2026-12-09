@@ -150,6 +150,10 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	// (design §20.12).
 	tuiCtx, stopRunners := context.WithCancel(sess.ctx)
 	var runners sync.WaitGroup
+	// Automatic titling runs under tuiCtx too, counted in runners
+	// (design §26.5).
+	sess.title.bind(tuiCtx, nil)
+	startTitle := func(f func()) { runners.Go(f) }
 	// The banner goes through the TUI (not stderr): bottom pinning
 	// counts every printed line, and the startup clear would wipe a
 	// pre-printed banner anyway. Startup warnings join it for the
@@ -236,6 +240,9 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 					// failure is an interrupt, not a backend error.
 					err = context.Canceled
 				}
+				// Before TurnDone: the next turn starts only after it, so
+				// the history is read with nothing running (design §26.5).
+				afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, startTitle, titleRunFor(sess, md))
 				prog.Send(tui.TurnDone{Err: err})
 			})
 		},
@@ -304,6 +311,15 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 	// After the banner: nothing the lookup reports can split it (it
 	// reports nothing here; lagent's says when it fails).
 	go sess.resolveWindow()
+	// Automatic titling runs under a context cancelled, and waited for,
+	// when the REPL ends (design §26.5): sess.ctx is not.
+	titleCtx, stopTitle := context.WithCancel(sess.ctx)
+	var titles sync.WaitGroup
+	defer func() { stopTitle(); titles.Wait() }()
+	sess.title.bind(titleCtx, nil)
+	afterTurn := func(err error) {
+		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { titles.Go(f) }, titleRunFor(sess, md))
+	}
 
 	// --- plain REPL loop (non-TTY fallback) ---
 	// The argv first message (gem-agent ADR-0064) runs before the first read,
@@ -358,6 +374,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 			runErr := runTurnWith(sess.ctx, rs.ladder, func(turnCtx context.Context) error {
 				return sess.turn(turnCtx, turn, func(s string) { fmt.Fprint(cmd.OutOrStdout(), s) })
 			})
+			afterTurn(runErr)
 			fmt.Fprintln(cmd.OutOrStdout())
 			if runErr != nil && !errors.Is(runErr, errInterrupted) {
 				fmt.Fprintf(sess.stderr, "%s%v\n", sess.msgs.ErrorPrefix, runErr)
@@ -412,6 +429,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 		runErr := runTurnWith(sess.ctx, rs.ladder, func(turnCtx context.Context) error {
 			return sess.turn(turnCtx, input, func(s string) { fmt.Fprint(cmd.OutOrStdout(), s) })
 		})
+		afterTurn(runErr)
 		fmt.Fprintln(cmd.OutOrStdout())
 		if runErr != nil {
 			if errors.Is(runErr, errInterrupted) {

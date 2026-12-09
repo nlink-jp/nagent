@@ -16,7 +16,7 @@ import (
 // since gem-agent ADR-0124: the entry, the startup phases, the live session, its
 // surface, the front ends, its teardown and the model seam.
 // TestSessionWiringFilesAreComplete keeps the list from falling behind.
-var sessionWiringFiles = []string{"root.go", "startup.go", "live.go", "surface.go", "frontends.go", "cleanups.go", "modelclient.go", "workerexec.go", "runbookdesk.go", "runbookslash.go", "runbookscreen.go", "background.go"}
+var sessionWiringFiles = []string{"root.go", "startup.go", "live.go", "surface.go", "frontends.go", "cleanups.go", "modelclient.go", "workerexec.go", "runbookdesk.go", "runbookslash.go", "runbookscreen.go", "background.go", "autotitle.go"}
 
 // Every file that defines a method of liveSession, or a function that
 // takes one, is session wiring: a file missing from the list is a file

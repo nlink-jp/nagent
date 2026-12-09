@@ -144,16 +144,16 @@ func (t *sessionTitle) fail(gen uint64, reason string) {
 	t.write(session.KindTitleFailed, session.TitleFailedRecord{Reason: reason})
 }
 
-// record runs fn with the transcript in use, when gen is still the
+// record runs fn with the transcript in use (nil for none), when gen is still the
 // session's: an automatic call's usage is recorded where its title would
 // be, and not at all once /clear has moved on.
 func (t *sessionTitle) record(gen uint64, fn func(log agent.SessionLog)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if gen != t.gen || t.log == nil {
+	if gen != t.gen {
 		return
 	}
-	fn(t.log)
+	fn(t.log) // nil when there is no transcript: the tally still counts
 }
 
 // Reset is /clear's, called only once a new transcript is open: the new

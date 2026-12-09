@@ -336,6 +336,15 @@ notify = "bell"
 # bold_font = "/path/Font.ttc"
 # bold_font_name = "Font-Bold"
 
+[session]
+# Give an untitled interactive session a title from its first exchange
+# (manual 8.9): after the first turn that ends without an error, your first
+# message and the beginning of the first answer go once to the summary
+# model, and the title it returns shows in the footer and in
+# `nagent sessions`. A title you set with /title or --title is never
+# replaced. false sends nothing. Applies at the next start.
+auto_title = true
+
 [background]
 # Alarms the model sets with the alarm tool, and shell commands it runs
 # in the background (manual 19): when one fires or ends, its notice starts

@@ -477,6 +477,13 @@ func newCharEnvOn(t *testing.T, profile, extra string) charEnv {
 	// and the model settings files it stands for (configtest.Split): main
 	// is the one config.toml names, and a [models.<set>.<use>] table of
 	// extra is the model settings file <set>.
+	// Automatic titling is off unless a test turns it on (design §26.5):
+	// its call runs beside the session, so where it takes its answer
+	// from the script, and where its record lands, would vary from run
+	// to run. TestAutoTitle* turn it on.
+	if !strings.Contains(extra, "[session]") {
+		extra += "\n[session]\nauto_title = false\n"
+	}
 	configtest.WriteAt(t, e.config, profile+fmt.Sprintf(`
 [model.main]
 name = "scripted-main"

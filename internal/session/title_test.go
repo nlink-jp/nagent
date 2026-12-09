@@ -19,7 +19,7 @@ func TestNormalizeTitleTidies(t *testing.T) {
 		"runs   of \t\n spaces":          "runs of spaces",
 		"bel\a esc\x1b]0;x\a end":        "bel esc]0;x end",
 		"c1 \u009c st \u0085 nel":        "c1 st nel",
-		"bidi ‮ over ⁦ iso":              "bidi over iso",
+		"bidi \u202e over \u2066 iso":    "bidi over iso",
 		"日本語の　題":                         "日本語の 題", // a full-width space is a space too
 		"\x1b\a\t\n":                     "",
 		"invalid \xff byte":              "invalid � byte",

@@ -26,11 +26,13 @@ type Config struct {
 	// Model names the model settings file this configuration uses
 	// ([model].set, design §23.2). The backends and the uses are written
 	// in that file, never here.
-	Model     ModelRef        `toml:"model"`
-	Sandbox   SandboxConfig   `toml:"sandbox"`
-	Agent     AgentConfig     `toml:"agent"`
-	MCP       MCPConfig       `toml:"mcp"`
-	TUI       TUIConfig       `toml:"tui"`
+	Model   ModelRef      `toml:"model"`
+	Sandbox SandboxConfig `toml:"sandbox"`
+	Agent   AgentConfig   `toml:"agent"`
+	MCP     MCPConfig     `toml:"mcp"`
+	TUI     TUIConfig     `toml:"tui"`
+	// Session is what an interactive session does for itself (design §26.9).
+	Session   SessionConfig   `toml:"session"`
 	Telemetry TelemetryConfig `toml:"telemetry"`
 	Approval  ApprovalConfig  `toml:"approval"`
 	Hooks     HooksConfig     `toml:"hooks"`
@@ -389,6 +391,15 @@ type TUIConfig struct {
 	Diagram DiagramConfig `toml:"diagram"`
 }
 
+// SessionConfig is [session]: what an interactive session does for
+// itself, in the TUI and the plain REPL alike (design §26.9). User config
+// only: the project config has no [session] table.
+type SessionConfig struct {
+	// AutoTitle gives an untitled session a title from its first
+	// exchange, one call on the summary use (design §26.5).
+	AutoTitle bool `toml:"auto_title"`
+}
+
 // DiagramConfig is [tui.diagram]. Every field empty means Hiragino Sans
 // W3 / W6.
 type DiagramConfig struct {
@@ -705,6 +716,7 @@ func defaults() Config {
 		Agent:      AgentConfig{MaxTurns: 50, ShellTimeoutSec: 120, AutoCompact: true, CompactAtPct: 80},
 		MCP:        MCPConfig{Enabled: true, CallTimeoutSec: 60, StartupTimeoutSec: 30, Advertise: "all"},
 		TUI:        TUIConfig{Theme: "auto", Language: "auto", ShowThoughts: true, Images: "auto", Notify: "bell"},
+		Session:    SessionConfig{AutoTitle: true},
 		Background: BackgroundConfig{NoticeTurns: 20, MaxJobs: 4, JobTimeoutSec: 3600},
 		Telemetry: TelemetryConfig{
 			Local: LocalTelemetry{Enabled: true, MaxFileBytes: 16 << 20, RetainDays: 30},
@@ -994,6 +1006,7 @@ var trackedKeys = []string{
 	"agent.read_only", "agent.read_only_auto",
 	"mcp.enabled", "mcp.call_timeout_sec", "mcp.startup_timeout_sec", "mcp.advertise", "mcp.preload",
 	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify",
+	"session.auto_title",
 	"background.notice_turns", "background.max_jobs", "background.job_timeout_sec",
 	"tui.diagram.font", "tui.diagram.font_name", "tui.diagram.bold_font", "tui.diagram.bold_font_name",
 	"telemetry.local.enabled", "telemetry.local.max_file_bytes", "telemetry.local.retain_days",
