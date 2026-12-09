@@ -15,6 +15,18 @@ func TestVersionFlag(t *testing.T) {
 	rootCmd.SetOut(buf)
 	rootCmd.SetErr(buf)
 	rootCmd.SetArgs([]string{"--version"})
+	// rootCmd is shared: a --version left set made every later Execute
+	// print the version and run nothing (a repeated run of the package
+	// accepted `nagent -p ""`).
+	t.Cleanup(func() {
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+		rootCmd.SetArgs(nil)
+		if f := rootCmd.Flags().Lookup("version"); f != nil {
+			_ = f.Value.Set("false")
+			f.Changed = false
+		}
+	})
 	if err := rootCmd.Execute(); err != nil {
 		t.Fatalf("--version failed: %v", err)
 	}
