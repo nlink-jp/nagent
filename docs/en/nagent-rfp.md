@@ -911,7 +911,7 @@ The user keeps the configuration for the cloud models and the one for the local 
 
 ## Addendum G: running the risk evaluation's two judgments at once (2026-12-09)
 
-> Status: draft (2026-12-09, awaiting approval). Open decisions G-Q1 to G-Q4 are in G.5
+> Status: approved (2026-12-10). Decisions G-Q1 to G-Q4 were made by the user (G.5)
 > Origin: a reading of the field agent-report (v0.6.0, which reads addendum D's records), and the user's question "should the way the risk evaluator is fitted in be reconsidered?" (2026-12-09)
 
 ### G.1 Problem Statement
@@ -981,17 +981,17 @@ The two judgments do not see each other's answers. The second's input does not c
     - Mutations: making the join "approve if either approves", using the second's answer after the first did not approve, and removing the cut-off each make a test fail.
   - Confirmed on a real machine: run a session where reviews happen on the development machine, and see in addendum D's call-time records that waiting for a review shrank from "the sum of the two" to "the longer of the two". The effect in the field is seen in the next field agent-report.
 
-### G.5 Open decisions
+### G.5 Decisions
 
-**Open decisions (the recommended option first in each)**:
+**Decisions (2026-12-10, by the user; each the recommended option)**:
 
-- **G-Q1 The second, when the first does not approve**: cut it off (recommended). Nothing waits for an answer that will not be used, and no tokens are paid for it.
+- **G-Q1 The second, when the first does not approve**: cut it off. Nothing waits for an answer that will not be used, and no tokens are paid for it.
   - Not chosen: let it finish and throw the answer away. The build is a little simpler, but the whole of an unused call is paid.
-- **G-Q2 A failure of the second at that time**: it enters neither the decision nor the notice (recommended). The call would not have happened in order, so what the operator sees stays as now.
+- **G-Q2 A failure of the second at that time**: it enters neither the decision nor the notice. The call would not have happened in order, so what the operator sees stays as now.
   - Not chosen: announce it. A misconfigured judge is announced by the first's failure as well, so announcing it here tells nothing new.
-- **G-Q3 A local kind=openai server**: measure before implementation, and if sending at once is slower, kind=openai keeps running the two in order, as now (recommended).
+- **G-Q3 A local kind=openai server**: measure before implementation, and if sending at once is slower, kind=openai keeps running the two in order, as now.
   - Not chosen: make every backend run them at once without measuring. If the local server handles one request at a time, the wait does not shrink and the cut-off second is a loss.
-- **G-Q4 A setting to go back to the order**: none (recommended). The results are the same, so there is no reason to switch, and the settings do not grow.
+- **G-Q4 A setting to go back to the order**: none. The results are the same, so there is no reason to switch, and the settings do not grow.
   - Not chosen: put a switch in `[approval]` or elsewhere.
 
 **Dependencies (other repositories' decisions, not steps of this plan)**:
@@ -1035,3 +1035,4 @@ The two judgments do not see each other's answers. The second's input does not c
 28. **Approval (2026-12-08)**: the user approved F-Q1 to F-Q8, each with the recommended option. The part of F-Q2 that stops on a removed variable that is set was approved after being pointed out as something the conversation had not covered.
 29. **The design's approval, and an addition to F-Q2 (2026-12-08)**: the independent verification of the design (design §23) found that `GOOGLE_VERTEX_BASE_URL` still moves Vertex's destination in an interactive session. It was not among the 10 of F.1, and F.3's "a forgotten one no longer changes where the data is sent" did not hold. It was raised as outside what had been approved, and the user approved all 8 of the design's points for decision, each in its recommended form. How this variable is handled was added to F-Q2 and F.3.
 30. **Running the risk evaluation's two judgments at once (addendum G, 2026-12-09)**: the user brought back the field agent-report (v0.6.0). Addendum D's records showed that most of the wait for an MCP call was the review rather than the server, and that waiting for a review took the sum of its two judgments. The user asked whether the way the risk evaluator is fitted in should be reconsidered. I recommended reconsidering how it waits rather than what it judges, and gave three options, the simplest first: set tools that only read to `"never"` (settings only), run the two judgments at once (the results do not change), and review the calls in one response together (a large effect, but it needs a design). The user asked for the second to be written up as an addendum.
+31. **Approval (2026-12-10)**: the user approved G-Q1 to G-Q4, each with the recommended option. The design (design §25) comes next.
