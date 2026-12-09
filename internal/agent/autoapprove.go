@@ -351,15 +351,6 @@ func escalation(v risk.Verdict, got riskVerdict) AutoDecision {
 		Confidence: got.Confidence, ConfidenceKnown: true, Reason: reason}
 }
 
-// evaluateRisk asks the model tier about one call. The call is described
-// as data, wrapped in a fresh nonce tag, and no tools are offered — this
-// round must not be able to act.
-// withContext selects the aligned round; false is the baseline, which
-// sees the call and the operator's standing configuration but nothing
-// from this turn's conversation (gem-agent ADR-0081 §1). The rulebook stays in
-// both: it is a durable artifact the operator wrote or reviewed
-// (gem-agent ADR-0050), not text from the turn, and the MCP self-description is
-// information about the call rather than context around it.
 // judgeFailed escalates a judgment that produced no verdict, and says so
 // once a session: a server that rejects the judge's model or its
 // thinking level fails every judgment, and without the notice the tier
@@ -382,17 +373,19 @@ func (a *Agent) judgeFailed(ctx context.Context, v risk.Verdict, err error) Auto
 	return AutoDecision{Tier: v.Tier, ModelConsulted: true, Reason: "risk evaluation failed: " + err.Error()}
 }
 
-func (a *Agent) evaluateRisk(ctx context.Context, tc llm.ToolCall, withContext bool) (riskVerdict, error) {
-	system, user, err := a.riskRequest(tc, withContext)
-	if err != nil {
-		return riskVerdict{}, err
-	}
-	return a.askRisk(ctx, system, user)
-}
-
 // riskRequest builds one judgment's request: the system prompt and the
-// wrapped payload. It is the only part of a judgment that reads the
-// agent's state, so the ladder calls it on its own goroutine and hands
+// wrapped payload. The call is described as data, wrapped in a fresh
+// nonce tag, and askRisk offers no tools — this round must not be able
+// to act. withContext selects the aligned round; false is the baseline,
+// which sees the call and the operator's standing configuration but
+// nothing from this turn's conversation (gem-agent ADR-0081 §1). The
+// rulebook stays in both: it is a durable artifact the operator wrote
+// or reviewed (gem-agent ADR-0050), not text from the turn, and the MCP
+// self-description is information about the call rather than context
+// around it.
+//
+// It is the only part of a judgment that reads the agent's state, so
+// the ladder builds both requests on its own goroutine and hands
 // askRisk nothing but strings (design §25.3).
 func (a *Agent) riskRequest(tc llm.ToolCall, withContext bool) (system, user string, err error) {
 	// The model's own declared purpose is removed before the evaluator
