@@ -1000,7 +1000,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum H: giving a session a title, and showing it in the terminal's window title (2026-12-10)
 
-> Status: approved (2026-12-10). Decisions H-Q1 to H-Q7 were made by the user (H.5)
+> Status: approved (2026-12-10). Decisions H-Q1 to H-Q8 were made by the user (H.5). H-Q8 (the footer) was added after the measurement
 > Origin: the user's proposal "a way to give a session a name (title), and to show that title in the terminal's window title as well" (2026-12-10)
 
 ### H.1 Problem Statement
@@ -1025,6 +1025,7 @@ The two judgments do not see each other's answers. The second's input does not c
   - What is sent to the model (H-Q7), and how a failure is shown, are decided in the design.
   - The usage record keeps it as a titling call (so that addendum D's records can count it).
 - **Listing** (H-Q4): `nagent sessions` shows a session's title in place of the clipped first message when it has one. A session without a title shows the clipped message as now. Resuming is by id as now; the title is not looked up.
+- **Footer** (H-Q8): the TUI's footer shows the title. It is always shown when there is one, with no setting, and not shown while there is none. How it is cut when the width is short, and where it sits among the other items, are decided in the design. plain has no footer today, and none is made.
 - **Window title** (H-Q2): only when enabled in the settings, the session's title is shown in the terminal's window title.
   - Its text is the operator's or the model's, so the characters that drive the terminal (gem-agent ADR-0093's set), newlines and tabs are removed and the length is cut before it is written.
   - It is rewritten each time the title changes.
@@ -1035,7 +1036,8 @@ The two judgments do not see each other's answers. The second's input does not c
 ### H.3 Design Decisions
 
 - **The title is appended to the transcript**: the transcript is an append-only file, and its first record (the header) is written at the start. The title is added as a new kind of record, and the last one counts. The header is not rewritten.
-- **The title's text is treated as text from outside**: an automatic title is text the model wrote, so like any other answer it is made inert before it reaches the terminal. A title set by hand goes the same way. Two ways would leave a gap in one of them.
+- **The title's text is treated as text from outside**: an automatic title is text the model wrote, so like any other answer it is made inert before it reaches the terminal. A title set by hand goes the same way. Two ways would leave a gap in one of them. The footer and the window title go through the same inerting.
+- **The title is seen in the footer; the window title is an addition** (H-Q8): the footer stays inside nagent's screen, has no problem of restoring a previous title, and looks the same in every terminal and under tmux. The window title is added by a setting, for an operator who wants to tell windows apart from outside them (tabs, switching windows).
 - **The window title is not shown by default** (H-Q2): whether the previous title can be restored on exit differs by terminal. If it cannot, nagent leaves the operator's terminal title rewritten.
 - **Automatic titling adds one model call**: on the summary use, once per session. Its input is limited to the first exchange. A setting turns it off (H-Q6).
 - **Out of scope**:
@@ -1057,6 +1059,7 @@ The two judgments do not see each other's answers. The second's input does not c
     - A title set with `/title` or `--title` is kept in the transcript and carries over a resume. `--title` together with `-p`, and an empty `--title`, are refused.
     - An automatic title is set once, after the first turn, in a session with no title. It does not overwrite a title set by hand. The conversation goes on when it fails. With the setting off, the model is not called.
     - The listing shows the title, and the clipped message for a session without one.
+    - The footer shows the title, shows it again when it changes, and shows nothing while there is none. A title with control characters puts no control characters in the footer.
     - Given a title with control characters and newlines (a fake model answer), what is written as the window title is a single title sequence with no control characters in its text. Nothing is written when the setting is off, or when the output is not a terminal.
     - Mutations: removing the inerting, and letting the automatic title overwrite one set by hand, each make a test fail.
   - Confirmed on a real machine: in the measured terminals, the title appears and, where it can be restored, the previous title comes back on exit.
@@ -1083,6 +1086,11 @@ The two judgments do not see each other's answers. The second's input does not c
   - Not chosen: no setting.
 - **H-Q7 What automatic titling sends**: the first message and the beginning of the first answer (the length is decided in the design). The first message alone gives no title in H.1's "carry on from earlier" case.
   - Not chosen: the first message only.
+
+**Decision after the measurement (2026-12-10, by the user; the recommended option)**:
+
+- **H-Q8 Where the title is shown**: always in the TUI's footer, and in the window title only when enabled in the settings, as H-Q2 says. The measurement found that Terminal.app cannot restore the previous title, and that ending without restoring leaves the title in every terminal (`docs/en/work/measurements-addendumH-2026-12-10.md`). The user asked whether the footer would be better than the window title.
+  - Not chosen: the footer only (dropping the window title). The problem of restoring a previous title would go, but windows could not be told apart in tabs or when switching windows.
 
 **Dependencies (other repositories' decisions, not steps of this plan)**:
 
@@ -1130,3 +1138,4 @@ The two judgments do not see each other's answers. The second's input does not c
 33. **A session title (addendum H, 2026-12-10)**: the user proposed a way to give a session a title, and to show that title in the terminal's window title. Neither the old two runtimes nor nagent had discussed it before. I asked about 4 points, and the user decided H-Q1 to H-Q4. Only for H-Q1 the user chose both by hand and automatic, rather than the recommendation (by hand only).
 34. **Approval (2026-12-10)**: the user approved H-Q5 to H-Q7, each with the recommended option. Next come the measurement of whether the window title can be restored, and the design.
 35. **The window-title measurement (2026-12-10)**: H.4's measurement was made (`docs/en/work/measurements-addendumH-2026-12-10.md`). OSC 2 works in every terminal, and Japanese is shown. Saving and restoring the title works in iTerm2 and tmux, and not in Terminal.app. An empty OSC 2 returns Terminal.app and iTerm2 to the terminal's default title. Ending without restoring leaves the title in both terminals. What to send on exit is decided in the design.
+36. **The footer (H-Q8, 2026-12-10)**: after the measurement, the user asked whether the title would be better in the TUI's footer than in the window title. I recommended always showing it in the footer and adding the window title by a setting: the footer has no problem of restoring a previous title and looks the same in every terminal, but it cannot tell windows apart from outside them. The user chose that form.
