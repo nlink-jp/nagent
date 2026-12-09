@@ -202,3 +202,14 @@ func TestLoadIgnoresTitleRecords(t *testing.T) {
 		}
 	}
 }
+
+// The limit the documents give: 80 characters (design §26.3). Written as
+// a number, so a change to the constant is a change to this test too.
+func TestTitleLimitIsEighty(t *testing.T) {
+	if _, err := CheckTitle(strings.Repeat("題", 80)); err != nil {
+		t.Errorf("80 characters refused: %v", err)
+	}
+	if _, err := CheckTitle(strings.Repeat("題", 81)); err == nil {
+		t.Error("81 characters accepted")
+	}
+}

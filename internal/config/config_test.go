@@ -133,6 +133,38 @@ func TestNotifySettingIsValidated(t *testing.T) {
 	}
 }
 
+// The title settings (design §26.9): auto_title on and window_title
+// off by default, and either set in the file is reported as the file's.
+func TestTitleSettingsDefaultsAndSources(t *testing.T) {
+	clearEnv(t)
+	base := "\n[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\n\n[model.main]\nname = \"m\"\n"
+	cfg, err := Load(writeConfig(t, base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Session.AutoTitle || cfg.TUI.WindowTitle {
+		t.Errorf("defaults: auto_title %v, window_title %v; want true, false", cfg.Session.AutoTitle, cfg.TUI.WindowTitle)
+	}
+	for _, k := range []string{"session.auto_title", "tui.window_title"} {
+		if cfg.Source(k) != FromDefault {
+			t.Errorf("%s: source %q, want the default", k, cfg.Source(k))
+		}
+	}
+	clearEnv(t)
+	cfg, err = Load(writeConfig(t, base+"\n[tui]\nwindow_title = true\n\n[session]\nauto_title = false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Session.AutoTitle || !cfg.TUI.WindowTitle {
+		t.Errorf("from the file: auto_title %v, window_title %v; want false, true", cfg.Session.AutoTitle, cfg.TUI.WindowTitle)
+	}
+	for _, k := range []string{"session.auto_title", "tui.window_title"} {
+		if cfg.Source(k) == FromDefault {
+			t.Errorf("%s set in the file is reported as the default", k)
+		}
+	}
+}
+
 func TestInvalidThemeRejected(t *testing.T) {
 	clearEnv(t)
 	path := writeConfig(t, `

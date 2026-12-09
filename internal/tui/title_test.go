@@ -78,3 +78,15 @@ func TestFooterFollowsTheTitle(t *testing.T) {
 		t.Errorf("footer did not follow the title: %q", f)
 	}
 }
+
+// The documents say 32 cells; written as a number here.
+func TestFooterTitleCutsAtThirtyTwoCells(t *testing.T) {
+	title := strings.Repeat("a", 50)
+	m := titleModel(t, &title)
+	f := ansi.Strip(m.footer())
+	head := f[strings.Index(f, "read-only · ")+len("read-only · "):]
+	head = head[:strings.Index(head, " · the-model")]
+	if w := ansi.StringWidth(head); w != 32 {
+		t.Errorf("the title takes %d cells, want 32: %q", w, head)
+	}
+}
