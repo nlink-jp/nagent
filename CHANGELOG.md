@@ -14,8 +14,22 @@ All notable changes to this project are documented here. The format follows
   steps, what replaces `--model` and the removed environment variables,
   what each message means, and going back.
 
+### Changed
+
+- **The auto-approve review waits about as long as its slower judgment,
+  not both.** The two judgments of the model tier — one without this
+  turn's conversation, one with it — now start together, and a call
+  still runs only when both approve (nagent ADR-0005). When the first
+  does not approve, the second is cut off and its answer is not used; it
+  writes no `usage` record, and a `risk_cut` record says it was cut off.
+  The `risk` usage records of one call may come in either order. On a
+  kind=openai backend the two still run one after the other: a local
+  server answered them no sooner at once.
+
 ### Fixed
 
+- **A retry line from the review no longer stays on screen** after the
+  tool returned or the approval dialog opened.
 - **The example for leaving a flag out when its variable is empty works in
   zsh too.** `${ALLOW:+--allow "$ALLOW"}` is one word in zsh, which nagent
   refuses as a flag it does not know; the manual, the design and the

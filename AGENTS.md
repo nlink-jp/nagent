@@ -20,7 +20,8 @@ CHANGELOG say which step is done.
 | Build | `make build` → `dist/nagent` (never `go build` directly) |
 | Test | `make test` (or `go test ./...`) |
 | Lint | `make lint` (golangci-lint, org config in `.golangci.yml`, with the gofmt formatter: a file gofmt would rewrite fails it) |
-| Vet + lint + test + docs mirror + release gate + build | `make check` |
+| Vet + lint + test + agent package under `-race` + docs mirror + release gate + build | `make check` |
+| Agent package under the race detector only | `make race` |
 | Docs mirror only | `make docs-check` |
 | Release gate's own test | `make gate-check` — runs `verify-release` against synthetic bad zips |
 | Release binaries | `make build-all` (darwin/arm64 only — signed and notarised by `make package`) |
@@ -1482,6 +1483,22 @@ The rest of this section is gem-agent's AGENTS.md §Gotchas at 97eb24f, with pro
   and `logUsageAs(source, a.tierModel(), …)`, or it bills and judges on
   the wrong model; a child agent (`cmd/agentsearch.go`) must be handed
   `RiskBackend`/`RiskModel` too. Compaction stays on the main backend.
+- **The review's two judgments run at once** (nagent ADR-0005, design §25)
+  — `decideAutoLadder` starts the aligned round on a goroutine with a
+  cancellable `cut` context and the baseline on `ctx`. So every fake
+  backend and every log a ladder test hands the agent is called from two
+  goroutines: lock it (`mockBackend`, `rlBackend`, `capturingLog` do), and
+  tell the two judgments apart by their system prompt
+  (`secondJudgment`) — never by arrival order or by the payload, which a
+  test plants forged headings in. A baseline that does not approve must
+  cancel the aligned round, WAIT for it, and never use its answer or its
+  failure; `judgeFailed` gets `ctx`, never `cut`. The `risk` usage
+  records of one call land in either order, and a cut-off round writes
+  `risk_cut` instead of `usage`. `RiskInOrder` (set from the review
+  use's kind in `cmd/riskinorder.go`, true on kind=openai) keeps the old
+  order; the file-search child never auto-approves and is not handed it.
+  `make check` runs the package under `-race` (`make race`); the
+  mutations of design §25.9 are each caught by `riskconcurrent_test.go`.
 - **The main backend's thinking level is a live dial** (gem-agent ADR-0098) —
   `Vertex.thinking` is a `*atomic.Pointer`, read once per `ChatStream`
   (request and 400 hint use that one reading). `WithModel` and
