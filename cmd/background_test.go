@@ -28,25 +28,44 @@ import (
 	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
+// deliveries holds what the manager delivered. Deliver runs on the
+// manager's goroutine, so the test reads and resets it under the same
+// lock (a bare slice raced under -race).
+type deliveries struct {
+	mu  sync.Mutex
+	got [][]background.Notice
+}
+
+func (d *deliveries) get() [][]background.Notice {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([][]background.Notice(nil), d.got...)
+}
+
+func (d *deliveries) reset() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.got = nil
+}
+
 // bgSession is a live session with only what /jobs and /clear's question
 // read: the catalog, the session id and a manager on a fixed clock.
-func bgSession(t *testing.T) (*liveSession, *[][]background.Notice) {
+func bgSession(t *testing.T) (*liveSession, *deliveries) {
 	t.Helper()
-	var mu sync.Mutex
-	var got [][]background.Notice
+	got := &deliveries{}
 	now := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
 	m := background.New(background.Options{
 		Now: func() time.Time { return now },
 		// No tick fires in a test: the alarms are only read.
 		Tick: time.Hour,
 		Deliver: func(n []background.Notice) {
-			mu.Lock()
-			got = append(got, n)
-			mu.Unlock()
+			got.mu.Lock()
+			got.got = append(got.got, n)
+			got.mu.Unlock()
 		},
 	})
 	t.Cleanup(m.Close)
-	return &liveSession{msgs: uitext.For(uitext.EN), transcript: &transcript{sessionID: "sess-1"}, bg: m}, &got
+	return &liveSession{msgs: uitext.For(uitext.EN), transcript: &transcript{sessionID: "sess-1"}, bg: m}, got
 }
 
 func TestJobsCommand(t *testing.T) {
@@ -103,8 +122,8 @@ func TestJobsCommand(t *testing.T) {
 	}
 	// The operator's cancellation reaches the model, without starting a
 	// turn of its own (design §20.10).
-	if len(*delivered) != 1 || len((*delivered)[0]) != 1 || (*delivered)[0][0].StartsTurn {
-		t.Errorf("delivered %+v, want one notice that starts no turn", *delivered)
+	if len(delivered.get()) != 1 || len(delivered.get()[0]) != 1 || delivered.get()[0][0].StartsTurn {
+		t.Errorf("delivered %+v, want one notice that starts no turn", delivered.get())
 	}
 }
 
@@ -492,14 +511,14 @@ func TestJobsCommandForJobs(t *testing.T) {
 		t.Fatalf("%q", out)
 	}
 
-	*delivered = nil
+	delivered.reset()
 	out, isErr = sess.jobsCommand("/jobs stop j2")
 	if isErr || out != fmt.Sprintf(sess.msgs.JobsStoppedFmt, "j2") {
 		t.Fatalf("%q %v", out, isErr)
 	}
 	// Told to the model with the next turn, starting none (design §20.10).
-	if len(*delivered) != 1 || (*delivered)[0][0].StartsTurn || (*delivered)[0][0].ID != "j2" {
-		t.Fatalf("%+v", *delivered)
+	if len(delivered.get()) != 1 || delivered.get()[0][0].StartsTurn || delivered.get()[0][0].ID != "j2" {
+		t.Fatalf("%+v", delivered.get())
 	}
 	out, isErr = sess.jobsCommand("/jobs stop j1")
 	if !isErr || !strings.HasPrefix(out, "j1: exited 0 after ") {
@@ -542,8 +561,8 @@ func TestOnReadOnlyStopsTheWriteLane(t *testing.T) {
 	if !jobs[0].Running() || jobs[1].State != background.StateStopped {
 		t.Fatalf("%+v", jobs)
 	}
-	if len(*delivered) != 1 || !strings.Contains((*delivered)[0][0].Text, "read-only ceiling") {
-		t.Fatalf("%+v", *delivered)
+	if len(delivered.get()) != 1 || !strings.Contains(delivered.get()[0][0].Text, "read-only ceiling") {
+		t.Fatalf("%+v", delivered.get())
 	}
 	(&liveSession{}).onReadOnly("auto") // no manager: nothing to stop
 }
