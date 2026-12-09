@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Session titles** (design §26, nagent ADR-0006). `/title <text>` sets an
+  interactive session's title and `/title` shows it; `--title <text>` sets
+  it at the start, or with `-c`/`--resume` changes the resumed session's
+  (refused with `-p`). A title is at most 80 characters, tidied of the
+  characters that drive a terminal. `nagent sessions` shows it in place of
+  the first request. In the TUI the footer shows it after the marks.
+- **Automatic titles.** A session without a title is given one after its
+  first turn that ends without an error: one call on the summary use with
+  the first message and the start of the first answer, shown in `/usage`
+  as `session_title`. A title set by hand is never overwritten. Sessions
+  recorded before this version are titled the same way when resumed.
+  `[session] auto_title = false` turns it off. The transcript gains the
+  record kinds `title` and `title_failed`.
+- **`[tui] window_title`** (default off): the TUI writes the session's
+  title to the terminal window's title too, and gives the window its title
+  back at the end — iTerm2 and tmux the title they had, Terminal.app its
+  default.
+
 ## [0.13.0] - 2026-12-10
 
 ### Added

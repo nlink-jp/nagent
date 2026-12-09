@@ -137,6 +137,7 @@ language = "auto"          # auto | ja | en（マニュアル 4.10・interface.j
 show_thoughts = true       # TUI に思考サマリをライブ表示（マニュアル 4.4）
 images = "auto"            # インライン画像: auto | off | iterm | kitty（マニュアル 5.2）
 notify = "bell"            # 6 秒キー入力の無い対話を知らせる: bell | osc9 | off（マニュアル 4.6）
+window_title = false       # セッションの題をウィンドウの題にも出し、終わるときに戻す（マニュアル 8.9）
 
 [tui.diagram]              # mermaid の絵を描くフォント（マニュアル 4.5）。画像を描ける端末でだけ起動時に
                            # 読む。読めない設定はバナーの警告 1 行と既定のフォントになり、
@@ -150,6 +151,9 @@ notify = "bell"            # 6 秒キー入力の無い対話を知らせる: be
 notice_turns = 20          # あなたの入力と次の入力のあいだに知らせが始めてよいターンの数。0 は始めない
 max_jobs = 4               # 同時に動く裏の仕事の数。0 は使わせない（shell_exec に background 引数がない）
 job_timeout_sec = 3600     # 仕事の時間の上限。Mac が起きているあいだで数える
+
+[session]                  # セッション（マニュアル 8.9、詳細設計 §26）
+auto_title = true          # 題の無いセッションに最初のやり取りから題を付ける。要約の用途を 1 回呼ぶ
 
 [telemetry.local]          # この機械の監査ログ（マニュアル 16）— 後述
 enabled = true
@@ -467,13 +471,14 @@ MCP はクライアントが照合できる能力を公開しないので、フ�
 | `--allow <names>` | 実行単位の承認付与: この実行だけ聞かないツール名または `mcp__server__*` 前置（繰り返し・カンマ区切り可。Block 床は引き続き有効 — gem-agent ADR-0053） |
 | `-c` / `--continue` | このプロジェクトの最新セッションを再開 |
 | `--resume <id>` | 特定セッションを再開 |
+| `--title <text>` | セッションの題（詳細設計 §26.4）。起動のときに付けるか、`-c`/`--resume` と一緒なら再開したセッションの題を変える。整えた後で 80 字まで。超えるか、整えて空になれば、何かを始める前に断る。`-p` とは断る |
 | `--thinking <level>` | この実行だけ `[model.main].thinking` を上書き: `minimal`\|`low`\|`medium`\|`high`\|`xhigh`（kind=openai の main では `none` と `max` も）、または `default` で設定済みレベルをクリア（対応レベルはモデル依存 — gem-agent ADR-0025、gem-agent ADR-0118） |
 | `--config <path>` | 別の設定ファイルを使う。モデル設定ファイルは、そのファイルの隣の `models/` から読む。名指したファイルが無いと起動しない。空のパス（`--config ""`）も断る |
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は全 MCP サーバー起動をスキップ。`-p` パイプラインが通常求めるもの（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt ラップの無効化（デバッグ専用）— 全 `shell_exec` があなたの承認事項になり、ポリシーも auto モードも持ち上げない（gem-agent ADR-0073 §5） |
 | `--add-dir <path>` | プロジェクト外のディレクトリを `write` のルートとして足す（繰り返し指定可。`[directories].write` に加わる）。ファイルツールと write・operator レーンがプロジェクトと同じく書き、永続ファイルの名前（`AGENTS.md`・`.mcp.json`・`.git/hooks` など）も同じく守る。中のものは何も読み込まない — 指示ファイルも MCP サーバも skill も読まない（gem-agent ADR-0099） |
 | `--read-dir <path>` | ディレクトリを `read` のルートとして足す（繰り返し指定可。`[directories].read` に加わる）。ファイルツールと read レーンが、外付けボリューム上や `~/Library` の下にあっても読む。operator レーンも含めてどのレーンも書かない。`/`・ホーム・プロジェクトを含むもの・`~/.config/nagent`・状態ディレクトリ・資格情報の置き場所の中またはそれを含むもの・共有の一時ディレクトリや `/dev` の中またはそれを含むもの・`/Volumes` や `/Network` そのもの（その内側は足せる。gem-agent ADR-0114）・（`--add-dir` なら）`~/Library` の下（同期フォルダ — `~/Library/CloudStorage` の中のプロバイダのアカウントのフォルダとその下、iCloud Drive — は除く）や使っている設定ファイルを含むもの、（`--add-dir` なら）nagent の守る場所（手順書セット、`--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先 — [承認](approval.ja.md)）の中またはそれを含むものは断り、理由を示して起動を止める。`[directories]` のパスのうち、プロジェクトを含むもの、すでに覆われているもの、今は存在しないもの、守る場所の中にあるかそれを含む write ルートは、注記を出して飛ばす（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
-| `sessions` | 再開可能なセッション一覧 |
+| `sessions` | 再開可能なセッション一覧。題のあるセッションは最初の依頼の代わりに題を出す |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
 | `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で外す。`worker preflight` は worker が使うディレクトリを一覧し、許可の確認をいま出す。`worker runbooks` は `[worker].runbooks` が名指す手順書セットを確かめ、`worker runbooks confirm <名前>` で 1 本を確かめ、`worker reload` は worker に読み直させ、`worker ledger` は台帳を一覧し、`show`・`approve`（`--overrule` で評価器の拒否を覆す）・`reject`（`--reason`）・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起こすもの、`worker exec` は worker が子ごとに起こすもの（手順書に絞った `-p` のセッション。ADR-0003）。詳しくは[自律実行](worker.ja.md) |
 | `trust` | このプロジェクトの信頼状態と信用済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（無いファイルと空のパスはエラー）。設定ファイルは `trusted_projects` と `pin_trusted_files` のためだけに読み、読めない・解けないファイルはエラー、起動に要るほかの項目が揃うか・ほかの値が正しいかは確かめない。`pin_trusted_files = false` のときは、記録の代わりに `trusted files: not compared` と表示する（gem-agent ADR-0074） |

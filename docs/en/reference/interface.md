@@ -248,6 +248,7 @@ in the input box as one message, never one LLM call per line.
 | `/version` | this build's version and platform, one line |
 | `/jobs` | the alarms the model set, with the time left and the memo, and its background jobs, with how long they ran or how they ended; `/jobs output <id>` shows the last lines of a job's output; `/jobs stop <id>` cancels an alarm (`a…`) or stops a job (`j…`). The one command that runs mid-turn. The TUI only — elsewhere it says so (design §20.10) |
 | `/clear` | reset the conversation history; with a background job running, an alarm set or a notice held, it asks first — cancel (Enter), keep them (the jobs' output files move to the new work directory), or stop them (design §20.11) |
+| `/title` | the session's title, and when automatic titling failed in this run, why; `/title <text>` sets it — at most 80 characters, refused past that, tidied as below (design §26.4) |
 | `/quit` | exit (`/exit` is an alias; Ctrl+D also works) |
 
 Every interactive exit — `/quit`, Ctrl+C, Ctrl+D — ends with a
@@ -408,6 +409,35 @@ paths of moved output files rewritten; stopped ones dropped. A closed
 terminal (SIGHUP) quits like `/quit`, stopping the jobs. At start, the TUI
 stops the jobs a killed nagent left running and prints one line saying how
 many (design §20.12).
+
+## Session titles (design §26, nagent ADR-0006)
+
+An interactive session can carry a title: `/title <text>` and `--title
+<text>` set it (`--title` is refused with `-p`), and a session without one is
+titled from its first exchange after the first operator turn that ends
+without an error, by one call on the summary use (`[session].auto_title`,
+default true; usage source `session_title`). A title set by hand is never
+overwritten by an automatic one. There is no way to clear a title; `/clear`
+starts a new session without one, and an automatic call still in flight
+across `/clear` titles nothing.
+
+Every title — by hand, automatic, from `--title` or read back from a
+transcript — passes one function, `session.NormalizeTitle`: the characters
+gem-agent ADR-0093 removes are removed, tabs, newlines and runs of spaces
+become one space, and the ends are trimmed. The limit is 80 characters (an
+automatic title is cut at 40). Print sites do not inert it again.
+
+The TUI footer shows the title after the marks (`⚡auto`, the read-only
+badge, background work) and ahead of the model name, in the ordinary
+foreground, cut with `…` past 32 cells; with no title the footer is as
+before. With `[tui].window_title = true` (default false) the TUI also writes
+it to the window title with `OSC 0 ; <title> BEL`, preceded the first time by
+`CSI 22;0 t` (save). When the title goes away (after `/clear`) and when the
+program returns, whatever ended it, an empty `OSC 0` and `CSI 23;0 t`
+(restore) are written — only if something was saved. iTerm2 and tmux return
+to the title before; Terminal.app returns to its default. A panic on
+nagent's own goroutines and SIGKILL leave the title. The plain REPL and `-p`
+write no window title.
 
 ## `/settings`
 

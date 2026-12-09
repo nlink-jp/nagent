@@ -755,6 +755,7 @@ not shown.
 |---|---|
 | `⚡auto` | Auto-approve mode is ON ([7.3](#73-auto-approve-mode)) |
 | `🔒read-only`, `auto-read-only`, `🔒auto-read-only` | The state of read-only mode ([7.5](#75-read-only-mode)) |
+| The session's title | The title, cut past 32 columns ([8.9](#89-session-titles)) |
 | The model name | The model in use |
 | `ctx 6.3k/1.0M (1%)` | The size of the conversation now, and the size the model can handle at once ([8.4](#84-long-conversations-and-compaction)) |
 | `cache 87%` | The share of what was sent that was processed at the discounted rate ([8.5](#85-usage)) |
@@ -916,6 +917,7 @@ request to the model. The commonly used ones are below. The full list is in
 | `/usage` | The breakdown of tokens used in this session |
 | `/compact` | Summarise the older part of the conversation to shorten it |
 | `/clear` | Wipe the conversation and start a new session |
+| `/title` | Show the session's title. `/title <text>` sets it ([8.9](#89-session-titles)) |
 | `/jobs` | The alarms the model set and its background jobs; `/jobs output <id>` shows a job's output, `/jobs stop <id>` stops one ([chapter 19](#19-alarms-background-jobs-and-notices)) |
 | `/quit` | Exit |
 
@@ -1701,7 +1703,8 @@ nagent sessions --all       # list the sessions of every project
 
 `nagent sessions` shows, newest first, the first 8 characters of the ID, the
 date and time it started, the time since it was last used, the size of the
-record, the model, and the first request.
+record, the model, and the first request — or the session's title, when it
+has one ([8.9](#89-session-titles)).
 
 ```
 f406db56       2026-11-17 00:09  just now  6KB  gemini-3.8-flash  delete notes.txt
@@ -1761,6 +1764,7 @@ as restarting nagent.
   `--resume`.
 - The new session is given a new ID and a new work directory.
 - MCP servers are reconnected.
+- The new session has no title ([8.9](#89-session-titles)).
 - It checks again whether instruction files and skills have changed since you
   trusted them.
 - Directories added with `/add-dir` and the like stay as they are.
@@ -1915,6 +1919,57 @@ needs the same handling as that file.
   `~/.local/state/nagent/sessions/projects/`.
 - Check once whether `~/.local/state/nagent/` is included in what you back
   up or sync.
+
+### 8.9 Session titles
+
+A title tells your sessions apart: it shows in the status bar, can go to the
+terminal window's title, and replaces the first request in `nagent sessions`.
+
+```sh
+nagent --title "parser fix"         # start with a title
+nagent -c --title "release prep"    # resume, and change the session's title
+```
+
+In the session, `/title <text>` sets or changes the title and `/title` alone
+shows it.
+
+- A title is at most 80 characters; a longer one is refused, not cut. Tabs and
+  line breaks become spaces, and characters that drive the terminal are
+  removed.
+- `--title` is for interactive sessions. With `-p` it is refused.
+- A title cannot be removed; set another one instead. `/clear` starts a new
+  session without a title.
+
+**Automatic titles.** A session without a title is given one. After your first
+turn ends without an error, nagent sends your first message and the start of
+the model's first answer (the first 1,000 characters of each) to the summary
+model and asks for a short title. It runs in the background; you do not wait
+for it. An automatic title is at most 40 characters. A title you set yourself
+is never overwritten.
+
+- It costs one call to the summary model per session, shown in `/usage` as
+  `session_title`. Sessions recorded before this version have no title, so
+  resuming one of them makes the call too.
+- When the call fails (an error, an empty answer, or no answer in 60 seconds),
+  nothing is shown and the session stays untitled. `/title` says why. The next
+  time the session is resumed, it tries again.
+- The title is the model's text, so it can echo something a tool returned in
+  the conversation. It is only shown, never sent to the model or a tool.
+- `[session] auto_title = false` turns it off ([15.18](#1518-session--sessions)).
+
+**In the window title.** With `[tui] window_title = true`, the TUI also writes
+the title to the terminal window's title (in iTerm2, to the tab's title too),
+and gives the window its title back when the session ends.
+
+- iTerm2 and tmux get back the title they had. Terminal.app gets its default
+  title, not one you or your shell had set before.
+- A nagent that is killed (`kill -9`, for instance) leaves the session's title
+  on the window until the shell or you change it.
+- Inside tmux, the title becomes the pane's title. It reaches the outer window
+  only with tmux's `set-titles on`.
+- After `/clear`, the window has its earlier title back until the new session
+  gets one.
+- The plain REPL and `-p` never write the window title.
 
 ## 9. Working in directories outside the project
 
@@ -3192,6 +3247,7 @@ The details are in [chapter 9](#9-working-in-directories-outside-the-project).
 | `show_thoughts` | `true` | Show the summaries of the model's thinking while it works |
 | `images` | `auto` | Image display. `auto` (ask the terminal at startup), `off`, `iterm`, `kitty` |
 | `notify` | `bell` | The notice when a dialog is waiting. `bell`, `osc9`, `off` ([4.6](#46-the-notice-when-a-dialog-is-waiting)) |
+| `window_title` | `false` | Write the session's title to the terminal window's title too, and give the window its title back at the end ([8.9](#89-session-titles)) |
 
 `[tui.diagram]` is the typeface for text when a diagram is drawn as a picture.
 The default is Hiragino Sans.
@@ -3440,6 +3496,15 @@ at a Vertex AI model, write `[model.risk].backend` and `name`
 It goes into the usage record's `cache_write`, and `/usage` shows it as
 `cache written N` ([8.5](#85-usage)). nagent records the count and computes
 no amount of money.
+
+### 15.18 [session] — sessions
+
+| Key | Default | What it is |
+|---|---|---|
+| `auto_title` | `true` | Give a session without a title one, made by the summary model from the first exchange ([8.9](#89-session-titles)) |
+
+`/settings` shows `auto_title` and `[tui] window_title`; they cannot be changed
+there, and take effect from the next start.
 
 ## 16. Audit logs
 
@@ -4568,6 +4633,7 @@ command; both are in the tool call's record. The audit log has the matching
 | `-p`, `--prompt <request>` | One-shot run |
 | `-c`, `--continue` | Resume the last interactive session of this project (not a `-p` run or a worker run) |
 | `--resume <ID>` | Resume the given session |
+| `--title <text>` | Start with that title; with `-c` or `--resume`, change the resumed session's title. Not with `-p` ([8.9](#89-session-titles)) |
 | `--auto` | Start in auto-approve mode |
 | `--allow <name>` | For that start only, do not ask for the named tools. Repeat it, or separate with commas. Blocked commands, credential reads and what only you can answer ([6.5](#65-what-only-you-can-answer)) still ask (in a one-shot run, they are denied) |
 | `--read-only` | Start in read-only mode |
@@ -4625,6 +4691,7 @@ script where the variable can be empty, leave the whole option out
 | `/version` | The version, and the environment it is running in |
 | `/jobs [output <id> \| stop <id>]` | The alarms the model set, with the time left and the memo, and its background jobs; `output` shows the end of a job's output, `stop` cancels an alarm or stops a job. Works while a turn is running. The TUI only ([chapter 19](#19-alarms-background-jobs-and-notices)) |
 | `/clear` | Wipe the conversation and start a new session |
+| `/title [text]` | Show the session's title, or set it ([8.9](#89-session-titles)) |
 | `/quit` | Exit. `/exit` is the same |
 
 The `/settings` screen is available only when you are interactive in a

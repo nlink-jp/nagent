@@ -7,7 +7,7 @@
 ## トランスクリプトと resume（gem-agent ADR-0005）
 
 ```sh
-nagent sessions        # id・経過時間・サイズ・モデル・最初の質問
+nagent sessions        # id・経過時間・サイズ・モデル・題か最初の質問
 nagent sessions --all  # このプロジェクトだけでなく全プロジェクト
 nagent -c              # このディレクトリの最新の対話セッション
 nagent --resume 2acb328c            # 完全な id、または一意に定まる接頭辞
@@ -164,13 +164,13 @@ API が返すのはトークン数であって金額ではない。したがっ�
 
 `source` は `main` / `risk` / `progress_review` / `compact` /
 `summarize_file` / `web_search` / `web_fetch` / `agentic_file_search` /
-`riskbook_learn` / `librarian` のいずれか — source で合計し、`model` で値付けし、
+`riskbook_learn` / `librarian` / `session_title` のいずれか — source で合計し、`model` で値付けし、
 `total` で検算する。`purpose` は呼び出しが動いた用途（`main`・`risk`・`summary`・
 `librarian`）、`backend` / `backend_kind` はその用途のプロファイル（詳細設計 §6.3）。
 レコードは用途を名指し、transcript の書き手がセッションの割り当てからプロファイルを
 足すので、両者が食い違うことはない。`compact`・`web_search`・`agentic_file_search` は
-main、`progress_review` は risk、`summarize_file`・`web_fetch`・`riskbook_learn` は
-summary で動く。nagent より前に書かれたレコードには 3 つとも無い。
+main、`progress_review` は risk、`summarize_file`・`web_fetch`・`riskbook_learn`・
+`session_title` は summary で動く。nagent より前に書かれたレコードには 3 つとも無い。
 単価は SKU × リージョンで解決されるので、セッションヘッダにはモデルと
 並んでリージョンも記録される。ヘッダには `uses` もあり、開始時の用途ごとの
 `purpose`・`backend`・`backend_kind`・`model` を持つ。
@@ -378,6 +378,27 @@ transcript を resume するとフィールドを無視し、注記なしで結�
 アラームを持たないビルドは、再開のときどちらの種類も読み飛ばします。
 アラームも仕事もセッションを越えて残らず、再開したセッションは何も持たずに
 始まります。
+
+## transcript のセッションの題（詳細設計 §26・nagent ADR-0006）
+
+題は記録で、ファイルの最後のものが効く。
+
+    {"kind":"title","data":{"title":"parser fix","source":"manual"}}
+
+`source` は `manual`（`/title`）・`flag`（`--title`）・`auto` のいずれか。
+題を得られなかった自動の題付けは次を書く。
+
+    {"kind":"title_failed","data":{"reason":"timeout"}}
+
+`reason` は `error`・`empty`・`timeout` のいずれか。終了か `/clear` で取り消した
+呼び出しは何も書かない。呼び出しの `usage` の記録は source が
+`session_title`、purpose が `summary` で、空の答えでも書く。読み戻した題
+（`nagent sessions` と再開）は、ファイルが手で書き換えられうるので、
+`session.NormalizeTitle` でもう一度整える。そのためにファイルを丸ごと読むのは
+`nagent sessions` だけで（`"kind":"title"` を含む行だけを解読する）、
+`--continue`・`--resume` と一覧の他の列は以前のとおりに読む。再開で組み直す
+会話は、これらの記録の有無で変わらない。題の無いセッションは、再開した実行の
+最初の操作者のターンの後にもう一度題を付ける。
 
 ## エージェントメモリ（gem-agent ADR-0020）
 

@@ -7,7 +7,7 @@ memory.
 ## Transcripts and resume (gem-agent ADR-0005)
 
 ```sh
-nagent sessions        # ids, age, size, model, and the opening question
+nagent sessions        # ids, age, size, model, and the title or the opening question
 nagent sessions --all  # every project, not just this one
 nagent -c              # the most recent interactive session in this directory
 nagent --resume 2acb328c            # a full id, or any unambiguous prefix
@@ -178,14 +178,14 @@ Every model call therefore writes one `usage` record:
 
 `source` is one of `main`, `risk`, `progress_review`, `compact`,
 `summarize_file`, `web_search`, `web_fetch`, `agentic_file_search`,
-`riskbook_learn`, `librarian` — sum by source, price by `model`, check against
+`riskbook_learn`, `librarian`, `session_title` — sum by source, price by `model`, check against
 `total`. `purpose` is the use the call ran on (`main`, `risk`, `summary`,
 `librarian`) and `backend` / `backend_kind` that use's profile (design
 §6.3): the record names its purpose and the transcript writer adds the
 profile from the session's assignment, so the two cannot disagree.
 `compact`, `web_search` and `agentic_file_search` run on main;
-`progress_review` on risk; `summarize_file`, `web_fetch` and
-`riskbook_learn` on summary. Records written before nagent have none of
+`progress_review` on risk; `summarize_file`, `web_fetch`,
+`riskbook_learn` and `session_title` on summary. Records written before nagent have none of
 the three. The session header records the region alongside the model,
 because prices are resolved per SKU per region, and `uses`: each use's
 `purpose`, `backend`, `backend_kind` and `model` as the session started.
@@ -404,6 +404,28 @@ they reached `[background].notice_turns`, one record says so:
 
 A build without alarms skips both kinds on resume. Alarms and jobs do not
 survive the session: a resumed session starts with none.
+
+## Session titles in the transcript (design §26, nagent ADR-0006)
+
+A title is a record; the last one in the file counts:
+
+    {"kind":"title","data":{"title":"parser fix","source":"manual"}}
+
+`source` is `manual` (`/title`), `flag` (`--title`) or `auto`. An automatic
+titling that got no title writes
+
+    {"kind":"title_failed","data":{"reason":"timeout"}}
+
+with `reason` one of `error`, `empty`, `timeout`; a call cancelled by exit or
+`/clear` writes nothing. The call's `usage` record has source
+`session_title`, purpose `summary`, and is written for an empty answer too.
+A title read back — by `nagent sessions` and on resume — is tidied again by
+`session.NormalizeTitle`, since the file can be edited by hand. Only
+`nagent sessions` reads each listed file whole for it (only the lines that
+hold `"kind":"title"` are decoded); `--continue`, `--resume` and the
+listing's other columns read as before. The conversation a resume rebuilds
+is the same with or without these records. A session without a title is
+titled again after the first operator turn of the run that resumes it.
 
 ## Agent memory (gem-agent ADR-0020)
 

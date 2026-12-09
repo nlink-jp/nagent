@@ -72,6 +72,11 @@ cmd/live.go        liveSession: the state holders and the post-startup mutators 
 cmd/surface.go     where operator-facing output goes: the TUI program while it runs, else stderr
 cmd/frontends.go   runOneShot, buildBanner, runTUI, runPlain
 cmd/cleanups.go    the teardown stack: pushed as startup sets things up, run last-first once
+cmd/title.go       sessionTitle: the session's title (/title, --title, the transcript's last
+                   title record), its generation and cancellable context (design §26.3)
+cmd/autotitle.go   automatic titling from the first exchange, one summary-use call (design §26.5)
+cmd/windowtitle.go [tui].window_title: OSC 0 with a save before the first and an empty
+                   title + restore after the last (nagent ADR-0006)
 cmd/modelclient.go modelClient + newModelClient, the seam the characterization tests replace
 internal/config/   strict-decode TOML + flag precedence, in two parts (design §23.3):
                    config.toml (LoadSystemWithOverrides), then the one model settings
@@ -240,7 +245,8 @@ internal/hooks/    operator hooks on Claude Code's measured contracts: the
                    pre-tool floor (gem-agent ADR-0044) and the session-start /
                    prompt-submit context events (gem-agent ADR-0069, data lane)
 internal/session/  JSONL transcript: logger + resume loader (gem-agent ADR-0005); NAGENT_SESSION_ID
-                   is exported at startup beside NAGENT_WORK_DIR (gem-agent ADR-0069 addendum 2)
+                   is exported at startup beside NAGENT_WORK_DIR (gem-agent ADR-0069 addendum 2);
+                   title.go: NormalizeTitle, the one entrance for a session title's text
 internal/repl/     paste-safe input reader (plain REPL, non-TTY fallback)
 internal/tui/      Bubble Tea inline TUI (gem-agent ADR-0002): model, approval gate; worker.go
                    the /worker screen (phaseWorker, in the settings panel's frame);
@@ -639,6 +645,21 @@ a new hook) is an architecture change and takes the same rows as a
   they would be built as packages of this module. It hands agent-report only
   the runs' `sessions` trees: a state root also holds the local audit log,
   which agent-report would read as transcripts.
+- **A session title has one entrance** (ADR-0006): every title — `/title`,
+  `--title`, automatic, read back from a transcript — goes through
+  `session.NormalizeTitle` (`internal/session/title.go`, allowed by
+  `TestOnlyTheIngressesMakeTextInert`). The window title and the listing
+  reach the terminal without the TUI's ingress or plain's output, so do not
+  inert again where it is printed, and do not add a way in that skips it.
+- **`sessionTitle.Reset` belongs right after `/clear` opens the new
+  transcript** (a test pins it in `clear()`): it advances the generation and
+  cancels the old generation's context, so an automatic title in flight
+  across `/clear` neither titles the new session nor writes into its
+  transcript. A title change reaches the TUI through `surface.titleChanged`,
+  which sends from a goroutine: `/title` runs inside Update, where a Send
+  never returns. The scripted whole-session tests turn `[session]
+  auto_title` off unless their config names `[session]`, since the titling
+  call would take a scripted answer.
 - Changing gem-agent, lagent or any other repository from this one is out of
   bounds (ADR-025); write an issue draft in `docs/en/work/issues/` (with its Japanese in
   `docs/ja/work/issues/`) instead.

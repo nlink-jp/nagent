@@ -144,6 +144,7 @@ language = "auto"          # auto | ja | en (manual 4.10, interface.md)
 show_thoughts = true       # live thought summaries in the TUI (manual 4.4)
 images = "auto"            # inline images: auto | off | iterm | kitty (manual 5.2)
 notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | off (manual 4.6)
+window_title = false       # the session's title in the window title too, given back at the end (manual 8.9)
 
 [tui.diagram]              # the font mermaid pictures are drawn in (manual 4.5); read at start,
                            # only where images draw. A setting that does not load is one
@@ -157,6 +158,9 @@ notify = "bell"            # a dialog waiting 6 s without a key: bell | osc9 | o
 notice_turns = 20          # turns notices may start between two of your messages; 0 never starts one
 max_jobs = 4               # background jobs at once; 0 offers none (shell_exec has no background argument)
 job_timeout_sec = 3600     # a job's time limit, counted while the Mac is awake
+
+[session]                  # sessions (manual 8.9, design §26)
+auto_title = true          # title an untitled session from its first exchange, one call on the summary use
 
 [telemetry.local]          # audit log on this machine (manual 16) — see below
 enabled = true
@@ -491,13 +495,14 @@ the function name is the only place the intent can be said (gem-agent ADR-0077).
 | `--allow <names>` | per-run approval grants: tool names or `mcp__server__*` prefixes that never ask this run (repeatable or comma-separated; the Block floor still applies — gem-agent ADR-0053) |
 | `-c` / `--continue` | resume this project's most recent session |
 | `--resume <id>` | resume a specific session |
+| `--title <text>` | the session's title (design §26.4): sets it at the start, or with `-c`/`--resume` changes the resumed session's; at most 80 characters after tidying, refused past that or when it tidies to nothing, before anything starts; refused with `-p` |
 | `--thinking <level>` | override `[model.main].thinking` for this run: `minimal`\|`low`\|`medium`\|`high`\|`xhigh` (and `none` or `max` on a kind=openai main), or `default` to clear a configured level (model-dependent — gem-agent ADR-0025, gem-agent ADR-0118) |
 | `--config <path>` | use another config file. The model settings file is read from `models/` beside it. A named file that does not exist stops the start, and so does an empty path (`--config ""`) |
 | `--mcp <on\|off>` | override `[mcp].enabled` for this run — `off` skips every MCP server spawn, which is what a `-p` pipeline usually wants (gem-agent ADR-0039) |
 | `--no-sandbox` | disable the Seatbelt wrapper (debugging only) — every `shell_exec` then needs your approval and no policy or auto mode lifts that (gem-agent ADR-0073 §5) |
 | `--add-dir <path>` | add a directory outside the project as a `write` root (repeatable; joins `[directories].write`): the file tools and the write and operator lanes write it like the project, with its persistent names (`AGENTS.md`, `.mcp.json`, `.git/hooks`, …) protected the same way. Nothing in it is loaded — not its instruction files, MCP servers or skills (gem-agent ADR-0099) |
 | `--read-dir <path>` | add a directory as a `read` root (repeatable; joins `[directories].read`): the file tools and the read lane read it, even on an external volume or under `~/Library`; no lane writes it, the operator lane included. A path that is `/`, your home, holds the project, lies in or holds `~/.config/nagent`, the state directory or a credential location, lies in or holds a shared temporary directory or `/dev`, is `/Volumes` or `/Network` themselves (a directory inside them is fine; gem-agent ADR-0114), or (for `--add-dir`) lies under `~/Library` — other than a synced folder (a provider's account folder in `~/Library/CloudStorage` or below it, or iCloud Drive) — or holds the config file in use, or (for `--add-dir`) lies in or holds one of nagent's protected places (the runbook sets, the files beside `--config`, the targets of the links directly inside the configuration or state directory — [approval](approval.md)) is refused, and the start stops with the reason; a path in `[directories]` that holds the project, is already covered, is not there now, or is a write root in or holding a protected place is skipped with a note instead (gem-agent ADR-0114); the same path given twice is one root |
-| `sessions` | list resumable sessions |
+| `sessions` | list resumable sessions, with each one's title in place of its first request when it has one |
 | `workdirs` | list this project's session work directories; `workdirs clean [session-id]...` deletes them after asking (gem-agent ADR-0058, see [sessions](sessions.md)) |
 | `worker` | the resident worker (Phase 3; design §10): `worker install` registers it with launchd and starts it, `worker status`, `worker pause`, `worker resume`, `worker stop` control it from any state, `worker uninstall` removes it, `worker preflight` lists its directories so access dialogs come up while you are there; `worker runbooks` checks the runbook set `[worker].runbooks` names and `worker runbooks confirm <name>` confirms one, `worker reload` has the worker read it again, `worker ledger` lists the ledger and `show`, `approve` (`--overrule` overturns the evaluators' rejection), `reject` (`--reason`), `cancel` and `retry` act on one entry (design §11); `worker run` is what launchd starts, and `worker exec` is what the worker starts for each child (the `-p` session narrowed to a runbook, ADR-0003); see [Autonomous runs](worker.md) |
 | `trust` | show this project's trust state and trusted files; `--accept` records the current content as trusted, `--config <path>` reads another config file (a file that does not exist and an empty path are errors). The config file is read for `trusted_projects` and `pin_trusted_files` alone: one that cannot be read or decoded is an error, and whether the other things a start needs are there, or its other values valid, is not checked. With `pin_trusted_files = false` it shows `trusted files: not compared` in place of the record (gem-agent ADR-0074) |
