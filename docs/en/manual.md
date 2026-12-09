@@ -1967,8 +1967,8 @@ and gives the window its title back when the session ends.
   on the window until the shell or you change it.
 - Inside tmux, the title becomes the pane's title. It reaches the outer window
   only with tmux's `set-titles on`.
-- After `/clear`, the window has its earlier title back until the new session
-  gets one.
+- After `/clear`, until the new session gets a title, the window has its
+  earlier title back (iTerm2, tmux) or its default title (Terminal.app).
 - The plain REPL and `-p` never write the window title.
 
 ## 9. Working in directories outside the project
