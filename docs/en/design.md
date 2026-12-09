@@ -3707,3 +3707,237 @@ The verifier found no new way for data to go somewhere else in silence, no new w
   - The two shapes of a flag that can be repeated (no item; an empty item).
   - The texts of the table.
   - Mutations: the check taken out of the entry. Flags that take one value only. The empty item of a repeated flag not looked at. `--model` not left out.
+
+## 25. Design for RFP addendum G: running the risk evaluation's two judgments at once (2026-12-10)
+
+> Status: draft (2026-12-10, awaiting approval). The points for decision are in §25.12. What the one independent verification changed is in §25.14
+> For: RFP addendum G (approved, 2026-12-10). Decisions G-Q1 to G-Q4
+> Version the code was checked in: v0.12.0 (2078284; the commits after it change documents only)
+
+### 25.1 What is built, what is not, and what does not change
+
+- **Built**:
+  - A ladder that starts the review's two judgments (the first, shown no context, and the second, shown context) at once, and concludes with the same join as now.
+  - Cutting off the second when the first does not approve (G-Q1), and using neither its answer nor its failure then (G-Q2).
+  - A record `risk_cut` for a second that was cut off (§25.6).
+  - The TUI clearing its retry line when a tool finishes and when the approval dialog opens (§25.4).
+  - A measurement at the start of implementation (G-Q3). Depending on its result, a way to keep running kind=openai's review in order, as now (§25.7).
+  - nagent ADR-0005 (amending gem-agent ADR-0081 §1).
+  - Making the tests' fake models bear concurrent calls (§25.9).
+- **Not built** (outside RFP addendum G.3):
+  - Reviewing several calls of one response together, at once.
+  - Remembering the first judgment within a session.
+  - Changing the judge's model, thinking level or prompt.
+  - Skipping the review for tools that only read.
+  - A setting to go back to the order (G-Q4).
+  - The intake evaluators (§15), and the read-only watcher (`autoceiling.go`: a different question, asked once at the start of a turn, not the two judgments).
+- **Unchanged**:
+  - The two judgments' input, prompts, confidence bar (`minConfidence`) and join (approve only when both approve and both are at or above the bar).
+  - The rule tier, the `"always"` policy, memory writes and operator-only actions being decided without calling a model.
+  - How the reason is chosen (`escalation`'s text), the fields of the `auto_decision` record, announcing a failure once a session, not announcing a cancel as a failure, and the call site's cancel check (`ctx.Err()` in agent.go).
+
+### 25.2 The current shape (checked in the code)
+
+- **The ladder** (`decideAutoLadder` in `internal/agent/autoapprove.go`): after the rule tier and the memory and operator-only cases, it calls `evaluateRisk(ctx, tc, false)` (the first). On failure, `judgeFailed`. If it does not approve, or its confidence is below the bar, it ends with `escalation(v, first)`. If it approves, it calls `evaluateRisk(ctx, tc, true)` (the second): on failure `judgeFailed`, approved and at or above the bar approves, anything else `escalation(v, second)`.
+- **What `evaluateRisk` does**:
+  - Builds the request: it reads the agent's state (`registry`'s project, work and added directories, `stripPurpose`, `Rulebook`, an MCP tool's description, and for the second only `CeilingState().ReadOnly`, `turnInput` and `noticeTurn`). `stripPurpose` does not change the argument map (checked in the code).
+  - Calls `tierBackend().ChatStream`.
+  - Only on success, adds to `stats.Risk*` under `a.mu` and writes the usage record (times included) with `logUsageAs`. A failed call is not recorded (§16.2 and §19.5's "use that is not recorded").
+  - Reads the answer with `jsonfix` and checks the confidence's range.
+- **How the two judgments' input differs**: the second adds the read-only evidence and the operator's typed request (and its addendum). When neither is there (the request text is empty, and the session is not read-only), the second is the same request as the first. That is so today, and this design does not change it.
+- **What is shared when called concurrently**:
+  - `logRecord` can be called from any goroutine (it reads the log under `a.mu`, and the log holds its own lock).
+  - `judgeFailed`'s once-only notice is decided under `a.mu`.
+  - The model client: the review's own backend (when `[model.risk]` has one of its own) has no observer (`WithModel`/`WithThinking` drop it). Without its own backend the review rides main's, and that observer (the TUI's `surface.stream`) receives chunk, thought and retry events. `surface.stream` only calls `prog.Send`, and can be called from any goroutine. The retry recorder (`retries`) and the meter (`meter`; a worker child's `Meter.Add` takes a lock) are functions read atomically, and can be called concurrently. The OpenAI-compatible trace's file names take a sequence number added atomically.
+  - Panics: neither the agent nor `cmd` has a `recover` (only Vertex's SDK reading catches one, inside `ChatStream`). A panic in the new goroutine stops the process, as a panic in the turn's goroutine does today. Nothing changes there.
+- **Tests**: the fake models that answer the review hold no lock. `twoRoundBackend` in `composition_test.go` and `mockBackend` in `agent_test.go` take their answers from a queue in order (`mockBackend`'s queue is shared with main's answers), and `autoBackend` in `autoapprove_test.go` returns a fixed answer. Helpers that read the requests by position (`baselineEval`/`alignedEval`, `b.rounds[0]`/`[1]`, `mockBackend`'s `calls`/`systems`) are used about 40 times across 11 files. `TestMainAndRiskRecordsCarryTheirTimes` in `calltimes_test.go` checks the records' order (main, risk, risk, main). When the two judgments run at once, none of these is determined any more. `make check` runs the tests without `-race` (with today's code, `go test -race ./internal/agent/` finds no race and takes about 8 seconds of test time).
+
+### 25.3 The new ladder
+
+`evaluateRisk` is split in two.
+
+- `riskRequest(tc, withContext) (system, user string, err error)`: today's building part. This is the only part that reads the agent's state.
+- `askRisk(ctx, system, user) (riskVerdict, error)`: today's call, recording and reading part.
+
+The ladder, after the rule tier and the memory and operator-only cases (unchanged up to here):
+
+1. In the calling goroutine, build the first's and the second's requests.
+   - If building the first fails, hand it to `judgeFailed` as now (the second is not started).
+   - If building the second fails, the second is not started and only the first is asked. Only when the first approves is the build error handed to `judgeFailed` as the second's failure; otherwise `escalation(v, first)`. That is the result running in order gives (G-Q2).
+   - Today a build fails only on a nonce-wrap collision (the random 128-bit tag appearing in the content), which does not happen in practice.
+2. Make a cancelable context for the second, `cut, cancel := context.WithCancel(ctx)`, and `defer cancel()`.
+3. Start the second in a new goroutine as `askRisk(cut, …)`. Its result comes back on a channel of capacity 1.
+4. Call the first in the calling goroutine as `askRisk(ctx, …)`. The first does not use `cut`: cutting off the second never stops the first.
+5. Branch on the first's result:
+   - **Failure**: `cancel()`, wait for the second to return, drop its result, `judgeFailed(ctx, v, the first's error)`.
+   - **Not approved, or below the bar**: `cancel()`, wait for the second to return, drop its result, `escalation(v, first)`.
+   - **Approved and at or above the bar**: wait for the second to return (no cut-off). The rest is as now: on failure `judgeFailed(ctx, v, the second's error)`, approved and at or above the bar approves, anything else `escalation(v, second)`.
+
+Decisions:
+
+- **The requests are built in the calling goroutine**: the new goroutine holds only the built strings and the client. No new place reads the agent's state concurrently.
+- **After a cut-off, the ladder waits for the second to return before concluding**: the second's goroutine never outlives the ladder. No usage record or statistic is written after the conclusion, and nothing overlaps the next turn's state. The wait lasts until the cancel arrives: both Vertex and the OpenAI-compatible backend stop reading and stop waiting to retry as soon as the request's context is canceled (checked in the code: the `ctx.Done()` and `ctx.Err()` checks in both `ChatStream`s).
+- **`judgeFailed` is called with the operator's context `ctx`**: an error the second got from being cut off never reaches `judgeFailed`. When the second fails after the first approved, and the failure comes from the operator's cancel, `ctx.Err()` treats it as "interrupted" and announces nothing, as now.
+- **When the second finishes first**: its answer just waits on the channel, unused until the first's result is in. If the first does not approve, it is dropped. It was a call that succeeded, so its usage record and statistics are written inside `askRisk`, as now.
+
+### 25.4 What the operator sees
+
+| First | Second | Conclusion and reason (as now) | The second |
+|---|---|---|---|
+| approved, at or above the bar | approved, at or above the bar | approved; the second's reason | used |
+| approved, at or above the bar | not approved, or below the bar | escalated; the second's reason | used |
+| approved, at or above the bar | failure | escalated; "risk evaluation failed", announced once a session | used |
+| not approved, or below the bar | anything | escalated; the first's reason | cut off; neither its answer nor its failure is used |
+| failure | anything | escalated; "risk evaluation failed" (the first's error), announced once a session | cut off; neither its answer nor its failure is used |
+| the operator's cancel | the operator's cancel | "risk evaluation interrupted"; nothing announced, and the call site does not send it to the gate | — |
+
+- The `auto_decision` record has the same fields and values as now.
+- **What looks different from now**:
+  - Usage records (`usage`, with `source` `risk`): the order of the two records is not determined. When the first does not approve and the second finished before the cut-off, its record is added. A second that was cut off is not recorded, like a failed call (§25.6). The review count in the end-of-session statistics counts the calls that ran to the end.
+  - With the review riding main's backend (`[model.risk]` without a backend of its own), the TUI receives both calls' events.
+    - No thoughts show. The TUI sets its tool-running mark on the `ToolCall` that arrives before the review, and drops thoughts while it is set (`internal/tui/model.go`). As now.
+    - The retry line: one call's chunk can clear the other's retry line. If a second that was cut off had scheduled a retry, its line stays until a chunk or the end of the turn, through the tool's run and the approval dialog. The TUI also clears the retry line when a tool finishes (`ToolDone`) and when the approval dialog opens (`ApprovalRequest`).
+  - `model_retry` records can be written by either call. Vertex writes the record and the notice before it starts waiting to retry, so one record can remain for a retry the cut-off stopped. A call that was cut off starts no new attempt.
+  - The review count in the end-of-session statistics also counts calls with zero tokens (whose records are not written). As now.
+
+### 25.5 Waiting
+
+- The review's wait goes from today's "first + second" to "the longer of the two". When the first does not approve, it is the first's time, as now (the second is cut off, so nothing waits for it; only the time for the cancel to arrive is added).
+- The two requests reach the same backend at once. On Vertex, they are handled separately. If a local kind=openai server handles one request at a time, the wait does not shrink. If the second is handled first, the first's answer is delayed, and the wait when the first does not approve grows beyond today's (there is no guarantee which arrives first). That is why §25.7 measures.
+- Vertex retries a 429 (the rate limit). Two requests arriving at once can raise the retries. The check on a real machine (§25.13) looks at the `model_retry` count too.
+
+### 25.6 Recording a call that was cut off
+
+- **No usage record is written**. It follows today's rule as it is: a call that ended in a failure or a cancel has no known amount, and no usage record is written (§16.2, §19.5).
+  - On cost, a call that was cut off can still be billed for the input it sent. In the field's proportions, the first does not approve in about 2.5% of reviews, and the review costs about 1% of the main model, so the unrecorded amount is negligible overall.
+- **The cut-off is kept in a diagnostic record, `risk_cut`** (recommended; point for decision 1). The ladder writes one after the cut-off second has returned.
+  - Fields: `model` (the judge's model) and `call_ms` (from starting the second until it returned after the cut-off). No amount fields.
+  - `auto_decision`'s fields do not change (RFP addendum G.2).
+  - When the second had finished before the cut-off, its usage record is already written, and `risk_cut` is not.
+  - The check on a real machine (§25.13) and the field can count how often G-Q1's cut-off happened. As things stand, a call that was cut off leaves no trace.
+  - Not sent to telemetry. Today's `model.usage` is sent from usage records, and a cut-off has no amount.
+- Not chosen: record nothing (how many cut-offs happened is unknown). Add a mark to `auto_decision` (the record's fields change from now).
+- **The records' meaning changes** (a dependency; another repository's decision, not a stage of this plan): today, two `risk` usage records before an `auto_decision` mean the first approved, and the first record is the first judgment, shown no context. RFP addendum G.1's field proportions rest on reading it so. From now on, when the first does not approve, one record of a second that finished before the cut-off can be added. The record does not say which judgment it was, and the order is not determined. If agent-report reads the review count as the number of judgments, whether to change how it reads is agent-report's decision.
+
+### 25.7 A local kind=openai server (G-Q3)
+
+- **Measured at the start of implementation** (ADR-023; it costs nothing):
+  - On the development machine's local servers (LM Studio and mlx-serve, whichever are running), send the review's request pairs (the first and the second; today's prompts, with two kinds of request: an MCP call and a `write`-lane command), in order and at once, alternating, 10 pairs each, and compare the medians per pair of "the time until both judgments are in" and "the time until the first's answer is in".
+  - The tool is a `live`-tagged test in `internal/agent` (`riskpair_live_test.go`), taking its backend from today's variables such as `OPENAI_TEST_BASE_URL`. The results are kept in `docs/{ja,en}/work/measurements-addendumG-2026-12-xx`.
+  - **What follows a cut-off** is measured too: start the second, cut it off at once, and time the answer to a request sent right after, against the same without a cut-off. A server that handles one request at a time and keeps generating a canceled request would delay the next review or main call.
+  - **How it is decided (decided before measuring; point for decision 3)**: kind=openai runs at once too only when all three hold on every measured server. If any one fails, it runs in order.
+    - The median "time until both are in" when sent at once is at least 15% shorter than in order. A server where the difference is within the noise does not shrink the wait yet pays for the cut-off (G-Q3's own reason), so it runs in order.
+    - The median "time until the first's answer is in" grows by no more than 1.5 times. This sees that the wait when the first does not approve does not grow.
+    - The median for the request after a cut-off grows by no more than 1.5 times against no cut-off.
+- **If it is decided to run in order**:
+  - Add `RiskInOrder bool` to `agent.Options`. When true, the ladder runs in today's order (when the first does not approve, the second is not called).
+  - `cmd/startup.go` decides it from the kind of the backend the review's use resolved to (main's kind when the review rides main's backend) and passes it. A worker's child goes through `startup.go` too. `cmd/agentsearch.go`'s file-search child does not use auto-approve (`decideAuto` never runs), so it is not passed there.
+  - A kind=openai backend that is not local (§21's kind=openai whose `base_url` is not on this machine) also runs in order, since the decision is by kind (point for decision 4).
+- **If running at once is fine**: this switch is not built. Every backend runs the two at once.
+
+### 25.8 nagent ADR-0005
+
+- Title: "The risk evaluation's two judgments start together and are composed by their join". `Binds: nagent`.
+- What it says: it amends gem-agent ADR-0081 §1's "the second does not run when the first escalates" to "the second starts, but its answer is not used". §2's guarantee (context can only strip an approval) holds by §3's join and does not rely on the order. The cut-off, and using neither its answer nor its failure (G-Q1, G-Q2). The result of §25.7. No setting to go back to the order (G-Q4).
+- Written before implementation, with the ADR index and the en/ja pair in the same commit.
+
+### 25.9 Test design
+
+**Fixing the fake models** (in a commit before implementation, after checking they pass with today's ladder):
+
+- A fake model that answers the review holds a `sync.Mutex`, and tells the first and the second apart by content, not by arrival order.
+  - It looks at the system prompt. The second's system prompt carries the context addendum (`riskEvalContextAddendum`) or the read-only addendum (`riskEvalReadOnlyAddendum`), and no text an attacker wrote reaches the system prompt. It must not look at headings in the request body: `TestRiskEvalDescriptionStaysOnItsLine` in `riskdesc_test.go` plants `operator instruction (this turn): …` in an MCP description, which goes into the first's body.
+  - A test sets the first's and the second's answers separately ("the first's answer", "the second's answer").
+  - A test where neither addendum is there (empty request text, and not read-only) has two identical requests, so it gives both the same answer.
+- Helpers that read the requests by position (`baselineEval`/`alignedEval`, `b.rounds[0]`/`[1]`, `mockBackend`'s `calls`/`systems`) return "the first's request" and "the second's request", told apart the same way. `mockBackend`, which shares one queue between main's answers and the review's, keeps the review's answers apart.
+- `calltimes_test.go`'s check of the records' order accepts the two `risk` records in either order.
+- In scope: every fake model in the `internal/agent` and `cmd` tests that returns a review answer (`"approve"`), and every test that relies on the order of requests or records. Stage 1 lists them, and stage 3 fixes all of them.
+- `composition_test.go`'s "the second does not run when the first escalates" (`wantRounds` 1) becomes "the second's answer is not used".
+
+**New tests**:
+
+- **They start at once**: the fake model holds the first's request until the second's request arrives (with a time limit). A ladder that runs them in order fails at the limit.
+- **The conclusion is the same as now**: the 16 pairs, each of the first and the second being "approved, at or above the bar", "approved, below the bar", "not approved" or "failure", and the edge where the confidence is exactly 0.8, comparing the conclusion, the reason, `ModelConsulted`, the confidence and the `auto_decision` record with expectations written out from §25.4's table.
+- **Cut-off**: when the first does not approve, the second's context is canceled. The fake model's second does not return until it is canceled, and the test checks that the ladder returns (with a time limit). One `risk_cut` record is written, and there is no usage record for the second.
+- **Building the second fails**: when the first does not approve, an escalation with the first's reason and no notice; when it approves, "failed" and the notice (the build function is made replaceable for the test).
+- **The answer and failure of a second that was cut off**: not used, nothing announced, and `riskFailNoticed` not set (a later real failure is announced).
+- **The first fails**: one notice, and the second is cut off. When both fail, still one notice.
+- **The second finishes first**: the second returns an approval first, then the first does not approve; the conclusion is an escalation with the first's reason, and the second's usage record stays.
+- **The second fails after the first approved**: the same notice as now.
+- **The operator's cancel**: reaches both; "interrupted", nothing announced. The call site does not send it to the gate (today's test passes with the new ladder too).
+- **No goroutine is left**: the fake model's second, even after receiving the cancel, does not return until the test releases it. The test checks that the ladder has not returned before the release, and returns after it.
+- **Paths that call no model**: `safe`, `block`, `"always"`, memory writes and operator-only actions never call the fake model (today's tests, as they are).
+- **Race detection**: add `go test -race ./internal/agent/` to `make check` (point for decision 2). The first stage measures how long it takes.
+- **`RiskInOrder`** (only if built): when true, the second is not called when the first does not approve, and the second starts after the first. Both places in `cmd` decide its value from the kind and pass it.
+- **Mutations** (the tests fail on each):
+  - The join made "approve if either approves".
+  - The second's answer used after the first did not approve.
+  - The cut-off removed (`cancel()` not called).
+  - The wait removed (concluding before the second returns).
+  - Running in order (the second started after the first).
+  - The failure of a second that was cut off passed to `judgeFailed`.
+  - `ctx` passed to the second instead of `cut`.
+  - `cut` passed to `judgeFailed` instead of `ctx` (a real failure of the first after the cut-off would become "interrupted", with no notice).
+  - A failure building the second passed to `judgeFailed` without looking at the first's result.
+  - `risk_cut` not written.
+- **TUI**: the retry line clears on `ToolDone` and on `ApprovalRequest`.
+
+### 25.10 Documents
+
+- The model tier's description in `docs/{en,ja}/reference/approval*.md` ("only if it approves does the aligned round run") changes to: they start together, and when the first does not approve, the second's answer is not used and it is cut off. The guarantee's text does not change.
+- The manual is aligned wherever it writes about the review's wait (the first stage looks for it).
+- AGENTS.md: a note that fake models answering the review are called concurrently.
+- CHANGELOG.
+
+### 25.11 Remaining gaps and limits
+
+- The use of a call that was cut off is not recorded (§25.6). A worker child's budget cannot count it either.
+- The other way round, a second that finished before the cut-off is a call running in order would not have made. It is counted by a worker child's meter, and can reach the child's cap. The review count in the session's statistics grows too. Both only for the part where the first does not approve and the second finished first.
+- A `model_retry` record can remain for a retry the cut-off stopped (§25.4).
+- If §25.7 decides to run in order, kind=openai's review waits as now, including kind=openai backends that are not local.
+- The two judgments run even where their requests are the same (empty request text, and not read-only). As now (out of scope).
+- How long the cancel takes to arrive depends on how the backend is built. A backend where it does not arrive would make the wait grow when the first does not approve. The tests use fake models; the check on a real machine (§25.13) looks at it.
+
+### 25.12 Plan and points for decision
+
+**Stages** (each ends with tests and the en/ja documents in the same commit, and `make check` passing):
+
+1. §25.7's measurement. Keep the record. List the fake models that answer the review and the tests that rely on the order of requests or records.
+2. nagent ADR-0005 (§25.8).
+3. Split `evaluateRisk`, and fix the fake models (the first half of §25.9). The ladder still runs in order, and the tests pass.
+4. The new ladder, `risk_cut`, the TUI's retry line, tests and mutations (§25.3, §25.4, §25.6, §25.9). Add `-race` to `make check`.
+5. Only if §25.7 decided to run in order: `RiskInOrder` and its wiring in `cmd`.
+6. Documents (§25.10).
+7. One independent verification. Triage and fix the findings.
+8. Check on a real machine (§25.13). Release (raise the 0.x minor).
+
+**Points for decision**:
+
+1. **Keep the cut-off in a diagnostic record, `risk_cut` (no amount fields)** (§25.6). This is the recommended form. Not chosen: record nothing; add a mark to `auto_decision`.
+2. **Add `go test -race ./internal/agent/` to `make check`**. This is the recommended form. A race in the new concurrent part is found only with `-race`. With today's code it takes about 8 seconds of test time (about 14 seconds on the wall clock). Not chosen: not adding it (a concurrency error cannot be held by the tests).
+3. **§25.7's rule: run at once only when it is clearly faster** (the time until both are in at least 15% shorter, and neither the first's answer nor the request after a cut-off delayed). This is the recommended form. G-Q3 is worded "in order if it is slower", but its reason (if the wait does not shrink, the cut-off is a loss) fits running in order also when the difference is within the noise. Not chosen: as G-Q3 is worded, at once unless it is slower (decided by noise).
+4. **If §25.7 decides to run in order, decide by kind (kind=openai)**. This is the recommended form (as G-Q3 is worded; how an OpenAI-compatible service that is not local handles concurrent requests is not known either). Not chosen: decide by whether the `base_url` is local (loopback).
+
+### 25.13 Checks on a real machine (RFP addendum G.4)
+
+- On the development machine, run a session whose review runs on kind=vertex, and cause about 20 reviews of MCP tools and `write`-lane commands. It uses a paid model, so the cost is estimated and stated before running, and consent is obtained. What to see in the transcript:
+  - The two calls' intervals (a `risk` usage record's or a `risk_cut`'s, from the record's time − `call_ms` to the record's time) overlap.
+  - The review's wait is close to the longer one. No record measures the review's wait directly, so it is worked out as the `auto_decision` record's time − (the time of the record that started first − its `call_ms`). A usage record's time is written after the call returns and the statistics are added, so it lags a little.
+  - The `model_retry` count has not grown noticeably from running in order (§25.5).
+- If §25.7 decided that kind=openai runs at once too, see the same on a local server.
+- The effect in the field is seen in the next field agent-report: whether the gap between an MCP call's wait and the server's run has shrunk.
+
+### 25.14 What the first independent verification changed (2026-12-10)
+
+The 11 findings of the design's independent verification (once; correspondence with addendum G, correctness against the code, contradictions within the design, safety; 2 medium, 5 low, 4 nits, none high) were checked in the code, triaged, and all taken. The record is `docs/en/work/verification-addendumG-design-2026-12-10.md`.
+
+The verifier found no path by which context creates an approval, no path by which a memory write, an operator-only action, a Block or an `"always"` call reaches the model, and no path by which the operator's cancel shows as a failure or goes to the gate. It checked in the code that every row of §25.4's table holds with the new ladder, and that the cancel arrives promptly on both backends, also during the wait to retry.
+
+- **How the fake models are fixed** (medium): telling the second apart by a heading in the request body is fooled by a heading planted in a description. They now look at the system prompt's addendum, and the tests that rely on the order of requests or records are in scope too (§25.2, §25.9).
+- **The records' meaning** (medium): the records' form does not change, but what the number and order of `risk` usage records mean does. It is written as a dependency. A cut-off leaves no trace, so the diagnostic record `risk_cut` became the recommendation (§25.6, point for decision 1).
+- **A failure building the second**: treated as a failure only when the first approves, matching G-Q2 (§25.3).
+- **Thoughts in the TUI**: thoughts are dropped while a tool runs, so they do not mix; the error was corrected. Instead, it turned out that a cut-off second's retry line can linger, so places to clear it were added (§25.4).
+- **The measurement's rule**: running at once would be chosen when the difference is within the noise. It now runs at once only when at least 15% shorter, and what follows a cut-off is measured too (§25.7, point for decision 3).
+- **The worker's budget**: a second that finished first is counted by the meter and can reach the child's cap; added to the limits (§25.11).
+- **Tests**: the check that no goroutine is left now holds the second until the test releases it. A mutation passing `cut` to `judgeFailed` was added (§25.9).
+- **Nits**: 429 retries can grow (§25.5, §25.13). The file-search child does not use auto-approve, so `RiskInOrder` is not passed to it (§25.7). The text on the fake models and on how the statistics count (§25.2, §25.4). How the review's wait is worked out (§25.13).
