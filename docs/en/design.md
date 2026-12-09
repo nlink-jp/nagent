@@ -3942,3 +3942,7 @@ The verifier found no path by which context creates an approval, no path by whic
 - **The worker's budget**: a second that finished first is counted by the meter and can reach the child's cap; added to the limits (§25.11).
 - **Tests**: the check that no goroutine is left now holds the second until the test releases it. A mutation passing `cut` to `judgeFailed` was added (§25.9).
 - **Nits**: 429 retries can grow (§25.5, §25.13). The file-search child does not use auto-approve, so `RiskInOrder` is not passed to it (§25.7). The text on the fake models and on how the statistics count (§25.2, §25.4). How the review's wait is worked out (§25.13).
+
+### 25.15 The independent verification before release (2026-12-10)
+
+The implementation was verified once against this section and ADR-0005 (1 medium, 2 low, none high). The medium finding was that `risk_cut` was also written for a second that had already answered and for the operator's cancel; it was fixed to match §25.4 and §25.6, with no change to this design. The record is `docs/en/work/verification-addendumG-impl-2026-12-10.md`.
