@@ -2,7 +2,7 @@
 
 > Under review: of the changes after v0.13.0 (after d7b6c4a), the implementation and documents of session titles (3aa6ec2, 60257d9, 1c39f14, 4664b8c, f043fd5, 0ddca50, 571c627). The implementation of RFP addendum H and design §26
 > Checked against: the code, design §26, RFP addendum H, nagent ADR-0006, the design's verification record, the measurement record, AGENTS.md
-> How: one independent verification of the whole diff. One verifier, reading only. Mutations and probes were made in a copy outside the repository. The findings were checked in the code and sorted, not applied as they came. The fixes are 8060e50, dbea07d and a801ba7
+> How: two independent verifications: the first of the whole diff, the second of the first round's fixes (571c627 to 11cfadf). In both, one verifier, reading only. Mutations and probes were made in a copy outside the repository. The findings were checked in the code and sorted, not applied as they came. The fixes are 8060e50, dbea07d and a801ba7 for the first round, and 70acb04 and b41126d for the second
 
 ## Round 1 (up to 571c627, one verifier, 1 low-to-medium, 2 low, 3 small points, 5 groups of test gaps)
 
@@ -21,6 +21,22 @@
 Not chosen: stripping Markdown emphasis (`**…**`) from an automatic title, which the verifier put out of scope, is not changed. The prompt asks for the title alone; it is decided after seeing a real model.
 
 What the verifier did not check: how it looks on a real terminal (the real-machine check of design §26.15 looks at it: the title at start, `/title`, an automatic title and the return after `/quit`; Terminal.app returning to its default title; iTerm2's tab title; the sequence from `/clear` through a new title to `/quit`; the outer window under tmux not changing), how finding 1's mixed thoughts look, the quality of titles a real model returns, and the TUI end to end under -race.
+
+## Round 2 (571c627 to 11cfadf, one verifier, 1 low, 3 test gaps, 1 small point)
+
+`go vet`, `go test` and `make check` passed. No high or medium finding. What the verifier checked and found correct: the copied client shares the retry recorder and a worker child's meter and drops only the observer, the thoughts switch and the level; the model name and the usage source; a `[model.summary]` slot used as it is; no other side call outside a turn overlaps a turn on main's observer (`/riskbook learn` runs as a turn itself); `StartWith`'s error mapping and requeue unchanged apart from titling; `announce` cannot deadlock and ends on the right title (the lock order); when plain's wait times out, a call that comes back later writes nothing to the closed transcript; how the listing reads; the documents agree with the code apart from A and E.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| A | low (settled by a probe) | The titling client was made once at start, and without `[model.summary]` kept the level main started with. After `/thinking` fixed it, titling still sent the old level; a level the model refuses fails titling with a 400 and spends the try. Before 8060e50 it was the level of the moment | Fixed: the client is derived when the turn ends, with main's dial as it is then (what a use riding main sends, as `summarize_file` does). The test uses a fake server that records the level, and checks that the level after a switch like `/thinking` is sent. Design §26.5, §26.17 |
+| B | test gap (settled by mutations) | The announcement-order test caught the old way only under `-race`, and neither `make check` nor `go test ./...` runs `cmd` under `-race` | Fixed: the automatic title's announcement is held, `/title` changes the title meanwhile, then it is let go. The order is made to happen and then checked, so the old way and dropping the lock fail without `-race` |
+| C | test gap (settled by mutations) | Only that `StartWith` calls `afterTurn` was checked, not that `runTUI` hands it over. Passing a no-op or nil passed | Fixed: that `runTUI` hands its own `afterTurn` to `tuiNotices` is checked in the syntax tree |
+| D | test gap (settled by mutations) | The "never titles" side did not look at the TUI's `!` line (`Shell`) or the plain REPL | Fixed: `runTUI` and `tuiNotices` each call `afterTurn` once (`StartTurn` and `StartWith`), and each of plain's calls takes the error of an operator turn (`sess.turn` inside `runTurnWith`) assigned in the statement just before |
+| E | small point (documents) | Design §26.6's cost paragraph was not changed though worker children are now read; AGENTS.md lacked round 1's finding 1 | Fixed: measured with synthetic files (about 0.56–0.81 GB/s from the page cache; at the cap of 10,000 children, about 1 s at 50 KB each, 2.5 s at 200 KB), written into design §26.6. AGENTS.md now says a side call that runs outside a turn does not ride main's client |
+
+Seven mutations were made against the tests above (back to the starting level, a no-op handed to `tuiNotices`, nil handed, `Shell` titling, plain's `/settings` titling, the announcement lock dropped, the old announcement way), and all were caught without `-race`.
+
+What the verifier did not check: a real terminal, real model calls, the TUI end to end under `-race`, the listing's time with many large worker transcripts (the measurement above is of synthetic files), Vertex's request bodies (the copy is made as on the OpenAI-compatible side).
 
 ## Checking the fixes
 
