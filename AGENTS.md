@@ -651,6 +651,13 @@ a new hook) is an architecture change and takes the same rows as a
   `TestOnlyTheIngressesMakeTextInert`). The window title and the listing
   reach the terminal without the TUI's ingress or plain's output, so do not
   inert again where it is printed, and do not add a way in that skips it.
+- **A side call that runs outside a turn does not ride main's client.**
+  Without `[model.summary]` the summary use *is* main's client, observer
+  and thoughts switch included; the TUI drops a side call's stream only
+  while a tool runs inside a turn. Automatic titling runs between turns,
+  so it calls a copy (`titleClient`: `WithModel`, then `WithThinking`
+  with main's dial read when the turn ends — a copy made once at start
+  would keep the starting level after `/thinking`).
 - **`sessionTitle.Reset` belongs right after `/clear` opens the new
   transcript** (a test pins it in `clear()`): it advances the generation and
   cancels the old generation's context, so an automatic title in flight
