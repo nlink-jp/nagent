@@ -1939,6 +1939,9 @@ shows it.
 - `--title` is for interactive sessions. With `-p` it is refused.
 - A title cannot be removed; set another one instead. `/clear` starts a new
   session without a title.
+- A session with no conversation is not listed in `nagent sessions` and
+  cannot be resumed, title or not (a title set, then `/clear` or `/quit`, for
+  instance).
 
 **Automatic titles.** A session without a title is given one. After your first
 turn ends without an error, nagent sends your first message and the start of
