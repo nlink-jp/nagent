@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -63,11 +64,46 @@ func TestTitleClientShowsNothing(t *testing.T) {
 	if got := titleClient(main, own, backend.Use{Purpose: backend.Summary, Model: "s", Own: true}); got != modelClient(own) {
 		t.Error("a [model.summary] slot of its own was not used")
 	}
-	// And the session uses it.
-	src := cmdSource(t)
-	if !strings.Contains(src["startup.go"], "titleBackend: titleClient(sess.backend, summaryBackend, uses.Summary)") ||
-		!strings.Contains(src["autotitle.go"], "backend: md.titleBackend") {
+	// And the session uses it, derived when the turn ends.
+	if !strings.Contains(cmdSource(t)["autotitle.go"], "backend: titleClient(sess.backend, md.summaryBackend, sess.cfg.Uses.Summary)") {
 		t.Error("the session's titling does not go through titleClient")
+	}
+}
+
+// Riding main, titling sends main's dial as it is when the turn ends:
+// /thinking moves it, as it moves summarize_file's (independent
+// verification round 2, F-A).
+func TestTitleClientFollowsTheLiveDial(t *testing.T) {
+	var mu sync.Mutex
+	var efforts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Effort string `json:"reasoning_effort"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		efforts = append(efforts, body.Effort)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"t\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	o, err := llm.NewOpenAI(srv.URL+"/v1", "m", "", llm.ProviderLMStudio, "", "high", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	main := openaiClient{o}
+	use := backend.Use{Purpose: backend.Summary, Model: "m", Thinking: "high"} // resolved at start
+	for _, level := range []string{"low", ""} {
+		main.SetThinking(level)
+		if _, err := titleClient(main, main, use).ChatStream(context.Background(), "", []llm.Message{{Role: llm.RoleUser, Content: "hi"}}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if strings.Join(efforts, ",") != "low," {
+		t.Errorf("titling sent efforts %q, want main's live dial: low, then none", efforts)
 	}
 }
 
@@ -94,6 +130,34 @@ func funcLitsByKey(t *testing.T, key string) []*ast.FuncLit {
 		})
 	}
 	return out
+}
+
+// funcDecl is the declaration of the function named name.
+func funcDecl(t *testing.T, files map[string]*ast.File, name string) *ast.FuncDecl {
+	t.Helper()
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == name && fn.Recv == nil {
+				return fn
+			}
+		}
+	}
+	t.Fatalf("no function %s", name)
+	return nil
+}
+
+// callsNamedSel is the positions of the method calls x.name(...) in n.
+func callsNamedSel(n ast.Node, name string) []token.Pos {
+	var at []token.Pos
+	ast.Inspect(n, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == name {
+				at = append(at, c.Pos())
+			}
+		}
+		return true
+	})
+	return at
 }
 
 // callsNamed is the positions of the calls to a function named name in n.
@@ -144,21 +208,84 @@ func TestOnlyOperatorTurnsTitleBeforeTurnDone(t *testing.T) {
 			t.Errorf("%s titles after TurnDone: the next turn can be running", key)
 		}
 	}
-	for _, key := range []string{"Start", "Compact", "Riskbook", "Run", "Clear"} {
-		for _, fl := range funcLitsByKey(t, key) {
-			if len(callsNamed(fl, "afterTurn"))+len(callsNamed(fl, "afterOperatorTurn")) != 0 {
-				t.Errorf("%s may title the session", key)
-			}
-		}
-	}
-	// afterOperatorTurn is reached only through a front end's afterTurn.
 	names, src := cmdSources(t)
-	sites := 0
+	files := map[string]*ast.File{}
 	for _, name := range names {
 		f, err := parser.ParseFile(token.NewFileSet(), name, src[name], 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+		files[name] = f
+	}
+	// The TUI's: StartTurn's call, and StartWith's, which is the TUI's
+	// afterTurn handed to tuiNotices — no other runner (the notice turn,
+	// /compact, /riskbook learn, a `!` line, a slash turn) has one.
+	if n := len(callsNamed(funcDecl(t, files, "runTUI"), "afterTurn")); n != 1 {
+		t.Errorf("runTUI calls afterTurn %d times, want once (StartTurn)", n)
+	}
+	if n := len(callsNamed(funcDecl(t, files, "tuiNotices"), "afterTurn")); n != 1 {
+		t.Errorf("tuiNotices calls afterTurn %d times, want once (StartWith)", n)
+	}
+	passed := false
+	ast.Inspect(funcDecl(t, files, "runTUI"), func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok {
+			if id, ok := c.Fun.(*ast.Ident); ok && id.Name == "tuiNotices" {
+				last, ok := c.Args[len(c.Args)-1].(*ast.Ident)
+				passed = ok && last.Name == "afterTurn"
+			}
+		}
+		return true
+	})
+	if !passed {
+		t.Error("runTUI does not hand its afterTurn to tuiNotices: turns sent with notices title nothing")
+	}
+	// The plain REPL's: each call takes the error of the operator turn run
+	// just before it.
+	plain := funcDecl(t, files, "runPlain")
+	calls := 0
+	ast.Inspect(plain, func(n ast.Node) bool {
+		blk, ok := n.(*ast.BlockStmt)
+		if !ok {
+			return true
+		}
+		for i, st := range blk.List {
+			es, ok := st.(*ast.ExprStmt)
+			if !ok {
+				continue
+			}
+			c, ok := es.X.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
+			if id, ok := c.Fun.(*ast.Ident); !ok || id.Name != "afterTurn" {
+				continue
+			}
+			calls++
+			arg, _ := c.Args[0].(*ast.Ident)
+			var prev *ast.AssignStmt
+			if i > 0 {
+				prev, _ = blk.List[i-1].(*ast.AssignStmt)
+			}
+			ranTurn := prev != nil && arg != nil && len(prev.Lhs) == 1 && prev.Lhs[0].(*ast.Ident).Name == arg.Name
+			if ranTurn {
+				rc, ok := prev.Rhs[0].(*ast.CallExpr)
+				ranTurn = ok && len(callsNamedSel(rc, "turn")) == 1
+				if id, ok := rc.Fun.(*ast.Ident); !ok || id.Name != "runTurnWith" {
+					ranTurn = false
+				}
+			}
+			if !ranTurn {
+				t.Errorf("plain calls afterTurn at %d without the error of the operator turn just run", c.Pos())
+			}
+		}
+		return true
+	})
+	if calls == 0 || calls != len(callsNamed(plain, "afterTurn")) {
+		t.Errorf("plain: %d afterTurn calls checked of %d", calls, len(callsNamed(plain, "afterTurn")))
+	}
+	// afterOperatorTurn is reached only through a front end's afterTurn.
+	sites := 0
+	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			as, ok := n.(*ast.AssignStmt)
 			if !ok || len(as.Lhs) != 1 || len(as.Rhs) != 1 {
@@ -229,6 +356,44 @@ func TestListingReadsEveryOriginsTitle(t *testing.T) {
 // (independent verification, F4): announcements run one at a time and
 // carry the title as it is when they run.
 func TestTitleAnnouncementsEndOnTheHoldersTitle(t *testing.T) {
+	// The interleaving that lost, made to happen: the automatic title's
+	// announcement is held while /title changes the title, then let go
+	// (independent verification round 2, F-B — the loop below found it
+	// only under -race).
+	var mu sync.Mutex
+	last := ""
+	entered, release := make(chan struct{}), make(chan struct{})
+	first := true
+	h := &sessionTitle{}
+	h.bind(t.Context(), func(s string) {
+		mu.Lock()
+		hold := first
+		first = false
+		mu.Unlock()
+		if hold {
+			close(entered)
+			<-release
+		}
+		mu.Lock()
+		last = s
+		mu.Unlock()
+	})
+	gen, _, ok := h.begin()
+	if !ok {
+		t.Fatal("begin refused")
+	}
+	var wg sync.WaitGroup
+	wg.Go(func() { h.SetAuto(gen, "automatic") })
+	<-entered
+	wg.Go(func() { _, _ = h.Set("by hand", session.TitleManual) })
+	for h.Get() != "by hand" {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	if last != "by hand" {
+		t.Errorf("the front end shows %q, the holder has %q", last, h.Get())
+	}
 	for i := range 300 {
 		var mu sync.Mutex
 		last := ""

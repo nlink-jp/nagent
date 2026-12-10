@@ -146,9 +146,10 @@ func headRunes(s string, n int) string {
 	return s
 }
 
-// titleRunFor is the call's parts in a session: the summary use.
+// titleRunFor is the call's parts in a session: the summary use, on a
+// client derived when the turn ends, so it takes the dial as it is then.
 func titleRunFor(sess *liveSession, md models) titleRun {
-	return titleRun{backend: md.titleBackend, model: md.summaryModel, tally: md.tally, title: sess.title}
+	return titleRun{backend: titleClient(sess.backend, md.summaryBackend, sess.cfg.Uses.Summary), model: md.summaryModel, tally: md.tally, title: sess.title}
 }
 
 // titleClient is the client automatic titling calls. Without
@@ -156,12 +157,14 @@ func titleRunFor(sess *liveSession, md models) titleRun {
 // included: summarize_file is called inside a turn, where the TUI drops a
 // side call's stream, but titling runs between turns and alongside the
 // next one, where its thoughts and retries would show as main's
-// (independent verification, F1). A slot derived from main's client
-// shows nothing — the same derivation a slot of [model.summary] on
-// main's profile gets. A slot of its own is one already.
+// (independent verification, F1). A copy of main's client shows
+// nothing; it is given main's dial as it is now, which a use riding main
+// sends (/thinking moves it), not the level main started with
+// (independent verification round 2, F-A). A slot of its own is used as
+// it is.
 func titleClient(main, summary modelClient, use backend.Use) modelClient {
 	if use.Own {
 		return summary
 	}
-	return main.WithModel(use.Model).WithThinking(use.Thinking, "[model.summary].thinking")
+	return main.WithModel(use.Model).WithThinking(main.Thinking(), "[model.main].thinking")
 }
