@@ -41,3 +41,20 @@
 ## 直しの確かめ
 
 `make check` は通った。`go test -race` を題に関わる試験にかけて通った。
+
+## 実機の確認（設計 §26.15、47d5bd5）
+
+開発の機械で、手元のモデル（LM Studio、kind=openai、主モデルにも要約にも同じモデル）を使う別の設定と、別の状態の置き場で、`make build` の成果物を動かした。費用はかかっていない。各の窓は新しく開き、運用者の窓には触れていない。手順は、窓に題を書いてから（`printf '\033]2;PRE-…\007'`）`--title rc-flag` で起動し、`/title rc-hand`・`/clear`・短い依頼の 1 ターン（自動の題）・`/quit` の順に打った。各の段のあとで、窓の題を AppleScript で読み返し、窓だけの画面写しを撮った（tmux では pane の題も `tmux display` で読んだ）。
+
+| 段 | iTerm2 | Terminal.app | iTerm2 の中の tmux（設定なし） |
+|---|---|---|---|
+| `--title` で起動 | 窓とタブ：rc-flag | 窓：rc-flag | 外の窓：PRE-outer のまま、pane：rc-flag |
+| `/title rc-hand` | rc-hand | rc-hand | 外：PRE-outer、pane：rc-hand |
+| `/clear` の後 | PRE-existing（前の題に戻る） | 端末の既定（「ターミナル」） | 外：PRE-outer、pane：PRE-inner（前の題に戻る） |
+| 自動の題 | Five-word greeting | Five word greeting | 外：PRE-outer、pane：Five word greeting |
+| `/quit` の後 | PRE-existing | 端末の既定 | 外：PRE-outer、pane：PRE-inner |
+
+- フッターには、どの端末でも、印の後ろに題が出た（画面写しで確かめた）。
+- `nagent sessions` は、会話のあったセッションの抜粋の列に自動の題を出した。
+- 文書に無かったこと：題を付けただけで会話をせずに `/clear` したセッションは、題の記録があっても一覧に並ばない。会話の無い記録を並べない既存の決まり（`List`：並べると `--continue` が探す本物のセッションを隠す）どおりで、コードは変えない。手引き §8.9 と設計 §26.6 に書いた。
+- 最初の試みは、iTerm2 が起動していないと AppleScript がアプリの名前を解けず、窓を開けずに止まった（駆動の側の不具合で、nagent は起動していない）。バンドル ID で呼ぶように直してやり直した。

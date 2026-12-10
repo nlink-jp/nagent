@@ -41,3 +41,20 @@ What the verifier did not check: a real terminal, real model calls, the TUI end 
 ## Checking the fixes
 
 `make check` passed. `go test -race` over the title tests passed.
+
+## The real-machine check (design §26.15, 47d5bd5)
+
+On the development machine, the `make build` binary was run with a separate configuration using a local model (LM Studio, kind=openai, the same model for main and summary) and a separate state directory. It cost nothing. Each window was newly opened; the operator's windows were not touched. The steps: a title written to the window first (`printf '\033]2;PRE-…\007'`), a start with `--title rc-flag`, then `/title rc-hand`, `/clear`, one turn of a short request (the automatic title) and `/quit`. After each step the window title was read back through AppleScript and a window-only screenshot taken (inside tmux the pane title was read too, with `tmux display`).
+
+| Step | iTerm2 | Terminal.app | tmux inside iTerm2 (no configuration) |
+|---|---|---|---|
+| Start with `--title` | window and tab: rc-flag | window: rc-flag | outer window: still PRE-outer, pane: rc-flag |
+| `/title rc-hand` | rc-hand | rc-hand | outer: PRE-outer, pane: rc-hand |
+| After `/clear` | PRE-existing (the title before) | the terminal's default ("Terminal") | outer: PRE-outer, pane: PRE-inner (the title before) |
+| Automatic title | Five-word greeting | Five word greeting | outer: PRE-outer, pane: Five word greeting |
+| After `/quit` | PRE-existing | the terminal's default | outer: PRE-outer, pane: PRE-inner |
+
+- In every terminal the footer showed the title after the marks (seen in the screenshots).
+- `nagent sessions` showed the automatic titles in the clip's column for the sessions that had a conversation.
+- Not in the documents: a session titled and then cleared with `/clear` without a conversation is not listed, title record or not. That is the existing rule of leaving out a transcript with no conversation (`List`: listed, it would shadow the real session `--continue` looks for), and the code is not changed. It is now written in manual §8.9 and design §26.6.
+- The first attempt stopped before opening a window: with iTerm2 not running, AppleScript could not resolve the application's name (a defect of the driver; nagent was not started). The driver now calls it by bundle ID, and the run was repeated.
