@@ -4506,7 +4506,7 @@ One independent verification of the implementation before release (against §27,
 
 ## 28. The design of RFP addendum J: giving nagent's own model how to write runbooks (2026-12-12)
 
-> Status: proposed (2026-12-12). Awaiting approval of the points for decision (§28.14). What one independent verification changed is in §28.16
+> Status: approved (2026-12-12). The user approved all three points for decision, each in the recommended form (§28.14). What one independent verification changed is in §28.16
 > Subject: RFP addendum J (approved, 2026-12-12). Decisions J-Q2 to J-Q9 (J-Q1 withdrawn after the measurement)
 > Version checked in the code: v0.15.0 (6844861; later commits touch only docs and `tools/work/runbookguide`)
 > Measurement: `docs/en/work/measurements-addendumJ-2026-12-12.md` (cited by its findings' numbers 1 to 9)
@@ -4690,7 +4690,7 @@ One independent verification of the implementation before release (against §27,
 7. One independent verification; findings triaged and fixed.
 8. The real-machine check (§28.15). Release (raising the 0.x minor).
 
-**Points for decision**:
+**Points for decision** (2026-12-12: the user approved all three in the recommended form):
 
 1. **Refuse, at drafting time, a built-in tool the named model set cannot offer** (§28.9). Recommended: the notice alone was passed over by the model. Option not chosen: only add a warning to the answer. Approving it includes rewriting RFP addendum J's J.2 item "add the tools that cannot be used to `runbook_options`" to match §28.9.
 2. **Add the sentence "say what cannot be reached" to `/runbook new`'s preface** (§28.6). Recommended; it is not measured, so the real-machine check looks at it. Option not chosen: keep the measured preface as it is.

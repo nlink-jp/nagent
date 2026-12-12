@@ -1233,7 +1233,7 @@ The two judgments do not see each other's answers. The second's input does not c
 - **Ranges and numbers come from the code** (J-Q3): the ranges the guide gives (`max_awake` 1 minute to 4 hours, `min_interval` 1 minute to 24 hours, `max_tasks` 1 to 100 and so on) are made from the constants the checks use when a runbook is loaded. No number is written by hand.
 - **A description for each item of `propose_runbook`**: each item of the input schema gets a one-line description (its meaning, the kinds it applies to, its range). The ranges come from the constants, as in J-Q3.
 - **The worker's state now**: `runbook_options`' answer gains whether the worker is installed, running or paused. The model can say what the operator should do after a save.
-- **Tools that cannot be used**: `runbook_options`' answer gains, for each model set, the built-in tools a child cannot use (`web_search` and `web_fetch` on a set whose `kind` is not vertex, and so on; judged as the save's confirmation screen judges it, design §12.5 item 5).
+- **Tools that cannot be used**: `runbook_options`' answer already tells, for each model set, the built-in tools a child cannot use (`web_search` and `web_fetch` on a set whose `kind` is not vertex; judged as the save's confirmation screen judges it, design §12.5 item 5). In the measurement the model passed over it, so `propose_runbook` refuses a draft that writes a built-in tool the named model set cannot offer (design §28.9; rewritten 2026-12-12).
 - **A discovery and its task** (J-Q8): `propose_runbook` accepts, as a `feeds` target, a draft of the same session besides the set's runbooks. The save's check stays as now, on the set on disk: saving the discovery before its task is refused with "save #N first".
 - **In which sessions** (J-Q4): the sessions that register the drafting tools (interactive at a terminal). Not to a worker's child (a child is refused the drafting tools; design §12.3).
 - **Language**: the guide is in English, like the other tools' text. The model answers in the operator's language.
@@ -1277,7 +1277,7 @@ The two judgments do not see each other's answers. The second's input does not c
     - A session without the drafting tools gets no guide.
     - `/runbook new` sends the preface and the operator's request as one turn.
     - A discovery's draft can name a task's draft of the same session in `feeds`, and saving the discovery before the task is refused.
-    - `runbook_options` returns, for each model set, the tools that cannot be used.
+    - `runbook_options` returns, for each model set, the tools that cannot be used (a test there is). A draft writing a built-in tool the named model set cannot offer is refused.
     - The guide's length is within its bound.
     - `runbook_options` returns the worker's state.
     - Mutations: dropping one item from the guide, and changing a range's constant, each make a test fail.
@@ -1368,3 +1368,4 @@ The two judgments do not see each other's answers. The second's input does not c
 44. **Approval (2026-12-12)**: the user approved J-Q1 to J-Q5, each with the recommended option. Next come J.4's measurement (with a local model, counting the drafts' mistakes in three arrangements: as now, the unwrapped tool, the tools' descriptions) and the design.
 45. **Measurement and revision (2026-12-12)**: in J.4's measurement, the unwrapped guide tool was read in none of 20 sessions, and the guide in the tools' descriptions did best. Requests to be called from cron or launchd never reached a runbook in any arrangement, nor in a fourth the user added (a paragraph in the system prompt). J-Q1 was withdrawn, and the place (J-Q6), a command to start drafting (J-Q7), a discovery and its task (J-Q8) and one more measurement (J-Q9) were proposed.
 46. **Approval of the revision (2026-12-12)**: the user approved J-Q6 to J-Q9, each with the recommended option. Next come J-Q9's measurement (drafts started with `/runbook new`) and the design.
+47. **Approval of the design (2026-12-12)**: design §28 was written, and one independent verification's 12 findings applied (§28.16). The user approved the three points for decision (refusing at drafting time a built-in tool the model set cannot offer; adding "say what cannot be reached" to `/runbook new`'s preface; the guide bounded at 12 KiB), each with the recommended option. Following the first, J.2's "tools that cannot be used" and J.4's test item were rewritten. Next comes the implementation.
