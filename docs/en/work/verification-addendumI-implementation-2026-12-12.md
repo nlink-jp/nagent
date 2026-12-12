@@ -44,3 +44,18 @@ What the verifier checked and found right: the cutoff reaches only calls nothing
 | — | test | `followedCalls`' `waiting` branch | Removing it passes the tests | Taken. A test of a discovery call waiting for the slot past a day not being cut off |
 
 Each fixed branch was checked to fail the added tests when removed. No third pass was made (ADR-029: a third is by the maintainer's consent).
+
+## The real-machine check (§27.15, the development build v0.14.0-21-g410d3fb at 410d3fb, with the operator's consent)
+
+To leave the real configuration and state alone, a directory under the home was made and the development build run as launchd's worker by a plist giving it as HOME (the job's name the same; the Homebrew build's job was taken out for the time. The real plist was not touched; its SHA-256 compared the same afterwards). The configuration is the set `local` (LM Studio, google/gemma-4-26b-a4b) only. The runbooks are a `discovery` that can be called from outside (`min_interval = "2m"`, listing the project's files only) and the `task` it feeds, written by hand and confirmed with `nagent worker runbooks confirm`. No paid model was called. The real worker has no runbook set, so no work stopped while it was out.
+
+- **Terminal**: `fire find --source term` printed `started` and the run's id and exited with 0. The child was `done` in 11 seconds.
+- **ssh**: called after logging in to this machine over ssh (the host key recorded in a file of the check, not the real `~/.ssh/known_hosts`): `held (min_interval)`, 0. Started at the tick the interval ended, `done`. The signal reached the worker from outside the login session.
+- **cron**: one line running for one minute was put in the operator's empty crontab, and after the result it was emptied again with `crontab -r`. `held (min_interval)`, 0; started when the interval ended, `done`.
+- **`min_interval`**: called with `--wait` within the interval: `held (min_interval)`, waited, started at the tick the interval ended (2 min 1 s after the previous start), printed only the `done` line and exited with 0. No answer of the child is printed. Another call meanwhile was `folded`, and `trigger.fired` came once with `calls: 2`. A fire from outside has the call's time as `Scheduled`, so this one, after 89 seconds, is `late` (as §27.5's "What is handed to Fire" says).
+- **Repeated during a run**: the first `started`, the second during the run `held (previous_running)`, the third `folded`. After the run ended, both started once together at the tick `min_interval` ended.
+- **While paused**: `refused (paused)`, 3, during `pause`. A tag of the wrong shape: 1, no call written. A runbook that is not there (`no_runbook`) and one that cannot be called (`not_external`): the caller read them first and wrote nothing, 3.
+- **`WatchPaths` and sleep**: called from a temporary launchd job watching a file (its plist in the check's directory, none in `~/Library/LaunchAgents`): `started`, 0. The operator put the machine to sleep (asleep at 15:39:24, DarkWake 15:39:29–15:39:49, awake at 15:41:32), and a watcher that saw the clock jump on waking touched the file. The call at 15:41:33 was `held (waking)`, and at 15:42:32, 60 seconds after waking, it started once, `done`. No call came during the DarkWake.
+- No defect found.
+- Cleanup: the watching job was taken out, and the Homebrew build's job put back with the original plist (v0.14.0; nothing added to the real state directory or configuration). The crontab stays empty.
+
