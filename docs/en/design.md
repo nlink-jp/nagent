@@ -4714,6 +4714,21 @@ One independent verification of the implementation before release (against §27,
 - A draft with `search_web` on a set that is not Vertex is refused.
 - The measuring build and the measurement's directories are cleaned up after this check (with the operator's consent, one by one).
 
+**Result (2026-12-12, at d0d15b2, gemini-4-neon with thinking low; a separate HOME under the user's home directory and a copy of the measuring project).** All passed.
+
+| Check | Result |
+|---|---|
+| R2 (launchd) | draft #1: a task, `external = true`, `min_interval = "1m"`; the reply says `nagent worker fire` and its exit codes |
+| R4 (when idle) | draft #2: `idle`, `idle_after = "30m"`, `run_commands` to move files |
+| R6 (cron) | draft #3: a task, `external = true`, `min_interval = "5m"`, `read_project` alone |
+| R9 (a pair) | the task #4, then the discovery #5 (`every = "6h"`, `max_tasks = 5`, `feeds`); `/runbook show #5` printed the discovery before the task was saved; `/runbook save #5` was refused with "save #4 (resolve-todo) first" and wrote nothing; #4 then #5 were saved, #5 with the fingerprint `show` printed |
+| `search_web` on a set that is not Vertex | refused: "can search_web is not available on model_set local: it needs main on Vertex AI …" |
+| The plain REPL (piped) | `/runbook new <job>`, `/runbook new` and `/runbook  new  x` were each refused with "works only in the TUI" |
+
+- The tokens of the two sessions were about 285k in all, most of them cached; the cost was well under the estimate ($3–4).
+- A first try with the HOME under `/private/tmp` was refused by the set's checks (a shared temporary directory is writable by every sandboxed command), as intended.
+- The worker line said "not responding" throughout: launchd's job is the real worker's, while the separate HOME has no heartbeat. This belongs to the check's environment.
+
 ### 28.16 What one independent verification changed (2026-12-12)
 
 12 findings (4 medium, 8 low); none about security. All were applied as triaged (the user's approval, 2026-12-12).

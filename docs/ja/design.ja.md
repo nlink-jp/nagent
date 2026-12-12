@@ -4685,6 +4685,21 @@ worker は刻みごとに（`SIGUSR1` を待たずに）、`worker/calls/` の�
 - Vertex でない組で `search_web` を書いた下書きが断られること。
 - 測定用の版と測定のディレクトリは、この確かめの後に片づける（操作者の同意を得て、1 つずつ）。
 
+**結果（2026-12-12、d0d15b2、gemini-4-neon・thinking は low。利用者のホームの下の分離した HOME と、測定用プロジェクトの写し）。** すべて合格。
+
+| 確かめたこと | 結果 |
+|---|---|
+| R2（launchd） | 下書き #1：タスク、`external = true`、`min_interval = "1m"`。答えは `nagent worker fire` とその終了コードを言った |
+| R4（暇なとき） | 下書き #2：`idle`、`idle_after = "30m"`、ファイルの移動に `run_commands` |
+| R6（cron） | 下書き #3：タスク、`external = true`、`min_interval = "5m"`、`read_project` だけ |
+| R9（組） | タスク #4、続いて発見 #5（`every = "6h"`、`max_tasks = 5`、`feeds`）。タスクの保存の前に `/runbook show #5` が発見を書き出した。`/runbook save #5` は「save #4 (resolve-todo) first」で断られ、何も書かれなかった。#4、#5 の順で保存でき、#5 の指紋は `show` が書き出したものと同じだった |
+| Vertex でない組での `search_web` | 断られた：「can search_web is not available on model_set local: it needs main on Vertex AI …」 |
+| 簡易の REPL（パイプ） | `/runbook new <仕事>`、`/runbook new`、`/runbook  new  x` のどれも「works only in the TUI」で断られた |
+
+- 2 つのセッションのトークンは合わせて約 285k で、大半がキャッシュだった。費用は見積もり（$3〜4）を大きく下回った。
+- HOME を `/private/tmp` の下に置いた最初の試みは、セットの検査に断られた（共有の一時ディレクトリは、サンドボックスのどのコマンドからも書ける）。意図どおりである。
+- worker の行はずっと「not responding」と言った。launchd のジョブは実際の worker のもので、分離した HOME には心拍が無いためである。確かめの環境によるもの。
+
 ### 28.16 独立した検証（1 回目）で改めたこと（2026-12-12）
 
 所見は 12 件（中 4、小 8）。セキュリティの所見は無かった。どれも仕分けの案のとおりに当てた（利用者の承認、2026-12-12）。
