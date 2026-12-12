@@ -1197,7 +1197,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum J: giving nagent's own model how to write runbooks (2026-12-12)
 
-> Status: draft (2026-12-12). J-Q1 to J-Q5 are decided at approval (J.5)
+> Status: approved (2026-12-12). Decisions J-Q1 to J-Q5 were made by the user (J.5)
 > Origin: the user's proposal "nagent itself needs to know how to write runbooks for autonomous runs" (2026-12-12)
 
 ### J.1 Problem Statement
@@ -1272,18 +1272,18 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ### J.5 Decisions
 
-**To decide at approval (with recommendations)**:
+**Decisions at approval (2026-12-12, by the user; each the recommended option)**:
 
-- **J-Q1 Where the guide goes**: add a tool that returns the guide alone, unwrapped (recommended; with an ADR).
+- **J-Q1 Where the guide goes**: add a tool that returns the guide alone, unwrapped (with an ADR).
   - Options not chosen: add it to `runbook_options`' answer (wrapped, contradicting the defence). Put it in the system prompt or the tools' descriptions (paid on every request). Make it a bundled skill (skills are what the operator installs; it would appear in the list and its name could collide).
   - If the measurement shows the model starts drafting without calling the guide's tool, the place is asked again in the design.
-- **J-Q2 What the guide covers**: how to write a runbook, and what follows a save (confirming, `preflight`, the ledger and the evaluation, `fire`, `install`) (recommended).
+- **J-Q2 What the guide covers**: how to write a runbook, and what follows a save (confirming, `preflight`, the ledger and the evaluation, `fire`, `install`).
   - Option not chosen: how to write a runbook only.
-- **J-Q3 Where the numbers come from**: the ranges are made from the checks' constants (recommended).
+- **J-Q3 Where the numbers come from**: the ranges are made from the checks' constants.
   - Option not chosen: written by hand and compared with the constants by a test.
-- **J-Q4 Which sessions**: only the sessions that register the drafting tools (recommended).
+- **J-Q4 Which sessions**: only the sessions that register the drafting tools.
   - Option not chosen: register the guide's tool alone in every session (so a one-shot run or the piped REPL can answer when asked).
-- **J-Q5 The model measured**: local models only (recommended; nothing is paid).
+- **J-Q5 The model measured**: local models only (nothing is paid).
   - Option not chosen: measure on Gemini too (the cost estimated and told before running).
 
 **Dependencies (other repositories' decisions; not steps of this plan)**: none.
@@ -1338,3 +1338,4 @@ The two judgments do not see each other's answers. The second's input does not c
 41. **The design's approval (2026-12-12)**: design §27 went through one independent verification (13 findings, 1 high). The high one was that there were 4 paths where a call taken vanished without starting; a call taken now always reaches an end state. The user approved all 5 points for decision, each in its recommended form. Implementation comes next.
 42. **The release verification (2026-12-12)**: the implementation went through one independent verification (8 findings, 1 medium). The medium one was that the 24-hour cutoff reached calls still followed (a 24-hour `min_interval`, a task waiting for the next day's budget), and the end state was rewritten after the drop. The user approved all of them in the recommended form, the three that change the design included (the cutoff only for calls no longer followed, 4 and 5 without `--wait`, a call over a minute old refused as `stale`) (design §27.17).
 43. **How to write runbooks (addendum J, 2026-12-12)**: after the v0.15.0 release, the user proposed that "nagent itself needs to know how to write runbooks for autonomous runs". Looking, what reaches the model is only the three tools' short descriptions and the names of the items in the input schema; the meaning of the kinds, triggers, completion criteria and body does not. Adding a guide to `runbook_options`' answer contradicts the defence that wraps tool answers as data not to be followed as instructions, so a separate unwrapped tool returning the guide alone was recommended.
+44. **Approval (2026-12-12)**: the user approved J-Q1 to J-Q5, each with the recommended option. Next come J.4's measurement (with a local model, counting the drafts' mistakes in three arrangements: as now, the unwrapped tool, the tools' descriptions) and the design.
