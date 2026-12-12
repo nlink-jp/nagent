@@ -876,7 +876,7 @@ On the pre-release independent verification ([record](work/verification-phase3-s
 
 ### 12.3 The drafting tools (what the model is given)
 
-- **When they are registered (G8)**: only in interactive sessions whose standard input and output are both terminals (the TUI, or the plain REPL at a terminal). Not in a one-shot run (`-p`), like `request_directory` (confirmed in the code: `registerTools` in `cmd/startup.go` registers on `!rs.oneShot`). The plain REPL with piped standard input is also `!rs.oneShot` (confirmed in the code: `chooseFrontEnd`), so whether it is a terminal is checked separately (precedent: `workdirsStdinIsTerminal` in `cmd/workdirs.go`). A worker's child refuses them even when declared (added to step 2's `workerRefused`).
+- **When they are registered (G8)**: only in interactive sessions whose standard input and output are both terminals (the TUI, or the plain REPL at a terminal). But when standard input and output are both terminals the session always opens the TUI (`useTUI` in `cmd/startup.go`), so there is no plain REPL at a terminal, and in practice only the TUI registers them (corrected 2026-12-12, §28.16). Not in a one-shot run (`-p`), like `request_directory` (confirmed in the code: `registerTools` in `cmd/startup.go` registers on `!rs.oneShot`). The plain REPL with piped standard input is also `!rs.oneShot` (confirmed in the code: `chooseFrontEnd`), so whether it is a terminal is checked separately (precedent: `workdirsStdinIsTerminal` in `cmd/workdirs.go`). A worker's child refuses them even when declared (added to step 2's `workerRefused`).
 - **`runbook_options`** (reads only; not subject to approval): returns the material for a draft.
   - The `can` list and its meanings.
   - The names and descriptions of the functions of the MCP servers in the global configuration (G4; which servers a runbook may use is in §12.5). Descriptions are folded to one line and clipped as `librarianCatalogue` does (confirmed in the code: `cmd/librarian.go`). As a tool result they are nonce-wrapped like any other tool output, and marked as **written by the server and untrusted data**.
@@ -1008,7 +1008,7 @@ Text from outside (servers' descriptions, the body the model wrote) is made iner
 
 ### 12.8 Slash commands
 
-Available in the TUI and in the plain REPL at a terminal (G8). All output goes through the terminal stream that makes text inert.
+Available in the TUI and in the plain REPL at a terminal (G8). There is in practice no plain REPL at a terminal (§12.3's correction), so the operations that write are available in the TUI only, and the plain REPL (always piped) has the read-only ones. All output goes through the terminal stream that makes text inert.
 
 - `/runbook` (list), `/runbook show <name|#number>`, `save #<number>`, `drafts` (this session's drafts), `disable`, `enable`, `remove`, `history`, `restore`, `budget`.
 - `/ledger` (entries in review and not yet finished), `/ledger show <id>`, `approve <id>`, `reject <id> [reason]` (G12), `cancel <id>`, `retry <id>`: the same behaviour as step 2's `nagent worker ledger` (the same functions; an approval binds to the fingerprint of the runbook loaded then, operations are kept in telemetry, and approving an entry of a disabled runbook is refused, G5).
@@ -4506,7 +4506,7 @@ One independent verification of the implementation before release (against §27,
 
 ## 28. The design of RFP addendum J: giving nagent's own model how to write runbooks (2026-12-12)
 
-> Status: proposed (2026-12-12). Awaiting one independent verification and approval of the points for decision (§28.14)
+> Status: proposed (2026-12-12). Awaiting approval of the points for decision (§28.14). What one independent verification changed is in §28.16
 > Subject: RFP addendum J (approved, 2026-12-12). Decisions J-Q2 to J-Q9 (J-Q1 withdrawn after the measurement)
 > Version checked in the code: v0.15.0 (6844861; later commits touch only docs and `tools/work/runbookguide`)
 > Measurement: `docs/en/work/measurements-addendumJ-2026-12-12.md` (cited by its findings' numbers 1 to 9)
@@ -4534,7 +4534,7 @@ One independent verification of the implementation before release (against §27,
 ### 28.2 How it is now (checked in the code)
 
 - **The drafting tools** (`registerRunbookTools` in `cmd/runbookdesk.go`):
-  - Each of the three tools' descriptions is 1 to 3 sentences.
+  - `runbook_options`' and `save_runbook`'s descriptions are 2 to 3 sentences; `propose_runbook`'s is 7.
   - `propose_runbook`'s input schema has the fields' names and types only, with no description per field. `required` is `name`, `kind`, `description`, `project`, `model_set`, `limits`, `budget`, `body`.
   - The tools are registered only in sessions interactive at a terminal (`runbookToolsAllowed`).
 - **`runbook_options`' answer** (`runbookDesk.options`): the `can` words and their meanings, the MCP functions (as untrusted data written by their servers), each model set's destinations, the runbooks there are now, and the daily limits.
@@ -4542,8 +4542,11 @@ One independent verification of the implementation before release (against §27,
 - **The draft's check** (`runbookDesk.propose`): after the name, the size and `model_set`, `planSave` loads "the whole set after the change": the set on disk with one draft laid over it (`runbook.LoadWith` with an `Overlay`). So a discovery's `feeds` can name only a task on disk (`internal/runbook/runbook.go`'s "feeds names %q, which the set does not have"). When the set has no `set.toml`, every draft needs `daily_tokens` and `daily_runs`.
 - **The precedent for rewriting input into a request**: `/skill <name> [arguments]` goes through `expandSkillInput` (`cmd/skills.go`), both in the TUI's `ExpandInput` (`internal/tui/model.go`) and in the plain REPL (`cmd/frontends.go`): the operator's line is shown, and the rewritten text runs as the turn (gem-agent ADR-0010).
 - **The `/runbook` entry**: `runbookSlashTurn` sends every line starting with `/runbook` to `runbookSlash.run` as a turn (the TUI and the plain REPL alike). Operations that write are refused by `writes()` when not at a terminal (G8).
+- **The plain REPL and `-p`**: when standard input and output are both terminals the session opens the TUI (`useTUI` in `cmd/startup.go`). So the plain REPL always runs piped and never has the drafting tools (§12.3's "plain REPL at a terminal" is wrong, and this design corrects it). `-p`'s text goes to the model as it is, through neither the slash handling nor `/skill`'s expansion (`runOneShot`).
 - **The ranges' constants** (`internal/runbook/runbook.go`): `MinAwake` (1 minute), `MaxAwake` (4 hours), `MaxAttempts` (5), `MinEvery` (1 minute), `MinCallInterval` (1 minute), `MaxCallInterval` (24 hours), `DefaultMaxTasks` (20), `MaxMaxTasks` (100), `MaxRunbookBytes` (64 KiB). The lower bound of `idle_after`, 1 minute, is written as a literal in the check, with no constant.
-- **The worker's state**: `workerController(dir).Status()` (`Report` in `internal/worker/control.go`) gives whether it is installed, running or paused: the same as the first line of `nagent worker status`.
+- **The worker's state**: `workerController(dir).Status()` (`internal/worker/control.go`) gives the state as a few lines of text. The first line is the error when launchd cannot be asked, and otherwise whether it runs (`running`, `running by hand`, `not registered`, `starting`, `not responding`, `stopped` and the like). Whether it is paused (`desired: paused`) is on a later line. The breaker is not in `Status`; `nagent worker status` prints it first with `writeBreakerFirst`.
+- **The evaluation at intake and fingerprints**: when `[intake]` has a perspective that names a model set, `bindIntake` (`internal/runbook/intake.go`) folds its destinations into the fingerprint of the task runbooks some `feeds` names. A save confirms only the runbook saved (`Write.Confirm` in `cmd/runbookops.go`). So when a task has been saved and confirmed and then a discovery naming it is saved, the task's fingerprint changes and it goes back to unconfirmed, and the save's screen does not say so. Item 4c (the intake's destinations) also appears only on the screen of a task already named. This is a hole there is now; §28.8 fixes it.
+- **How long drafts live**: the session's drafts (`runbookDesk.drafts`) are only appended to, and survive `/clear`.
 
 ### 28.3 The guide
 
@@ -4551,22 +4554,28 @@ One independent verification of the implementation before release (against §27,
   1. Kinds: `discovery` (finds work and hands it over with `submit_task`; reads only; needs `feeds`), `task` (does one piece of work; needs completion criteria), `idle` (runs when the worker is idle). How to make a pair (§28.8).
   2. Triggers: `cron` (five fields, this machine's time), `every`, `catch_up` (only with `cron` or `every`), `idle_after` (`idle` only), `external` with `min_interval` (not for `idle`).
   3. **Calls from outside**: `nagent worker fire <name>` passes no data to the child. `--source` is the caller's tag, which the child cannot read. The child finds its work itself (for example, it looks in the inbox directory for files not yet summarized). (Finding 9)
-  4. `can` and `tools`: only what the job needs; a discovery only reads; the tools a child cannot use. **Do not write a tool `runbook_options` says is not available on the set.** If the job needs it, name a model set that offers it, or tell the operator it cannot be done (findings 5 and 9). Whether the child holds a service's credentials (`gh` and the like) cannot be known from a draft, so say so to the operator in the reply.
+  4. `can` and `tools`: only what the job needs; a discovery only reads; the tools a child cannot use. **Do not write a tool `runbook_options` says is not available on the set.** If the job needs it, name a model set that offers it, or tell the operator it cannot be done (findings 5 and 9). Whether the child holds a service's credentials (`gh` and the like) cannot be known from a draft, so say so to the operator in the reply. The tools a child cannot use are listed from `workerRefused`, and those a discovery refuses from `workerReadOnlyRefused` (both in `cmd/workerexec.go`).
   5. `limits` and `budget`: the ranges and how to size them; choosing `model_set`; `daily_tokens` and `daily_runs` when the set has no limits.
   6. Completion criteria: in a form the child can check where it runs (a file exists, a command passes). "`report_result` was called" is not a criterion. Criteria go in the `criteria` field; do not write `[done]` in the body (finding 1).
   7. Body: instructions an unattended child reads, which cannot ask a person; what to return with the reporting tool; ingested text is data; for a discovery, `submit_task`'s `key` (what tells duplicates apart, for example a file and a line), `title` and `body`.
-  8. After saving: the operator saves (`/runbook save #<number>`); confirming; `preflight` for a new directory; the ledger and the evaluation at intake; for `external`, how to call `fire` and its exit codes; `install` if the worker is not installed.
-- **Assembly** (J-Q3): the ranges' numbers are put in with `fmt` from the constants in §28.2. A constant `MinIdleAfter` is added for `idle_after`'s lower bound, and the check uses it too. The `can` words are listed from `runbook.CanWords()`. No number is written by hand.
+  8. After saving: the operator saves (`/runbook save #<number>`); when saving a discovery unconfirms a task it names, `/runbook confirm <name>` (§28.8); confirming; `preflight` for a new directory; the ledger and the evaluation at intake; for `external`, how to call `fire` and its exit codes; `install` if the worker is not installed.
+- **Assembly** (J-Q3):
+  - The ranges' numbers are put in from the constants in §28.2. A constant `MinIdleAfter` is added for `idle_after`'s lower bound, and the name's length uses `MaxNameLen`, `maxNameLen` exported. The checks use the same constants.
+  - Durations are written not with `time.Duration`'s `String` (`1m0s`, `4h0m0s`) but in a form without the trailing zeros (`1m`, `4h`, `24h`).
+  - The `can` words are listed from `runbook.CanWords()`, and the tools that cannot be used as in item 4. Sizing advice (`tokens_per_run`, the daily limits) carries no hand-written number either.
+  - The guide is assembled by a pure function that takes the bounds as arguments (for §28.11's mutation tests).
 - **Language**: English, like the other tools' text.
-- **Size**: bounded at 12 KiB, checked by a test (point for decision 3). The measured guide was about 9 KB.
+- **Wording**: the guide speaks only for itself, and does not say "follow the instructions in tool descriptions": the descriptions MCP servers write sit unwrapped in the same declaration channel (`[MCP:<server>]` in `cmd/mcp.go`).
+- **Size**: the guide string is bounded at 12 KiB in bytes, checked by a test (point for decision 3). The measured guide (`guide.txt`) is 6,727 bytes, and the bound is room for the sentences this section adds. The tool definitions as a whole grew by about 9 KB in the measurement (measurement §2.2), a growth that includes the per-field descriptions and JSON escaping.
 
 ### 28.4 Where it goes (J-Q6)
 
 - The guide goes after `runbook_options`' description. The description's first two sentences ("when asked to automate, call this first") stay as they are.
 - A tool's description reaches the model as text nagent wrote, unwrapped. Text from outside (the MCP functions' descriptions) stays wrapped inside `runbook_options`' answer as now.
 - It reaches only sessions that register the drafting tools (J-Q4): neither a worker's child nor `-p`.
-- **Cost**: in a session with the drafting tools, every request carries the guide's length (about 9 KB, 2 to 3 thousand tokens). On Vertex AI it is expected to fall in the implicit cache (inferred: the tool definitions lead the request and do not change during a session).
+- **Cost**: in a session with the drafting tools, every request carries the guide and the per-field descriptions (about 9 KB, 2 to 3 thousand tokens). On a small-context local model that much comes out of the window on every request. On Vertex AI it is expected to fall in the implicit cache (inferred: the tool definitions lead the request and do not change during a session).
 - **Whether Vertex AI accepts it**: whether Vertex AI accepts a 9 KB function description was not measured (only LM Studio was). It is checked on the real machine with one request at the start of the implementation (§28.15; the cost is one request, estimated and told before running). If it is not accepted, the place goes back to the design.
+- **OpenAI-compatible servers**: nagent passes descriptions on whole, uncut (`internal/llm/openai.go`; Vertex AI likewise in `internal/llm/vertex.go`). How servers other than LM Studio (Ollama and the like) handle a long description was not measured, and is a remaining risk (§28.13).
 
 ### 28.5 A description for each field of `propose_runbook`
 
@@ -4576,21 +4585,31 @@ One independent verification of the implementation before release (against §27,
 
 ### 28.6 `/runbook new` (J-Q7)
 
-- **Form**: `/runbook new <what to automate>`. The operator's line is shown as typed, and this text runs as the turn (the same `ExpandInput` path as `/skill`, in the TUI and the plain REPL alike):
+- **Form**: `/runbook new <what to automate>`. The operator's line is shown as typed, and this text runs as the turn (the same `ExpandInput` path as `/skill`). Only the TUI has the drafting tools, so it is the TUI where it works; the plain REPL (always piped) refuses it:
 
   > The operator typed /runbook new: they ask for a runbook for nagent's worker for the job below. Draft it with runbook_options and propose_runbook; do not do the job now, and do not write scripts, plists, crontab lines or another scheduler for it. If something the job needs cannot be reached from a runbook, say so. The job: <what to automate>
 
   - The second-to-last sentence ("say what cannot be reached") is added to the measured preface (§2.6), for finding 9. Its effect was not measured; the real-machine check looks at it (§28.15).
 - **Order of entry**: `expandRunbookNew` is called first, where `expandSkillInput` is. `runbookSlashTurn` does not take `/runbook new` (it leaves out `new` alone).
+  - The line is split into fields on spaces (`/runbook  new  x` is the same).
+  - Without the drafting tools too, the expander answers "handled" and gives the refusal. Since `runbookSlashTurn` does not take `new`, the line would otherwise fall to an unknown command.
+  - A `/` line typed while a turn runs is refused by the queue's present rule (`internal/tui/model.go`).
 - **Refused** (nothing becomes a turn):
-  - A session without the drafting tools (not at a terminal): "`/runbook new` works only in an interactive session at a terminal". `-p "/runbook new …"` too.
+  - A session without the drafting tools (the plain REPL): "`/runbook new` works only in the TUI".
   - An empty `<what to automate>`: the usage is shown.
+- **`-p` does not refuse it**: `-p`'s text passes through no slash handling (like `/skill`), and `-p` has no drafting tools, so the text reaching the model as it is makes no runbook and saves nothing.
 - **Completion and `/help`**: added to `slashCompletions` and the help list.
 - **The defence**: the rewritten text is made by nagent from a command the operator typed, and is not a tool answer. The `<what to automate>` in it is the operator's own words.
 
 ### 28.7 Additions to `runbook_options`' answer
 
-- **The worker's state now**: "The worker: <the first line of Status>" at the end of the answer. When it is not installed: "not installed: after saving, the operator runs `nagent worker install`". When it cannot be read: "cannot be read now", without failing the whole answer.
+- **The worker's state now**: one line "The worker: …" at the end of the answer, built from the worker's situation rather than copied from `Status`' text.
+  - Not installed: "not installed: after saving, the operator runs `nagent worker install`".
+  - Running by hand, running, starting, not responding, paused or stopped (`desired` is `paused` or `stopped`), `desired` unreadable.
+  - The breaker tripped: "the breaker is tripped: nothing starts until `nagent worker resume`".
+  - launchd cannot be asked.
+  - The state directory cannot be found: "cannot be read now", without failing the whole answer.
+  - The line is built by a pure function, and the situation is given to `runbookDesk` as a function (replaced in tests).
 - The notice of the web tools that cannot be used stays as now (§28.2).
 
 ### 28.8 A discovery and its task (J-Q8)
@@ -4598,14 +4617,26 @@ One independent verification of the implementation before release (against §27,
 - **When drafting**: `propose` adds to the overlay it loads the whole set with the drafts of this session that this draft's `feeds` names (of several drafts with one name, the highest number). A runbook on disk is not overlaid (the one on disk holds).
   - When the set has no `set.toml` and an overlaid draft carries the daily limits, a `set.toml` with those limits is overlaid too. The discovery's draft is not made to write the limits again.
   - The answer says "draft #2 names #1 (label-issue) in feeds; save #1 first".
-- **When saving**: the save's check stays as now, with the one draft being saved laid over the set on disk. When the task `feeds` names is not on disk but is a draft of this session, the error reads "save #<number> (<name>) first: <name> is a draft of this session".
+  - **Daily limits**: when the set has no `set.toml`, the limits of the draft being proposed are used if it carries them, and otherwise the overlaid draft's. `set.toml` is written by the first save and later saves' limits are not used, and the answer says so.
+  - **An overlaid draft that no longer passes** (the configuration changed, the model set is gone and the like): its errors are not listed; the answer reads "draft #1 (label-issue) no longer passes: <error>; draft it again".
+  - **Numbers**: the number used in the overlay and the one in the save's "save #N first" follow one rule (the highest number of the name).
+  - **After `/clear`**: drafts stay, as now, so that the operator can still save them with `/runbook save`. The answer names an overlaid draft's number and name, so a model after `/clear` sees it too.
+- **When saving**: the save's check stays as now, with the one draft being saved laid over the set on disk.
+  - Before it (before `planSave`), the draft's `feeds` (the parsed head's values; no error text is matched) is checked for a name that is not on disk but is a draft of this session; if so, the save is refused with "save #<number> (<name>) first: <name> is a draft of this session". Otherwise, on a fresh set, `planSave`'s "the daily limits are needed" would come first.
+- **When saving a discovery unconfirms a task** (the hole there is now, §28.2):
+  - The save's confirmation screen lists the tasks `feeds` names whose fingerprint this save changes, with each one's item 4c (the intake's destinations).
+  - It says "saving makes <name> unconfirmed; confirm it again with `/runbook confirm <name>`".
+  - Whether a fingerprint changes is decided by comparing that task's fingerprint in the set before and after the save.
+  - The operator's "save" does not confirm the task (confirming is only an answer to what was shown, §14.13.4).
 - **Protection**: each save is still looked at and decided by the operator one by one (§12.4). The drafts' overlay writes nothing to disk.
 
 ### 28.9 Built-in tools that cannot be used (point for decision 1)
 
 - **The problem seen**: even when `runbook_options` said "not available on this set", the model put the web tools in `can` and the draft was accepted (findings 5 and 9). The save's confirmation screen shows it to the operator, but it goes unnoticed until there.
-- **Recommended**: when `propose` finds, from the loaded runbook's tools (`rb.Tools`) and the named model set's destinations (`rb.Dests`), a tool that cannot be used by the same judgment as `modelLines` (D9), it refuses the draft. The error reads "search_web is not available on model_set local: it needs main on Vertex AI; drop it, or name a model set that offers it".
+- **Recommended**: when `propose` finds, from the loaded runbook's tools (`rb.Tools`) and the named model set's destinations (`rb.Dests`), a tool that cannot be used by the same judgment as `modelLines` (D9), it refuses the draft. The error speaks in the words the draft wrote: for a `can` word, "can search_web is not available on model_set local: it needs main on Vertex AI; drop it, name a model set that offers it, or name an MCP function that stands in (runbook_options lists them)"; for a tool name in `tools` (`web_search`), that name.
   - The judgment becomes one function, which `modelLines` and `propose` both use.
+  - A draft that changes an existing runbook is refused too when it carries a tool that can no longer be used. Fixing it means dropping the tool (intended: once saved, the child no longer declares a tool it cannot use).
+  - Only these two built-in tools depend on the model set. MCP functions and `run_commands` do not. A model set that does not load is refused by `LoadWith`, as now.
 - **Option not chosen**: do not refuse; only add a warning to the answer (the model passed over the notice).
 - Loading the runbook set (`runbook.Load`) does not refuse it. A runbook on disk may see its model set change later; as now, the save's confirmation and `nagent worker runbooks` show it.
 
@@ -4616,16 +4647,19 @@ One independent verification of the implementation before release (against §27,
 ### 28.11 Test design
 
 - **The guide**:
-  - Every key a runbook's head may hold (`runbook.Draft`'s fields and the trigger's keys), every kind and every `can` word appears in the guide.
-  - The guide's range numbers equal the constants of §28.2 (and `MinIdleAfter`) formatted with `fmt`.
+  - Every key a runbook's head may hold (the toml tags of `Head`, followed into `Trigger`, `Limits`, `Budget` and `Done`, and `daily_tokens` and `daily_runs`), every kind, every `can` word and the tools a child cannot use appear in the guide.
+  - The guide's range numbers equal the constants of §28.2 (and `MinIdleAfter` and `MaxNameLen`) written in §28.3's form; the form never gives `1m0s`.
+  - The guide and the per-field descriptions are the same text whatever the configuration and the call (they hold no text from outside, J.2; for the cache).
   - The guide is at most 12 KiB.
-  - Mutations: dropping one key from the guide, and changing a constant, each make a test fail.
+  - Mutations: dropping one key from the guide makes a test fail. Bounds changed and passed to the function that assembles the guide are followed by its numbers. The check uses `MinIdleAfter` (a test of the check with the value changed).
 - **Placement**: the guide is in `runbook_options`' description, and `InstructionTools` stays `load_skill` alone. `runbook_options`' answer is wrapped. The tool list of a session without the drafting tools holds no guide.
-- **Per-field descriptions**: every field of `propose_runbook` has one, and each `required` field's starts with "Required."; the ranges equal the constants.
-- **`/runbook new`**: the preface and the operator's words become one turn; an empty argument and a session not at a terminal make no turn; `runbookSlashTurn` does not take `/runbook new` and takes the other `/runbook` lines.
-- **The pair**: a discovery's draft naming a task's draft of the same session in `feeds` is accepted; the newest draft of one name is used; on a set with no `set.toml`, the task draft's limits are used; a runbook of the same name on disk wins over the overlay; saving the discovery before the task is refused with "save #N first" and writes nothing.
-- **Tools that cannot be used**: a draft with `search_web` or `fetch_web` on a set that is not Vertex is refused, and accepted on a Vertex set; the judgment is the same as `modelLines`' (the same function is called).
-- **The worker's state**: a line appears in the answer for not installed, running, paused and unreadable.
+- **Per-field descriptions**: every field of `propose_runbook` (the nested `trigger.*`, `limits.*` and `budget.tokens_per_run` included) has one, and each `required` field's starts with "Required."; the ranges equal the constants.
+- **`/runbook new`**: the preface and the operator's words become one turn, also with several spaces; an empty argument and a session without the drafting tools (the plain REPL) make no turn and give the refusal (not falling to an unknown command); `runbookSlashTurn` does not take `/runbook new` and takes the other `/runbook` lines.
+- **The pair**: a discovery's draft naming a task's draft of the same session in `feeds` is accepted; the newest draft of one name is used; on a set with no `set.toml`, the task draft's limits are used; a runbook of the same name on disk wins over the overlay; saving the discovery before the task is refused with "save #N first" and writes nothing (on a fresh set with no `set.toml` too, before the limits' error); an overlaid task draft that no longer passes gets "no longer passes"; when both drafts carry limits, the proposed one's are used.
+- **A task that loses its confirmation**: on a set whose intake has a perspective naming a model set, saving a discovery that names a confirmed task shows that task and its item 4c on the confirmation screen; after the save the task is unconfirmed, and `/runbook confirm` restores it. On a set with no such perspective nothing is shown.
+- **Tools that cannot be used**: a draft with `search_web` or `fetch_web` on a set that is not Vertex is refused, and accepted on a Vertex set; on a set with main alone on Vertex, `search_web` is accepted and `fetch_web` refused; a change of a runbook carrying a tool no longer usable is refused; the error speaks in the draft's words; the judgment is the same as `modelLines`' (the same function is called).
+- **The test there is**: `runbook_options` telling the web tools that cannot be used (J.4) is in `cmd/runbookdraftmodels_test.go`, and stays.
+- **The worker's state**: a line appears in the answer for each situation of §28.7 (not installed, by hand, running, starting, not responding, paused or stopped, `desired` unreadable, breaker tripped, launchd cannot be asked, no state directory).
 
 ### 28.12 Documents
 
@@ -4641,6 +4675,7 @@ One independent verification of the implementation before release (against §27,
 - When the operator asks in the conversation without `/runbook new`, the model may not reach the drafting path, as with the measurement's desc. The guide and the README recommend `/runbook new`.
 - The effect on Vertex AI was not measured (J-Q5). The real-machine check looks at a few requests from the TUI.
 - A service's credentials (`gh` being logged in and the like) cannot be known from a draft. The guide only says to tell the operator in the reply.
+- How OpenAI-compatible servers other than LM Studio (Ollama and the like) handle a long tool description was not measured (§28.4). On a small-context model, the guide narrows the window the conversation can use.
 
 ### 28.14 Plan and points for decision
 
@@ -4649,22 +4684,36 @@ One independent verification of the implementation before release (against §27,
 1. Check on the real machine, with one request, whether Vertex AI accepts a 9 KB function description (§28.4). If not, back to the design.
 2. `runbook`: `MinIdleAfter`, and the judgment of tools that cannot be used as one function (moved out of `modelLines`).
 3. Assembling the guide, and `runbook_options`' description, the per-field descriptions and the worker's state.
-4. The pair (§28.8) and the refusal of tools that cannot be used (§28.9).
-5. `/runbook new` (the TUI, the plain REPL, completion, `/help`).
+4. The pair (§28.8, the discovery's save screen naming tasks that lose their confirmation included) and the refusal of tools that cannot be used (§28.9).
+5. `/runbook new` (the TUI, the refusal in the plain REPL, completion, `/help`).
 6. Documents (§28.12).
 7. One independent verification; findings triaged and fixed.
 8. The real-machine check (§28.15). Release (raising the 0.x minor).
 
 **Points for decision**:
 
-1. **Refuse, at drafting time, a built-in tool the named model set cannot offer** (§28.9). Recommended: the notice alone was passed over by the model. Option not chosen: only add a warning to the answer.
+1. **Refuse, at drafting time, a built-in tool the named model set cannot offer** (§28.9). Recommended: the notice alone was passed over by the model. Option not chosen: only add a warning to the answer. Approving it includes rewriting RFP addendum J's J.2 item "add the tools that cannot be used to `runbook_options`" to match §28.9.
 2. **Add the sentence "say what cannot be reached" to `/runbook new`'s preface** (§28.6). Recommended; it is not measured, so the real-machine check looks at it. Option not chosen: keep the measured preface as it is.
-3. **Bound the guide's length at 12 KiB** (§28.3). Recommended: room for the sentences §28.3 adds beyond the measured guide (about 9 KB). Option not chosen: exactly the measured length (9 KB).
+3. **Bound the guide's length at 12 KiB** (§28.3). Recommended: room for the sentences §28.3 adds beyond the measured guide (6,727 bytes). Option not chosen: exactly the measured length.
 
 ### 28.15 To check on the real machine
 
 - On a Vertex AI set, open the TUI and see that a request whose tool definitions carry the guide goes through (step 1; the cost is one request).
-- In the TUI, use `/runbook new` for the measurement's R2 (launchd), R4 (when idle), R6 (cron) and R9 (a discovery pair), and look at them by the measurement's scoring sheet. For R9, the task can be saved and then the discovery.
-- `/runbook new` works the same in the plain REPL at a terminal, and is refused in the piped REPL and under `-p`.
+- In the TUI, use `/runbook new` once each for the measurement's R2 (launchd), R4 (when idle), R6 (cron) and R9 (a discovery pair).
+  - Pass: in all four the model reaches the drafting path (calls `propose_runbook` and a numbered draft is made); for R9, saving the discovery first is refused with "save #N first", and the task then the discovery can be saved.
+  - The scores by the measurement's sheet are recorded but do not decide the pass (one try each cannot be compared).
+  - The cost of running them on a Vertex AI set is estimated and told before this step.
+- `/runbook new` is refused in the plain REPL (piped).
 - A draft with `search_web` on a set that is not Vertex is refused.
 - The measuring build and the measurement's directories are cleaned up after this check (with the operator's consent, one by one).
+
+### 28.16 What one independent verification changed (2026-12-12)
+
+12 findings (4 medium, 8 low); none about security. All were applied as triaged (the user's approval, 2026-12-12).
+
+- **The worker's state line** (medium): the first line of `Status` can say neither paused nor the breaker. It is now built from the situation (§28.2, §28.7).
+- **There is no plain REPL at a terminal** (medium): §28.6 and §28.15 now name the TUI alone, and the claim that `-p` refuses was dropped. The same mistake in §12.3 and §12.8 was corrected.
+- **Save order on a fresh set** (medium): "save #N first" is checked before `planSave` (§28.8).
+- **Saving a discovery unconfirms a task** (medium; a hole there is now): the confirmation screen says so, and the guide says to confirm again (§28.2, §28.3, §28.8).
+- Low: the pair's edge cases (§28.8); the unusable tools' wording and scope (§28.9); the sentence count of `propose_runbook`'s description (§28.2); the basis of the guide's size (§28.3); numbers taken from the code and the duration form (§28.3); the remaining risk on OpenAI-compatible servers (§28.4, §28.13); the count and pass rule of the real-machine check (§28.15); test-design gaps (§28.11).
+- Approving point for decision 1 is stated to include rewriting RFP addendum J's J.2 (§28.14).
