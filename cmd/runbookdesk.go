@@ -39,6 +39,7 @@ func runbookToolsAllowed(oneShot, stdinTTY, stdoutTTY, workerChild bool) bool {
 type runbookDraft struct {
 	Number int
 	Name   string
+	Kind   string
 	Raw    []byte
 	// Prev is the version on disk when the draft was made ("" for none):
 	// a save is refused if it changed since (G6).
@@ -90,7 +91,6 @@ func (d *runbookDesk) draft(n int) (runbookDraft, bool) {
 	return runbookDraft{}, false
 }
 
-// Drafts lists this session's drafts.
 // latestDraft is this session's draft of name with the highest number:
 // the one a feeds names, when drafting and when saving (design §28.8).
 func (d *runbookDesk) latestDraft(name string) (runbookDraft, bool) {
@@ -104,14 +104,16 @@ func (d *runbookDesk) latestDraft(name string) (runbookDraft, bool) {
 	return runbookDraft{}, false
 }
 
-// fedDrafts are the drafts of this session dr's feeds names that are
-// not on disk: laid over the set when dr is checked (design §28.8). A
-// runbook on disk holds over a draft of its name. A fed draft that no
-// longer passes alone is said as such, not as errors of dr.
-func (d *runbookDesk) fedDrafts(t runbookTarget, dr runbook.Draft) ([]runbookDraft, error) {
+// fedDrafts are the task drafts of this session a draft's feeds names
+// that are not on disk: laid over the set when the draft is checked
+// (design §28.8). A runbook on disk holds over a draft of its name; a
+// draft that is not a task is not laid over, so the load says feeds
+// names a discovery (§28.17). A fed draft that no longer passes alone is
+// said as such, not as errors of the draft.
+func (d *runbookDesk) fedDrafts(t runbookTarget, name string, feeds []string) ([]runbookDraft, error) {
 	var out []runbookDraft
-	for _, f := range dr.Feeds {
-		if f == dr.Name {
+	for _, f := range feeds {
+		if f == name {
 			continue
 		}
 		cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, f)
@@ -122,7 +124,7 @@ func (d *runbookDesk) fedDrafts(t runbookTarget, dr runbook.Draft) ([]runbookDra
 			continue
 		}
 		x, ok := d.latestDraft(f)
-		if !ok {
+		if !ok || x.Kind != runbook.KindTask {
 			continue
 		}
 		if _, err := t.planSave(x.Name, x.Raw, x.DailyTokens, x.DailyRuns); err != nil {
@@ -131,6 +133,59 @@ func (d *runbookDesk) fedDrafts(t runbookTarget, dr runbook.Draft) ([]runbookDra
 		out = append(out, x)
 	}
 	return out, nil
+}
+
+// draftOverlay is what a draft is checked with, when proposed and when
+// shown (design §28.8): the task drafts of this session its feeds names,
+// and the daily limits it is checked with.
+type draftOverlay struct {
+	Fed    []runbookDraft
+	Also   map[string][]byte
+	Tokens int64
+	Runs   int
+	Notes  []string
+}
+
+// overlayFor builds the overlay of the draft name with feeds and its own
+// daily limits. On a set with no set.toml, a fed draft is saved first and
+// its limits become set.toml's: the first in feeds order that carries
+// them is used, and the draft's own, when it gives any, are said not to
+// be (§28.17).
+func (d *runbookDesk) overlayFor(t runbookTarget, name string, feeds []string, dailyTokens int64, dailyRuns int) (draftOverlay, error) {
+	o := draftOverlay{Also: map[string][]byte{}, Tokens: dailyTokens, Runs: dailyRuns}
+	fed, err := d.fedDrafts(t, name, feeds)
+	if err != nil || len(fed) == 0 {
+		return o, err
+	}
+	o.Fed = fed
+	setRaw, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
+	if err != nil {
+		return o, err
+	}
+	borrowed := false
+	for _, x := range fed {
+		o.Also[x.Name] = x.Raw
+		if setRaw != nil || borrowed || x.DailyTokens <= 0 || x.DailyRuns <= 0 {
+			continue
+		}
+		borrowed = true
+		o.Tokens, o.Runs = x.DailyTokens, x.DailyRuns
+		o.Notes = append(o.Notes, fmt.Sprintf("The set has no set.toml yet: the first draft saved writes it with its daily limits (these are draft #%d's, %d tokens and %d runs).", x.Number, x.DailyTokens, x.DailyRuns))
+		if dailyTokens > 0 || dailyRuns > 0 {
+			o.Notes = append(o.Notes, fmt.Sprintf("This draft's own daily limits (%d tokens, %d runs) will not be used: #%d is saved first.", dailyTokens, dailyRuns, x.Number))
+		}
+	}
+	return o, nil
+}
+
+// plan is draft dr as it would be saved, with the overlay it was
+// proposed with: what /runbook show #N prints (§28.17).
+func (d *runbookDesk) plan(t runbookTarget, dr runbookDraft) (*runbookPlan, error) {
+	o, err := d.overlayFor(t, dr.Name, dr.Feeds, dr.DailyTokens, dr.DailyRuns)
+	if err != nil {
+		return nil, err
+	}
+	return t.planDraft(dr.Name, dr.Raw, o.Tokens, o.Runs, o.Also)
 }
 
 // unsavedFeed is the first draft of this session draft dr's feeds names
@@ -166,6 +221,7 @@ func unusableError(dr runbook.Draft, modelSet string, u []runbook.UnusableTool) 
 	return errors.New(strings.Join(parts, "; ") + ". Drop it, name a model set that offers it, or name an MCP function that stands in (runbook_options lists them)")
 }
 
+// Drafts lists this session's drafts.
 func (d *runbookDesk) Drafts() []runbookDraft {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -199,29 +255,12 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 		}
 		return "", fmt.Errorf("%s: name one of %s (default is the file the configuration's [model] set names)", what, strings.Join(t.Sets, ", "))
 	}
-	fed, err := d.fedDrafts(t, dr)
+	o, err := d.overlayFor(t, dr.Name, dr.Feeds, dailyTokens, dailyRuns)
 	if err != nil {
 		return "", err
 	}
-	var notes []string
-	also := map[string][]byte{}
-	tokens, runs := dailyTokens, dailyRuns
-	if len(fed) > 0 {
-		setRaw, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
-		if err != nil {
-			return "", err
-		}
-		for _, x := range fed {
-			also[x.Name] = x.Raw
-			// A new set's limits: this draft's when it gives them, else
-			// the fed draft's; the first save writes set.toml.
-			if setRaw == nil && (tokens <= 0 || runs <= 0) && x.DailyTokens > 0 && x.DailyRuns > 0 {
-				tokens, runs = x.DailyTokens, x.DailyRuns
-				notes = append(notes, fmt.Sprintf("The set has no set.toml yet: the first draft saved writes it with its daily limits (these are draft #%d's, %d tokens and %d runs).", x.Number, tokens, runs))
-			}
-		}
-	}
-	p, err := t.planDraft(dr.Name, raw, tokens, runs, also)
+	fed, notes := o.Fed, o.Notes
+	p, err := t.planDraft(dr.Name, raw, o.Tokens, o.Runs, o.Also)
 	if err != nil {
 		return "", err
 	}
@@ -240,7 +279,7 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 		return "", fmt.Errorf("this session already has %d drafts, the most it keeps; the operator can save one with /runbook save #<number>", maxDrafts)
 	}
 	n := len(d.drafts) + 1
-	d.drafts = append(d.drafts, runbookDraft{Number: n, Name: dr.Name, Raw: raw, Prev: runbook.RawHash(p.Old), DailyTokens: dailyTokens, DailyRuns: dailyRuns,
+	d.drafts = append(d.drafts, runbookDraft{Number: n, Name: dr.Name, Kind: dr.Kind, Raw: raw, Prev: runbook.RawHash(p.Old), DailyTokens: dailyTokens, DailyRuns: dailyRuns,
 		Feeds: append([]string(nil), dr.Feeds...)})
 	for _, x := range fed {
 		notes = append(notes, fmt.Sprintf("Draft #%d names #%d (%s) in feeds: save #%d first.", n, x.Number, x.Name, x.Number))

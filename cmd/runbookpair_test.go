@@ -65,8 +65,9 @@ func TestDiscoveryNamesATaskDraft(t *testing.T) {
 	}
 }
 
-// The newest draft of a name is the one named; one on disk holds; the
-// proposed draft's own limits are used when it gives them (§28.8).
+// The newest draft of a name is the one named; one on disk holds; on a
+// fresh set the limits of the draft saved first are the ones checked, the
+// proposed draft's own said not to be used (§28.8, §28.17).
 func TestDiscoveryOverlayRules(t *testing.T) {
 	d, _, proj := deskFor(t)
 	for i := 0; i < 2; i++ {
@@ -75,9 +76,18 @@ func TestDiscoveryOverlayRules(t *testing.T) {
 		}
 	}
 	out, err := d.propose(discoveryDraft(proj), 2000, 7)
-	if err != nil || !strings.Contains(out, "names #2 (label)") || strings.Contains(out, "these are draft") {
+	for _, w := range []string{"names #2 (label)", "these are draft #2's, 1000 tokens and 5 runs",
+		"This draft's own daily limits (2000 tokens, 7 runs) will not be used: #2 is saved first."} {
+		if err != nil || !strings.Contains(out, w) {
+			t.Fatalf("missing %q: %v %q", w, err, out)
+		}
+	}
+	// Giving only one of the two: still the task's, and said.
+	out, err = d.propose(discoveryDraft(proj), 2000, 0)
+	if err != nil || !strings.Contains(out, "own daily limits (2000 tokens, 0 runs) will not be used") {
 		t.Fatalf("%v %q", err, out)
 	}
+	d.drafts = d.drafts[:3]
 	if got := d.save(context.Background(), 3, false); !strings.Contains(got, "save #2 (label) first") {
 		t.Fatalf("%q", got)
 	}
@@ -317,5 +327,71 @@ func TestModelSaveRefusedFirstStillAsks(t *testing.T) {
 	rec.message++
 	if got := d.save(context.Background(), 2, true); !strings.HasPrefix(got, "saved (") {
 		t.Fatal(got)
+	}
+}
+
+// /runbook show #N prints a discovery with the drafts it was proposed
+// with, before its task is saved (design §28.17).
+func TestShowDraftUsesTheOverlay(t *testing.T) {
+	d, rec, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.propose(discoveryDraft(proj), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	tg, _ := d.target()
+	s := runbookSlash{desk: d, msgs: d.msgs, render: d.render, emit: func(l []string) { rec.emitted = append(rec.emitted, l...) }}
+	rec.emitted = nil
+	s.show(tg, "#2")
+	screen := strings.Join(rec.emitted, "\n")
+	if strings.Contains(screen, d.msgs.ErrorPrefix) || !strings.Contains(screen, "find") || !strings.Contains(screen, "1000") {
+		t.Fatalf("the discovery was not shown:\n%s", screen)
+	}
+	if f := setFiles(t, d); len(f) != 0 {
+		t.Fatalf("showing wrote %v", f)
+	}
+}
+
+// A draft named in feeds that is a discovery is not laid over: the load
+// says feeds names a discovery, not that the draft no longer passes
+// (design §28.17).
+func TestFeedsNamingADiscoveryDraft(t *testing.T) {
+	d, _, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.propose(discoveryDraft(proj), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	other := discoveryDraft(proj)
+	other.Name, other.Feeds = "find2", []string{"find"}
+	_, err := d.propose(other, 1000, 5)
+	if err == nil || strings.Contains(err.Error(), "no longer passes") || !strings.Contains(err.Error(), "find") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// A newer draft of the task named after the discovery was proposed is
+// the one its save names: one rule, the highest number (design §28.8).
+func TestSaveNamesTheNewestTaskDraft(t *testing.T) {
+	d, _, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := d.propose(discoveryDraft(proj), 0, 0); err != nil || !strings.Contains(out, "save #1 first") {
+		t.Fatalf("%v %q", err, out)
+	}
+	if _, err := d.propose(taskDraft(proj, "Label it better."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.save(context.Background(), 2, false); !strings.Contains(got, "save #3 (label) first") {
+		t.Fatalf("%q", got)
+	}
+	if got := d.save(context.Background(), 3, false); !strings.HasPrefix(got, "saved") {
+		t.Fatal(got)
+	}
+	if got := d.save(context.Background(), 2, false); !strings.HasPrefix(got, "saved") {
+		t.Fatalf("the discovery checked against #1, saved after #3: %q", got)
 	}
 }

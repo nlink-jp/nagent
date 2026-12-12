@@ -287,7 +287,9 @@ func (r runbookSlash) show(t runbookTarget, which string) {
 			r.say(m.RbNoDraftFmt, n)
 			return
 		}
-		p, err := t.planSave(dr.Name, dr.Raw, dr.DailyTokens, dr.DailyRuns)
+		// With the drafts it was proposed with, so a discovery can be
+		// read before its task is saved (design §28.17).
+		p, err := r.desk.plan(t, dr)
 		if err != nil {
 			r.say(r.msgs.ErrorPrefix+"%v", err)
 			return
