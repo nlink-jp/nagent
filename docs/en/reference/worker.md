@@ -361,6 +361,7 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 
 | # | When | `.state` | Reason |
 |---|---|---|---|
+| 0 | The call was written more than a minute before the worker takes it | `refused` | `stale` |
 | 1 | No runbook set is in use | `refused` | `no_set` |
 | 2 | The runbook is not in the set, or is turned off | `refused` | `no_runbook`, `disabled` |
 | 3 | It does not declare `external = true` | `refused` | `not_external` |
@@ -379,8 +380,9 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
   looked at on every tick and started once nothing in row 10 holds it. If one
   of rows 1 to 8 comes up meanwhile — you paused, or turned the runbook off —
   it is dropped with that reason, with the calls folded into it.
-- A held call lives only in the worker: when the worker ends or restarts, it is
-  dropped (`worker_restarted`).
+- A held call lives only in the worker. When the worker is about to restart on
+  a new version or configuration, it is dropped (`restarting`); when the
+  worker ends otherwise, it is dropped at the next start (`worker_restarted`).
 - **`min_interval`** counts from when the runbook was last handed on to start,
   by its schedule or by a call (`worker/handed.json`); a restart does not reset
   it.
@@ -388,11 +390,19 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
   the run's id, or the ledger entry's), then `done`, `failed` or `stopped`. A
   `task`'s call follows its entry to its end, retries included; a
   `discovery`'s ends when its child ends. Every call taken reaches one of
-  `refused`, `dropped`, `done`, `failed` or `stopped`; one that has not after a
-  day is dropped as `lost`.
+  `refused`, `dropped`, `done`, `failed` or `stopped`, and once there it does
+  not change. A call is never cut off by its age while the worker still follows
+  it — held, waiting for the slot, running, or behind a ledger entry (a task
+  may wait for the next day's budget); one nothing follows any more after a day
+  is dropped as `lost`.
 - A call written outside `fire` goes through the same judgment. A file that is
-  not a call (a link, over 1 KiB, a field it does not know, a tag of the wrong
-  shape) is not answered and is recorded as `refused` (`unreadable`).
+  not a call (a link, over 1 KiB, a field it does not know, a runbook name or a
+  tag of the wrong shape) is not answered: it is recorded as `refused`
+  (`unreadable`) and removed.
+- A call more than a minute old when the worker takes it is refused (`stale`):
+  one left behind — its caller killed, then the worker stopped — does not start
+  a run when the worker comes back. A call written just before the Mac sleeps
+  is refused at the wake.
 
 **Exit codes** (fixed; a script may branch on them)
 
@@ -401,8 +411,8 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 | 0 | Taken: `fired`, `held` or `folded` | The run is `done` |
 | 1 | A mistake in the command (arguments, a configuration or runbook set that does not load) | the same |
 | 3 | Not taken (refused, no worker, too many calls waiting) | the same |
-| 4 | — | The run `failed` |
-| 5 | Dropped at once | The run was `stopped`, or the held call `dropped` |
+| 4 | The start failed in the tick that took the call | The run `failed` |
+| 5 | Dropped in the tick that took the call (the ledger full, say) | The run was `stopped`, or the held call `dropped` |
 | 6 | The worker took the call and did not answer | The same, or `--timeout` reached, or the worker stopped responding for 30 seconds |
 
 2 is not used. It prints one line: `call <id> <runbook>: <state> (<reason>)`,
@@ -1656,7 +1666,7 @@ session; events inside a child (`session.start`, `tool.call`,
 |---|---|
 | `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`, `config`), `version` |
 | `trigger.fired` | `kind` (`time`, `discovery`, `state`, `external`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`); for `external`, `source` (the first call's tag) and `calls` (how many calls it answers) |
-| `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`) |
+| `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`, `start_failed`) |
 | `trigger.missed` | `kind`, `schedule`, `count`, `from`, `to`, `reason` (the table under [The clock and schedules](#the-clock-and-schedules)) |
 | `discovery.result` | `runbook`, `run_id`, `reported`, `accepted`, `duplicate`, `dropped`, `runbook_disabled` |
 | `ledger.state` | `id`, `runbook`, `from`, `to`, `reason` ([Reason codes](#reason-codes)), `attempts` |

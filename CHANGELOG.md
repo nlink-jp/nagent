@@ -15,22 +15,25 @@ All notable changes to this project are documented here. The format follows
   content: only the runbook, the time and a tag (`--source`, kept in
   telemetry only). The worker opens no port: the call is a file in
   `worker/calls/` and a signal. It judges each call in a fixed order —
-  refused when there is no set, the runbook is missing, off or does not
-  declare it, the worker is paused, the breaker has tripped, it waits to
-  restart, the runbook is held, or the day's budget cannot start it; held
-  (one per runbook, later calls folded in) while the Mac has just woken,
-  the previous run still goes, or `min_interval` has not passed — and
-  writes where each call went until it ends. A refused call is not kept,
-  and a held one is dropped when the worker restarts.
+  refused when the call is more than a minute old, there is no set, the
+  runbook is missing, off or does not declare it, the worker is paused,
+  the breaker has tripped, it waits to restart, the runbook is held, or
+  the day's budget cannot start it; held (one per runbook, later calls
+  folded in) while the Mac has just woken, the previous run still goes, or
+  `min_interval` has not passed — and writes where each call went until it
+  ends. A refused call is not kept, a held one is dropped when the worker
+  restarts, and a call is never cut off by its age while the worker still
+  follows it.
 - **`nagent worker fire`** exits with fixed codes: 0 taken, 1 a mistake in
   the command, 3 not taken, 6 no answer; with `--wait` (and `--timeout`),
-  0 done, 4 failed, 5 stopped or dropped. With no worker to take it, it
-  writes nothing.
+  0 done, 4 failed, 5 stopped or dropped (without `--wait`, 4 or 5 only
+  when the start failed or the call was dropped in the tick that took it).
+  With no worker to take it, it writes nothing.
 - `trigger.call` events, and `trigger.fired` with `kind = external`, the
   first call's `source` and the number of `calls`. `nagent worker status`,
   the heartbeat (`held_calls`) and the TUI's `/worker` show the calls held;
   `status` shows the last 3 calls apart from the last 8 fires and runs.
-  `nagent worker runbooks` shows `external (min 10m)`; `propose_runbook`
+  `nagent worker runbooks` shows `external (min 10m0s)`; `propose_runbook`
   drafts `external` and `min_interval`, and confirming names the change.
 
 ## [0.14.0] - 2026-12-10

@@ -309,7 +309,7 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
   同じです。`idle` の手順書は呼べません。
 - `external` の `task` は、時刻のタスクと同じく承認なしで項目を動かします。そのため
   時刻の手順書と同じく、確かめるまで保留します。確かめるときの変更の一覧に
-  「外から呼べるようになる（最短の間隔 10m）」と出ます。
+  「外から呼べるようになった（最小の間隔 10m0s）」と出ます。
 
 **`fire` がすること**
 
@@ -327,6 +327,7 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
 
 | # | とき | `.state` | 理由 |
 |---|---|---|---|
+| 0 | 呼びかけが書かれてから worker が受け取るまでに 1 分を超えた | `refused` | `stale` |
 | 1 | 使っている手順書セットが無い | `refused` | `no_set` |
 | 2 | セットにその手順書が無い、または使わない | `refused` | `no_runbook`・`disabled` |
 | 3 | `external = true` を宣言していない | `refused` | `not_external` |
@@ -345,19 +346,25 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
   見て、10 行目のどれにも当たらなくなったら起こします。そのあいだに 1〜8 行目の
   どれかが起きた（止めた・手順書を使わなくした）ら、束ねたものごとその理由で
   落とします。
-- 取り置きは worker の中にしかありません。worker が終わるか起動し直すと落とします
-  （`worker_restarted`）。
+- 取り置きは worker の中にしかありません。新しい版か設定で起動し直そうとして
+  いるときは落とします（`restarting`）。それ以外で worker が終わったときは、次の
+  起動で落とします（`worker_restarted`）。
 - **`min_interval`** は、予定でも呼びかけでも、その手順書を起こしに渡した最後の
   時刻（`worker/handed.json`）から数えます。起動し直しても数え直しません。
 - `fired` の後も、worker は呼びかけの行き先を書き続けます。`started`（実行の id か
   台帳の項目の id とともに）、それから `done`・`failed`・`stopped` です。`task` への
   呼びかけは、やり直しも含めて項目の終わりまで追い、`discovery` への呼びかけは子の
   終わりで終わります。受け取った呼びかけは必ず `refused`・`dropped`・`done`・
-  `failed`・`stopped` のどれかに着きます。1 日たっても着かないものは `lost` として
-  落とします。
+  `failed`・`stopped` のどれかに着き、着いたらもう変わりません。worker がまだ追って
+  いる呼びかけ（取り置き・空きを待つ・動いている・台帳の項目の後ろにいる。タスクは
+  翌日の予算を待つことがある）は、古さでは打ち切りません。何も追わなくなったものは、
+  1 日たつと `lost` として落とします。
 - `fire` 以外で書かれた呼びかけも同じ判定を通ります。呼びかけでないファイル
-  （リンク、1 KiB を超える、知らない欄がある、名札の形が違う）には答えず、
-  `refused`（`unreadable`）として記録します。
+  （リンク、1 KiB を超える、知らない欄がある、手順書の名前や名札の形が違う）には
+  答えず、`refused`（`unreadable`）として記録して消します。
+- worker が受け取ったときに 1 分より古い呼びかけは断ります（`stale`）。取り残された
+  呼びかけ（呼び手が殺され、その後 worker が止まった）が、worker が戻ったときに実行を
+  起こすことはありません。Mac が眠る直前に書かれた呼びかけは、起きたときに断られます。
 
 **終了コード**（決まっている。スクリプトはこれで分岐できる）
 
@@ -366,8 +373,8 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
 | 0 | 受け取った：`fired`・`held`・`folded` | 実行が `done` |
 | 1 | コマンドの誤り（引数、読めない設定や手順書セット） | 同じ |
 | 3 | 受け取られなかった（断られた・worker が無い・待つ呼びかけが多すぎる） | 同じ |
-| 4 | — | 実行が `failed` |
-| 5 | すぐに落とされた | 実行が `stopped`、または取り置きが `dropped` |
+| 4 | 呼びかけを受け取った刻みで起動に失敗した | 実行が `failed` |
+| 5 | 呼びかけを受け取った刻みで落とされた（台帳が満杯など） | 実行が `stopped`、または取り置きが `dropped` |
 | 6 | worker が受け取ったが答えなかった | 同じ、または `--timeout` に届いた、または worker が 30 秒応答しなくなった |
 
 2 は使いません。出力は 1 行です：`call <id> <runbook>: <state> (<reason>)`。実行や
@@ -1480,7 +1487,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 |---|---|
 | `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、`version` |
 | `trigger.fired` | `kind`（`time`・`discovery`・`state`・`external`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`）。`external` なら `source`（最初の呼びかけの名札）と `calls`（答える呼びかけの数） |
-| `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`） |
+| `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`・`start_failed`） |
 | `trigger.missed` | `kind`、`schedule`、`count`、`from`・`to`、`reason`（[時計と予定](#時計と予定)の表） |
 | `discovery.result` | `runbook`、`run_id`、`reported`・`accepted`・`duplicate`・`dropped`・`runbook_disabled` |
 | `ledger.state` | `id`、`runbook`、`from`・`to`、`reason`（[理由のコード](#理由のコード)）、`attempts` |
