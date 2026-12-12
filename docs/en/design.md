@@ -647,9 +647,9 @@ criteria = "Done once the label is set and a one-line comment gives the reason"
 
 | kind | started by | triggers it may write | ceiling | may report discoveries |
 |---|---|---|---|---|
-| `discovery` | time | `cron` or `every` (exactly one, required) | read-only (`--read-only`) | yes (only into the tasks in `feeds`) |
-| `idle` | becoming idle | `idle_after` (required, e.g. `"15m"`) | writable | no |
-| `task` | queued work in the ledger; with `cron` or `every`, also puts a body-only entry into the ledger at that time | none, or `cron` / `every` | writable | no |
+| `discovery` | time, or a call from outside (§27) | `cron` or `every` (not both), `external` (§27.3), or both; at least one | read-only (`--read-only`) | yes (only into the tasks in `feeds`) |
+| `idle` | becoming idle | `idle_after` (required, e.g. `"15m"`); not `external` | writable | no |
+| `task` | queued work in the ledger; with `cron`, `every` or `external`, also puts a body-only entry into the ledger at that time or on a call | none, `cron` / `every`, `external`, or both | writable | no |
 
 - A `discovery` runbook names MCP functions one by one in `tools` (`mcp__<server>__*` is refused; F1). The read-only ceiling can stop only what happens inside the sandbox (shells and built-in tools). An MCP call is not over the ceiling; it only goes to the model tier's judgment (confirmed in the code: `overCeiling` in `internal/agent/decision.go` treats `mcp__` as within the ceiling and sends it to the ladder as `CeilingUnbounded`; gem-agent ADR-0080 §5, "a judgment rather than a guarantee"). For MCP, "read-only" rests on the declared function names and on the credentials given to MCP (RFP §5). The README says so.
 - A `discovery` runbook must have `feeds = ["<task name>", …]`. A discovered task can go only into a task runbook listed there; if a discovery could choose its runbook, ingested text could choose the most powerful one. A name the set does not have makes the set invalid. `max_tasks` (how many one discovery run may report; default 20, at most 100) may also be written.
@@ -4309,7 +4309,7 @@ cron = "0 8 * * *"       # optional: write it to start on time too (as today)
 
 **The worker taking it**: it renames `worker/calls/<id>.call` to `<id>.taken`, then reads it. A rename succeeds only once, so exactly one of the caller's removal (step 7) and the worker's taking succeeds. The worker always writes `<id>.state` for a call it took, and always brings it to an end state (§27.5). `.state` is replaced through a temporary file and rename each time it is written (`writeAtomic`; the caller never reads a half-written one).
 
-**Guards on reading** (stronger than how `desired` is read; at the level of how runbooks are read, §11.2): opened by path without following links (`O_NOFOLLOW`; `os.Root` is not used, since `os.Root` follows links inside the root even with `O_NOFOLLOW`), and dropped unless what was opened is a regular file and the same one as `Lstat` gives (`os.SameFile`). Dropped over 1 KiB. The JSON refuses unknown fields. A file whose name is not `<16 hexadecimal digits>.call` is not read. What is dropped is recorded as `refused` (reason `unreadable`) in `trigger.call` (no reply can be written).
+**Guards on reading** (stronger than how `desired` is read; at the level of how runbooks are read, §11.2): opened by path without following links (`O_NOFOLLOW`; `os.Root` is not used, since `os.Root` follows links inside the root even with `O_NOFOLLOW`), and dropped unless what was opened is a regular file and the same one as `Lstat` gives (`os.SameFile`). Dropped over 1 KiB. The JSON refuses unknown fields. A file whose name is not `<16 hexadecimal digits>.call` is not read. A call whose `runbook` is not the shape of a runbook name (§11.2), or whose `source` is not the shape of a tag (§27.8), is dropped too: telemetry takes no free text. What is dropped is recorded as `refused` (reason `unreadable`) in `trigger.call` (no reply can be written), and its `.taken` is removed at once (§27.17).
 
 **Limits on numbers**: when more than 64 unprocessed `.call` files are there, the caller refuses without writing (exit code 3, reason `too_many_calls`). `.state` and `.taken` files that reached an end state are removed after 24 hours or past 256 (on the same tick as the cleanup of run records, `pruneRuns`). None is made that does not reach an end state (§27.5, "whereabouts").
 
@@ -4321,6 +4321,7 @@ On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` file
 
 | # | Condition | Result (`status` in `.state`) | Reason code |
 |---|---|---|---|
+| 0 | the call was written (`at`) more than a minute before it is taken (§27.17) | `refused` | `stale` |
 | 1 | the runbook set is not loaded | `refused` | `no_set` |
 | 2 | the named runbook does not exist or is stopped (`Disabled`) | `refused` | `no_runbook`, `disabled` |
 | 3 | not `external = true` | `refused` | `not_external` |
@@ -4353,7 +4354,8 @@ On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` file
 | left in `waiting` when the worker ends (stop, a version change, a restart) | `dropped` (at the next start) | `worker_restarted` |
 
 - **Cleanup at start**: at start, every `.state` that has not reached an end state is looked at again. `held` and `folded`, a `discovery` `fired` but not started, and a `.taken` with no `.state` (it crashed after taking and before writing) become `dropped` (`worker_restarted`). A `started` `discovery` becomes `done` or `failed` from the run's record (`result.json`, which the cleanup at start of §11.10 settles first). A `task` keeps following its ledger entry (the ledger survives a restart).
-- **What still does not reach one**: a `.state` that has not reached an end state after 24 hours is made `dropped` (`lost`) as a path outside the design, and kept in `trigger.call` (so the cleanup can remove it).
+- **What still does not reach one**: a call that has not reached an end state 24 hours after it was written, and that the worker no longer follows — not in a held slot, not in a waiting fire, not in the running child, and not a `task` call whose ledger entry is still there — is made `dropped` (`lost`) as a path outside the design, and kept in `trigger.call` (so the cleanup can remove it). A call the worker still follows is never cut off by its age: a held call may wait up to `min_interval` (24 hours at most) and a `task` entry may wait for the next day's budget (§27.17).
+- **An end state is final**: once a call's `.state` is `refused`, `dropped`, `done`, `failed` or `stopped`, nothing rewrites it (§27.17).
 
 ### 27.6 Just after waking, and DarkWake (the measurement's §4, question 1)
 
@@ -4364,7 +4366,7 @@ On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` file
 
 ### 27.7 Waiting for the result (I-Q6), and exit codes
 
-- Without `--wait`, the command exits with 0 when the reply is `fired`, `held` or `folded`, and with 3 when it is `refused`. Either way it prints one line with the call's id, state and reason.
+- Without `--wait`, the command exits with 0 when the reply is `fired`, `held` or `folded`, and with 3 when it is `refused`. The reply it reads is the state at the end of the worker's tick, so it may already be past `fired`: `started` → 0; when the start failed in the same tick, `failed` → 4; when the call was dropped in the same tick (the ledger full, say), `dropped` → 5 (§27.17). Either way it prints one line with the call's id, state and reason.
 - With `--wait`, it looks at `.state` every second until it reaches an end state:
   - `done` → 0, `failed` → 4, `stopped` and `dropped` → 5, `refused` → 3.
   - It prints only the call's id, the run's id or the ledger entry's id, the state and the reason code. Not the child's answer, the discovery's result or a task's body (I-Q6).
@@ -4377,8 +4379,8 @@ On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` file
 | 0 | taken (without `--wait`); the run is done (`--wait`) |
 | 1 | an error of the command (arguments, a configuration that cannot be read; as nagent's errors today) |
 | 3 | not taken (I-Q4) |
-| 4 | the run failed (`--wait`) |
-| 5 | the run was stopped, or the held call was dropped (`--wait`) |
+| 4 | the run failed (`--wait`; without it, only when the start failed in the same tick) |
+| 5 | the run was stopped, or the held call was dropped (`--wait`; without it, only when dropped in the same tick) |
 | 6 | the wait's limit was reached; no answer from the worker |
 
 - 2 is not used (so as not to be confused with the shell's convention for misuse).
@@ -4489,3 +4491,14 @@ The verifier checked every code fact in §27.2 and found it right. It also check
 - **ADR-0002**: the tick gains work, so ADR-0007 amends it in part (§27.10).
 - **No `--timeout`, and the exit code at the limit of 64**: decided (§27.4, §27.7).
 - **The `status` lines**: call lines are counted apart (§27.8).
+
+### 27.17 What the release verification changed (2026-12-12)
+
+One independent verification of the implementation before release (against §27, ADR-0007 and addendum I) gave 8 findings (1 medium, 7 low). All were checked in the code and taken; the operator approved the three that change this design. The record is `docs/en/work/verification-addendumI-implementation-2026-12-12.md`.
+
+- **The 24-hour cutoff reached calls still followed** (medium): `min_interval` may be 24 hours, and a `task` entry may wait for the next day's budget, so a call within the design was made `lost`, and its run went on and rewrote the end state to `done`. The cutoff now applies only to calls the worker no longer follows, and an end state is never rewritten (§27.5).
+- **The exit code without `--wait`** (low): the reply read is the state at the end of the worker's tick, which may already be `failed` (the start failed) or `dropped` (the ledger full). The code says so (4, 5) rather than 0 (§27.7).
+- **An old call** (low): a call left behind (its caller killed, then the worker stopped) was judged days later and started a run, against I-Q4. A call written more than a minute before it is taken is refused as `stale` (judgment 0, §27.5). A minute is far past the caller's 10 seconds; a call written just before a sleep is refused at the wake, which is what I-Q4 asks.
+- **The reading guards** (low): `runbook` and `source` are checked for shape (free text reached telemetry); an unreadable call's `.taken` is removed at once (it stayed until the next start, which answered it); the directory is read whole, collecting only `.call` names (past 4,096 entries some calls went unseen) (§27.4).
+- **Docs and tests**: §11.3's table follows §27.3; the reference's wording was corrected; the missing tests of §27.11 were added.
+
