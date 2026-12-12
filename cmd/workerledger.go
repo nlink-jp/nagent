@@ -166,7 +166,7 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 		if len(r.Head.Feeds) > 0 {
 			fmt.Fprintf(out, "  feeds:   %s (at most %d a run)\n", strings.Join(r.Head.Feeds, ", "), r.MaxTasks)
 		}
-		fmt.Fprintf(out, "  limits:  %s awake, %d turns, %d attempts; %d tokens a run\n", r.Awake, r.MaxTurns, r.Attempts, r.Head.Budget.TokensPerRun)
+		fmt.Fprintf(out, "  limits:  %s awake, %d turns, %d attempts; %d tokens a run\n", runbook.ShortDuration(r.Awake), r.MaxTurns, r.Attempts, r.Head.Budget.TokensPerRun)
 		if set.NeverStarts(r) {
 			fmt.Fprintf(out, "  warning: its tasks never start: tokens_per_run (%d) is more than the set's daily_tokens (%d) — %s\n",
 				r.Head.Budget.TokensPerRun, set.Decl.Budget.DailyTokens, neverStartsFix)
@@ -203,13 +203,13 @@ func triggerText(r runbook.Runbook) string {
 	case r.Head.Trigger.Cron != "":
 		s = "cron " + r.Head.Trigger.Cron
 	case r.Every > 0:
-		s = "every " + r.Every.String()
+		s = "every " + runbook.ShortDuration(r.Every)
 	case r.Head.Kind == runbook.KindIdle:
-		return "idle for " + r.Idle.String()
+		return "idle for " + runbook.ShortDuration(r.Idle)
 	}
 	// A call from outside is one more way it starts (design §27.3).
 	if r.External() {
-		x := "external (min " + r.MinInterval.String() + ")"
+		x := "external (min " + runbook.ShortDuration(r.MinInterval) + ")"
 		if s == "" {
 			s = x
 		} else {

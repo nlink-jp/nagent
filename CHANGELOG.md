@@ -40,6 +40,9 @@ All notable changes to this project are documented here. The format follows
   said the tool would be missing.
 - `[trigger].idle_after`'s lower bound is the constant `MinIdleAfter`; the
   message is unchanged.
+- The save's screen, `/runbook show` and `nagent worker runbooks` write
+  lengths as the guide does: `every 6h` and `10m awake`, not `6h0m0s` and
+  `10m0s`.
 
 ### Fixed
 

@@ -426,10 +426,10 @@ func TestRenderShowsTheIntakeEvaluation(t *testing.T) {
 func TestWhenTextNamesTheCall(t *testing.T) {
 	r := renderer(uitext.EN, fakeMCPView{})
 	m := r.msgs
-	x := fmt.Sprintf(m.RbExternalFmt, 10*time.Minute)
+	x := fmt.Sprintf(m.RbExternalFmt, "10m")
 	for want, rb := range map[string]runbook.Runbook{
 		x: {MinInterval: 10 * time.Minute, Head: runbook.Head{Kind: runbook.KindDiscovery, Trigger: runbook.Trigger{External: true}}},
-		fmt.Sprintf(m.RbOrFmt, fmt.Sprintf(m.RbEveryFmt, time.Hour)+m.RbNoCatchUp, x): {Every: time.Hour, MinInterval: 10 * time.Minute,
+		fmt.Sprintf(m.RbOrFmt, fmt.Sprintf(m.RbEveryFmt, "1h")+m.RbNoCatchUp, x): {Every: time.Hour, MinInterval: 10 * time.Minute,
 			Head: runbook.Head{Kind: runbook.KindDiscovery, Trigger: runbook.Trigger{External: true}}},
 		fmt.Sprintf(m.RbLedgerAndFmt, x): {MinInterval: 10 * time.Minute, CatchUp: true,
 			Head: runbook.Head{Kind: runbook.KindTask, Trigger: runbook.Trigger{External: true}}},

@@ -253,7 +253,7 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	r.othersChanged(&b, p)
 	// 7. Limits.
 	b.WriteString("\n" + m.RbLimits + "\n")
-	fmt.Fprintf(&b, "  "+m.RbRunLimitsFmt+"\n", rb.Awake, rb.MaxTurns, rb.Attempts, rb.Head.Budget.TokensPerRun)
+	fmt.Fprintf(&b, "  "+m.RbRunLimitsFmt+"\n", runbook.ShortDuration(rb.Awake), rb.MaxTurns, rb.Attempts, rb.Head.Budget.TokensPerRun)
 	fmt.Fprintf(&b, "  "+m.RbDailyFmt+"\n", p.After.Decl.Budget.DailyTokens, p.After.Decl.Budget.DailyRuns)
 	if rb.Head.Kind == runbook.KindTask {
 		b.WriteString("  " + m.RbTaskWaitsForTokens + "\n")
@@ -372,16 +372,16 @@ func (r runbookRenderer) whenText(rb runbook.Runbook) string {
 	case tr.Cron != "":
 		s = fmt.Sprintf(m.RbCronFmt, cronWords(m, tr.Cron), whole(tr.Cron))
 	case rb.Every > 0:
-		s = fmt.Sprintf(m.RbEveryFmt, rb.Every)
+		s = fmt.Sprintf(m.RbEveryFmt, runbook.ShortDuration(rb.Every))
 	case rb.Head.Kind == runbook.KindIdle:
-		return fmt.Sprintf(m.RbIdleFmt, rb.Idle)
+		return fmt.Sprintf(m.RbIdleFmt, runbook.ShortDuration(rb.Idle))
 	}
 	if s != "" && !rb.CatchUp {
 		s += m.RbNoCatchUp
 	}
 	// A call from outside is one more way it starts (design §27.3).
 	if rb.External() {
-		x := fmt.Sprintf(m.RbExternalFmt, rb.MinInterval)
+		x := fmt.Sprintf(m.RbExternalFmt, runbook.ShortDuration(rb.MinInterval))
 		if s == "" {
 			s = x
 		} else {
