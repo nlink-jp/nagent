@@ -435,6 +435,28 @@ func TestAFollowedCallIsNotLost(t *testing.T) {
 	})
 }
 
+// A call written more than a minute before it is taken is an old signal,
+// refused (design §27.5, judgment 0); one within the minute is judged.
+func TestAStaleCallIsRefused(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	old, _ := NewCallID()
+	if err := WriteCall(h.dir, old, Call{Runbook: "find", At: h.now.Add(-72 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	h.take(false, false, false)
+	h.step(false, false)
+	h.wantCall(old, CallRefused, CallStale)
+	if len(f.started) != 0 {
+		t.Fatal("an old call started a run")
+	}
+	fresh, _ := NewCallID()
+	if err := WriteCall(h.dir, fresh, Call{Runbook: "find", At: h.now.Add(-50 * time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	h.take(false, false, false)
+	h.wantCall(fresh, CallFired, "")
+}
+
 // The caller's tag is recorded, never handed to the child (design §27.8).
 func TestTheTagNeverReachesTheChild(t *testing.T) {
 	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
@@ -542,9 +564,10 @@ func TestACallAtWakingIsHeld(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		if jump && id == "" {
-			// The call lands before this tick's scheduler sees the gap.
+			// The call lands before this tick's scheduler sees the gap,
+			// written on the clock after the sleep.
 			id, _ = NewCallID()
-			_ = WriteCall(h.dir, id, Call{Runbook: "find", At: time.Now()})
+			_ = WriteCall(h.dir, id, Call{Runbook: "find", At: time.Now().Add(time.Hour)})
 			offset = time.Hour
 		}
 		return time.Now().Add(offset)

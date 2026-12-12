@@ -46,6 +46,9 @@ const (
 	lostAfter      = 24 * time.Hour
 	// maxCallNames bounds one read of the directory.
 	maxCallNames = 4096
+	// staleAfter is how old a call may be when it is taken (design
+	// §27.5, judgment 0): far past the caller's 10 seconds.
+	staleAfter = time.Minute
 )
 
 // What a call's .state says (design §27.5, §27.7).
@@ -79,6 +82,7 @@ const (
 	CallWorkerRestarted = "worker_restarted"
 	CallLost            = "lost"
 	CallUnreadable      = "unreadable"
+	CallStale           = "stale"
 	CallStartFailed     = "start_failed"
 	// CallTooMany is the caller's own refusal: too many calls wait.
 	CallTooMany = "too_many_calls"
@@ -339,6 +343,11 @@ func (d *RunbookDispatcher) TakeCalls(now time.Time, waking, paused, leaving boo
 	for _, t := range d.takeNewCalls() {
 		cs := &CallState{ID: t.id, Runbook: t.c.Runbook, Source: t.c.Source, At: t.c.At}
 		d.calls[t.id] = cs
+		if now.Sub(t.c.At) > staleAfter {
+			// An old signal is not acted on (design §27.5, judgment 0).
+			d.setCalls([]string{t.id}, CallRefused, CallStale, nil)
+			continue
+		}
 		rb, ok := d.findRunbook(t.c.Runbook)
 		if why := d.callRefusal(rb, ok, paused, leaving, now); why != "" {
 			d.setCalls([]string{t.id}, CallRefused, why, nil)
