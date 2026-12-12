@@ -263,6 +263,7 @@ type Messages struct {
 	WorkerRowFmt       string // %s state, %s desired, %s next, %s set
 	WorkerSetMatches   string
 	WorkerTokensFmt    string // %d used, %d limit
+	WorkerHeldFmt      string // %s the held calls, "; "-separated
 	WorkerBreakerFmt   string // %s runbook
 	WorkerSetDiffers   string
 	WorkerSetUnknown   string
@@ -884,6 +885,7 @@ var en = Messages{
 	WorkerRowFmt:           "%s · asked to be %s · next %s · %s",
 	WorkerSetMatches:       "runs the set on disk",
 	WorkerTokensFmt:        "%d/%d tokens today",
+	WorkerHeldFmt:          "calls held: %s",
 	WorkerBreakerFmt:       "BREAKER tripped on %s — u resumes",
 	WorkerSetDiffers:       "runs another set than the one on disk (reload, or see why it did not)",
 	WorkerSetUnknown:       "which set it runs is not known",
@@ -1382,6 +1384,7 @@ var ja = Messages{
 	WorkerRowFmt:           "%s・指示は %s・次は %s・%s",
 	WorkerSetMatches:       "ディスクのセットで動いている",
 	WorkerTokensFmt:        "今日 %d/%d トークン",
+	WorkerHeldFmt:          "取り置いた呼びかけ：%s",
 	WorkerBreakerFmt:       "遮断中（%s）— u で再開",
 	WorkerSetDiffers:       "ディスクとは別のセットで動いている（読み込み直すか、理由を確かめる）",
 	WorkerSetUnknown:       "どのセットで動いているか分からない",

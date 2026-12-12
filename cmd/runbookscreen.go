@@ -176,7 +176,8 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 		return row
 	}
 	state := ""
-	if lines := workerController(dir).Status().Lines; len(lines) > 0 {
+	lines := workerController(dir).Status().Lines
+	if len(lines) > 0 {
 		state = lines[0]
 	}
 	hb, hbErr := worker.ReadHeartbeat(dir)
@@ -216,7 +217,23 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 			row.Text += " — " + fmt.Sprintf(m.RbUnconfirmedCountFmt, n)
 		}
 	}
+	if h := heldCalls(lines); len(h) > 0 {
+		row.Text += " — " + whole(fmt.Sprintf(m.WorkerHeldFmt, strings.Join(h, "; ")))
+	}
 	return row
+}
+
+// heldCalls are the calls from outside the running worker holds, from
+// status's lines: status gives them only from the running worker's own
+// heartbeat, never an earlier process's (design §27.9).
+func heldCalls(status []string) []string {
+	var held []string
+	for _, l := range status {
+		if h, ok := strings.CutPrefix(l, "held: "); ok {
+			held = append(held, h)
+		}
+	}
+	return held
 }
 
 // do runs an action, and returns the refreshed screen and what to print.
