@@ -171,4 +171,4 @@
 
 ## 4. 後片づけ
 
-- 測定用の HOME と出力（`~/nagent-measure-j`）、作業用の worktree は、まだ残してある。操作者の同意を得てから、1 つずつ消す。
+- 測定用の HOME と出力（`~/nagent-measure-j`、4,686 ファイル）と作業用の worktree は、設計 §28.15 の実機の確かめの後、2026-12-12 に操作者の同意を得て消した。ファイルは 1 つずつフルパスで、worktree は変更が `tools/work/runbookguide/arrangement.patch` と同じであることを確かめてから `git worktree remove` で。

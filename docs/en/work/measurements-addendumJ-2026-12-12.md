@@ -171,4 +171,4 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
 
 ## 4. Cleanup
 
-- The measuring HOME and output (`~/nagent-measure-j`) and the working worktree are kept for now. They are deleted one by one after the operator agrees.
+- The measuring HOME and output (`~/nagent-measure-j`, 4,686 files) and the working worktree were deleted with the operator's agreement on 2026-12-12, after the real-machine check of design §28.15: the files one by one by full path, the worktree with `git worktree remove` once its changes were seen to equal `tools/work/runbookguide/arrangement.patch`.
