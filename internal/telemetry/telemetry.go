@@ -481,6 +481,13 @@ func (s *Sink) WorkerState(from, to, reason, version string) {
 // was due and when it fired, and the outcome (design §10.10, §11.13).
 // Never the runbook's content.
 func (s *Sink) TriggerFired(kind, schedule, runbook, cause string, scheduled, at time.Time, lateSec int64, outcome string) {
+	s.TriggerFiredBy(kind, schedule, runbook, cause, "", 0, scheduled, at, lateSec, outcome)
+}
+
+// TriggerFiredBy is TriggerFired with, for a fire of calls from outside,
+// the first caller's tag and how many calls it answers (design §27.8):
+// never in cause, and left out for any other fire.
+func (s *Sink) TriggerFiredBy(kind, schedule, runbook, cause, source string, calls int, scheduled, at time.Time, lateSec int64, outcome string) {
 	attrs := []attribute.KeyValue{attribute.String("kind", kind), attribute.String("schedule", schedule),
 		attribute.String("runbook", runbook), attribute.String("fired_at", at.UTC().Format(time.RFC3339)),
 		attribute.Int64("late_sec", lateSec), attribute.String("outcome", outcome)}
@@ -490,7 +497,28 @@ func (s *Sink) TriggerFired(kind, schedule, runbook, cause string, scheduled, at
 	if cause != "" {
 		attrs = append(attrs, attribute.String("cause", cause))
 	}
+	if source != "" {
+		attrs = append(attrs, attribute.String("source", source))
+	}
+	if calls > 0 {
+		attrs = append(attrs, attribute.Int("calls", calls))
+	}
 	s.emit("trigger.fired", attrs...)
+}
+
+// TriggerCall records one call from outside (design §27.8): its id, the
+// runbook it named, the caller's tag, what the worker made of it, and
+// why. A tag is a short closed shape, never free text.
+func (s *Sink) TriggerCall(id, runbook, source, outcome, reason string) {
+	attrs := []attribute.KeyValue{attribute.String("call_id", id), attribute.String("runbook", runbook),
+		attribute.String("outcome", outcome)}
+	if source != "" {
+		attrs = append(attrs, attribute.String("source", source))
+	}
+	if reason != "" {
+		attrs = append(attrs, attribute.String("reason", reason))
+	}
+	s.emit("trigger.call", attrs...)
 }
 
 // DiscoveryResult records what one discovery run reported, as counts

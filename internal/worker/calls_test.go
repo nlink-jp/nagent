@@ -1,0 +1,533 @@
+package worker
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/ledger"
+	"github.com/nlink-jp/nagent/internal/runbook"
+)
+
+func (e *runEvents) TriggerCall(id, rb, source, outcome, reason string) {
+	e.add("call %s %s %s %s", rb, source, outcome, reason)
+}
+
+var _ CallEvents = (*runEvents)(nil)
+
+// extDisc is a discovery that can be called from outside, at most once
+// every gap.
+func extDisc(name string, gap time.Duration) runbook.Runbook {
+	return runbook.Runbook{Name: name, Body: "x", MinInterval: gap,
+		Head: runbook.Head{Kind: runbook.KindDiscovery, Feeds: []string{"label"}, Trigger: runbook.Trigger{External: true}}}
+}
+
+func extTask(name string, gap time.Duration) runbook.Runbook {
+	rb := rbTask(name, "x")
+	rb.MinInterval, rb.Head.Trigger.External = gap, true
+	return rb
+}
+
+// call writes a call as `nagent worker fire` does.
+func (h *harness) call(rb, source string) string {
+	h.t.Helper()
+	id, err := NewCallID()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	if err := WriteCall(h.dir, id, Call{Runbook: rb, Source: source, At: h.now}); err != nil {
+		h.t.Fatal(err)
+	}
+	return id
+}
+
+func (h *harness) take(waking, paused, leaving bool) { h.d.TakeCalls(h.now, waking, paused, leaving) }
+
+func (h *harness) callState(id string) CallState {
+	h.t.Helper()
+	s, ok, err := ReadCallState(h.dir, id)
+	if err != nil || !ok {
+		h.t.Fatalf("no state for %s: %v", id, err)
+	}
+	return s
+}
+
+func (h *harness) wantCall(id, status, reason string) CallState {
+	h.t.Helper()
+	s := h.callState(id)
+	if s.Status != status || s.Reason != reason {
+		h.t.Fatalf("call %s: %s (%s), want %s (%s)", id, s.Status, s.Reason, status, reason)
+	}
+	return s
+}
+
+// Each row of design §27.5's judgment refuses, holds or fires.
+func TestCallJudgments(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		runbook         string
+		paused, leaving bool
+		waking          bool
+		setup           func(h *harness)
+		status, reason  string
+	}{
+		{name: "no set", runbook: "find", setup: func(h *harness) { h.d.set = nil }, status: CallRefused, reason: CallNoSet},
+		{name: "no runbook", runbook: "nope", status: CallRefused, reason: CallNoRunbook},
+		{name: "disabled", runbook: "find", setup: func(h *harness) { h.set.Runbooks[0].Disabled = true }, status: CallRefused, reason: CallDisabled},
+		{name: "not external", runbook: "label", status: CallRefused, reason: CallNotExternal},
+		{name: "paused", runbook: "find", paused: true, status: CallRefused, reason: CallPaused},
+		{name: "breaker", runbook: "find", setup: func(h *harness) { h.d.br.TrippedAt = h.now }, status: CallRefused, reason: CallBreaker},
+		{name: "restarting", runbook: "find", leaving: true, status: CallRefused, reason: CallRestarting},
+		{name: "unconfirmed", runbook: "find", setup: func(h *harness) { delete(h.set.Confirmed, "find") }, status: CallRefused, reason: ReasonUnconfirmed},
+		{name: "runs used", runbook: "find", setup: func(h *harness) {
+			_ = writeDayCount(filepath.Join(h.dir, runsTodayFile), "runs", dayCount{Day: h.now.Format("2006-01-02"), N: 50})
+		}, status: CallRefused, reason: CallBudget},
+		{name: "tokens used", runbook: "find", setup: func(h *harness) {
+			_ = writeDayCount(filepath.Join(h.dir, tokensTodayFile), "tokens", dayCount{Day: h.now.Format("2006-01-02"), N: 1000})
+		}, status: CallRefused, reason: CallBudget},
+		{name: "tokens unreadable", runbook: "find", setup: func(h *harness) {
+			_ = os.WriteFile(filepath.Join(h.dir, tokensTodayFile), []byte("{"), 0o600)
+		}, status: CallRefused, reason: CallBudget},
+		{name: "a task the day cannot hold", runbook: "fix", setup: func(h *harness) {
+			_ = writeDayCount(filepath.Join(h.dir, tokensTodayFile), "tokens", dayCount{Day: h.now.Format("2006-01-02"), N: 950})
+		}, status: CallRefused, reason: CallBudget},
+		{name: "a task that never starts", runbook: "fix", setup: func(h *harness) {
+			h.set.Runbooks[2].Head.Budget.TokensPerRun = 5000
+		}, status: CallRefused, reason: CallBudget},
+		{name: "waking", runbook: "find", waking: true, status: CallHeld, reason: CallWaking},
+		{name: "running", runbook: "find", setup: func(h *harness) {
+			h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
+		}, status: CallHeld, reason: ReasonPreviousRunning},
+		{name: "fired", runbook: "find", status: CallFired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"), extTask("fix", time.Minute))
+			if tc.setup != nil {
+				tc.setup(h)
+			}
+			id := h.call(tc.runbook, "")
+			h.take(tc.waking, tc.paused, tc.leaving)
+			h.wantCall(id, tc.status, tc.reason)
+			if _, err := os.Lstat(filepath.Join(CallsDir(h.dir), id+".call")); !os.IsNotExist(err) {
+				t.Fatal("the call was not taken")
+			}
+		})
+	}
+}
+
+// A held call and those folded into it start one run, and follow it to
+// its end (design §27.5).
+func TestHeldCallsFoldAndStartOnce(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	first := h.call("find", "watcher")
+	h.take(true, false, false)
+	second := h.call("find", "other")
+	h.take(true, false, false)
+	h.wantCall(first, CallHeld, CallWaking)
+	h.wantCall(second, CallFolded, "")
+	if held := h.d.HeldCalls(); len(held) != 1 || held[0] != "find (waking, 2 call(s))" {
+		t.Fatalf("%q", held)
+	}
+	h.now = h.now.Add(2 * time.Minute)
+	h.take(false, false, false)
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatalf("%d runs", len(f.started))
+	}
+	a, b := h.wantCall(first, CallStarted, ""), h.wantCall(second, CallStarted, "")
+	if a.RunID == "" || a.RunID != b.RunID || a.RunID != f.started[0].RunID {
+		t.Fatalf("%+v %+v", a, b)
+	}
+	if !h.ev.has("fired-calls find watcher 2") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+	f.end(t, h, "")
+	h.wantCall(first, CallDone, "")
+	h.wantCall(second, CallDone, "")
+}
+
+// A held call is dropped, with those folded into it, when a refusal
+// comes up while it waits (design §27.5).
+func TestAHeldCallIsDroppedOnARefusal(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	first := h.call("find", "")
+	h.take(true, false, false)
+	second := h.call("find", "")
+	h.take(true, false, false)
+	h.take(false, true, false)
+	h.wantCall(first, CallDropped, CallPaused)
+	h.wantCall(second, CallDropped, CallPaused)
+	h.take(false, false, false)
+	h.step(false, false)
+	if len(f.started) != 0 || len(h.d.HeldCalls()) != 0 {
+		t.Fatal("a dropped call started")
+	}
+	if !h.ev.has("call find  dropped paused") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+}
+
+// min_interval counts from the wall time a runbook was last handed to
+// Fire — a make-up time fire included, however old its scheduled time —
+// across a restart, and never writes schedule.json (design §27.5).
+func TestMinIntervalCountsFromTheLastHanding(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", 10*time.Minute), rbTask("label", "x"))
+	// No fire yet: a call starts at once.
+	id := h.call("find", "")
+	h.take(false, false, false)
+	h.wantCall(id, CallFired, "")
+	h.step(false, false)
+	f.end(t, h, "")
+	// A make-up fire after sleep: scheduled hours ago, handed now.
+	h.now = h.now.Add(time.Hour)
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now.Add(-3 * time.Hour), At: h.now})
+	h.step(false, false)
+	f.end(t, h, "")
+	h.now = h.now.Add(time.Minute)
+	id = h.call("find", "")
+	h.take(false, false, false)
+	h.wantCall(id, CallHeld, CallMinInterval)
+	// A worker started again keeps counting.
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	h.d.Cleanup()
+	h.wantCall(id, CallDropped, CallWorkerRestarted)
+	id = h.call("find", "")
+	h.take(false, false, false)
+	h.wantCall(id, CallHeld, CallMinInterval)
+	h.now = h.now.Add(9 * time.Minute)
+	h.take(false, false, false)
+	h.wantCall(id, CallFired, "")
+	if _, err := os.Lstat(filepath.Join(h.dir, scheduleFile)); !os.IsNotExist(err) {
+		t.Fatal("schedule.json was written")
+	}
+}
+
+// A runbook the set no longer has is forgotten from handed.json.
+func TestHandedForgetsAGoneRunbook(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now, At: h.now})
+	h.set = testSet(h.dir, 50, rbTask("label", "x"))
+	h.d.Reload()
+	b, err := os.ReadFile(filepath.Join(h.dir, handedFile))
+	if err != nil || strings.Contains(string(b), "find") {
+		t.Fatalf("%s %v", b, err)
+	}
+}
+
+// Every path a call taken can take ends in an end state (design §27.5).
+func TestEveryCallReachesAnEndState(t *testing.T) {
+	t.Run("a waiting fire dropped on a pause", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.step(true, false)
+		h.wantCall(id, CallDropped, CallPaused)
+	})
+	t.Run("a waiting fire dropped on the breaker", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.d.br.TrippedAt = h.now
+		h.step(false, false)
+		h.wantCall(id, CallDropped, CallBreaker)
+	})
+	t.Run("a waiting fire whose runbook was disabled", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.set.Runbooks[0].Disabled = true
+		h.step(false, false)
+		h.wantCall(id, CallDropped, CallDisabled)
+	})
+	t.Run("a waiting fire whose runbook is unconfirmed", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		delete(h.set.Confirmed, "find")
+		h.step(false, false)
+		h.wantCall(id, CallDropped, ReasonUnconfirmed)
+	})
+	t.Run("a child that does not start", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		f.failNext = true
+		h.step(false, false)
+		h.wantCall(id, CallFailed, CallStartFailed)
+	})
+	t.Run("a run stopped as the worker stops", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.step(false, false)
+		go func() {
+			h.d.mu.Lock()
+			c := h.d.cur.proc.(*fakeChild)
+			h.d.mu.Unlock()
+			close(c.done)
+		}()
+		h.d.StopAll(time.Second)
+		h.wantCall(id, CallStopped, ReasonInterrupted)
+	})
+	t.Run("a task follows its entry", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		id := h.call("fix", "watcher")
+		h.take(false, false, false)
+		s := h.wantCall(id, CallFired, "")
+		e := h.entry(s.EntryID)
+		if e.Source != KindExternal || e.Key != "external:"+id || !e.Timed || e.State != ledger.Queued {
+			t.Fatalf("%+v", e)
+		}
+		h.step(false, false)
+		h.take(false, false, false)
+		h.wantCall(id, CallStarted, "")
+		f.end(t, h, StatusDone)
+		h.take(false, false, false)
+		h.wantCall(id, CallDone, "")
+	})
+	t.Run("a task cancelled before it runs", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		id := h.call("fix", "")
+		h.take(false, false, false)
+		s := h.callState(id)
+		if _, err := h.d.Ledger.Cancel(s.EntryID); err != nil {
+			t.Fatal(err)
+		}
+		h.take(false, false, false)
+		h.wantCall(id, CallStopped, ledger.ReasonCancelled)
+	})
+	t.Run("a full ledger", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		_ = os.RemoveAll(h.d.Ledger.Dir)
+		_ = os.WriteFile(h.d.Ledger.Dir, nil, 0o600) // the ledger cannot be written
+		id := h.call("fix", "")
+		h.take(false, false, false)
+		h.wantCall(id, CallDropped, "ledger_error")
+	})
+}
+
+// What a worker leaves unsettled is settled by the next one at its start
+// (design §27.5).
+func TestCallsAreSettledAtStart(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), extDisc("scan", time.Minute), extDisc("look", time.Minute), rbTask("label", "x"))
+	fired := h.call("scan", "")
+	h.take(false, false, false)
+	h.step(false, false)
+	f.end(t, h, "")
+	// A run started and done, whose worker died before it settled.
+	started := h.call("look", "")
+	h.take(false, false, false)
+	h.step(false, false)
+	if len(f.started) != 2 || f.started[1].Runbook != "look" {
+		t.Fatalf("%v", f.started)
+	}
+	held := h.call("find", "")
+	h.take(true, false, false)
+	if err := WriteResult(filepath.Join(RunsDir(h.dir), f.started[1].RunID), Result{Status: StatusDone}); err != nil {
+		t.Fatal(err)
+	}
+	// Taken, never answered.
+	lone := "00000000000000aa"
+	if err := writeAtomic(filepath.Join(CallsDir(h.dir), lone+".taken"), []byte(`{"runbook":"find","at":"2026-11-30T10:00:00Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	h.d.Cleanup()
+	h.wantCall(held, CallDropped, CallWorkerRestarted)
+	h.wantCall(fired, CallDone, "") // it ran and ended before the restart
+	h.wantCall(started, CallDone, CallWorkerRestarted)
+	if s := h.wantCall(lone, CallDropped, CallWorkerRestarted); s.Runbook != "find" {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// A fired discovery that never started is dropped at the next start.
+func TestAFiredDiscoveryIsDroppedAtStart(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	id := h.call("find", "")
+	h.take(false, false, false)
+	h.d = h.dispatcher(h.d.Ledger)
+	h.d.Init()
+	h.d.Cleanup()
+	h.wantCall(id, CallDropped, CallWorkerRestarted)
+}
+
+// A call that has not ended after a day is dropped as lost, and the
+// answers of calls that ended are kept a day (design §27.4, §27.5).
+func TestPruneCalls(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	held := h.call("find", "")
+	h.take(true, false, false)
+	refused := h.call("nope", "")
+	h.take(true, false, false)
+	h.now = h.now.Add(25 * time.Hour)
+	h.d.pruneCalls(h.now)
+	h.wantCall(held, CallDropped, CallLost)
+	if len(h.d.HeldCalls()) != 0 {
+		t.Fatal("a lost call is still held")
+	}
+	if _, ok, _ := ReadCallState(h.dir, refused); ok {
+		t.Fatal("an answer a day old was kept")
+	}
+	h.now = h.now.Add(25 * time.Hour)
+	h.d.pruneCalls(h.now)
+	if _, ok, _ := ReadCallState(h.dir, held); ok {
+		t.Fatal("the lost call's answer was kept")
+	}
+}
+
+// The caller's tag is recorded, never handed to the child (design §27.8).
+func TestTheTagNeverReachesTheChild(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	h.call("find", "tag-watcher.1")
+	h.take(false, false, false)
+	h.step(false, false)
+	if len(f.started) != 1 {
+		t.Fatal("not started")
+	}
+	b, err := os.ReadFile(filepath.Join(RunsDir(h.dir), f.started[0].RunID, SpecFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec, _ := json.Marshal(f.started[0]); strings.Contains(string(b), "tag-watcher") || strings.Contains(string(spec), "tag-watcher") {
+		t.Fatalf("the tag reached the child: %s", b)
+	}
+	if !h.ev.has("fired-calls find tag-watcher.1 1") || !h.ev.has("fired external find") {
+		t.Fatalf("%v", h.ev.lines)
+	}
+}
+
+// A file that is not a call — a link, extra fields, a bad tag, too
+// large — is refused as unreadable, with no answer written.
+func TestCallsThatDoNotRead(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	dir := CallsDir(h.dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(h.dir, "elsewhere")
+	_ = os.WriteFile(target, []byte(`{"runbook":"find","at":"2026-11-30T10:00:00Z"}`), 0o600)
+	_ = os.Symlink(target, filepath.Join(dir, "0000000000000001.call"))
+	for id, body := range map[string]string{
+		"0000000000000002": `{"runbook":"find","at":"2026-11-30T10:00:00Z","body":"do this"}`,
+		"0000000000000003": `{"runbook":"find","source":"Bad Tag","at":"2026-11-30T10:00:00Z"}`,
+		"0000000000000004": `{"runbook":"find","at":"2026-11-30T10:00:00Z","x":"` + strings.Repeat("a", 1100) + `"}`,
+		"0000000000000005": `{"runbook":"find"}`,
+	} {
+		_ = os.WriteFile(filepath.Join(dir, id+".call"), []byte(body), 0o600)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "not-an-id.call"), []byte(`{"runbook":"find","at":"2026-11-30T10:00:00Z"}`), 0o600)
+	h.take(false, false, false)
+	n := 0
+	for _, l := range h.ev.lines {
+		if strings.Contains(l, "refused unreadable") {
+			n++
+		}
+	}
+	if n != 5 || h.d.Running("find") {
+		t.Fatalf("%d unreadable: %v", n, h.ev.lines)
+	}
+	for _, id := range []string{"0000000000000001", "0000000000000002"} {
+		if _, ok, _ := ReadCallState(h.dir, id); ok {
+			t.Fatalf("%s was answered", id)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "not-an-id.call")); err != nil {
+		t.Fatal("a file not named as a call was taken")
+	}
+}
+
+// Only one of the caller's withdrawal and the worker's taking succeeds.
+func TestWithdrawingACall(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	id := h.call("find", "")
+	if !WithdrawCall(h.dir, id) {
+		t.Fatal("not withdrawn")
+	}
+	h.take(false, false, false)
+	if _, ok, _ := ReadCallState(h.dir, id); ok || h.d.Running("find") {
+		t.Fatal("a withdrawn call was taken")
+	}
+	id = h.call("find", "")
+	h.take(false, false, false)
+	if WithdrawCall(h.dir, id) {
+		t.Fatal("a call taken was withdrawn")
+	}
+}
+
+// More than MaxPendingCalls waiting: the caller is refused.
+func TestTooManyCalls(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < MaxPendingCalls; i++ {
+		id, _ := NewCallID()
+		if err := WriteCall(dir, id, Call{Runbook: "find", At: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, _ := NewCallID()
+	if err := WriteCall(dir, id, Call{Runbook: "find", At: time.Now()}); err != ErrTooManyCalls {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A call that comes in the tick the worker notices a sleep is held, not
+// started as if awake: it is judged after the scheduler raised the wake
+// gate (design §27.5, §27.6).
+func TestACallAtWakingIsHeld(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	_ = WriteDesired(h.dir, Running, time.Now())
+	var mu sync.Mutex
+	var offset time.Duration
+	jump, id := false, ""
+	r := &Runner{Dir: h.dir, Dispatch: h.d, Now: func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		if jump && id == "" {
+			// The call lands before this tick's scheduler sees the gap.
+			id, _ = NewCallID()
+			_ = WriteCall(h.dir, id, Call{Runbook: "find", At: time.Now()})
+			offset = time.Hour
+		}
+		return time.Now().Add(offset)
+	}}
+	runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(h.dir); return err == nil })
+		mu.Lock()
+		jump = true
+		mu.Unlock()
+		waitFor(t, func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			if id == "" {
+				return false
+			}
+			_, ok, _ := ReadCallState(h.dir, id)
+			return ok
+		})
+		sig <- syscall.SIGTERM
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	s, _, _ := ReadCallState(h.dir, id)
+	if s.Status != CallHeld || s.Reason != CallWaking || len(f.started) != 0 {
+		t.Fatalf("%+v, %d started", s, len(f.started))
+	}
+}
+
+// A dispatcher's held calls are reported in order with their reason.
+func TestHeldCallsAreSaid(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), extDisc("scan", time.Minute), rbTask("label", "x"))
+	h.call("scan", "")
+	h.call("find", "")
+	h.take(true, false, false)
+	if got := strings.Join(h.d.HeldCalls(), "|"); got != "find (waking, 1 call(s))|scan (waking, 1 call(s))" {
+		t.Fatal(got)
+	}
+}

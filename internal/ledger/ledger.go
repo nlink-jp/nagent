@@ -126,8 +126,9 @@ type Entry struct {
 	Eval            string `json:"eval,omitempty"`
 	LastReason      string `json:"last_reason,omitempty"`
 	CancelRequested bool   `json:"cancel_requested,omitempty"`
-	// Timed marks an entry a time trigger put in: only the worker's Fire
-	// sets it, never a discovery's report (A10).
+	// Timed marks an entry a time trigger or a call from outside put in:
+	// only the worker's Fire sets it, never a discovery's report (A10,
+	// design §27.5).
 	Timed   bool         `json:"timed,omitempty"`
 	Runs    []string     `json:"runs,omitempty"`
 	History []Transition `json:"history,omitempty"`
@@ -184,7 +185,8 @@ type New struct {
 	// State is Review for a discovery, Queued for a time-started task
 	// (no ingested text; design §11.10).
 	State string
-	// Timed is set by a time trigger only.
+	// Timed is set by a time trigger or a call from outside only: an
+	// entry with no text, which no review passes (design §27.5).
 	Timed bool
 	// Discovery and DiscoveryHash name the discovery runbook (design
 	// §15.2, I5).

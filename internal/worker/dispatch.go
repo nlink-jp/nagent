@@ -187,6 +187,8 @@ type active struct {
 	reason   string
 	feeds    []string
 	maxTask  int
+	// calls are the calls from outside the run answers (design §27.5).
+	calls []string
 }
 
 // RunbookDispatcher starts the runbook set's children, one at a time
@@ -261,6 +263,12 @@ type RunbookDispatcher struct {
 	// exhaustedOn is, per day's limit, the day it was last said reached
 	// (design §16.7).
 	exhaustedOn map[string]string
+	// slots are the held calls from outside, one per runbook; calls the
+	// calls not yet at an end state; handed when each runbook was last
+	// handed to Fire (design §27.5).
+	slots  map[string]*callSlot
+	calls  map[string]*CallState
+	handed map[string]time.Time
 }
 
 func (d *RunbookDispatcher) now() time.Time {
@@ -279,6 +287,8 @@ func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.refresh()
+	d.slots, d.calls = map[string]*callSlot{}, map[string]*CallState{}
+	d.loadHanded()
 	d.br = ReadBreaker(d.Dir)
 	if d.br.Tripped() {
 		// Held from before the restart, or by a record that cannot be
@@ -322,6 +332,7 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.pruneBreaker(set)
+	d.pruneHanded(set)
 	d.bounced = nil
 	d.intakeHeldBySet, d.intakeHeld = false, ""
 	d.settleMissing()
@@ -448,6 +459,10 @@ func (d *RunbookDispatcher) ledgerEvent(before, after ledger.Entry) {
 func (d *RunbookDispatcher) Running(name string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.running(name)
+}
+
+func (d *RunbookDispatcher) running(name string) bool {
 	if d.cur != nil && d.cur.info.Runbook == name {
 		return true
 	}
@@ -469,40 +484,66 @@ func (d *RunbookDispatcher) Running(name string) bool {
 func (d *RunbookDispatcher) Fire(f Fire) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.fire(f)
+}
+
+// fire is Fire under the lock. A fire of calls from outside settles them
+// on every path that does not hand them on (design §27.5).
+func (d *RunbookDispatcher) fire(f Fire) {
 	if d.set == nil {
+		d.endCalls(f.Calls, CallDropped, CallNoSet)
 		return
 	}
 	rb, ok := d.set.Find(f.Schedule)
 	if !ok || rb.Disabled {
+		why := CallNoRunbook
+		if ok {
+			why = CallDisabled
+		}
+		d.endCalls(f.Calls, CallDropped, why)
 		return
 	}
 	if why := d.heldReason(rb); why != "" {
 		if d.Events != nil {
 			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: why})
 		}
+		d.endCalls(f.Calls, CallDropped, why)
 		return
 	}
 	if rb.Head.Kind == runbook.KindDiscovery {
 		d.waiting = append(d.waiting, f)
-		return
-	}
-	e, err := d.Ledger.Add(ledger.New{Runbook: rb.Name, Source: "time", Key: "time:" + f.Scheduled.UTC().Format(time.RFC3339),
-		RunbookHash: rb.Hash, MaxAttempts: rb.Attempts, State: ledger.Queued, Timed: true})
-	if err != nil {
-		// Not dropped in silence (step 1's rule; A5).
-		if d.Events != nil {
-			reason := "ledger_error"
-			if errors.Is(err, ledger.ErrFull) {
-				reason = "ledger_full"
-			}
-			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: reason})
+		d.markHanded(rb.Name, f.At)
+		if len(f.Calls) > 0 {
+			d.setCalls(f.Calls, CallFired, "", func(s *CallState) { s.Kind = rb.Head.Kind })
 		}
 		return
 	}
+	source, key := "time", "time:"+f.Scheduled.UTC().Format(time.RFC3339)
+	if f.Kind == KindExternal && len(f.Calls) > 0 {
+		source, key = KindExternal, KindExternal+":"+f.Calls[0]
+	}
+	e, err := d.Ledger.Add(ledger.New{Runbook: rb.Name, Source: source, Key: key,
+		RunbookHash: rb.Hash, MaxAttempts: rb.Attempts, State: ledger.Queued, Timed: true})
+	if err != nil {
+		// Not dropped in silence (step 1's rule; A5).
+		reason := "ledger_error"
+		if errors.Is(err, ledger.ErrFull) {
+			reason = "ledger_full"
+		}
+		if d.Events != nil {
+			d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: reason})
+		}
+		d.endCalls(f.Calls, CallDropped, reason)
+		return
+	}
 	d.index[e.ID] = e
+	d.markHanded(rb.Name, f.At)
+	if len(f.Calls) > 0 {
+		d.setCalls(f.Calls, CallFired, "", func(s *CallState) { s.Kind, s.EntryID = rb.Head.Kind, e.ID })
+	}
 	if d.Events != nil {
 		d.Events.TriggerFired(f, rb.Name, "")
-		d.Events.LedgerState(e.ID, e.Runbook, "", e.State, "time", 0)
+		d.Events.LedgerState(e.ID, e.Runbook, "", e.State, source, 0)
 	}
 }
 
@@ -615,6 +656,7 @@ func (d *RunbookDispatcher) Cleanup() {
 	d.ingestLeft()
 	d.countLeft()
 	d.refresh()
+	d.settleCallsAtStart()
 }
 
 // ingestLeft ingests every discovery run that reported tasks and was not
@@ -740,6 +782,7 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		d.pruned = now
 		_, _ = d.Ledger.Prune()
 		d.pruneRuns(now)
+		d.pruneCalls(now)
 	}
 	if d.set == nil {
 		return append(notes, "the runbook set is not in use, so nothing starts: "+d.setErr)
@@ -946,11 +989,16 @@ func (d *RunbookDispatcher) setHeld(name string) bool {
 }
 
 func (d *RunbookDispatcher) dropWaiting() {
+	why := CallPaused
+	if d.br.Tripped() {
+		why = CallBreaker
+	}
 	for _, f := range d.waiting {
 		f.Outcome = OutcomePaused
 		if d.Events != nil {
 			d.Events.TriggerFired(f, f.Schedule, "")
 		}
+		d.endCalls(f.Calls, CallDropped, why)
 	}
 	d.waiting = nil
 }
@@ -973,6 +1021,11 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		d.idleOn = false
 		rb, ok := d.set.Find(f.Schedule)
 		if !ok || rb.Disabled {
+			why := CallNoRunbook
+			if ok {
+				why = CallDisabled
+			}
+			d.endCalls(f.Calls, CallDropped, why)
 			return false
 		}
 		// A fire that waited from before a reload that left it unconfirmed
@@ -981,6 +1034,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 			if d.Events != nil {
 				d.Events.TriggerMissed(Missed{Schedule: f.Schedule, Kind: f.Kind, Count: 1, From: f.Scheduled, To: f.Scheduled, Reason: why})
 			}
+			d.endCalls(f.Calls, CallDropped, why)
 			return false
 		}
 		late := now.Sub(f.Scheduled)
@@ -991,7 +1045,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		if d.Events != nil {
 			d.Events.TriggerFired(f, rb.Name, "")
 		}
-		return d.start(rb, nil, awake)
+		return d.start(rb, nil, f.Calls, awake)
 	case queued != nil:
 		d.ledgerNow = false
 		d.idleOn = false
@@ -1026,7 +1080,7 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 		if d.Events != nil {
 			d.Events.TriggerFired(Fire{Schedule: "ledger", Kind: KindState, At: now, Outcome: OutcomeOnTime}, rb.Name, "ledger")
 		}
-		return d.start(rb, &e, awake)
+		return d.start(rb, &e, nil, awake)
 	}
 	return d.idle(now, awake)
 }
@@ -1062,13 +1116,14 @@ func (d *RunbookDispatcher) idle(now time.Time, awake time.Duration) bool {
 		if d.Events != nil {
 			d.Events.TriggerFired(Fire{Schedule: rb.Name, Kind: KindState, At: now, Outcome: OutcomeOnTime}, rb.Name, "idle")
 		}
-		return d.start(rb, nil, awake)
+		return d.start(rb, nil, nil, awake)
 	}
 	return false
 }
 
-// start launches one child.
-func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake time.Duration) bool {
+// start launches one child; calls are the calls from outside behind a
+// discovery's fire, which follow the run (design §27.5).
+func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, calls []string, awake time.Duration) bool {
 	runID := ledger.NewID(d.now())
 	spec := Spec{RunID: runID, Runbook: rb.Name, Kind: rb.Head.Kind, Body: rb.Body, Hash: rb.Hash,
 		Criteria: rb.Head.Done.Criteria, Project: rb.Project, AddDirs: rb.AddDirs, ReadDirs: rb.ReadDirs,
@@ -1106,8 +1161,11 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 		var proc ChildProc
 		if proc, err = d.Launch(spec, runDir, stdin); err == nil {
 			d.cur = &active{day: d.now().Local().Format("2006-01-02"), tokenDay: d.tokens.Day, info: info, spec: spec, runDir: runDir, proc: proc, awake: awake, limit: rb.Awake,
-				feeds: rb.Head.Feeds, maxTask: rb.MaxTasks}
+				feeds: rb.Head.Feeds, maxTask: rb.MaxTasks, calls: calls}
 			d.recordChildren()
+			if len(calls) > 0 {
+				d.setCalls(calls, CallStarted, "", func(s *CallState) { s.RunID = runID })
+			}
 			if d.Events != nil {
 				d.Events.RunStart(info)
 			}
@@ -1117,6 +1175,7 @@ func (d *RunbookDispatcher) start(rb runbook.Runbook, e *ledger.Entry, awake tim
 	// It did not start: the attempt counts as a failure, and so does the
 	// breaker, unless the binary is being swapped (design §16.3).
 	d.strike(rb.Name, runID, StatusFailed, "start_failed", 0)
+	d.endCalls(calls, CallFailed, CallStartFailed)
 	if e != nil {
 		before := d.index[e.ID]
 		if ne, ferr := d.Ledger.Finish(e.ID, false, "start_failed"); ferr == nil {
@@ -1270,6 +1329,9 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		}
 	}
 	d.strike(a.info.Runbook, a.info.RunID, outcome, reason, info.Denials)
+	if len(a.calls) > 0 {
+		d.endRunCalls(a.calls, outcome, reason)
+	}
 	if d.Events != nil {
 		d.Events.RunEnd(a.info, outcome, reason, awake-a.awake, len(info.Missing))
 	}

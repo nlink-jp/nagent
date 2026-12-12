@@ -119,6 +119,9 @@ func (e *runEvents) add(f string, a ...any) {
 }
 func (e *runEvents) TriggerFired(f Fire, rb, cause string) {
 	e.add("fired %s %s %s %s", f.Kind, rb, cause, f.Outcome)
+	if len(f.Calls) > 0 {
+		e.add("fired-calls %s %s %d", rb, f.Source, len(f.Calls))
+	}
 }
 func (e *runEvents) TriggerMissed(m Missed) { e.add("missed %s %s", m.Schedule, m.Reason) }
 func (e *runEvents) RunStart(r RunInfo) {

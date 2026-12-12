@@ -378,6 +378,36 @@ func TestWorkerEvents(t *testing.T) {
 	}
 }
 
+// A call from outside is recorded as metadata only (design §27.8): the
+// tag in its own attribute, never in cause, and the count of calls.
+func TestCallEvents(t *testing.T) {
+	s, rec := recordingSink(t)
+	at := time.Date(2026, 12, 12, 10, 0, 5, 0, time.UTC)
+	s.TriggerCall("0123456789abcdef", "find", "watcher", "held", "waking")
+	s.TriggerFiredBy("external", "find", "find", "", "watcher", 3, at.Add(-5*time.Second), at, 5, "on_time")
+	s.TriggerCall("fedcba9876543210", "nope", "", "refused", "no_runbook")
+	for i, want := range []struct {
+		name  string
+		attrs map[string]string
+	}{
+		{"trigger.call", map[string]string{"call_id": "0123456789abcdef", "runbook": "find", "source": "watcher", "outcome": "held", "reason": "waking"}},
+		{"trigger.fired", map[string]string{"kind": "external", "schedule": "find", "runbook": "find", "source": "watcher", "calls": "3",
+			"scheduled_at": "2026-12-12T10:00:00Z", "fired_at": "2026-12-12T10:00:05Z", "late_sec": "5", "outcome": "on_time"}},
+		{"trigger.call", map[string]string{"call_id": "fedcba9876543210", "runbook": "nope", "outcome": "refused", "reason": "no_runbook"}},
+	} {
+		got := attrsOf(rec.recs[i])
+		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {
+			t.Errorf("%d: %s %v", i, rec.recs[i].EventName(), got)
+			continue
+		}
+		for k, v := range want.attrs {
+			if got[k] != v {
+				t.Errorf("%s.%s = %q, want %q", want.name, k, got[k], v)
+			}
+		}
+	}
+}
+
 // The Phase 3 step 2 events carry what design §11.13 lists: counts,
 // codes and names, never a runbook's body, a task's text or a summary.
 func TestRunbookEvents(t *testing.T) {

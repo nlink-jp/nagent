@@ -42,6 +42,10 @@ const (
 	KindState     = "state"
 )
 
+// Waking reports whether the wake gate holds: the worker woke, or
+// started just after a wake, less than wakeGate ago (design §27.6).
+func (s *Scheduler) Waking() bool { return s.gated }
+
 // Outcomes of a fire and reasons for a miss (design §10.4, §10.10).
 const (
 	OutcomeOnTime = "on_time"
@@ -97,6 +101,11 @@ type Fire struct {
 	At        time.Time
 	Late      time.Duration
 	Outcome   string
+	// Calls are the calls from outside behind a fire of kind external,
+	// a held one's folded calls included, and Source the first one's
+	// tag (design §27.5); empty for any other fire.
+	Calls  []string
+	Source string
 }
 
 // Missed is a run of scheduled times that did not fire.

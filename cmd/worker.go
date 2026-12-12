@@ -284,7 +284,10 @@ func (e sinkEvents) TriggerFired(f worker.Fire) {
 type runSink struct{ s *telemetry.Sink }
 
 func (e runSink) TriggerFired(f worker.Fire, runbook, cause string) {
-	e.s.TriggerFired(f.Kind, f.Schedule, runbook, cause, f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+	e.s.TriggerFiredBy(f.Kind, f.Schedule, runbook, cause, f.Source, len(f.Calls), f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
+}
+func (e runSink) TriggerCall(id, runbook, source, outcome, reason string) {
+	e.s.TriggerCall(id, runbook, source, outcome, reason)
 }
 func (e runSink) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
@@ -314,6 +317,7 @@ var (
 	_ worker.BudgetEvents  = runSink{}
 	_ worker.BreakerEvents = runSink{}
 	_ worker.NotifyEvents  = runSink{}
+	_ worker.CallEvents    = runSink{}
 )
 
 func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int) {

@@ -305,6 +305,12 @@ func (r *Runner) Run(ctx context.Context) int {
 				r.Events.TriggerFired(f)
 			}
 		}
+		// Calls from outside are judged after the scheduler, which raises
+		// the wake gate on noticing a sleep, and before Step, which starts
+		// what they hand on (design §27.5).
+		if ct, ok := r.Dispatch.(CallTaker); ok {
+			ct.TakeCalls(wall, sched.Waking(), current != Running, leaving)
+		}
 		if sup != nil {
 			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, leaving)...)
 		}
