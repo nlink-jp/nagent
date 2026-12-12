@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`/runbook new <what to automate>`** (design §28, RFP addendum J). In
+  the TUI it runs one turn of a fixed request — draft a runbook for the
+  job; do not do the job now, nor write a script, a plist, a crontab line
+  or another scheduler; say what a runbook cannot reach — followed by your
+  words. Measured with a local model, requests to be run from cron or
+  launchd reached a runbook only when drafting was started this way.
+  Refused in the plain REPL, which has no drafting tools.
+- **A guide to writing runbooks** in `runbook_options`' description: the
+  kinds and how a discovery pairs with its task, the triggers, that a call
+  from outside passes no data, what a runbook may declare and what a child
+  cannot use, limits, completion criteria, the body, and what follows a
+  save. Every range in it is taken from the checks' constants. Every field
+  of `propose_runbook` now carries a description too, a required one's
+  starting "Required.".
+- `runbook_options`' answer ends with the worker's state (not installed,
+  running, paused, stopped, the breaker tripped and so on).
+- **A discovery and its task in one session**: a discovery's draft may
+  name in `feeds` a task drafted earlier in the session. Saving the
+  discovery first is refused with `save #<n> (<name>) first`, before a new
+  set's missing daily limits are said.
+
+### Changed
+
+- `propose_runbook` refuses a draft that writes a built-in tool its model
+  set cannot offer (`web_search`, `web_fetch` off Vertex AI), in the
+  draft's own words. Before, the draft passed and only the save's screen
+  said the tool would be missing.
+- `[trigger].idle_after`'s lower bound is the constant `MinIdleAfter`; the
+  message is unchanged.
+
+### Fixed
+
+- Saving a discovery that starts feeding a confirmed task, when
+  `[intake]` has a perspective naming a model set, made the task
+  unconfirmed without a word. The discovery's printout now says so, with
+  the task's intake destinations and `/runbook confirm <name>`.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

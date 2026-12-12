@@ -158,7 +158,13 @@ cmd/runbookops.go  step 2b (design §12.4, §12.6): a runbookPlan per change (sa
                    enable, remove, restore, budget) — the bytes shown and the versions replaced
 cmd/runbookrender.go the plain rendering (§12.5); runbookmcp.go what it says of MCP servers
 cmd/runbookdesk.go the drafting tools (runbook_options / propose_runbook / save_runbook, §12.3),
-                   the save path, runbookWritten (reload, InEffect, runbook.change)
+                   the save path, runbookWritten (reload, InEffect, runbook.change); a
+                   draft's feeds may name a draft of the session (fedDrafts, §28.8)
+cmd/runbookguide.go the guide in runbook_options' description and propose_runbook's field
+                   descriptions, from guideBounds (the checks' constants; §28.3-§28.5),
+                   and runbook_options' worker line (§28.7)
+cmd/runbooknew.go  /runbook new: expandRunbookNew and liveSession.expandInput, the one
+                   rewrite both front ends call before /skill's (§28.6)
 cmd/runbookslash.go /runbook, /ledger, /worker (§12.8); runbookscreen.go the TUI's /worker screen
 internal/runbook/  Phase 3 step 2 (design §11.2-§11.3): loads the runbook set (set.toml + *.md
                    with a TOML head between +++ lines) and refuses the whole set on any fault;
@@ -307,6 +313,19 @@ a new hook) is an architecture change and takes the same rows as a
 
 ### nagent
 
+- **The runbook guide writes no number by hand** (design §28.3, J-Q3):
+  ranges, can words, the tools a child cannot use and `fire`'s exit codes
+  come from guideBounds, and the tests pass other bounds to see the text
+  follow. Write durations with runbook.ShortDuration (`1m`, not `1m0s`).
+  The guide is fixed text in a tool description — never put text from
+  outside (an MCP description, a path) in it: that would be unwrapped,
+  and would change the cached prefix per configuration.
+- **The unusable-tools judgment is runbook.UnusableTools, once**: the
+  save's screen (modelLines) and propose_runbook's refusal call it.
+- **`/runbook new` is not a /runbook command**: runbookSlashTurn leaves
+  it out, and expandInput takes it before /skill in both front ends.
+  Without the drafting tools it must still answer handled (with the
+  refusal), or the line falls to an unknown command.
 - **A notice turn's label is the agent's, never the caller's** (ADR-0004):
   `RunNotices` marks the turn, `rounds` labels the instruction "an earlier
   turn" in the round-limit prompt and the review, and the review gains

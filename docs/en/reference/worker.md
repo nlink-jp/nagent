@@ -816,14 +816,18 @@ of use (`/runbook disable` adds the line, `/runbook enable` removes it).
 
 ### Making and managing runbooks in a session
 
-In a session at a terminal (standard input and output both a terminal) the
-model can draft a runbook, saved only when you answer.
+In a session at a terminal (standard input and output both a terminal, which
+is the TUI) the model can draft a runbook, saved only when you answer. Start
+with `/runbook new <what to automate>`: without it, a request such as "run this
+from cron" can end with the model writing a script or a crontab line instead
+of a runbook.
 
 | Tool or command | What it does |
 |---|---|
-| `runbook_options` | The material for a draft: the `can` words, the MCP functions and descriptions of the servers in the global list (as untrusted data), the model sets, the runbooks there are and the daily limits |
-| `propose_runbook` | Draft one. Writes nothing; checks it with the whole set as it would be and numbers it like `#1` (at most 20 a session). A draft never changes; a corrected one is a new number. Always names `model_set` |
+| `runbook_options` | The material for a draft: the `can` words, the MCP functions and descriptions of the servers in the global list (as untrusted data), the model sets with the tools each cannot offer, the runbooks there are, the daily limits and the worker's state. Its description carries nagent's guide to writing runbooks (kinds, triggers, what a call from outside passes, limits, completion criteria, the body, what follows a save), its numbers taken from the checks |
+| `propose_runbook` | Draft one. Writes nothing; checks it with the whole set as it would be and numbers it like `#1` (at most 20 a session). A draft never changes; a corrected one is a new number. Always names `model_set`. Each field of its input carries a description |
 | `save_runbook` | Ask you whether to save a draft: at most once per message of yours, and not again after "Do not save" until you write |
+| `/runbook new <what to automate>` | Have the model draft a runbook for the job: your words run as one turn after a fixed request to draft (not to do the job, nor to write a script or another scheduler). TUI only; nothing is saved by it |
 | `/runbook` | The runbooks (kind, model set, when, fingerprint; those turned off and those unconfirmed) |
 | `/runbook show <name>`, `show #<n>` | Print a runbook or a draft |
 | `/runbook drafts` | This session's drafts |
@@ -855,13 +859,29 @@ model can draft a runbook, saved only when you answer.
   after the change; otherwise nothing is written. The earlier version is first
   copied to `.history/<name>/`, keeping each runbook's last 10. Files are
   `0600`, written by a temporary file and rename, never through a link.
+- **A discovery and its task.** A discovery's draft may name in `feeds` a
+  task drafted earlier in the same session (the newest draft of that name; a
+  runbook of that name on disk holds over it). Save the task first: saving
+  the discovery before it is refused with `save #<n> (<name>) first`. On a
+  set with no `set.toml` yet, the task's daily limits serve when the
+  discovery's draft gives none; `set.toml` is written by the first save.
+- **A tool the model set cannot offer** (`web_search` and `web_fetch` unless
+  the set's `main`, or `summary`, is on Vertex AI) refuses the draft, a
+  change of a saved runbook included.
+- **Saving a discovery can unconfirm its task.** When `[intake]` has a
+  perspective naming a model set, a task's fingerprint holds where its tasks
+  are evaluated, so saving the discovery that starts feeding it changes the
+  task's fingerprint. The discovery's printout says so, with the task's
+  intake destinations; confirm the task again with `/runbook confirm <name>`.
 - After writing, nagent asks the worker to reload and tells you whether the
   new set is in effect, or why not yet (the worker is stopped, its reload
   failed and it keeps the set it had, or it is another version of nagent).
 - The set changed is always the worker's (the default configuration's). When
   a configuration read with `--config` names another set, you are told which
   is changed.
-- None of this works with `-p`, piped input or in a worker's child. When
+- None of this works with `-p`, piped input or in a worker's child.
+  `/runbook new` in the plain REPL (always piped) is refused; under `-p` the
+  text goes to the model as written, with no drafting tools. When
   standard input or output is not a terminal, `/runbook`'s writes and the
   `/ledger` operations that change an entry are refused.
 - In the TUI the `/runbook` and `/ledger` commands that ask, write or load the

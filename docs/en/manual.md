@@ -3413,8 +3413,8 @@ the evaluators at intake have judged it, a task runbook runs it.
 
 ### 15.15 Making runbooks in a session
 
-In a session at a terminal, ask for a job in your own words and the model
-drafts a runbook. nagent prints it plainly and saves it only when you answer
+In a session at a terminal (the TUI), type `/runbook new` and the job in your
+own words, and the model drafts a runbook. nagent prints it plainly and saves it only when you answer
 "Save"; saving also confirms the runbook as shown.
 
 - The steps are in [18.3](#183-making-your-first-runbook).
@@ -3881,14 +3881,17 @@ Ask for a runbook in a session, or write one by hand. Start with a session:
 nagent prints everything before it asks, so you see what you are handing over
 as you go.
 
-**In a session.** Start a session at a terminal and ask for the job in your
-own words.
+**In a session.** Start a session at a terminal (the TUI) and give the job in
+your own words after `/runbook new`.
 
 ```
-> every weekday at 8, list the new issues in this repository and label each
+> /runbook new every weekday at 8, list the new issues in this repository and label each
 ```
 
-The model drafts a runbook and numbers it, **draft #1** and so on. Ask in
+`/runbook new` tells the model to draft a runbook for the job, not to do the
+job now or write a script or a crontab line for it; asked without it, the
+model may do just that. The model drafts a runbook and numbers it, **draft #1**
+and so on. Ask in
 words for anything to change; a corrected draft gets a new number.
 
 To save it, the model asks, or you type:
@@ -4718,6 +4721,7 @@ script where the variable can be empty, leave the whole option out
 | `/compact` | Summarise the older part of the conversation to shorten it |
 | `/settings` | View and change settings |
 | `/riskbook [show\|learn\|reload\|clear]` | Show, draft, reload or remove the risk rules. No argument shows them |
+| `/runbook new <job>` | Have the model draft a runbook for the job (TUI); you save it ([18.3](#183-making-your-first-runbook)) |
 | `/runbook [...]` | The worker's runbooks: list, show, save a draft, turn off and on, remove, earlier versions, confirm, the daily limits ([18.3](#183-making-your-first-runbook), [the reference](reference/worker.md#making-and-managing-runbooks-in-a-session)) |
 | `/ledger [...]` | The worker's ledger, as `nagent worker ledger` |
 | `/worker [pause\|resume\|reload]` | The worker's screen (its state in the plain REPL), or control it |
