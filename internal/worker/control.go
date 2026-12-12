@@ -127,26 +127,77 @@ func (c *Controller) starting(s situation) bool {
 }
 
 // Status reports the worker's state.
+// Process is the worker process's state as Status's state line judges
+// it, as a value (design §28.7).
+type Process int
+
+// The states of Process, in the order Status judges them.
+const (
+	ProcUnknown       Process = iota // launchd could not be asked
+	ProcByHand                       // running, not registered with launchd
+	ProcNotRegistered                // not installed
+	ProcRunning
+	ProcStarting
+	ProcNotResponding
+	ProcStopped    // stopped on purpose (desired is stopped)
+	ProcNotRunning // launchd restarts it
+)
+
+// process is Status's one judgment of the process.
+func (c *Controller) process(s situation) Process {
+	switch {
+	case s.svcErr != nil:
+		return ProcUnknown
+	case s.byHand:
+		return ProcByHand
+	case !s.svc.Registered:
+		return ProcNotRegistered
+	case s.svc.PID > 0 && c.responding(s):
+		return ProcRunning
+	case c.starting(s):
+		return ProcStarting
+	case s.svc.PID > 0:
+		return ProcNotResponding
+	case s.desired.Readable && s.desired.State == Stopped:
+		return ProcStopped
+	}
+	return ProcNotRunning
+}
+
+// Situation is the worker's state as a value: its process and its desired
+// state, judged as Status judges them. The breaker is read apart
+// (ReadBreaker).
+type Situation struct {
+	Process Process
+	Desired Desired
+}
+
+// Situation looks once and returns the worker's state (design §28.7).
+func (c *Controller) Situation() Situation {
+	s := c.look()
+	return Situation{Process: c.process(s), Desired: s.desired}
+}
+
 func (c *Controller) Status() Report {
 	var r Report
 	s := c.look()
 	if s.svcErr != nil {
 		r.say("launchd could not be asked about the worker: %v — run `nagent worker status` again", s.svcErr)
 	}
-	switch {
-	case s.svcErr != nil:
+	switch c.process(s) {
+	case ProcUnknown:
 		r.say("worker: state unknown (pid %d holds the lock)", s.holder.PID)
-	case s.byHand:
+	case ProcByHand:
 		r.say("worker: running by hand (pid %d), not registered with launchd", s.holder.PID)
-	case !s.svc.Registered:
+	case ProcNotRegistered:
 		r.say("worker: not registered — run `nagent worker install`")
-	case s.svc.PID > 0 && c.responding(s):
+	case ProcRunning:
 		r.say("worker: running (pid %d, %d start(s))", s.svc.PID, s.svc.Runs)
-	case c.starting(s):
+	case ProcStarting:
 		r.say("worker: starting (pid %d, %d start(s))", s.svc.PID, s.svc.Runs)
-	case s.svc.PID > 0:
+	case ProcNotResponding:
 		r.say("worker: not responding (pid %d; %s) — `nagent worker stop` ends it", s.svc.PID, heartbeatAge(c.now(), s))
-	case s.desired.Readable && s.desired.State == Stopped:
+	case ProcStopped:
 		r.say("worker: stopped — `nagent worker resume` starts it")
 	default:
 		r.say("worker: not running; launchd restarts it (last exit: %s)", orNone(s.svc.LastExit))

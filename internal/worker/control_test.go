@@ -863,3 +863,35 @@ func TestResumeAsksTheBreakerToClear(t *testing.T) {
 		t.Fatal("stop asked")
 	}
 }
+
+// Situation judges the process as Status says it (design §28.7): one
+// judgment, two forms.
+func TestSituationAgreesWithStatus(t *testing.T) {
+	for row, want := range map[string]struct {
+		p    Process
+		line string
+	}{
+		"unregistered":   {ProcNotRegistered, "worker: not registered"},
+		"running":        {ProcRunning, "worker: running"},
+		"paused":         {ProcRunning, "worker: running"},
+		"not responding": {ProcNotResponding, "worker: not responding"},
+		"starting":       {ProcStarting, "worker: starting"},
+		"stopped":        {ProcStopped, "worker: stopped"},
+		"restart wait":   {ProcNotRunning, "worker: not running"},
+		"by hand":        {ProcByHand, "worker: running by hand"},
+	} {
+		tc := setup(t, row)
+		s := tc.c.Situation()
+		if s.Process != want.p || !has(tc.c.Status(), want.line) {
+			t.Errorf("%s: process %d, status %q", row, s.Process, tc.c.Status().String())
+		}
+		if row == "paused" && s.Desired.State != Paused {
+			t.Errorf("paused: desired %q", s.Desired.State)
+		}
+	}
+	tc := setup(t, "stopped")
+	tc.l.printErr = os.ErrDeadlineExceeded
+	if s := tc.c.Situation(); s.Process != ProcUnknown {
+		t.Errorf("launchd cannot be asked: %d", s.Process)
+	}
+}

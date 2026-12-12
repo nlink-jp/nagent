@@ -63,6 +63,9 @@ type runbookDesk struct {
 	// catalogue lists the MCP functions of the global configuration's
 	// servers, each with its server's description, one line each.
 	catalogue func() []string
+	// workerState is runbook_options' line on the worker (design §28.7);
+	// nil leaves it out.
+	workerState func() string
 	// message is the number of the operator's current message.
 	message func() int64
 	now     func() time.Time
@@ -278,9 +281,11 @@ func (d *runbookDesk) options() (string, error) {
 	switch {
 	case err != nil && runbookSetMissing(t):
 		b.WriteString("- none yet: the first draft must give daily_tokens and daily_runs, the set's daily limits\n")
+		d.writeWorkerState(&b)
 		return b.String(), nil
 	case err != nil:
 		fmt.Fprintf(&b, "- it does not load now: %v\n", err)
+		d.writeWorkerState(&b)
 		return b.String(), nil
 	}
 	if len(set.Runbooks) == 0 {
@@ -297,7 +302,16 @@ func (d *runbookDesk) options() (string, error) {
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "Daily limits of the set: %d tokens, %d runs\n", set.Decl.Budget.DailyTokens, set.Decl.Budget.DailyRuns)
+	d.writeWorkerState(&b)
 	return b.String(), nil
+}
+
+// writeWorkerState ends runbook_options' answer with the worker's state
+// (design §28.7).
+func (d *runbookDesk) writeWorkerState(b *strings.Builder) {
+	if d.workerState != nil {
+		b.WriteString("\n" + d.workerState() + "\n")
+	}
 }
 
 func runbookSetMissing(t runbookTarget) bool {
@@ -307,21 +321,43 @@ func runbookSetMissing(t runbookTarget) bool {
 
 // registerRunbookTools registers the three drafting tools (design §12.3).
 func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
-	str := map[string]any{"type": "string"}
+	// Fresh maps per field: each gets its own description (design §28.5).
+	str := func() map[string]any { return map[string]any{"type": "string"} }
+	list := func() map[string]any { return map[string]any{"type": "array", "items": str()} }
+	num := func() map[string]any { return map[string]any{"type": "integer"} }
 	// The sets as they are now, as a hint; propose checks the name again
 	// when it is called (design §14.8, D14).
 	modelSet := map[string]any{"type": "string"}
 	if t, err := d.target(); err == nil && len(t.Sets) > 0 {
 		modelSet["enum"] = t.Sets
 	}
-	list := map[string]any{"type": "array", "items": str}
-	num := map[string]any{"type": "integer"}
+	bounds := theGuideBounds()
+	proposeParams := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"name": str(), "kind": map[string]any{"type": "string", "enum": []string{runbook.KindDiscovery, runbook.KindTask, runbook.KindIdle}},
+			"description": str(), "project": str(), "model_set": modelSet, "add_dirs": list(), "read_dirs": list(),
+			"can":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": runbook.CanWordNames()}},
+			"tools": list(),
+			"trigger": map[string]any{"type": "object", "properties": map[string]any{
+				"cron": str(), "every": str(), "catch_up": map[string]any{"type": "boolean"}, "idle_after": str(),
+				"external": map[string]any{"type": "boolean"}, "min_interval": str()}},
+			"limits": map[string]any{"type": "object", "properties": map[string]any{
+				"max_awake": str(), "max_turns": num(), "max_attempts": num()}},
+			"budget":   map[string]any{"type": "object", "properties": map[string]any{"tokens_per_run": num()}},
+			"criteria": str(), "feeds": list(), "max_tasks": num(),
+			"enabled": map[string]any{"type": "boolean"}, "body": str(),
+			"daily_tokens": num(), "daily_runs": num(),
+		},
+		"required": []string{"name", "kind", "description", "project", "model_set", "limits", "budget", "body"},
+	}
+	describeFields(proposeParams, proposeFieldDescriptions(bounds))
 	for _, t := range []*tools.Tool{
 		{
 			Name: RunbookOptionsName,
 			Description: "When the operator asks to automate a job with the worker, call this first: it returns " +
 				"what a runbook may declare in `can`, the MCP functions it may name, the runbooks there are now, " +
-				"and the set's daily limits. Reads only.",
+				"and the set's daily limits. Reads only.\n\n" + runbookGuide(bounds),
 			Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
 			Run: func(context.Context, map[string]any) (string, error) {
 				return d.options()
@@ -334,25 +370,7 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 				"and the MCP functions only what the job needs. To change a runbook, draft it whole under its name. " +
 				"Give daily_tokens and daily_runs when the set has none yet. model_set names the models the worker's " +
 				"child runs on (runbook_options lists them; default is the configuration's). Then the operator can save it.",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"name": str, "kind": map[string]any{"type": "string", "enum": []string{runbook.KindDiscovery, runbook.KindTask, runbook.KindIdle}},
-					"description": str, "project": str, "model_set": modelSet, "add_dirs": list, "read_dirs": list,
-					"can":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": runbook.CanWordNames()}},
-					"tools": list,
-					"trigger": map[string]any{"type": "object", "properties": map[string]any{
-						"cron": str, "every": str, "catch_up": map[string]any{"type": "boolean"}, "idle_after": str,
-						"external": map[string]any{"type": "boolean"}, "min_interval": str}},
-					"limits": map[string]any{"type": "object", "properties": map[string]any{
-						"max_awake": str, "max_turns": num, "max_attempts": num}},
-					"budget":   map[string]any{"type": "object", "properties": map[string]any{"tokens_per_run": num}},
-					"criteria": str, "feeds": list, "max_tasks": num,
-					"enabled": map[string]any{"type": "boolean"}, "body": str,
-					"daily_tokens": num, "daily_runs": num,
-				},
-				"required": []string{"name", "kind", "description", "project", "model_set", "limits", "budget", "body"},
-			},
+			Parameters: proposeParams,
 			Run: func(_ context.Context, args map[string]any) (string, error) {
 				dr, tokens, runs, err := draftFromArgs(args)
 				if err != nil {
@@ -365,7 +383,7 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 			Name: SaveRunbookName,
 			Description: "Ask the operator whether to save a draft, by its number, when they want it saved. Only the " +
 				"operator's answer saves; you get a short result. Asks at most once per message from the operator.",
-			Parameters: map[string]any{"type": "object", "properties": map[string]any{"number": num}, "required": []string{"number"}},
+			Parameters: map[string]any{"type": "object", "properties": map[string]any{"number": num()}, "required": []string{"number"}},
 			// A question only the operator answers, like ask_user: a gate
 			// on it would be a question whether to ask a question (§12.3).
 			WaitsOnOperator: true,
@@ -617,10 +635,21 @@ func wireRunbookDesk(sess *liveSession, cfgPath string, ask askFunc) *runbookDes
 	d.emit = sess.surf.output
 	d.message = sess.operatorMessages.Load
 	d.catalogue = func() []string { return globalMCPCatalogue(sess.registry, sess.mcpInv.Scopes) }
+	d.workerState = currentWorkerStateLine
 	d.written = func(p *runbookPlan, set *runbook.Set) []string {
 		return runbookWritten(sess.msgs, p, set, appVersion, sess.runbookEvent)
 	}
 	return d
+}
+
+// currentWorkerStateLine reads the worker's state now for
+// runbook_options (design §28.7).
+func currentWorkerStateLine() string {
+	dir, err := workerDir()
+	if err != nil {
+		return workerStateLine(worker.Situation{}, worker.BreakerState{}, err)
+	}
+	return workerStateLine(workerController(dir).Situation(), worker.ReadBreaker(dir), nil)
 }
 
 // globalMCPCatalogue lists the functions of the global configuration's
