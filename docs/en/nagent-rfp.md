@@ -1195,6 +1195,99 @@ The two judgments do not see each other's answers. The second's input does not c
 
 - agent-report reads the telemetry's local log. Whether it reads the new `kind` of `trigger.fired`, and how it counts it, is agent-report's decision.
 
+## Addendum J: giving nagent's own model how to write runbooks (2026-12-12)
+
+> Status: draft (2026-12-12). J-Q1 to J-Q5 are decided at approval (J.5)
+> Origin: the user's proposal "nagent itself needs to know how to write runbooks for autonomous runs" (2026-12-12)
+
+### J.1 Problem Statement
+
+- In an interactive session the model drafts a runbook with three tools (design §12.3). What reaches the model is only this (confirmed in the code: `cmd/runbookdesk.go`):
+  - The three tools' descriptions (one to three sentences each: "when asked to automate a job, call `runbook_options` first", "only what the job needs in `can`", "the operator decides the save").
+  - `propose_runbook`'s input schema: the names of the items, and the values `kind` and `can` may take. No item has a description.
+  - `runbook_options`' answer: the meanings of the `can` words, the list of MCP functions, the model sets, the runbooks there are now, and the daily limits.
+- The system prompt mentions neither the worker nor runbooks (`cmd/prompt.go`). In a session without the drafting tools (a one-shot `-p` run, the REPL with piped standard input), the model knows nothing about runbooks.
+- So the model is not told the following. The reference (`reference/worker.md`, from "The head" to "Discovery") has it:
+  - The three kinds' roles and how they connect: a `discovery` finds work and hands it to the `task` runbooks in `feeds`; it goes through the evaluation at intake in the ledger and a `task` child does it. An `idle` runs when there is nothing else to do.
+  - The triggers each kind may have, their forms and ranges: `cron`'s five fields, `every` at least 1 minute, `catch_up`, `idle_after`, and `external` needing `min_interval` (1 minute to 24 hours).
+  - The ranges of `limits` and `budget` and how to size them; `[done].criteria` required for `task` and not allowed for `discovery`.
+  - The body is the instructions an unattended child reads, which cannot ask a person. The child reports with `report_result` (`task`, `idle`) or `submit_task` (`discovery`), and `submit_task`'s `key` spots duplicates.
+  - The tools a child cannot use (`ask_user` and others). A discovery runbook only reads and cannot name `mcp__<server>__*`.
+  - What follows a save: saving confirms it; a new directory needs `nagent worker preflight`; what is discovered goes through evaluation and approval; a call from outside is `nagent worker fire`; without the worker installed, `nagent worker install` is needed.
+- Today the model can only infer these from the errors `propose_runbook` returns. The errors catch mistakes of form (ranges, combinations) only; mistakes of meaning pass. Examples: the wrong kind, a body written as if for a conversation, completion criteria the child cannot check itself, an `external` with no caller.
+- **A constraint on where it goes**: a tool's answer is delivered wrapped in a random tag as untrusted data, and the system prompt says first that it is not to be followed as instructions (`cmd/prompt.go`'s securityParagraph, gem-agent ADR-0001). A guide added to `runbook_options`' answer therefore reaches the model as text it must not follow. The only answer not wrapped is `load_skill`'s (gem-agent ADR-0010; reading only inside the skill directories the operator installed is what bounds the exception). Widening `InstructionTools` needs an ADR (`internal/agent/agent.go`).
+
+### J.2 Functional Specification
+
+- **The guide to writing**: nagent holds a guide to writing runbooks and gives it to the model that drafts (J-Q1). The guide is fixed text nagent wrote, with no text from outside in it.
+- **What the guide holds** (J-Q2):
+  - The three kinds' roles, how they connect, and how to choose one.
+  - The triggers each kind may have, their forms and ranges.
+  - How to choose `can` and `tools` (only what the job needs; a discovery only reads), and the tools a child cannot use.
+  - The ranges of `limits` and `budget` and how to size them; how to choose `model_set` (see the destinations in `runbook_options`).
+  - How to write completion criteria: in a form the child can check where it runs.
+  - How to write the body: instructions an unattended child reads, which cannot ask a person; what to return with the reporting tool; treating ingested text as data; for a discovery, `submit_task`'s `key`, `title` and `body`.
+  - What follows a save: confirming, `preflight`, the ledger and the evaluation at intake, how to call with `fire` and its exit codes, `install`.
+- **Ranges and numbers come from the code** (J-Q3): the ranges the guide gives (`max_awake` 1 minute to 4 hours, `min_interval` 1 minute to 24 hours, `max_tasks` 1 to 100 and so on) are made from the constants the checks use when a runbook is loaded. No number is written by hand.
+- **A description for each item of `propose_runbook`**: each item of the input schema gets a one-line description (its meaning, the kinds it applies to, its range). The ranges come from the constants, as in J-Q3.
+- **The worker's state now**: `runbook_options`' answer gains whether the worker is installed, running or paused. The model can say what the operator should do after a save.
+- **In which sessions** (J-Q4): the sessions that register the drafting tools (interactive at a terminal). Not to a worker's child (a child is refused the drafting tools; design §12.3).
+- **Language**: the guide is in English, like the other tools' text. The model answers in the operator's language.
+- **Size**: the guide has an upper bound on its length, checked by a test (the bound is set by the measurement).
+
+### J.3 Design Decisions
+
+- **Give it by a trusted path** (J-Q1): the guide is not mixed into a wrapped tool answer (`runbook_options`). Mixed in, it contradicts the defence "do not follow tool answers": if the model follows the guide, it learns to loosen the defence; if it does not, the guide has no effect.
+- **A separate tool that returns the guide alone** (J-Q1's recommendation): add a read-only tool (provisionally `runbook_guide`) that returns the guide alone, and leave its answer unwrapped as `load_skill`'s is. The answer is only fixed text built into the binary and the code's constants, with no path for text from outside; that bounds the exception. It widens the exception, so it is written in a nagent ADR before the implementation.
+  - Text from outside, such as the MCP functions' descriptions, stays in `runbook_options`' wrapped answer as now.
+- **Not in the system prompt or the tools' descriptions**: there, every request of every interactive session at a terminal would pay the guide's length (expected to be thousands of tokens). Runbooks are made rarely, so the guide is read only when needed. If the model starts drafting without calling the guide's tool, this decision is revisited; J.4 measures it.
+- **Numbers from the code** (J-Q3): numbers written by hand drift when the checks' constants change. Addendum I's implementation put a mistake into the reference by correcting a number by hand (the `10m0s` case).
+- **Out of scope**:
+  - Stronger checks of runbooks (catching mistakes of meaning by machine). If the measurement shows the guide is not enough, another addendum takes it up.
+  - Making runbooks in sessions without the drafting tools.
+  - Changes to gem-agent and lagent.
+
+### J.4 Development Plan
+
+- The design (concept, detail, plan) is written, goes through one independent verification, and is approved before implementation (ADR-029). The decision to add an unwrapped tool is written in a nagent ADR before the implementation. One independent verification runs before the release.
+- **Measured before the design** (ADR-023): with a local model (LM Studio), drafts are made from real requests and their mistakes counted.
+  - About 10 requests. Examples: label new issues every morning, summarize files that arrive in a folder, a call from cron, write a nightly report, clean up old branches when idle.
+  - Three arrangements: as now, the guide given by the unwrapped tool, the guide in the tools' descriptions.
+  - What is counted:
+    - Mistakes of form: the times `propose_runbook` refused, and the rounds until it accepts.
+    - Mistakes of meaning, by a scoring sheet decided beforehand for each request: the kind, the triggers, whether `can` is minimal, whether the child can check the completion criteria, whether the body reads unattended, `feeds`.
+    - Whether the guide's tool was called before the draft.
+    - The guide's length (tokens).
+  - Cost: local models only; nothing is paid (J-Q5).
+- **Done when**:
+  - Checked by tests:
+    - Every item a runbook's head may hold, and every kind, appears in the guide.
+    - The ranges in the guide and in `propose_runbook`'s descriptions match the checks' constants.
+    - The guide tool's answer is not wrapped, and `runbook_options`' answer stays wrapped.
+    - A worker's child is refused the guide's tool.
+    - The guide's length is within its bound.
+    - `runbook_options` returns the worker's state.
+    - Mutations: dropping one item from the guide, and changing a range's constant, each make a test fail.
+  - Checked on the real machine: in the TUI, drafts made from requests have fewer mistakes of meaning, by the measurement's scoring sheet.
+
+### J.5 Decisions
+
+**To decide at approval (with recommendations)**:
+
+- **J-Q1 Where the guide goes**: add a tool that returns the guide alone, unwrapped (recommended; with an ADR).
+  - Options not chosen: add it to `runbook_options`' answer (wrapped, contradicting the defence). Put it in the system prompt or the tools' descriptions (paid on every request). Make it a bundled skill (skills are what the operator installs; it would appear in the list and its name could collide).
+  - If the measurement shows the model starts drafting without calling the guide's tool, the place is asked again in the design.
+- **J-Q2 What the guide covers**: how to write a runbook, and what follows a save (confirming, `preflight`, the ledger and the evaluation, `fire`, `install`) (recommended).
+  - Option not chosen: how to write a runbook only.
+- **J-Q3 Where the numbers come from**: the ranges are made from the checks' constants (recommended).
+  - Option not chosen: written by hand and compared with the constants by a test.
+- **J-Q4 Which sessions**: only the sessions that register the drafting tools (recommended).
+  - Option not chosen: register the guide's tool alone in every session (so a one-shot run or the piped REPL can answer when asked).
+- **J-Q5 The model measured**: local models only (recommended; nothing is paid).
+  - Option not chosen: measure on Gemini too (the cost estimated and told before running).
+
+**Dependencies (other repositories' decisions; not steps of this plan)**: none.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1244,3 +1337,4 @@ The two judgments do not see each other's answers. The second's input does not c
 40. **The measurement of calls (2026-12-12)**: I.4's measurement was made (`docs/en/work/measurements-addendumI-2026-12-12.md`). The signal arrived from every context measured, including ssh and cron (both in the `Background` context), another launchd job and `WatchPaths`. No context of I.2's "where a signal does not arrive" was found, so whether to read on the tick is decided in the design for other reasons (a call made without a signal, a restart before the signal). launchctl's exit code with no one to receive was 113 when not registered and 3 when registered but not running. Calls come during a DarkWake too, and within a second just after waking. How to treat a call within 60 seconds of waking is decided in the design.
 41. **The design's approval (2026-12-12)**: design §27 went through one independent verification (13 findings, 1 high). The high one was that there were 4 paths where a call taken vanished without starting; a call taken now always reaches an end state. The user approved all 5 points for decision, each in its recommended form. Implementation comes next.
 42. **The release verification (2026-12-12)**: the implementation went through one independent verification (8 findings, 1 medium). The medium one was that the 24-hour cutoff reached calls still followed (a 24-hour `min_interval`, a task waiting for the next day's budget), and the end state was rewritten after the drop. The user approved all of them in the recommended form, the three that change the design included (the cutoff only for calls no longer followed, 4 and 5 without `--wait`, a call over a minute old refused as `stale`) (design §27.17).
+43. **How to write runbooks (addendum J, 2026-12-12)**: after the v0.15.0 release, the user proposed that "nagent itself needs to know how to write runbooks for autonomous runs". Looking, what reaches the model is only the three tools' short descriptions and the names of the items in the input schema; the meaning of the kinds, triggers, completion criteria and body does not. Adding a guide to `runbook_options`' answer contradicts the defence that wraps tool answers as data not to be followed as instructions, so a separate unwrapped tool returning the guide alone was recommended.
