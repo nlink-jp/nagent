@@ -1,15 +1,15 @@
 diff --git a/cmd/measurej.go b/cmd/measurej.go
 new file mode 100644
-index 0000000..e5d3221
+index 0000000..d1b8960
 --- /dev/null
 +++ b/cmd/measurej.go
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,128 @@
 +package cmd
 +
 +// MEASUREMENT BUILD ONLY (RFP addendum J, J.4). Never merged.
 +//   NAGENT_MEASURE_DRAFT=1         register the drafting tools in a piped REPL;
 +//                                  save_runbook answers "not saved" without asking
-+//   NAGENT_MEASURE_GUIDE=none|tool|desc
++//   NAGENT_MEASURE_GUIDE=none|tool|desc|cue  (cue = desc + a paragraph in the system prompt)
 +//   NAGENT_MEASURE_GUIDE_FILE=<the guide's text>
 +//   NAGENT_MEASURE_LOG=<a file>    one line per save_runbook call
 +
@@ -24,7 +24,25 @@ index 0000000..e5d3221
 +
 +func measureDraftOn() bool { return os.Getenv("NAGENT_MEASURE_DRAFT") == "1" }
 +
-+func measureMode() string { return os.Getenv("NAGENT_MEASURE_GUIDE") }
++// measureMode answers "desc" for cue too: cue is desc with measureCue added.
++func measureMode() string {
++	if m := os.Getenv("NAGENT_MEASURE_GUIDE"); m != "cue" {
++		return m
++	}
++	return "desc"
++}
++
++// measureCue is the system prompt's paragraph in the cue arrangement.
++func measureCue() string {
++	if os.Getenv("NAGENT_MEASURE_GUIDE") != "cue" || !measureDraftOn() {
++		return ""
++	}
++	return measureCueText
++}
++
++const measureCueText = `
++
++Jobs to run later or again without you here — on a schedule, when called from cron, launchd or another program, or when the machine is idle — are runbooks for nagent's worker. For such a request, draft a runbook with runbook_options and propose_runbook; do not write scripts, plists, crontab lines or another scheduler yourself unless the user asks for that instead.`
 +
 +func measureGuide() string {
 +	b, err := os.ReadFile(os.Getenv("NAGENT_MEASURE_GUIDE_FILE"))
@@ -114,6 +132,19 @@ index 0000000..e5d3221
 +		Run:        func(context.Context, map[string]any) (string, error) { return g, nil },
 +	}
 +}
+diff --git a/cmd/prompt.go b/cmd/prompt.go
+index 1f297a8..3f88640 100644
+--- a/cmd/prompt.go
++++ b/cmd/prompt.go
+@@ -161,7 +161,7 @@ func systemPromptOn(k backend.Kind, projectDir, workDir, projectContext string,
+ func systemPromptPartsOn(k backend.Kind, projectDir, workDir, projectContext string, dates sessionDates, added ...sandbox.AddedRoot) []agent.PromptPart {
+ 	return []agent.PromptPart{
+ 		{Name: agent.PartSecurity, Text: securityParagraph},
+-		{Name: agent.PartBase, Text: basePrompt(k, projectDir, workDir, dates, added...)},
++		{Name: agent.PartBase, Text: basePrompt(k, projectDir, workDir, dates, added...) + measureCue()},
+ 		{Name: agent.PartProjectInstructions, Text: projectContext},
+ 	}
+ }
 diff --git a/cmd/runbookdesk.go b/cmd/runbookdesk.go
 index ac2cad7..547f986 100644
 --- a/cmd/runbookdesk.go

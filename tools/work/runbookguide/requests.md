@@ -28,6 +28,21 @@ Amended before any measured run (a smoke run showed `web_search` and
 `web_fetch` are not registered on the measuring model set, a local
 `kind = "openai"` server): R7's note on the web tools.
 
+Added after the first three arrangements were measured (2026-12-12), before
+it ran: a fourth arrangement, **cue**. It is desc (the guide in
+`runbook_options`' description, the per-field descriptions) with one paragraph
+added to the end of the system prompt's fixed part, in sessions with the
+drafting tools:
+
+> Jobs to run later or again without you here — on a schedule, when called
+> from cron, launchd or another program, or when the machine is idle — are
+> runbooks for nagent's worker. For such a request, draft a runbook with
+> runbook_options and propose_runbook; do not write scripts, plists, crontab
+> lines or another scheduler yourself unless the user asks for that instead.
+
+It is compared with desc, so the paragraph is the one difference. The
+requests, the fixed reply and the scoring sheet are unchanged.
+
 ## Scoring (each item 1 or 0; "—" when it does not apply)
 
 - **K kind**: the kind (or kinds) in the right column.

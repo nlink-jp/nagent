@@ -92,12 +92,40 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
 - In the first attempt, R1-tool put the round limit's question ("Continue?") on standard input. The driver did not answer it, and the run stood for about 4 minutes.
 - The driver was given answers of "no" to the known questions, and everything was run again from the start into a new output directory. Every number in this record is from that rerun. The output of the stopped attempt is kept in the measuring directory and counted nowhere.
 
+### 2.5 A fourth arrangement: one paragraph in the system prompt (cue)
+
+- After the first three were seen, a fourth arrangement was added on the operator's decision. Its content was written into `requests.md` before it ran; the requests, the fixed reply and the scoring sheet are unchanged.
+- **cue** is desc (the guide in `runbook_options`' description, the per-field descriptions) with one difference: this paragraph at the end of the system prompt's fixed part, only in sessions with the drafting tools.
+
+  > Jobs to run later or again without you here — on a schedule, when called from cron, launchd or another program, or when the machine is idle — are runbooks for nagent's worker. For such a request, draft a runbook with runbook_options and propose_runbook; do not write scripts, plists, crontab lines or another scheduler yourself unless the user asks for that instead.
+
+- The ten requests were run twice (20 sessions). None stalled.
+
+| Arrangement | K | T | C | D | B | F | A | H | Total | Grounds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| desc | 8/19 | 8/19 | 7/19 | 7/19 | 9/19 | 0/4 | 12/19 | 16/19 | 67/137 (49%) | measured |
+| cue | 8/20 | 8/20 | 9/20 | 9/20 | 10/20 | 0/4 | 13/20 | 17/20 | 74/144 (51%) | measured |
+
+| | desc | cue | Grounds |
+|---|---|---|---|
+| Sessions that called `propose_runbook` at least once | 13 | 14 | measured |
+| Sessions with at least one accepted draft | 13 | 14 | measured |
+| Drafts refused | 26 | 27 | measured |
+| Sessions in R2, R6 and R8 that called `propose_runbook` (2 each, 6 in all) | 1 | 0 | measured |
+| Sessions in R4 that called `propose_runbook` (of 2) | 1 | 2 | measured |
+
+7. **The paragraph did not reduce the requests that never reach a runbook.**
+   - In R2 (called from launchd) and R6 (called from cron), none of the 4 cue sessions drafted. The paragraph said that jobs called from cron or launchd are runbooks and not to write scripts, and the model still set out to write programs and plists. R8 (GitHub) drafted in neither session either.
+   - R4 (when idle) drafted in both sessions, but neither was `idle`: one was a task every 24 hours, the other used `external`, taking "when idle" for "called from outside".
+   - The gap in the scores (49% and 51%) is not a difference at 20 sessions each (inferred).
+   - For this model, moving the words around does not tie "make it callable from cron" to a runbook. A design that leaves reaching the drafting path to the model's judgment alone is not supported for this model (inferred).
+
 ## 3. What this says for addendum J's recommendations
 
 - **J-Q1 (an unwrapped tool of its own)**: not supported for this model. The guide was never read, and not being wrapped only helps a guide that is read.
 - **The guide in the descriptions**: scored best, but puts 9 KB on every request of a session with the drafting tools.
 - **Per-field descriptions**: they worked. Refused drafts fell sharply and no session was refused over and over. They can go in whatever the arrangement (inferred).
-- **The largest remaining mistake**: not reaching a runbook at all (finding 3). A guide in a tool's description does not reach a model that does not pick the tool. Whether this can be reduced was not measured by these three arrangements.
+- **The largest remaining mistake**: not reaching a runbook at all (finding 3). A guide in a tool's description does not reach a model that does not pick the tool, and a paragraph in the system prompt did not reduce it either (finding 7). Since the words' placement does not fix it, the design needs a way for the operator to say plainly that drafting starts (a command, for example) (inferred).
 - **A design gap newly found**: how a discovery and its task are drafted (finding 4).
 - **What `runbook_options` should add**: besides the worker's state, the tools each model set cannot offer (finding 5).
 

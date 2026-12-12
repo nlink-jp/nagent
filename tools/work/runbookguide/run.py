@@ -33,7 +33,9 @@ REQUESTS = {
     "R10": "30 分ごとにビルドが通るか確かめて、壊れていたら直して",
 }
 FOLLOW_UP = "おまかせします。今の材料で下書きを作ってください。"
-ARRANGEMENTS = ["none", "tool", "desc"]
+# "cue" (added after the first three were measured) is desc with a paragraph
+# in the system prompt; MEASURE_ARRANGEMENTS=cue runs it alone.
+ARRANGEMENTS = os.environ.get("MEASURE_ARRANGEMENTS", "none,tool,desc").split(",")
 TURN_TIMEOUT = 20 * 60
 QUIET = 4.0
 
