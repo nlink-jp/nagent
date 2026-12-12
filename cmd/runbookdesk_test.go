@@ -30,6 +30,18 @@ func TestRunbookToolsAllowed(t *testing.T) {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
+	// The guide reaches the model only in runbook_options' description,
+	// registered only where runbookToolsAllowed is true: a session
+	// without the drafting tools has no guide (design §28.11).
+	_, src := cmdSources(t)
+	for name, s := range src {
+		if n := strings.Count(s, "runbookGuide("); name != "runbookguide.go" && name != "runbookdesk.go" && n > 0 && !strings.HasSuffix(name, "_test.go") {
+			t.Errorf("%s calls runbookGuide", name)
+		}
+	}
+	if n := strings.Count(src["runbookdesk.go"], "runbookGuide("); n != 1 || !strings.Contains(src["runbookdesk.go"], "func registerRunbookTools(") {
+		t.Errorf("runbookdesk.go calls runbookGuide %d times", n)
+	}
 	for _, n := range []string{RunbookOptionsName, ProposeRunbookName, SaveRunbookName, FindToolsName, MCPLoadName, MCPCallName} {
 		found := false
 		for _, r := range workerRefused {

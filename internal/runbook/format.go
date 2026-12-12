@@ -19,3 +19,13 @@ func ShortDuration(d time.Duration) string {
 	}
 	return s
 }
+
+// idleAfterShort is what is wrong with idle_after d against the bound
+// least ("" when nothing is): the check passes MinIdleAfter, a test
+// another bound (design §28.11).
+func idleAfterShort(d, least time.Duration) string {
+	if d < least {
+		return "must be at least " + ShortDuration(least)
+	}
+	return ""
+}

@@ -990,8 +990,8 @@ func (c *checker) trigger(rb *Runbook) {
 			c.bad("%s: an idle runbook needs [trigger].idle_after", n)
 		case err != nil:
 			c.bad("%s: [trigger].idle_after: %v", n, err)
-		case d < MinIdleAfter:
-			c.bad("%s: [trigger].idle_after must be at least %s", n, ShortDuration(MinIdleAfter))
+		case idleAfterShort(d, MinIdleAfter) != "":
+			c.bad("%s: [trigger].idle_after %s", n, idleAfterShort(d, MinIdleAfter))
 		default:
 			rb.Idle = d
 		}

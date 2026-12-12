@@ -395,3 +395,26 @@ func TestSaveNamesTheNewestTaskDraft(t *testing.T) {
 		t.Fatalf("the discovery checked against #1, saved after #3: %q", got)
 	}
 }
+
+// main alone on Vertex: search_web is offered, fetch_web (summary) is
+// not (design §28.9, §28.11).
+func TestProposeMainAloneOnVertex(t *testing.T) {
+	d, _, proj := deskForWith(t, modelSetsConfig+"\n[models.half.main]\nbackend = \"store\"\nname = \"cloud-model\"\n[models.half.summary]\nbackend = \"local\"\nname = \"small\"\n")
+	dr := taskDraft(proj, "Search it.")
+	dr.ModelSet = "half"
+	dr.Can = []string{"read_project", "search_web"}
+	if _, err := d.propose(dr, 1000, 5); err != nil {
+		t.Fatalf("search_web with main on Vertex: %v", err)
+	}
+	dr.Can = []string{"read_project", "fetch_web"}
+	if _, err := d.propose(dr, 1000, 5); err == nil || !strings.Contains(err.Error(), "can fetch_web is not available on model_set half: it needs summary on Vertex AI") {
+		t.Fatalf("fetch_web with summary elsewhere: %v", err)
+	}
+	// One judgment for the save's screen and the refusal.
+	_, src := cmdSources(t)
+	for _, f := range []string{"runbookrender.go", "runbookdesk.go"} {
+		if !strings.Contains(src[f], "runbook.UnusableTools(") {
+			t.Errorf("%s does not judge with runbook.UnusableTools", f)
+		}
+	}
+}
