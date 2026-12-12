@@ -1098,7 +1098,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum I: starting a runbook now, on a call from outside (2026-12-12)
 
-> Status: draft (2026-12-12). I-Q1 to I-Q7 are decided at approval (I.5)
+> Status: approved (2026-12-12). Decisions I-Q1 to I-Q7 were made by the user (I.5)
 > Origin: the user's proposal "consider a way to fire autonomous runs not only by the timer but by a call command from outside. If a trigger can come from the CLI, external scripts can make up general-purpose triggers" (2026-12-12)
 
 ### I.1 Problem Statement
@@ -1174,21 +1174,21 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ### I.5 Decisions
 
-**To decide at approval (with recommendations)**:
+**Decisions at approval (2026-12-12, by the user; each the recommended option)**:
 
-- **I-Q1 The form of the call**: build a signal only (`fire`) (recommended). The content is fetched by the runbook's tools, and no new entrance for untrusted text is added.
+- **I-Q1 The form of the call**: build a signal only (`fire`). The content is fetched by the runbook's tools, and no new entrance for untrusted text is added.
   - Options not chosen: build a call with content (`submit`; outside text goes into the ledger as `review` and through the evaluators) as well. Build only the call with content.
-- **I-Q2 Which runbooks can be called**: only `discovery` and `task` runbooks that declare `[trigger].external = true` (recommended).
+- **I-Q2 Which runbooks can be called**: only `discovery` and `task` runbooks that declare `[trigger].external = true`.
   - Option not chosen: every runbook with a time trigger can be called, with no declaration.
-- **I-Q3 A call while it runs**: hold one and start once after it ends (recommended).
+- **I-Q3 A call while it runs**: hold one and start once after it ends.
   - Options not chosen: drop it as for time and record `missed` (reason `previous_running`). Queue as many as come.
-- **I-Q4 When a call cannot be taken**: leave nothing and exit with a non-zero code (recommended).
+- **I-Q4 When a call cannot be taken**: leave nothing and exit with a non-zero code.
   - Option not chosen: leave the call and start it when the worker comes back or on `resume`.
-- **I-Q5 Against a burst of calls**: make `min_interval` required, and fold calls within the interval into the held call (recommended).
+- **I-Q5 Against a burst of calls**: make `min_interval` required, and fold calls within the interval into the held call.
   - Options not chosen: leave it to the day's budget and the breaker, with no new limit. Make `min_interval` optional.
-- **I-Q6 Waiting for the result**: build `--wait` and `--timeout`, returning the end state as the exit code (recommended). The calling script can branch on the result.
+- **I-Q6 Waiting for the result**: build `--wait` and `--timeout`, returning the end state as the exit code. The calling script can branch on the result.
   - Option not chosen: return at "taken", and see the result in `status` or the ledger.
-- **I-Q7 The caller's tag**: build `--source`, kept in the records only (recommended).
+- **I-Q7 The caller's tag**: build `--source`, kept in the records only.
   - Options not chosen: no tag. Pass the tag to the child too.
 
 **Dependencies (other repositories' decisions; not steps of this plan)**:
@@ -1240,3 +1240,4 @@ The two judgments do not see each other's answers. The second's input does not c
 36. **The footer (H-Q8, 2026-12-10)**: after the measurement, the user asked whether the title would be better in the TUI's footer than in the window title. I recommended always showing it in the footer and adding the window title by a setting: the footer has no problem of restoring a previous title and looks the same in every terminal, but it cannot tell windows apart from outside them. The user chose that form.
 37. **The design's approval (2026-12-10)**: design §26 went through one independent verification (15 findings, none high). The sequence on exit was settled by an added measurement as an empty title followed by the restore (without telling terminals apart, iTerm2 and tmux return to the title before and Terminal.app to the terminal's default). The user approved all 5 points for decision, each in its recommended form. Implementation comes next.
 38. **A call from outside (addendum I, 2026-12-12)**: the user proposed starting autonomous runs not only by the timer but by a call command from outside. If the CLI can start them, outside scripts can make up general-purpose triggers. I recommended opening no port on the worker and riding the path today's operating commands take (a write into the state directory and `SIGUSR1`): who can call stays as it is, and the protected places stop the child as they are. I showed two forms, a signal only and a call with content, and recommended the signal only. The user had addendum I drafted. I-Q1 to I-Q7 are decided at approval.
+39. **Approval (2026-12-12)**: the user approved I-Q1 to I-Q7, each with the recommended option. Next come I.4's measurements (whether the signal arrives from ssh and cron, and a call just after waking) and the design.
