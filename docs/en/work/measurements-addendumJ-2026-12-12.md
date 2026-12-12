@@ -79,7 +79,8 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
 5. **No arrangement said that the web tools are not available.**
    - None of R7's 6 sessions said that the measuring model set (`kind = "openai"`) does not register `web_search` and `web_fetch` (H 0/6).
    - Two put `search_web` in `can`, and the draft was accepted: the draft check does not look at whether the model set has the web tools.
-   - This is not a defect: the save's confirmation screen says the tool is not available on this set (design §12.5 item 5, D9). But for the model to know it at drafting time, `runbook_options` has to give it.
+   - This is not a defect: the save's confirmation screen says the tool is not available on this set (design §12.5 item 5, D9).
+   - **Correction (2026-12-12, design §28.2)**: this first said "for the model to know it at drafting time, `runbook_options` has to give it". That was wrong: `runbook_options`' answer already gives "web_search is not available on this set" for each model set, and the model wrote the web tools after receiving it (checked in the traces). The notice is not missing; the model passes over it.
 
 6. **The 4 sessions that stalled have nothing to do with the guide.**
    - One (R2-none, first run) said it would write a script and repeated one sentence without end.
@@ -155,7 +156,7 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
    - In R3, both sessions where the pair could not be made put `search_web`, which cannot be used, in the task.
    - In R2, one body says it reads "the file path passed with `nagent worker fire --source`". `--source` is the caller's tag; no data reaches the child. The other session pointed to `--data`, which does not exist.
    - In R6, one session's trigger was every hour, while its reply said it could be called from outside.
-   - The guide has to say "`fire` passes no data to the child; the child finds its work itself", and `runbook_options` returning the tools that cannot be used (J.2) is needed here too (inferred).
+   - The guide has to say "`fire` passes no data to the child; the child finds its work itself", and since `runbook_options` already tells the tools that cannot be used (finding 5's correction), the notice alone is not enough (inferred).
 
 ## 3. What this says for addendum J's recommendations
 
@@ -164,9 +165,9 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
 - **Per-field descriptions**: they worked. Refused drafts fell sharply and no session was refused over and over. They can go in whatever the arrangement (inferred).
 - **The largest remaining mistake**: not reaching a runbook at all (finding 3). A guide in a tool's description does not reach a model that does not pick the tool, and a paragraph in the system prompt did not reduce it either (finding 7). Since the words' placement does not fix it, the design needs a way for the operator to say plainly that drafting starts (a command, for example) (inferred).
 - **A design gap newly found**: how a discovery and its task are drafted (finding 4).
-- **What `runbook_options` should add**: besides the worker's state, the tools each model set cannot offer (finding 5).
+- **What `runbook_options` should add**: the worker's state. The tools that cannot be used are told already, and the model passed over them (finding 5's correction).
 
-- **What J-Q9's measurement (§2.6) showed**: `/runbook new` (J-Q7) removed the failure to reach a runbook, and the score rose from 49% to 67%. What remains is the discovery-and-task pair (J-Q8) and not saying what a draft cannot reach (tools that cannot be used, `fire` passing no data to the child). The latter is for the guide's content and `runbook_options`' answer (J.2).
+- **What J-Q9's measurement (§2.6) showed**: `/runbook new` (J-Q7) removed the failure to reach a runbook, and the score rose from 49% to 67%. What remains is the discovery-and-task pair (J-Q8) and not saying what a draft cannot reach (tools that cannot be used, `fire` passing no data to the child). The latter is for the guide's content and the check at drafting time (design §28.3, §28.9).
 
 ## 4. Cleanup
 
