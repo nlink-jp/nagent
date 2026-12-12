@@ -90,6 +90,14 @@ func targetFor(dir string, cfg *config.Config, path string) runbookTarget {
 // plan checks a change to one runbook (newRaw nil removes it) and, when
 // setTOML is not nil, to set.toml. op "" names it create or change.
 func (t runbookTarget) plan(op, name string, newRaw, setTOML []byte) (*runbookPlan, error) {
+	return t.planWith(op, name, newRaw, setTOML, nil)
+}
+
+// planWith is plan with other runbooks laid over the set when it is
+// loaded, and only then: they are drafts of this session a draft's feeds
+// names (design §28.8). Write never carries them, so nothing of them is
+// written.
+func (t runbookTarget) planWith(op, name string, newRaw, setTOML []byte, also map[string][]byte) (*runbookPlan, error) {
 	p := &runbookPlan{Op: op, Name: name, New: newRaw, NewSet: setTOML}
 	ov := runbook.Overlay{SetTOML: setTOML}
 	if name != "" {
@@ -124,7 +132,17 @@ func (t runbookTarget) plan(op, name string, newRaw, setTOML []byte) (*runbookPl
 		return nil, err
 	}
 	p.Before = before
-	after, err := runbook.LoadWith(t.Dir, t.Env, ov)
+	load := ov
+	if len(also) > 0 {
+		load.Runbooks = map[string][]byte{}
+		for k, v := range also {
+			load.Runbooks[k] = v
+		}
+		for k, v := range ov.Runbooks {
+			load.Runbooks[k] = v
+		}
+	}
+	after, err := runbook.LoadWith(t.Dir, t.Env, load)
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +185,12 @@ var errDisabled = errors.New("disabled")
 // planSave is a draft written to the set: a new set gets set.toml with
 // the draft's daily limits (design §12.6).
 func (t runbookTarget) planSave(name string, raw []byte, dailyTokens int64, dailyRuns int) (*runbookPlan, error) {
+	return t.planDraft(name, raw, dailyTokens, dailyRuns, nil)
+}
+
+// planDraft is planSave with drafts of this session laid over the set
+// when it is loaded (planWith; design §28.8).
+func (t runbookTarget) planDraft(name string, raw []byte, dailyTokens int64, dailyRuns int, also map[string][]byte) (*runbookPlan, error) {
 	var setTOML []byte
 	cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
 	if err != nil {
@@ -178,7 +202,7 @@ func (t runbookTarget) planSave(name string, raw []byte, dailyTokens int64, dail
 		}
 		setTOML = runbook.SetTOML(dailyTokens, dailyRuns)
 	}
-	return t.plan("", name, raw, setTOML)
+	return t.planWith("", name, raw, setTOML, also)
 }
 
 // planEnabled disables or enables a runbook by its head's first line

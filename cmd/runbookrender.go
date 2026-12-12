@@ -244,6 +244,14 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 				fmt.Fprintf(&b, "  "+m.RbFeedFmt+"\n", f, r.powerShort(*fr))
 				// Wherever its targets run, to any of their uses (D5).
 				b.WriteString("    " + r.modelsShort(*fr) + "\n")
+				// A task on disk whose fingerprint this save changes
+				// loses its confirmation; said with its item 4c (§28.8).
+				if old := r.runbookOf(p.Before, f); old != nil && old.Hash != fr.Hash {
+					fmt.Fprintf(&b, "    "+m.RbFeedUnconfirmsFmt+"\n", f, f)
+					for _, l := range r.intakeLines(p.After, *fr) {
+						b.WriteString("      " + l + "\n")
+					}
+				}
 			}
 		}
 	}

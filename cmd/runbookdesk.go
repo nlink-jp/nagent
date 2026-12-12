@@ -45,6 +45,8 @@ type runbookDraft struct {
 	Prev        string
 	DailyTokens int64
 	DailyRuns   int
+	// Feeds is the draft's feeds, for the save's order (design §28.8).
+	Feeds []string
 }
 
 // runbookDesk holds a session's drafts and makes every change to the
@@ -89,6 +91,81 @@ func (d *runbookDesk) draft(n int) (runbookDraft, bool) {
 }
 
 // Drafts lists this session's drafts.
+// latestDraft is this session's draft of name with the highest number:
+// the one a feeds names, when drafting and when saving (design §28.8).
+func (d *runbookDesk) latestDraft(name string) (runbookDraft, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := len(d.drafts) - 1; i >= 0; i-- {
+		if d.drafts[i].Name == name {
+			return d.drafts[i], true
+		}
+	}
+	return runbookDraft{}, false
+}
+
+// fedDrafts are the drafts of this session dr's feeds names that are
+// not on disk: laid over the set when dr is checked (design §28.8). A
+// runbook on disk holds over a draft of its name. A fed draft that no
+// longer passes alone is said as such, not as errors of dr.
+func (d *runbookDesk) fedDrafts(t runbookTarget, dr runbook.Draft) ([]runbookDraft, error) {
+	var out []runbookDraft
+	for _, f := range dr.Feeds {
+		if f == dr.Name {
+			continue
+		}
+		cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, f)
+		if err != nil {
+			return nil, err
+		}
+		if cur != nil {
+			continue
+		}
+		x, ok := d.latestDraft(f)
+		if !ok {
+			continue
+		}
+		if _, err := t.planSave(x.Name, x.Raw, x.DailyTokens, x.DailyRuns); err != nil {
+			return nil, fmt.Errorf("draft #%d (%s) no longer passes: %v; draft it again", x.Number, x.Name, err)
+		}
+		out = append(out, x)
+	}
+	return out, nil
+}
+
+// unsavedFeed is the first draft of this session draft dr's feeds names
+// that is not on disk: it has to be saved first (design §28.8). Judged
+// on the parsed feeds, before anything else of the save.
+func (d *runbookDesk) unsavedFeed(t runbookTarget, dr runbookDraft) (runbookDraft, bool, error) {
+	for _, f := range dr.Feeds {
+		cur, err := runbook.ReadCurrent(t.Dir, t.Env.Home, f)
+		if err != nil {
+			return runbookDraft{}, false, err
+		}
+		if cur != nil {
+			continue
+		}
+		if x, ok := d.latestDraft(f); ok && x.Name != dr.Name {
+			return x, true, nil
+		}
+	}
+	return runbookDraft{}, false, nil
+}
+
+// unusableError is a draft that writes a built-in tool its model set
+// cannot offer, said in the draft's own words (design §28.9).
+func unusableError(dr runbook.Draft, modelSet string, u []runbook.UnusableTool) error {
+	var parts []string
+	for _, x := range u {
+		what := "tools " + x.Tool
+		if slices.Contains(dr.Can, x.Word) {
+			what = "can " + x.Word
+		}
+		parts = append(parts, fmt.Sprintf("%s is not available on model_set %s: it needs %s on Vertex AI", what, modelSet, x.Use))
+	}
+	return errors.New(strings.Join(parts, "; ") + ". Drop it, name a model set that offers it, or name an MCP function that stands in (runbook_options lists them)")
+}
+
 func (d *runbookDesk) Drafts() []runbookDraft {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -122,7 +199,29 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 		}
 		return "", fmt.Errorf("%s: name one of %s (default is the file the configuration's [model] set names)", what, strings.Join(t.Sets, ", "))
 	}
-	p, err := t.planSave(dr.Name, raw, dailyTokens, dailyRuns)
+	fed, err := d.fedDrafts(t, dr)
+	if err != nil {
+		return "", err
+	}
+	var notes []string
+	also := map[string][]byte{}
+	tokens, runs := dailyTokens, dailyRuns
+	if len(fed) > 0 {
+		setRaw, err := runbook.ReadCurrent(t.Dir, t.Env.Home, "")
+		if err != nil {
+			return "", err
+		}
+		for _, x := range fed {
+			also[x.Name] = x.Raw
+			// A new set's limits: this draft's when it gives them, else
+			// the fed draft's; the first save writes set.toml.
+			if setRaw == nil && (tokens <= 0 || runs <= 0) && x.DailyTokens > 0 && x.DailyRuns > 0 {
+				tokens, runs = x.DailyTokens, x.DailyRuns
+				notes = append(notes, fmt.Sprintf("The set has no set.toml yet: the first draft saved writes it with its daily limits (these are draft #%d's, %d tokens and %d runs).", x.Number, tokens, runs))
+			}
+		}
+	}
+	p, err := t.planDraft(dr.Name, raw, tokens, runs, also)
 	if err != nil {
 		return "", err
 	}
@@ -130,18 +229,31 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 	if err := runbook.CheckDraft(dr, rb); err != nil {
 		return "", err
 	}
+	// Judged as the save's screen judges it (D9), and refused here: the
+	// notice alone was passed over (design §28.9).
+	if u := runbook.UnusableTools(rb); len(u) > 0 {
+		return "", unusableError(dr, rb.ModelSet, u)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if len(d.drafts) >= maxDrafts {
 		return "", fmt.Errorf("this session already has %d drafts, the most it keeps; the operator can save one with /runbook save #<number>", maxDrafts)
 	}
 	n := len(d.drafts) + 1
-	d.drafts = append(d.drafts, runbookDraft{Number: n, Name: dr.Name, Raw: raw, Prev: runbook.RawHash(p.Old), DailyTokens: dailyTokens, DailyRuns: dailyRuns})
+	d.drafts = append(d.drafts, runbookDraft{Number: n, Name: dr.Name, Raw: raw, Prev: runbook.RawHash(p.Old), DailyTokens: dailyTokens, DailyRuns: dailyRuns,
+		Feeds: append([]string(nil), dr.Feeds...)})
+	for _, x := range fed {
+		notes = append(notes, fmt.Sprintf("Draft #%d names #%d (%s) in feeds: save #%d first.", n, x.Number, x.Name, x.Number))
+	}
 	what := "a new runbook"
 	if p.Old != nil {
 		what = "a change to the runbook " + dr.Name
 	}
-	return fmt.Sprintf("draft #%d (%s) is checked and kept unchanged. The operator can save it with `/runbook save #%d`, or call %s with number %d if they ask you to save it.", n, what, n, SaveRunbookName, n), nil
+	out := fmt.Sprintf("draft #%d (%s) is checked and kept unchanged. The operator can save it with `/runbook save #%d`, or call %s with number %d if they ask you to save it.", n, what, n, SaveRunbookName, n)
+	for _, s := range notes {
+		out += " " + s
+	}
+	return out, nil
 }
 
 // errNotAsked is a save the model asked for twice in one operator message.
@@ -176,6 +288,14 @@ func (d *runbookDesk) save(ctx context.Context, n int, byModel bool) string {
 	}
 	if runbook.RawHash(cur) != dr.Prev {
 		return fmt.Sprintf("could not save (%s changed on disk after draft #%d was made; make a new draft from what is there now)", dr.Name, n)
+	}
+	// Before the set's checks, so a new set's missing limits do not
+	// say it first (design §28.8).
+	switch x, ok, err := d.unsavedFeed(t, dr); {
+	case err != nil:
+		return "could not save (" + err.Error() + ")"
+	case ok:
+		return fmt.Sprintf("could not save (save #%d (%s) first: %s is a draft of this session)", x.Number, x.Name, x.Name)
 	}
 	p, err := t.planSave(dr.Name, dr.Raw, dr.DailyTokens, dr.DailyRuns)
 	if err != nil {
