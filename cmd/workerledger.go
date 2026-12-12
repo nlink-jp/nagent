@@ -198,15 +198,28 @@ func writeModels(out io.Writer, r runbook.Runbook, lead string) {
 }
 
 func triggerText(r runbook.Runbook) string {
+	var s string
 	switch {
 	case r.Head.Trigger.Cron != "":
-		return "cron " + r.Head.Trigger.Cron
+		s = "cron " + r.Head.Trigger.Cron
 	case r.Every > 0:
-		return "every " + r.Every.String()
+		s = "every " + r.Every.String()
 	case r.Head.Kind == runbook.KindIdle:
 		return "idle for " + r.Idle.String()
 	}
-	return "queued work in the ledger"
+	// A call from outside is one more way it starts (design §27.3).
+	if r.External() {
+		x := "a call from outside, at most once every " + r.MinInterval.String()
+		if s == "" {
+			s = x
+		} else {
+			s += ", or " + x
+		}
+	}
+	if s == "" {
+		return "queued work in the ledger"
+	}
+	return s
 }
 
 // neverStartsFix is how a runbook NeverStarts reports is put right.

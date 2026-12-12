@@ -575,6 +575,8 @@ type Messages struct {
 	RbLedger             string
 	RbLedgerAndFmt       string // %s timed
 	RbNoCatchUp          string
+	RbExternalFmt        string // %s minimum interval
+	RbOrFmt              string // %s timed, %s external
 	RbProjectFmt         string // %s project
 	RbWriteDirsFmt       string // %s dirs
 	RbReadDirsFmt        string // %s dirs
@@ -651,6 +653,9 @@ type Messages struct {
 	RbChangeIntakeFmt         string // %s perspective, %s was, %s now
 	RbChangeBody              string
 	RbChangeHead              string
+	RbChangeCallFmt           string
+	RbChangeCallOff           string
+	RbChangeCallIntervalFmt   string
 	RbChangeRest              string
 	RbChangeFile              string
 	RbYesConfirms             string
@@ -1085,6 +1090,8 @@ keys:
 	RbLedger:                    "when tasks wait in the ledger",
 	RbLedgerAndFmt:              "when tasks wait in the ledger, and %s",
 	RbNoCatchUp:                 "; times missed while asleep are not made up",
+	RbExternalFmt:               "when called from outside (at most once every %s)",
+	RbOrFmt:                     "%s, or %s",
 	RbProjectFmt:                "project: %s",
 	RbWriteDirsFmt:              "also writes: %s",
 	RbReadDirsFmt:               "also reads: %s",
@@ -1159,6 +1166,9 @@ keys:
 	RbChangeIntakeFmt:           "where the intake perspective %s sends tasks: %s → %s",
 	RbChangeBody:                "the body",
 	RbChangeHead:                "the declaration",
+	RbChangeCallFmt:             "can now be called from outside (minimum interval %s)",
+	RbChangeCallOff:             "can no longer be called from outside",
+	RbChangeCallIntervalFmt:     "the minimum interval between calls from outside: %s → %s",
 	RbChangeRest:                "the model set, a destination, the tools or an MCP server",
 	RbChangeFile:                "the file's other bytes (spacing, the lines around the declaration)",
 	RbYesConfirms:               "answering yes also confirms it as shown",
@@ -1578,6 +1588,8 @@ var ja = Messages{
 	RbLedger:                    "台帳にタスクが待っているとき",
 	RbLedgerAndFmt:              "台帳にタスクが待っているときと、%s",
 	RbNoCatchUp:                 "（眠っていた間の回は取り戻さない）",
+	RbExternalFmt:               "外から呼ばれたとき（%s に 1 回まで）",
+	RbOrFmt:                     "%s、または%s",
 	RbProjectFmt:                "プロジェクト：%s",
 	RbWriteDirsFmt:              "ほかに書けるディレクトリ：%s",
 	RbReadDirsFmt:               "ほかに読めるディレクトリ：%s",
@@ -1652,6 +1664,9 @@ var ja = Messages{
 	RbChangeIntakeFmt:           "取り込みの観点 %s がタスクを送る先：%s → %s",
 	RbChangeBody:                "本文",
 	RbChangeHead:                "宣言",
+	RbChangeCallFmt:             "外から呼べるようになった（最小の間隔 %s）",
+	RbChangeCallOff:             "外から呼べなくなった",
+	RbChangeCallIntervalFmt:     "外からの呼びかけの最小の間隔：%s → %s",
 	RbChangeRest:                "モデルの組・送り先・道具・MCP サーバのいずれか",
 	RbChangeFile:                "ファイルのその他のバイト（空白、宣言を囲む行）",
 	RbYesConfirms:               "「はい」と答えると、この形で確かめたことにもなる",

@@ -227,6 +227,15 @@ func TestRunbookOptions(t *testing.T) {
 	}
 }
 
+// A call from outside comes through the drafting tool (design §27.3).
+func TestDraftFromArgsTakesTheCall(t *testing.T) {
+	d, _, _, err := draftFromArgs(map[string]any{"name": "label", "kind": "task",
+		"trigger": map[string]any{"external": true, "min_interval": "10m"}})
+	if err != nil || !d.Trigger.External || d.Trigger.MinInterval != "10m" {
+		t.Fatalf("%v %+v", err, d.Trigger)
+	}
+}
+
 func TestDraftFromArgs(t *testing.T) {
 	args := map[string]any{"name": "find", "kind": "discovery", "description": "d", "project": "/p",
 		"can": []any{"read_project"}, "feeds": []any{"label"}, "max_tasks": float64(3),
@@ -246,6 +255,7 @@ func TestDraftFromArgs(t *testing.T) {
 		{"limits": map[string]any{"max_awake": "5m", "other": 1}},
 		{"max_tasks": 1.5},
 		{"enabled": "no"},
+		{"trigger": map[string]any{"external": "yes"}},
 	} {
 		if _, _, _, err := draftFromArgs(bad); err == nil {
 			t.Errorf("%v was taken", bad)

@@ -333,14 +333,23 @@ func (r runbookRenderer) whenText(rb runbook.Runbook) string {
 	case rb.Head.Kind == runbook.KindIdle:
 		return fmt.Sprintf(m.RbIdleFmt, rb.Idle)
 	}
+	if s != "" && !rb.CatchUp {
+		s += m.RbNoCatchUp
+	}
+	// A call from outside is one more way it starts (design §27.3).
+	if rb.External() {
+		x := fmt.Sprintf(m.RbExternalFmt, rb.MinInterval)
+		if s == "" {
+			s = x
+		} else {
+			s = fmt.Sprintf(m.RbOrFmt, s, x)
+		}
+	}
 	if rb.Head.Kind == runbook.KindTask {
 		if s == "" {
 			return m.RbLedger
 		}
 		s = fmt.Sprintf(m.RbLedgerAndFmt, s)
-	}
-	if !rb.CatchUp {
-		s += m.RbNoCatchUp
 	}
 	return s
 }
@@ -629,6 +638,14 @@ func (r runbookRenderer) changeText(c runbook.Change) string {
 		return fmt.Sprintf(m.RbChangeIntakeFmt, whole(c.Key), orNone(m, c.Was), orNone(m, c.Now))
 	case "body":
 		return m.RbChangeBody
+	case "call":
+		switch {
+		case c.Now == "":
+			return m.RbChangeCallOff
+		case c.Was != "":
+			return fmt.Sprintf(m.RbChangeCallIntervalFmt, whole(c.Was), whole(c.Now))
+		}
+		return fmt.Sprintf(m.RbChangeCallFmt, whole(c.Now))
 	case "head":
 		return m.RbChangeHead
 	case "rest":

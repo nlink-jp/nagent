@@ -52,6 +52,8 @@ const (
 	MaxAwake        = 4 * time.Hour
 	MaxAttempts     = 5
 	MinEvery        = time.Minute
+	MinCallInterval = time.Minute
+	MaxCallInterval = 24 * time.Hour
 	maxNameLen      = 64
 )
 
@@ -73,6 +75,10 @@ type Trigger struct {
 	Every     string `toml:"every"`
 	CatchUp   *bool  `toml:"catch_up"`
 	IdleAfter string `toml:"idle_after"`
+	// External lets `nagent worker fire` start the runbook (RFP addendum
+	// I, design §27.3); MinInterval is then required.
+	External    bool   `toml:"external"`
+	MinInterval string `toml:"min_interval"`
 }
 
 // Limits is [limits]: the stop conditions the runtime enforces.
@@ -187,17 +193,27 @@ type Runbook struct {
 	Attempts int
 	MaxTasks int
 	CatchUp  bool
+	// MinInterval is the shortest time between two starts of a runbook
+	// that can be called from outside (design §27.3, §27.5).
+	MinInterval time.Duration
 }
 
 // Timed reports whether the runbook fires on the clock.
 func (r Runbook) Timed() bool { return r.Head.Trigger.Cron != "" || r.Every > 0 }
+
+// External reports whether `nagent worker fire` may start the runbook
+// (design §27.3).
+func (r Runbook) External() bool { return r.Head.Trigger.External }
 
 // RunsUnapproved reports whether r's runs start with no ledger approval
 // behind them — a discovery, an idle runbook, a timed task — so that,
 // unconfirmed, the worker holds them. A task without a schedule runs
 // each task as approved; unconfirmed, its tasks cannot be approved
 // (design §14.13.2, §14.13.5).
-func (r Runbook) RunsUnapproved() bool { return r.Timed() || r.Head.Kind != KindTask }
+//
+// A task that can be called from outside makes entries that run with no
+// approval too, as a timed one does (design §27.3).
+func (r Runbook) RunsUnapproved() bool { return r.Timed() || r.External() || r.Head.Kind != KindTask }
 
 // SetDecl is set.toml.
 type SetDecl struct {
@@ -934,10 +950,28 @@ func (c *checker) trigger(rb *Runbook) {
 		}
 		rb.CatchUp = *tr.CatchUp
 	}
+	// A call from outside (design §27.3): min_interval goes with
+	// external = true, and is required with it.
+	switch {
+	case tr.MinInterval != "" && !tr.External:
+		c.bad("%s: [trigger].min_interval needs external = true", n)
+	case tr.External && tr.MinInterval == "":
+		c.bad("%s: a runbook with external = true needs [trigger].min_interval", n)
+	case tr.MinInterval != "":
+		d, err := time.ParseDuration(tr.MinInterval)
+		switch {
+		case err != nil:
+			c.bad("%s: [trigger].min_interval: %v", n, err)
+		case d < MinCallInterval || d > MaxCallInterval:
+			c.bad("%s: [trigger].min_interval must be %s to %s", n, MinCallInterval, MaxCallInterval)
+		default:
+			rb.MinInterval = d
+		}
+	}
 	switch rb.Head.Kind {
 	case KindDiscovery:
-		if !timed {
-			c.bad("%s: a discovery runbook needs [trigger].cron or every", n)
+		if !timed && !tr.External {
+			c.bad("%s: a discovery runbook needs [trigger].cron, every or external = true", n)
 		}
 		if tr.IdleAfter != "" {
 			c.bad("%s: idle_after is for idle runbooks", n)
@@ -945,6 +979,9 @@ func (c *checker) trigger(rb *Runbook) {
 	case KindIdle:
 		if timed {
 			c.bad("%s: an idle runbook is started by idleness, not cron or every", n)
+		}
+		if tr.External {
+			c.bad("%s: an idle runbook is started by idleness, not from outside (external)", n)
 		}
 		d, err := time.ParseDuration(tr.IdleAfter)
 		switch {

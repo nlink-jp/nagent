@@ -360,6 +360,19 @@ func TestChangeTextNamesEachElement(t *testing.T) {
 	if got := r.changeText(runbook.Change{What: "intake", Key: "scope", Was: "pro A", Now: "pro B"}); got != fmt.Sprintf(m.RbChangeIntakeFmt, "scope", "pro A", "pro B") {
 		t.Errorf("intake: %q", got)
 	}
+	// Being callable from outside is named (design §27.3).
+	for _, c := range []struct {
+		ch   runbook.Change
+		want string
+	}{
+		{runbook.Change{What: "call", Now: "10m"}, fmt.Sprintf(m.RbChangeCallFmt, "10m")},
+		{runbook.Change{What: "call", Was: "10m"}, m.RbChangeCallOff},
+		{runbook.Change{What: "call", Was: "10m", Now: "1h"}, fmt.Sprintf(m.RbChangeCallIntervalFmt, "10m", "1h")},
+	} {
+		if got := r.changeText(c.ch); got != c.want {
+			t.Errorf("%+v: %q", c.ch, got)
+		}
+	}
 	seen := map[string]bool{}
 	for _, s := range []string{m.RbChangeHead, m.RbChangeRest, m.RbChangeFile, m.RbChangeBody} {
 		if s == "" || seen[s] {
@@ -405,5 +418,25 @@ func TestRenderShowsTheIntakeEvaluation(t *testing.T) {
 	out := r.renderLines(&runbookPlan{Op: opShow, Name: "label", After: set})
 	if !strings.Contains(out, m.RbIntake) || strings.Index(out, m.RbIntake) > strings.Index(out, m.RbCannot) {
 		t.Fatalf("%s", out)
+	}
+}
+
+// When a runbook runs names a call from outside beside its schedule
+// (design §27.3), and a discovery started only from outside says so.
+func TestWhenTextNamesTheCall(t *testing.T) {
+	r := renderer(uitext.EN, fakeMCPView{})
+	m := r.msgs
+	x := fmt.Sprintf(m.RbExternalFmt, 10*time.Minute)
+	for want, rb := range map[string]runbook.Runbook{
+		x: {MinInterval: 10 * time.Minute, Head: runbook.Head{Kind: runbook.KindDiscovery, Trigger: runbook.Trigger{External: true}}},
+		fmt.Sprintf(m.RbOrFmt, fmt.Sprintf(m.RbEveryFmt, time.Hour)+m.RbNoCatchUp, x): {Every: time.Hour, MinInterval: 10 * time.Minute,
+			Head: runbook.Head{Kind: runbook.KindDiscovery, Trigger: runbook.Trigger{External: true}}},
+		fmt.Sprintf(m.RbLedgerAndFmt, x): {MinInterval: 10 * time.Minute, CatchUp: true,
+			Head: runbook.Head{Kind: runbook.KindTask, Trigger: runbook.Trigger{External: true}}},
+		m.RbLedger: {CatchUp: true, Head: runbook.Head{Kind: runbook.KindTask}},
+	} {
+		if got := r.whenText(rb); got != want {
+			t.Errorf("got %q want %q", got, want)
+		}
 	}
 }

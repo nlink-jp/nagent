@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -194,6 +195,10 @@ func TestTriggerText(t *testing.T) {
 	for want, rb := range map[string]runbook.Runbook{
 		"cron 0 * * * *":            {Head: runbook.Head{Trigger: runbook.Trigger{Cron: "0 * * * *"}}},
 		"queued work in the ledger": {Head: runbook.Head{Kind: runbook.KindTask}},
+		"every 30m0s, or a call from outside, at most once every 10m0s": {Every: 30 * time.Minute, MinInterval: 10 * time.Minute,
+			Head: runbook.Head{Trigger: runbook.Trigger{External: true}}},
+		"a call from outside, at most once every 1h0m0s": {MinInterval: time.Hour,
+			Head: runbook.Head{Kind: runbook.KindTask, Trigger: runbook.Trigger{External: true}}},
 	} {
 		if got := triggerText(rb); got != want {
 			t.Errorf("got %q want %q", got, want)

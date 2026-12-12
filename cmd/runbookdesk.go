@@ -342,7 +342,8 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 					"can":   map[string]any{"type": "array", "items": map[string]any{"type": "string", "enum": runbook.CanWordNames()}},
 					"tools": list,
 					"trigger": map[string]any{"type": "object", "properties": map[string]any{
-						"cron": str, "every": str, "catch_up": map[string]any{"type": "boolean"}, "idle_after": str}},
+						"cron": str, "every": str, "catch_up": map[string]any{"type": "boolean"}, "idle_after": str,
+						"external": map[string]any{"type": "boolean"}, "min_interval": str}},
 					"limits": map[string]any{"type": "object", "properties": map[string]any{
 						"max_awake": str, "max_turns": num, "max_attempts": num}},
 					"budget":   map[string]any{"type": "object", "properties": map[string]any{"tokens_per_run": num}},
@@ -448,10 +449,18 @@ func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
 		}
 		return m
 	}
-	tr := obj("trigger", "cron", "every", "catch_up", "idle_after")
+	tr := obj("trigger", "cron", "every", "catch_up", "idle_after", "external", "min_interval")
 	get(tr, "cron", &d.Trigger.Cron)
 	get(tr, "every", &d.Trigger.Every)
 	get(tr, "idle_after", &d.Trigger.IdleAfter)
+	get(tr, "min_interval", &d.Trigger.MinInterval)
+	if v, ok := tr["external"]; ok && err == nil {
+		b, isBool := v.(bool)
+		if !isBool {
+			err = errors.New("trigger.external must be true or false")
+		}
+		d.Trigger.External = b
+	}
 	if v, ok := tr["catch_up"]; ok && err == nil {
 		b, isBool := v.(bool)
 		if !isBool {
