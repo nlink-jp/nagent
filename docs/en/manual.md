@@ -4218,13 +4218,14 @@ Read it from the top:
 | `desired: …` | The desired state (`running`, `paused`, `stopped`). `unreadable` means it cannot be read, and the worker behaves as paused |
 | `version: …` | The version the running worker is (`last ran: …` when it is not running) |
 | `next: … at …` | The next scheduled run |
+| `held: …` | A call from outside the worker holds until it may start it, with why and how many calls ([starting a runbook from outside](#starting-a-runbook-from-outside)) |
 | `notice: …` | Notices from the worker: an unconfirmed runbook (`notice: the runbook <name> is held until confirmed as it is`), tasks waiting for the next day (`notice: N queued task(s) wait for the next day: …`), a day's limit reached, and the like |
 | `the worker runs only while you are logged in` | A reminder: launchd runs it in your login session |
 | `runbooks: …` | How many runbooks, and the daily limit on runs |
 | The day's limits | Tokens, runs and evaluations used today against their limits |
 | Each runbook's largest recent run | `— over: it would stop at token_cap` when past `tokens_per_run` |
 | `ledger: …` | Ledger counts per state, and the tasks not finished |
-| `recent:` | Recent events (fired, missed, started, ended, found); a missed time comes with its reason |
+| `recent:` | Recent events (fired, missed, started, ended, found); a missed time comes with its reason. Below them, apart, the last 3 calls from outside |
 
 Recent events are read from the local audit log (today's and yesterday's);
 with that log off, none are shown ([16.2](#162-the-local-log)). The reasons
@@ -4240,6 +4241,40 @@ and act on it with a key.
 confirm it with `nagent worker runbooks confirm <name>` (confirming has the
 worker reload). After adding a runbook directory or project, also type
 `nagent worker preflight` and answer macOS's dialogs.
+
+#### Starting a runbook from outside
+
+A runbook can also be started by something other than its clock: a cron line,
+a launchd job that watches a folder, a script of yours. Declare it in the
+runbook's head:
+
+```toml
+[trigger]
+external = true
+min_interval = "10m"
+```
+
+`min_interval` is the shortest time between two starts on a call (1 minute to
+24 hours). Confirm the runbook as for any change ([18.4](#184-confirming-a-runbook)),
+then start it from anywhere:
+
+```sh
+nagent worker fire mail-triage --source cron.inbox
+```
+
+The call carries nothing but the runbook's name and the tag you give with
+`--source`: what the runbook works on it fetches itself, with its own tools.
+The worker judges each call: it refuses it when you have paused it, when the
+breaker has tripped or the day's budget is used up, and holds it (and starts it
+later) while the Mac has just woken, the runbook's previous run is still going,
+or `min_interval` has not passed. Calls that come while one is held are folded
+into it, so one run answers them all.
+
+`fire` exits with a fixed code a script can test: 0 taken, 3 not taken, 6 no
+answer; with `--wait` it waits for the run and exits 0 when it is done, 4 when
+it failed and 5 when it was stopped. The whole list, and how each call is
+judged, are in
+[the reference, "Calls from outside"](reference/worker.md#calls-from-outside).
 
 ### 18.10 Stopping and resuming
 
@@ -4344,6 +4379,8 @@ looks every hour, once it is 30 days old. Neither is removed after
 | A task never starts (`warning: … never start`, a `never_starts` notification) | Its runbook's `tokens_per_run` is more than the set's `daily_tokens`, so it never fits in a day. Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`. After raising `daily_tokens`, a queued task starts once the day has its `tokens_per_run` left (otherwise the next day). Lowering `tokens_per_run` changes the runbook: saving it in a session confirms it, and after editing the file you confirm it again. A task approved for the old version goes back to review and starts once approved again; a task its schedule queued starts once the runbook is confirmed, but is stopped (`unconfirmed`) if the worker reads the changed runbook before it is confirmed |
 | The budget is used up (a notification, the day's limits in `status`) | Nothing of that kind starts until midnight. Wait, or raise the limit: tokens and runs with `/runbook budget`, evaluations (`daily_intake`) by editing `set.toml`, checking with `nagent worker runbooks`, then typing `nagent worker reload`. A day's count that cannot be read stops it as if used up, too |
 | Nothing ran at the scheduled time | See why under `recent:` in `nagent worker status`. For `unconfirmed`, confirm the runbook. For `asleep`, `stopped` or `not_running`, the Mac slept, you had stopped the worker, or it was not running; it catches up once when it is back |
+| `nagent worker fire` exits with 3 | The line it prints says why: the runbook does not declare `external = true` (`not_external`), the worker is not running, is paused (`paused`) or stopped by the breaker (`breaker`), the runbook is unconfirmed, or the day's budget is used up (`budget`). Fix that and call again: a refused call is not kept |
+| A call is `held` and nothing starts yet | It starts once what holds it is over: `waking` (the Mac has just woken), `previous_running` or `min_interval`. `nagent worker status` shows it under `held:` |
 | A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
 | A discovered task does not run | See `nagent worker ledger show <id>`. It says whether it waits for the evaluators, is not evaluated for a reason (its runbook is unconfirmed or turned off, its discovery runbook is gone), or waits for your approval under `operator_review`. For one that is queued (`queued`) and still does not run, see `nagent worker status`: if less than its `tokens_per_run` is left of the day and it waits for the next, a `notice: N queued task(s) wait for the next day: …` line says so |
 | The evaluators do not answer (`evaluator_unavailable`, a notification) | The evaluator's model (the `risk` use of the taking runbook's set) cannot be reached, or does not answer in the form asked for. It is tried again after 5 and 30 minutes and rejected the third time. Fix the connection or use a model with thinking; a rejected task comes back with `--overrule` |

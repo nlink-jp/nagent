@@ -694,8 +694,11 @@ setting, to what, by whom), `turn.end` (with `started_by`: `operator`, or
 `telemetry.dropped`, `import.done` (what `nagent import` did, as counts
 per kind of item), and the worker's `worker.state` (from, to, reason,
 version), `trigger.fired` (kind, schedule, runbook, for a state trigger
-its cause, when due, when fired, seconds late, outcome), `trigger.missed`
-(kind, schedule, count, span, reason) — design §10.10 — and
+its cause, when due, when fired, seconds late, outcome; for a call from
+outside its tag and how many calls), `trigger.missed`
+(kind, schedule, count, span, reason) — design §10.10 —, `trigger.call`
+(a call from outside: its id, runbook, tag, outcome, reason — design
+§27.8) and
 `discovery.result` (counts reported, accepted, duplicate, dropped, and
 sent to a disabled runbook), `runbook.change` (a runbook, the operation,
 the new and earlier fingerprints, whether the worker loaded the new set —

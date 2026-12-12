@@ -58,6 +58,7 @@ flowchart TB
 | `nagent worker runbooks` | Load and check the runbook set as the worker will, and show each runbook's trigger, tools, limits, model set and where each use sends data, the model of each evaluator perspective, which are unconfirmed, and its largest recent run beside its `tokens_per_run`. An invalid set gets every problem listed |
 | `nagent worker runbooks confirm <name>` | Print a runbook in full and ask whether to confirm it as it is. Only when standard input and output are both a terminal |
 | `nagent worker reload` | Have the worker read the runbook set again. If the set on disk does not load it says so, and the worker keeps the set it had |
+| `nagent worker fire <name> [--source <tag>] [--wait [--timeout <length>]]` | Start a runbook that declares `[trigger].external = true` now, on a call from outside ([Calls from outside](#calls-from-outside)). Exits with a fixed code |
 | `nagent worker ledger` | Counts per state, the entries not finished, and the latest 20 the evaluators rejected |
 | `nagent worker ledger show <id>` | One entry in full |
 | `nagent worker ledger approve <id> [--overrule]` | Approve an entry under review; `--overrule` overturns the evaluators' rejection |
@@ -273,6 +274,8 @@ On each tick the worker looks at where the link named in the plist leads.
   wait holds only scheduled times: queued ledger entries, evaluations and idle
   runbooks are not held by it.
 - A run's `max_awake` counts time awake, not time asleep.
+- A call from outside within those 60 seconds is held, not refused, and
+  starts once they are over ([Calls from outside](#calls-from-outside)).
 
 ### The clock and schedules
 
@@ -316,6 +319,117 @@ recorded in `trigger.missed` with the reason and the count.
 - A time that occurs twice (at the end of daylight saving) fires once.
 - Each runbook has at most one fire waiting; a waiting fire's lateness counts
   to when it starts.
+
+### Calls from outside
+
+`nagent worker fire <name>` starts a runbook now, from anything that can run a
+command: cron, a launchd job watching a file (`WatchPaths`), ssh, a script of
+your own. The call carries no content — only which runbook, when, and a tag
+naming the caller. What happened outside is fetched by the runbook with the
+tools it declares. The worker opens no port (nagent ADR-0007).
+
+A runbook is called only if it declares it ([The head](#the-head)):
+
+```toml
+[trigger]
+external = true
+min_interval = "10m"   # required with external; 1 minute to 24 hours
+```
+
+- A `discovery` may have `external` alone, or with `cron` or `every`; a `task`
+  too. An `idle` runbook cannot be called.
+- A `task` with `external` runs its entries with no approval, as a timed one
+  does: it is held until confirmed, like a timed runbook. The confirmation's
+  list of changes names it: "can now be called from outside (minimum interval
+  10m)".
+
+**What `fire` does**
+
+1. It checks the name, `--source` and `--timeout`, reads the runbook set, and
+   refuses at once a runbook the set does not have, a disabled one, or one
+   without `external = true`.
+2. With no worker to take the call — not installed, not running, not
+   responding — it writes nothing and exits with 3.
+3. It writes the call to `worker/calls/<id>.call` (`<id>`: 16 hexadecimal
+   digits), signals the worker, and waits up to 5 seconds for the answer. The
+   worker reads calls on its 1-second tick too, so a signal that does not get
+   through costs a second.
+4. With no answer in 5 seconds it takes the call back; if the worker took it
+   meanwhile, it waits 5 seconds more.
+
+**How the worker judges a call** (the first that holds decides)
+
+| # | When | `.state` | Reason |
+|---|---|---|---|
+| 1 | No runbook set is in use | `refused` | `no_set` |
+| 2 | The runbook is not in the set, or is turned off | `refused` | `no_runbook`, `disabled` |
+| 3 | It does not declare `external = true` | `refused` | `not_external` |
+| 4 | The desired state is not `running` | `refused` | `paused` |
+| 5 | The breaker has tripped | `refused` | `breaker` |
+| 6 | It is waiting to restart on a new version or configuration | `refused` | `restarting` |
+| 7 | The runbook is held (unconfirmed, model set held) | `refused` | `unconfirmed`, `model_set_held` |
+| 8 | The day's budget cannot start it: tokens or runs used up (or their count unreadable), its `tokens_per_run` above `daily_tokens`, or for a `task` less left than `tokens_per_run` | `refused` | `budget` |
+| 9 | A call to the runbook is already held | `folded` (into the held one) | — |
+| 10 | Less than 60 s awake after a wake; its previous run still going or a fire waiting; within `min_interval` | `held` | `waking`, `previous_running`, `min_interval` |
+| 11 | None of these | `fired` | — |
+
+- A refused call is not kept for later: an old call does not start anything.
+- **Held calls**: one per runbook. Calls that come while one is held are folded
+  into it; when it starts, they all point at the same run. The held call is
+  looked at on every tick and started once nothing in row 10 holds it. If one
+  of rows 1 to 8 comes up meanwhile — you paused, or turned the runbook off —
+  it is dropped with that reason, with the calls folded into it.
+- A held call lives only in the worker: when the worker ends or restarts, it is
+  dropped (`worker_restarted`).
+- **`min_interval`** counts from when the runbook was last handed on to start,
+  by its schedule or by a call (`worker/handed.json`); a restart does not reset
+  it.
+- After `fired`, the worker keeps writing where the call went: `started` (with
+  the run's id, or the ledger entry's), then `done`, `failed` or `stopped`. A
+  `task`'s call follows its entry to its end, retries included; a
+  `discovery`'s ends when its child ends. Every call taken reaches one of
+  `refused`, `dropped`, `done`, `failed` or `stopped`; one that has not after a
+  day is dropped as `lost`.
+- A call written outside `fire` goes through the same judgment. A file that is
+  not a call (a link, over 1 KiB, a field it does not know, a tag of the wrong
+  shape) is not answered and is recorded as `refused` (`unreadable`).
+
+**Exit codes** (fixed; a script may branch on them)
+
+| Code | Without `--wait` | With `--wait` |
+|---|---|---|
+| 0 | Taken: `fired`, `held` or `folded` | The run is `done` |
+| 1 | A mistake in the command (arguments, a configuration or runbook set that does not load) | the same |
+| 3 | Not taken (refused, no worker, too many calls waiting) | the same |
+| 4 | — | The run `failed` |
+| 5 | Dropped at once | The run was `stopped`, or the held call `dropped` |
+| 6 | The worker took the call and did not answer | The same, or `--timeout` reached, or the worker stopped responding for 30 seconds |
+
+2 is not used. It prints one line: `call <id> <runbook>: <state> (<reason>)`,
+with `, run <id>` or `, entry <id>` once there is one — never what the run
+answered.
+
+- `--source <tag>`: lowercase letters, digits, `.`, `_` and `-`, up to 32,
+  starting with a letter or digit. Kept in the call, its answer and telemetry
+  only; the child never sees it.
+- `--wait`: follow the call to its end. Without `--timeout` it waits as long
+  as the worker responds. `--timeout <length>` (1 second to 24 hours, only with
+  `--wait`) stops waiting; the run goes on (`nagent worker ledger cancel` stops
+  a task).
+- At most 64 calls may wait to be taken; past that `fire` refuses
+  (`too_many_calls`). Answers of calls that ended are removed after a day, or
+  past the newest 256.
+
+**Who can call**: any process of your user outside the sandbox — the same as
+for `pause` or `ledger approve`. A worker's child cannot: the state directory
+is a protected place. Whoever calls, only a runbook that declares it runs, with
+its own tools, within the budget and `min_interval`.
+
+A cron line that looks for new mail every 15 minutes when something arrived:
+
+```cron
+*/15 * * * * test -n "$(ls ~/inbox)" && /opt/homebrew/bin/nagent worker fire mail-triage --source cron.inbox
+```
 
 ### macOS access (preflight)
 
@@ -488,6 +602,8 @@ Read the issue, choose the one label that fits it, and set it.
 | `[trigger].every` | string | by kind | — | A length such as `30m` or `6h`, at least 1 minute |
 | `[trigger].catch_up` | boolean | optional | `true` | The one catch-up after a miss; only with `cron` or `every` |
 | `[trigger].idle_after` | string | required for `idle` | — | A length, at least 1 minute; `idle` only |
+| `[trigger].external` | boolean | optional | `false` | `true`: `nagent worker fire` may start it ([Calls from outside](#calls-from-outside)); not for `idle` |
+| `[trigger].min_interval` | string | required with `external` | — | 1 minute to 24 hours: the shortest time between two starts on a call; only with `external = true` |
 | `[limits].max_awake` | string | required | — | 1 minute to 4 hours: one run's cap, in time awake |
 | `[limits].max_turns` | integer | optional | `[agent].max_turns` | Positive; never extended |
 | `[limits].max_attempts` | integer | optional (`task` only) | 1 | 1 to 5: total tries when it fails |
@@ -508,9 +624,9 @@ Read the issue, choose the one label that fits it, and set it.
 
 | `kind` | What starts it | Triggers it may have | Ceiling | Tool it reports with |
 |---|---|---|---|---|
-| `discovery` | The clock | Exactly one of `cron` or `every` (required) | Read-only | `submit_task` |
-| `idle` | Nothing else to do for `idle_after` (once per idle spell) | `idle_after` (required); not `cron` or `every` | Writable | `report_result` |
-| `task` | Queued entries in the ledger; with `cron` or `every`, a body-only entry put into the ledger at those times | None, or `cron` or `every` | Writable | `report_result` |
+| `discovery` | The clock, or a call from outside | One of `cron` or `every`, `external`, or both | Read-only | `submit_task` |
+| `idle` | Nothing else to do for `idle_after` (once per idle spell) | `idle_after` (required); not `cron`, `every` or `external` | Writable | `report_result` |
+| `task` | Queued entries in the ledger; with `cron`, `every` or `external`, a body-only entry put into the ledger at those times or on a call | None, `cron` or `every`, `external`, or both | Writable | `report_result` |
 
 - **Idle**: when no child runs and the ledger has no queued entry that may
   start, for `idle_after` of time awake, an `idle` runbook starts. Each idle
@@ -519,7 +635,8 @@ Read the issue, choose the one label that fits it, and set it.
   appears. It is not counted while paused, and starts again from `resume`.
 - **Timed tasks**: `cron` or `every` on a `task` puts a body-only entry with
   no ingested text into the ledger at those times, as `queued` (it passes no
-  review).
+  review). A call to a task with `external` puts in the same entry (source
+  `external`).
 
 ### What it can do (can)
 
@@ -1517,11 +1634,11 @@ can write (a project, say), directly or through a shell
 
 | Where | What it shows |
 |---|---|
-| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, and recent events (the last 8 from today's and yesterday's local audit log; none with that log off) |
+| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
 | The heartbeat's notices | No runbook set, or an invalid one kept in favour of the old; unconfirmed runbooks; holds; the day's limits; tasks waiting for the next day; unreadable counts; a missing binary; an unreadable `desired`; waiting for a clock set back to catch up |
 | `nagent worker runbooks` | The set on disk, checked, and each runbook in detail |
 | `nagent worker ledger`, `show` | The ledger |
-| The `/worker` screen | Runbooks, ledger, and the worker (its state, the desired state, the next scheduled time, whether it runs the set on disk, the day's tokens and the breaker) |
+| The `/worker` screen | Runbooks, ledger, and the worker (its state, the desired state, the next scheduled time, whether it runs the set on disk, the day's tokens, the breaker and the calls from outside held) |
 | A terminal session's start | How many runbooks are unconfirmed; that your review after the evaluators is off |
 
 `status` and `approve` say when the set on disk may differ from the one the
@@ -1538,7 +1655,8 @@ session; events inside a child (`session.start`, `tool.call`,
 | Event | Fields |
 |---|---|
 | `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`, `config`), `version` |
-| `trigger.fired` | `kind` (`time`, `discovery`, `state`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`) |
+| `trigger.fired` | `kind` (`time`, `discovery`, `state`, `external`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`); for `external`, `source` (the first call's tag) and `calls` (how many calls it answers) |
+| `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`) |
 | `trigger.missed` | `kind`, `schedule`, `count`, `from`, `to`, `reason` (the table under [The clock and schedules](#the-clock-and-schedules)) |
 | `discovery.result` | `runbook`, `run_id`, `reported`, `accepted`, `duplicate`, `dropped`, `runbook_disabled` |
 | `ledger.state` | `id`, `runbook`, `from`, `to`, `reason` ([Reason codes](#reason-codes)), `attempts` |
@@ -1563,8 +1681,10 @@ worker's child; never a prompt, a task's text or an answer.
 |---|---|
 | `desired`, `desired.log` | The desired state, and its changes (the last 200) |
 | `lock` | The supervisor's exclusive lock (pid and start time) |
-| `heartbeat` | The heartbeat (pid, start time, time, version, next scheduled time, the running child, notices, the loaded set's fingerprint and the last reload's error) |
+| `heartbeat` | The heartbeat (pid, start time, time, version, next scheduled time, the running child, notices, the loaded set's fingerprint and the last reload's error, the calls held) |
 | `schedule.json` | For each schedule, when it was last evaluated and the scheduled time last fired |
+| `handed.json` | For each runbook, when it was last handed on to start, which `min_interval` counts from |
+| `calls/` | Calls from outside: `<id>.call` (waiting), `<id>.taken` (taken), `<id>.state` (the answer and where it went) |
 | `children` | The running child and its `caffeinate`: pids, start times, run id |
 | `reload` | A request to reload |
 | `breaker.json`, `breaker-reset` | The breaker's record, and a request to clear it |

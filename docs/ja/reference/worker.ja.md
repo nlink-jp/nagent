@@ -56,6 +56,7 @@ flowchart TB
 | `nagent worker runbooks` | 手順書セットを worker と同じ形で読んで検査し、手順書ごとのきっかけ・道具・上限・モデルの組と各用途の送り先・評価器の観点ごとのモデル・確かめていないもの・直近の実行の最大の使用量と `tokens_per_run` を出す。無効なら理由を全部出す |
 | `nagent worker runbooks confirm <名前>` | 手順書の全部を書き出し、いまの形で確かめるかを尋ねる。標準入力と標準出力がどちらも端末のときだけ |
 | `nagent worker reload` | worker に手順書セットを読み直させる。ディスクのセットが読めなければそう言い、worker は前のセットのまま動く |
+| `nagent worker fire <name> [--source <tag>] [--wait [--timeout <length>]]` | `[trigger].external = true` を宣言した手順書を、外からの呼びかけで今すぐ起こす（[外からの呼びかけ](#外からの呼びかけ)）。決まった終了コードで終わる |
 | `nagent worker ledger` | 台帳の状態ごとの数と、終わっていない項目、評価器が却下した最近の 20 件 |
 | `nagent worker ledger show <id>` | 1 件の全部 |
 | `nagent worker ledger approve <id> [--overrule]` | 審査中の項目を承認する。`--overrule` で評価器の却下を覆す |
@@ -245,6 +246,8 @@ worker は刻みごとに、plist に書いたパスのリンクの先を見ま�
   ときも同じです。この待ちは時刻の予定にだけ効き、台帳の待ちの項目・評価・アイドルの
   手順書は止めません。
 - 1 回の実行の上限 `max_awake` は起きている時間で数え、眠っていた時間を数えません。
+- この 60 秒のうちに来た外からの呼びかけは、断らずに取り置き、明けてから起こします
+  （[外からの呼びかけ](#外からの呼びかけ)）。
 
 ### 時計と予定
 
@@ -285,6 +288,111 @@ worker は刻みごとに、plist に書いたパスのリンクの先を見ま�
 - 2 回現れる時刻（夏時間の終わり）は 1 回だけ起こします。
 - 手順書ごとに待たせる発火は 1 つまでです。待たせた発火は、起こした時刻で遅れを
   数えます。
+
+### 外からの呼びかけ
+
+`nagent worker fire <name>` は、コマンドを動かせるものなら何からでも手順書を今すぐ
+起こします。cron、ファイルを見張る launchd のジョブ（`WatchPaths`）、ssh、自分の
+スクリプトなどです。呼びかけは中身を運びません。運ぶのはどの手順書か、いつか、
+呼んだ側の名札だけです。外で何が起きたかは、手順書が宣言した道具で自分で取りに
+行きます。worker はポートを開きません（nagent ADR-0007）。
+
+呼べるのは、そう宣言した手順書だけです（[先頭の宣言](#先頭の宣言)）。
+
+```toml
+[trigger]
+external = true
+min_interval = "10m"   # external では必須。1 分から 24 時間
+```
+
+- `discovery` は `external` だけでも、`cron`・`every` と一緒でも書けます。`task` も
+  同じです。`idle` の手順書は呼べません。
+- `external` の `task` は、時刻のタスクと同じく承認なしで項目を動かします。そのため
+  時刻の手順書と同じく、確かめるまで保留します。確かめるときの変更の一覧に
+  「外から呼べるようになる（最短の間隔 10m）」と出ます。
+
+**`fire` がすること**
+
+1. 名前・`--source`・`--timeout` を確かめ、手順書セットを読み、セットに無い手順書、
+   使わない手順書、`external = true` の無い手順書はその場で断ります。
+2. 呼びかけを受け取る worker が無い（入れていない・動いていない・応答しない）
+   ときは、何も書かずに 3 で終わります。
+3. 呼びかけを `worker/calls/<id>.call`（`<id>` は 16 桁の 16 進数）に書き、worker に
+   シグナルを送り、答えを 5 秒まで待ちます。worker は 1 秒ごとの刻みでも呼びかけを
+   読むので、シグナルが届かなくても 1 秒遅れるだけです。
+4. 5 秒で答えが無ければ呼びかけを取り下げます。そのあいだに worker が受け取って
+   いたら、さらに 5 秒待ちます。
+
+**worker の判定**（上から順に、最初に当てはまったもので決まる）
+
+| # | とき | `.state` | 理由 |
+|---|---|---|---|
+| 1 | 使っている手順書セットが無い | `refused` | `no_set` |
+| 2 | セットにその手順書が無い、または使わない | `refused` | `no_runbook`・`disabled` |
+| 3 | `external = true` を宣言していない | `refused` | `not_external` |
+| 4 | 望む状態が `running` でない | `refused` | `paused` |
+| 5 | 遮断が働いている | `refused` | `breaker` |
+| 6 | 新しい版か設定で起動し直すのを待っている | `refused` | `restarting` |
+| 7 | 手順書を保留している（確かめていない・モデルの組の保留） | `refused` | `unconfirmed`・`model_set_held` |
+| 8 | その日の予算では起こせない（トークンか実行を使い切った・その数が読めない、`tokens_per_run` が `daily_tokens` より大きい、`task` で残りが `tokens_per_run` より少ない） | `refused` | `budget` |
+| 9 | その手順書への呼びかけを既に取り置いている | `folded`（取り置きに束ねる） | — |
+| 10 | 起きてから 60 秒たっていない、前の実行がまだ動いているか発火が待っている、`min_interval` のうち | `held` | `waking`・`previous_running`・`min_interval` |
+| 11 | どれにも当たらない | `fired` | — |
+
+- 断った呼びかけは後に残しません。古い呼びかけが何かを起こすことはありません。
+- **取り置き**：手順書ごとに 1 つです。取り置いているあいだに来た呼びかけはそれに
+  束ね、起こしたときは束ねたものがすべて同じ実行を指します。取り置きは刻みごとに
+  見て、10 行目のどれにも当たらなくなったら起こします。そのあいだに 1〜8 行目の
+  どれかが起きた（止めた・手順書を使わなくした）ら、束ねたものごとその理由で
+  落とします。
+- 取り置きは worker の中にしかありません。worker が終わるか起動し直すと落とします
+  （`worker_restarted`）。
+- **`min_interval`** は、予定でも呼びかけでも、その手順書を起こしに渡した最後の
+  時刻（`worker/handed.json`）から数えます。起動し直しても数え直しません。
+- `fired` の後も、worker は呼びかけの行き先を書き続けます。`started`（実行の id か
+  台帳の項目の id とともに）、それから `done`・`failed`・`stopped` です。`task` への
+  呼びかけは、やり直しも含めて項目の終わりまで追い、`discovery` への呼びかけは子の
+  終わりで終わります。受け取った呼びかけは必ず `refused`・`dropped`・`done`・
+  `failed`・`stopped` のどれかに着きます。1 日たっても着かないものは `lost` として
+  落とします。
+- `fire` 以外で書かれた呼びかけも同じ判定を通ります。呼びかけでないファイル
+  （リンク、1 KiB を超える、知らない欄がある、名札の形が違う）には答えず、
+  `refused`（`unreadable`）として記録します。
+
+**終了コード**（決まっている。スクリプトはこれで分岐できる）
+
+| コード | `--wait` なし | `--wait` あり |
+|---|---|---|
+| 0 | 受け取った：`fired`・`held`・`folded` | 実行が `done` |
+| 1 | コマンドの誤り（引数、読めない設定や手順書セット） | 同じ |
+| 3 | 受け取られなかった（断られた・worker が無い・待つ呼びかけが多すぎる） | 同じ |
+| 4 | — | 実行が `failed` |
+| 5 | すぐに落とされた | 実行が `stopped`、または取り置きが `dropped` |
+| 6 | worker が受け取ったが答えなかった | 同じ、または `--timeout` に届いた、または worker が 30 秒応答しなくなった |
+
+2 は使いません。出力は 1 行です：`call <id> <runbook>: <state> (<reason>)`。実行や
+項目ができれば `, run <id>` か `, entry <id>` が続きます。実行の答えは出しません。
+
+- `--source <tag>`：英小文字・数字・`.`・`_`・`-` で 32 字まで、英小文字か数字で
+  始まる。呼びかけとその答えとテレメトリにだけ残し、子には見せません。
+- `--wait`：呼びかけの終わりまで追う。`--timeout` が無ければ、worker が応答する
+  かぎり待ちます。`--timeout <length>`（1 秒から 24 時間、`--wait` のときだけ）で
+  待つのをやめても、実行は続きます（`task` を止めるのは
+  `nagent worker ledger cancel`）。
+- 受け取られるのを待つ呼びかけは 64 までです。それを超えると `fire` は断ります
+  （`too_many_calls`）。終わった呼びかけの答えは 1 日後、または新しい 256 を超えた
+  分から消します。
+
+**呼べるのは誰か**：サンドボックスの外にある自分のユーザのプロセスなら誰でもです。
+`pause` や `ledger approve` と同じです。worker の子は呼べません（状態ディレクトリは
+守る場所です）。誰が呼んでも、動くのは宣言した手順書だけで、その手順書の道具で、
+予算と `min_interval` の範囲で動きます。
+
+何か届いていれば 15 分ごとにメールを見に行かせる cron の行：
+
+```cron
+*/15 * * * * test -n "$(ls ~/inbox)" && /opt/homebrew/bin/nagent worker fire mail-triage --source cron.inbox
+```
 
 ### macOS の許可（preflight）
 
@@ -450,6 +558,8 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 | `[trigger].every` | 文字列 | 種類による | — | `30m`・`6h` などの長さ、1 分以上 |
 | `[trigger].catch_up` | 真偽 | 任意 | `true` | 逃したあとの 1 回の取り戻し。`cron` か `every` と一緒にだけ |
 | `[trigger].idle_after` | 文字列 | `idle` で必須 | — | 長さ、1 分以上。`idle` だけ |
+| `[trigger].external` | 真偽値 | 任意 | `false` | `true` なら `nagent worker fire` で起こせる（[外からの呼びかけ](#外からの呼びかけ)）。`idle` には書けない |
+| `[trigger].min_interval` | 文字列 | `external` で必須 | — | 1 分から 24 時間：呼びかけで起こす間隔の最短。`external = true` のときだけ |
 | `[limits].max_awake` | 文字列 | 必須 | — | 1 分〜4 時間。起きている時間での 1 回の上限 |
 | `[limits].max_turns` | 整数 | 任意 | `[agent].max_turns` | 正。延長はしない |
 | `[limits].max_attempts` | 整数 | 任意（`task` だけ） | 1 | 1〜5。失敗したときに試す回数の合計 |
@@ -468,9 +578,9 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 
 | `kind` | 起こすもの | 書けるトリガー | 天井 | 結果を出す道具 |
 |---|---|---|---|---|
-| `discovery` | 時刻 | `cron` か `every` のどちらか 1 つ（必須） | 読み取り専用 | `submit_task` |
-| `idle` | ほかに何もない時間が `idle_after` 続いたとき（1 回の暇な時間に 1 回） | `idle_after`（必須）。`cron`・`every` は書けない | 書ける | `report_result` |
-| `task` | 台帳に待ちの項目があるとき。`cron`・`every` を書けば、その時刻に本文だけの項目を台帳に入れる | 無し、か `cron`・`every` | 書ける | `report_result` |
+| `discovery` | 時刻、または外からの呼びかけ | `cron` か `every` のどちらか 1 つ、`external`、またはその両方 | 読み取り専用 | `submit_task` |
+| `idle` | ほかに何もない時間が `idle_after` 続いたとき（1 回の暇な時間に 1 回） | `idle_after`（必須）。`cron`・`every`・`external` は書けない | 書ける | `report_result` |
+| `task` | 台帳に待ちの項目があるとき。`cron`・`every`・`external` を書けば、その時刻か呼びかけで本文だけの項目を台帳に入れる | 無し、`cron`・`every`、`external`、またはその両方 | 書ける | `report_result` |
 
 - **アイドル**：子が 1 つも動いておらず、台帳に起こせる待ちの項目が無い状態が、
   起きている時間で `idle_after` 続いたら、`idle` の手順書を起こします。アイドルの
@@ -479,6 +589,7 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
   `resume` から数え直します。
 - **時刻のタスク**：`task` に `cron`・`every` を書くと、その時刻に、取り込んだ
   文章の無い本文だけの項目を `queued` で台帳に入れます（審査を通りません）。
+  `external` の `task` を呼ぶと、同じ項目を入れます（出どころは `external`）。
 
 ### できること
 
@@ -1348,11 +1459,11 @@ worker が動かします。スクリプトは `~/.config/nagent/` に置き、�
 
 | どこ | 出すもの |
 |---|---|
-| `nagent worker status` | 遮断（先頭）。登録と launchd の状態（pid・起動の回数・最後の終了の理由）、望む状態、心拍（版・次の予定・動いている子と起きている時間・知らせ）。手順書セットの場所と本数、その日のトークン（動いている子の分を含む）・実行・評価を上限と並べた行、手順書ごとの直近の最大と `tokens_per_run`・使用を返さない呼び出し、取り込みの評価の状況（待ち・評価しない数・保留・運用者の審査の有無）、確かめていない手順書、送れなかった通知、台帳、最近の出来事（手元の監査ログの今日と昨日から最後の 8 件。ログを切っていれば出ない） |
+| `nagent worker status` | 遮断（先頭）。登録と launchd の状態（pid・起動の回数・最後の終了の理由）、望む状態、心拍（版・次の予定・動いている子と起きている時間・知らせ）。手順書セットの場所と本数、その日のトークン（動いている子の分を含む）・実行・評価を上限と並べた行、手順書ごとの直近の最大と `tokens_per_run`・使用を返さない呼び出し、取り込みの評価の状況（待ち・評価しない数・保留・運用者の審査の有無）、確かめていない手順書、送れなかった通知、台帳、取り置いた外からの呼びかけ（`held: <runbook> (<reason>, <n> call(s))`）、最近の出来事（手元の監査ログの今日と昨日から、発火・実行・状態の変化の最後の 8 件と、それとは別に外からの呼びかけの最後の 3 件。ログを切っていれば出ない） |
 | 心拍の知らせ | 手順書セットが無い・無効で前のセットのまま、確かめていない手順書、保留、日の上限、翌日を待つタスク、読めない数の記録、バイナリが無い、`desired` が読めない、時計が戻って追いつくのを待っている |
 | `nagent worker runbooks` | ディスクのセットの検査と手順書ごとの詳細 |
 | `nagent worker ledger`・`show` | 台帳 |
-| `/worker` の画面 | 手順書・台帳・worker（状態・望む状態・次の予定・ディスクのセットで動いているか・その日のトークンと遮断） |
+| `/worker` の画面 | 手順書・台帳・worker（状態・望む状態・次の予定・ディスクのセットで動いているか・その日のトークンと遮断・取り置いた外からの呼びかけ） |
 | 端末のセッションの起動 | 確かめていない手順書の本数、運用者の審査が外れていること |
 
 `status` と `approve` は、ディスクの手順書セットが worker の読み込んだものと
@@ -1368,7 +1479,8 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 | 出来事 | 項目 |
 |---|---|
 | `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、`version` |
-| `trigger.fired` | `kind`（`time`・`discovery`・`state`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`） |
+| `trigger.fired` | `kind`（`time`・`discovery`・`state`・`external`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`）。`external` なら `source`（最初の呼びかけの名札）と `calls`（答える呼びかけの数） |
+| `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`） |
 | `trigger.missed` | `kind`、`schedule`、`count`、`from`・`to`、`reason`（[時計と予定](#時計と予定)の表） |
 | `discovery.result` | `runbook`、`run_id`、`reported`・`accepted`・`duplicate`・`dropped`・`runbook_disabled` |
 | `ledger.state` | `id`、`runbook`、`from`・`to`、`reason`（[理由のコード](#理由のコード)）、`attempts` |
@@ -1392,8 +1504,10 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 |---|---|
 | `desired`・`desired.log` | 望む状態と、その変更の記録（最後の 200 件） |
 | `lock` | 監督役の排他のロック（pid と起動の時刻） |
-| `heartbeat` | 心拍（pid・起動の時刻・時刻・版・次の予定・動いている子・知らせ・読み込んだセットの指紋と最後の読み直しの誤り） |
+| `heartbeat` | 心拍（pid・起動の時刻・時刻・版・次の予定・動いている子・知らせ・読み込んだセットの指紋と最後の読み直しの誤り・取り置いた呼びかけ） |
 | `schedule.json` | 予定ごとの最後に評価した時刻と最後に発火させた予定の時刻 |
+| `handed.json` | 手順書ごとの、最後に起こしに渡した時刻。`min_interval` はここから数える |
+| `calls/` | 外からの呼びかけ：`<id>.call`（待ち）・`<id>.taken`（受け取った）・`<id>.state`（答えと行き先） |
 | `children` | 動いている子と `caffeinate` の pid・起動の時刻・run-id |
 | `reload` | 読み直しの求め |
 | `breaker.json`・`breaker-reset` | 遮断の記録と、その解除の求め |

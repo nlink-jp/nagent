@@ -145,6 +145,12 @@ internal/worker/   Phase 3 step 1 (design §10): the schedule the worker keeps i
 cmd/workerexec.go  the hidden `worker exec`: the -p session narrowed to a runbook (ADR-0003) —
                    tool set = the declaration, no inherited never, no turn extension, no
                    [directories], SIGTERM = cancel (M3); report_result / submit_task
+internal/worker/calls.go  design §27 (nagent ADR-0007): calls from outside — the worker takes
+                   worker/calls/<id>.call by renaming it, judges it (TakeCalls, after the
+                   Tick, before sup.Step), holds one per runbook in memory, and writes
+                   <id>.state until the call ends; fire.go is the caller's side
+                   (Controller.Fire, the exit codes)
+cmd/workerfire.go  `worker fire` (design §27.4, §27.7); fireExit is replaced by tests
 cmd/workerledger.go `worker runbooks`, `reload`, `ledger` (show/approve/reject/cancel/retry);
                    the functions behind them (ledgerList … workerReload) take a writer, so
                    /ledger and /worker run the same ones
@@ -651,6 +657,16 @@ a new hook) is an architecture change and takes the same rows as a
   `TestOnlyTheIngressesMakeTextInert`). The window title and the listing
   reach the terminal without the TUI's ingress or plain's output, so do not
   inert again where it is printed, and do not add a way in that skips it.
+- **A call from outside is judged after the Tick, and handed over by
+  rename** (design §27, ADR-0007). `TakeCalls` runs after `sched.Tick` so
+  it sees the same `Waking()` and the slot the schedule just filled
+  (`TestACallAtWakingIsHeld` catches the order). The caller withdraws with
+  `os.Remove` of `.call` and the worker takes with `rename` to `.taken`:
+  only one can win, so a withdrawn call is never also judged. Every path of
+  `fire` and every end of a run settles the calls it carries
+  (`endCalls`/`endRunCalls`); a new path that starts or drops work must
+  too, or the caller waits to its timeout. The tag (`--source`) never
+  reaches a child's spec or prompt.
 - **A side call that runs outside a turn does not ride main's client.**
   Without `[model.summary]` the summary use *is* main's client, observer
   and thoughts switch included; the TUI drops a side call's stream only
