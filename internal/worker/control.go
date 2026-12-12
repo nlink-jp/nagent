@@ -126,7 +126,6 @@ func (c *Controller) starting(s situation) bool {
 	return s.startKnown && c.now().Sub(s.started) <= heartbeatFresh
 }
 
-// Status reports the worker's state.
 // Process is the worker process's state as Status's state line judges
 // it, as a value (design §28.7).
 type Process int
@@ -178,6 +177,7 @@ func (c *Controller) Situation() Situation {
 	return Situation{Process: c.process(s), Desired: s.desired}
 }
 
+// Status reports the worker's state.
 func (c *Controller) Status() Report {
 	var r Report
 	s := c.look()
