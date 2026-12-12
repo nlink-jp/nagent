@@ -54,7 +54,7 @@ func (fw *fakeWorker) beat() {
 func (fw *fakeWorker) take() {
 	fw.t.Helper()
 	dir := CallsDir(fw.tc.dir)
-	for _, n := range callNames(fw.tc.dir) {
+	for _, n := range callNames(fw.tc.dir, ".call") {
 		if id, ok := strings.CutSuffix(n, ".call"); ok {
 			if err := os.Rename(filepath.Join(dir, n), filepath.Join(dir, id+".taken")); err != nil {
 				fw.t.Fatal(err)

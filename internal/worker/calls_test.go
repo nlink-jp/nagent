@@ -2,6 +2,7 @@ package worker
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -494,6 +495,8 @@ func TestCallsThatDoNotRead(t *testing.T) {
 		"0000000000000003": `{"runbook":"find","source":"Bad Tag","at":"2026-11-30T10:00:00Z"}`,
 		"0000000000000004": `{"runbook":"find","at":"2026-11-30T10:00:00Z","x":"` + strings.Repeat("a", 1100) + `"}`,
 		"0000000000000005": `{"runbook":"find"}`,
+		// Free text in the runbook's place never reaches telemetry.
+		"0000000000000006": `{"runbook":"\u001b]0;x\u0007 any text here","at":"2026-11-30T10:00:00Z"}`,
 	} {
 		_ = os.WriteFile(filepath.Join(dir, id+".call"), []byte(body), 0o600)
 	}
@@ -505,13 +508,30 @@ func TestCallsThatDoNotRead(t *testing.T) {
 			n++
 		}
 	}
-	if n != 5 || h.d.Running("find") {
+	if n != 6 || h.d.Running("find") {
 		t.Fatalf("%d unreadable: %v", n, h.ev.lines)
 	}
-	for _, id := range []string{"0000000000000001", "0000000000000002"} {
+	for _, l := range h.ev.lines {
+		if strings.Contains(l, "any text") {
+			t.Fatalf("free text reached the events: %q", l)
+		}
+	}
+	for _, id := range []string{"0000000000000001", "0000000000000002", "0000000000000006"} {
 		if _, ok, _ := ReadCallState(h.dir, id); ok {
 			t.Fatalf("%s was answered", id)
 		}
+		// Not a call: not kept either, so a restart does not answer it
+		// (design §27.4).
+		if _, err := os.Lstat(filepath.Join(dir, id+".taken")); err == nil {
+			t.Fatalf("%s.taken was kept", id)
+		}
+	}
+	if _, err := os.Stat(target); err != nil {
+		t.Fatal("removing the link removed what it led to")
+	}
+	h.d.settleCallsAtStart()
+	if _, ok, _ := ReadCallState(h.dir, "0000000000000002"); ok {
+		t.Fatal("an unreadable call was answered at the next start")
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "not-an-id.call")); err != nil {
 		t.Fatal("a file not named as a call was taken")
@@ -609,5 +629,33 @@ func TestHeldCallsAreSaid(t *testing.T) {
 	h.take(true, false, false)
 	if got := strings.Join(h.d.HeldCalls(), "|"); got != "find (waking, 1 call(s))|scan (waking, 1 call(s))" {
 		t.Fatal(got)
+	}
+}
+
+// Entries of other kinds, however many, do not hide a call (design
+// §27.17): the directory is read whole.
+func TestManyEntriesDoNotHideACall(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	dir := CallsDir(h.dir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5000; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%016x.state", i+1)), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var ids []string
+	for i := 0; i < 20; i++ {
+		ids = append(ids, h.call("find", ""))
+	}
+	if n := PendingCalls(h.dir); n != 20 {
+		t.Fatalf("%d pending, want 20", n)
+	}
+	h.take(false, false, false)
+	for _, id := range ids {
+		if _, ok, _ := ReadCallState(h.dir, id); !ok {
+			t.Fatalf("%s was not taken", id)
+		}
 	}
 }

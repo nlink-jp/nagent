@@ -44,8 +44,10 @@ const (
 	keepCallsFor   = 24 * time.Hour
 	keepCallStates = 256
 	lostAfter      = 24 * time.Hour
-	// maxCallNames bounds one read of the directory.
-	maxCallNames = 4096
+	// maxCallNames bounds the names of one kind kept from one read of
+	// the directory; every entry is read, so a name past it is never
+	// hidden by entries of another kind (design §27.17).
+	maxCallNames = 1 << 16
 	// staleAfter is how old a call may be when it is taken (design
 	// §27.5, judgment 0): far past the caller's 10 seconds.
 	staleAfter = time.Minute
@@ -167,7 +169,7 @@ func NewCallID() (string, error) {
 // PendingCalls counts the calls not yet taken.
 func PendingCalls(workerDir string) int {
 	n := 0
-	for _, name := range callNames(workerDir) {
+	for _, name := range callNames(workerDir, ".call") {
 		if id, ok := strings.CutSuffix(name, ".call"); ok && ValidCallID(id) {
 			n++
 		}
@@ -219,13 +221,29 @@ func ReadCallState(workerDir, id string) (CallState, bool, error) {
 	return s, true, nil
 }
 
-func callNames(workerDir string) []string {
+// callNames are the names in the calls directory that end in one of
+// suffixes, sorted. The whole directory is read, in parts.
+func callNames(workerDir string, suffixes ...string) []string {
 	f, err := os.Open(CallsDir(workerDir))
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
-	names, _ := f.Readdirnames(maxCallNames)
+	var names []string
+	for len(names) < maxCallNames {
+		part, err := f.Readdirnames(1024)
+		for _, n := range part {
+			for _, s := range suffixes {
+				if strings.HasSuffix(n, s) && len(names) < maxCallNames {
+					names = append(names, n)
+					break
+				}
+			}
+		}
+		if err != nil || len(part) == 0 {
+			break
+		}
+	}
 	sort.Strings(names)
 	return names
 }
@@ -260,7 +278,7 @@ func readCallFile(path string) (Call, error) {
 	if err := dec.Decode(&c); err != nil {
 		return Call{}, err
 	}
-	if c.Runbook == "" || len(c.Runbook) > 64 || c.At.IsZero() || (c.Source != "" && !SourceRE.MatchString(c.Source)) {
+	if !runbook.ValidName(c.Runbook) || c.At.IsZero() || (c.Source != "" && !SourceRE.MatchString(c.Source)) {
 		return Call{}, fmt.Errorf("%s is not a call", path)
 	}
 	return c, nil
@@ -285,7 +303,7 @@ type takenCall struct {
 func (d *RunbookDispatcher) takeNewCalls() []takenCall {
 	dir := CallsDir(d.Dir)
 	var out []takenCall
-	for _, name := range callNames(d.Dir) {
+	for _, name := range callNames(d.Dir, ".call") {
 		id, ok := strings.CutSuffix(name, ".call")
 		if !ok || !ValidCallID(id) {
 			continue
@@ -296,6 +314,8 @@ func (d *RunbookDispatcher) takeNewCalls() []takenCall {
 		}
 		c, err := readCallFile(taken)
 		if err != nil {
+			// Not a call: not answered, and not kept (design §27.4).
+			_ = os.Remove(taken)
 			if ce, ok := d.Events.(CallEvents); ok {
 				ce.TriggerCall(id, "", "", CallRefused, CallUnreadable)
 			}
@@ -574,7 +594,7 @@ func lastRun(e ledger.Entry) string {
 func (d *RunbookDispatcher) settleCallsAtStart() {
 	d.ensureCalls()
 	dir := CallsDir(d.Dir)
-	names := callNames(d.Dir)
+	names := callNames(d.Dir, ".state", ".taken")
 	have := map[string]bool{}
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name, ".state"); ok && ValidCallID(id) {
@@ -630,7 +650,7 @@ func (d *RunbookDispatcher) pruneCalls(now time.Time) {
 		updated time.Time
 	}
 	var all []ended
-	for _, name := range callNames(d.Dir) {
+	for _, name := range callNames(d.Dir, ".state") {
 		id, ok := strings.CutSuffix(name, ".state")
 		if !ok || !ValidCallID(id) {
 			continue
