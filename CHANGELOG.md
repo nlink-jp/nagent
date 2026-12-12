@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-12
+
 ### Added
 
 - **`/runbook new <what to automate>`** (design §28, RFP addendum J). In
