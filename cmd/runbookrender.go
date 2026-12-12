@@ -728,15 +728,10 @@ func (r runbookRenderer) modelLines(rb runbook.Runbook) []string {
 	if d, ok := useDest(rb, "risk"); ok && d.Kind == "openai" {
 		out = append(out, m.RbRiskOpenAI)
 	}
-	// Judged on the resolved tools, as item 5 is (D9): the web tools are
-	// built only on Vertex AI.
-	for _, w := range []struct{ tool, use string }{{"web_search", "main"}, {"web_fetch", "summary"}} {
-		if !slices.Contains(rb.Tools, w.tool) {
-			continue
-		}
-		if d, ok := useDest(rb, w.use); ok && d.Kind != "vertex" {
-			out = append(out, fmt.Sprintf(m.RbWebUnavailableFmt, w.tool, w.use))
-		}
+	// Judged on the resolved tools, as item 5 is (D9), by the same
+	// function a draft is refused by (design §28.9).
+	for _, u := range runbook.UnusableTools(rb) {
+		out = append(out, fmt.Sprintf(m.RbWebUnavailableFmt, u.Tool, u.Use))
 	}
 	return out
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -339,5 +340,44 @@ func TestAnUndefinedMCPServerIsRefused(t *testing.T) {
 	defined = map[string]bool{}
 	if _, err := Load(f.set, env); err == nil || !strings.Contains(err.Error(), `cannot tell whether the MCP server "gh" is defined: parse mcp.json: bad`) {
 		t.Fatalf("an unreadable list passed: %v", err)
+	}
+}
+
+func TestUnusableTools(t *testing.T) {
+	vertex := func(use string) UseDest { return UseDest{Use: use, Kind: "vertex"} }
+	openai := func(use string) UseDest { return UseDest{Use: use, Kind: "openai"} }
+	web := []string{"read_file", "web_search", "web_fetch"}
+	for _, c := range []struct {
+		name  string
+		tools []string
+		dests []UseDest
+		want  []string
+	}{
+		{"all vertex", web, []UseDest{vertex("main"), vertex("summary")}, nil},
+		{"all openai", web, []UseDest{openai("main"), openai("summary")}, []string{"web_search:main:search_web", "web_fetch:summary:fetch_web"}},
+		{"main alone on vertex", web, []UseDest{vertex("main"), openai("summary")}, []string{"web_fetch:summary:fetch_web"}},
+		{"summary alone on vertex", web, []UseDest{openai("main"), vertex("summary")}, []string{"web_search:main:search_web"}},
+		{"no web tools", []string{"read_file"}, []UseDest{openai("main"), openai("summary")}, nil},
+		{"destinations unknown", web, nil, nil},
+	} {
+		var got []string
+		for _, u := range UnusableTools(Runbook{Tools: c.tools, Dests: c.dests}) {
+			got = append(got, u.Tool+":"+u.Use+":"+u.Word)
+		}
+		if strings.Join(got, ",") != strings.Join(c.want, ",") {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	// Each word named is the can word that brings the tool.
+	for _, u := range webNeeds {
+		found := false
+		for _, w := range CanWords() {
+			if w.Word == u.Word && slices.Contains(w.Tools, u.Tool) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s is not brought by the word %s", u.Tool, u.Word)
+		}
 	}
 }

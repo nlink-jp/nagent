@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"hash"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -66,6 +67,43 @@ func CanWords() []CanWord {
 	for i, w := range canWords {
 		w.Tools = append([]string(nil), w.Tools...)
 		out[i] = w
+	}
+	return out
+}
+
+// UnusableTool is a built-in tool a runbook declares that its model set
+// cannot offer: the web tools are built only on Vertex AI (design §12.5
+// item 5, D9, §28.9).
+type UnusableTool struct {
+	// Tool is the tool's name (web_search, web_fetch).
+	Tool string
+	// Use is the use that has to be on Vertex AI for it.
+	Use string
+	// Word is the can word that brings it.
+	Word string
+}
+
+// webNeeds says which use each web tool is built on.
+var webNeeds = []UnusableTool{
+	{Tool: "web_search", Use: "main", Word: CanSearchWeb},
+	{Tool: "web_fetch", Use: "summary", Word: CanFetchWeb},
+}
+
+// UnusableTools is the one judgment of which of rb's resolved tools its
+// model set cannot offer, for the save's confirmation screen and for a
+// draft alike. A set whose destinations are not known (rb.Dests empty)
+// gives none: that case is said apart.
+func UnusableTools(rb Runbook) []UnusableTool {
+	var out []UnusableTool
+	for _, w := range webNeeds {
+		if !slices.Contains(rb.Tools, w.Tool) {
+			continue
+		}
+		for _, d := range rb.Dests {
+			if d.Use == w.Use && d.Kind != "vertex" {
+				out = append(out, w)
+			}
+		}
 	}
 	return out
 }

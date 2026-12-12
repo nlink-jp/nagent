@@ -242,7 +242,7 @@ func TestConfirmedHoldsAFullSet(t *testing.T) {
 		return "tools = [" + strings.Join(tools, ", ") + "]"
 	}
 	name := func(i int) string { return fmt.Sprintf("runbook-with-a-name-as-long-as-a-name-may-be-%019d", i) }
-	if len(name(0)) != maxNameLen {
+	if len(name(0)) != MaxNameLen {
 		t.Fatalf("%d", len(name(0)))
 	}
 	// Probe the bound one server at a time: an entry is never written

@@ -54,7 +54,8 @@ const (
 	MinEvery        = time.Minute
 	MinCallInterval = time.Minute
 	MaxCallInterval = 24 * time.Hour
-	maxNameLen      = 64
+	MinIdleAfter    = time.Minute
+	MaxNameLen      = 64
 )
 
 // The tools a child gets without declaring them (design §11.7, §11.8).
@@ -698,15 +699,15 @@ func (c *checker) runbookBytes(dir, file string, raw []byte) (Runbook, bool) {
 
 func (c *checker) name(file string) bool {
 	name := strings.TrimSuffix(file, ".md")
-	if len(name) > maxNameLen || !nameRE.MatchString(name) {
-		c.bad("%s: a runbook's name may hold only lowercase letters, digits and '-' (at most %d)", file, maxNameLen)
+	if len(name) > MaxNameLen || !nameRE.MatchString(name) {
+		c.bad("%s: a runbook's name may hold only lowercase letters, digits and '-' (at most %d)", file, MaxNameLen)
 		return false
 	}
 	return true
 }
 
 // ValidName reports whether name may name a runbook.
-func ValidName(name string) bool { return len(name) <= maxNameLen && nameRE.MatchString(name) }
+func ValidName(name string) bool { return len(name) <= MaxNameLen && nameRE.MatchString(name) }
 
 func (c *checker) checkBytes(name string, raw []byte, limit int) ([]byte, bool) {
 	if len(raw) > limit {
@@ -989,8 +990,8 @@ func (c *checker) trigger(rb *Runbook) {
 			c.bad("%s: an idle runbook needs [trigger].idle_after", n)
 		case err != nil:
 			c.bad("%s: [trigger].idle_after: %v", n, err)
-		case d < time.Minute:
-			c.bad("%s: [trigger].idle_after must be at least 1m", n)
+		case d < MinIdleAfter:
+			c.bad("%s: [trigger].idle_after must be at least %s", n, ShortDuration(MinIdleAfter))
 		default:
 			rb.Idle = d
 		}
