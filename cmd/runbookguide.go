@@ -137,7 +137,7 @@ func runbookGuide(b guideBounds) string {
 	p("- discovery: say what to look for and, for each item, how to call submit_task: runbook (one of feeds), key (a stable name for the item at its source, such as a file path and line, used to spot duplicates), title, body (what the task should do, with what it needs to know), source. max_tasks (1 to %d, default %d) caps the items from one run.", b.MaxMaxTasks, b.DefaultMaxTasks)
 	p("")
 	p("9. After the draft (tell the operator what applies)")
-	p("- The operator saves a draft with the question save_runbook raises, or by typing /runbook save #<n>. Saving from a session also confirms the runbook. Saving a discovery may make a task it feeds unconfirmed (its save screen says so): the operator confirms it again with /runbook confirm <name>.")
+	p("- The operator saves a draft with the question save_runbook raises, or by typing /runbook save #<n>. Saving from a session also confirms the runbook. Saving or removing a discovery may make a task it feeds or fed unconfirmed (the confirmation screen says so): the operator confirms it again with /runbook confirm <name>.")
 	p("- If the worker is not installed: `nagent worker install`. `nagent worker status` shows whether it runs.")
 	p("- A new project, add_dirs or read_dirs: run `nagent worker preflight` and allow any macOS access dialog.")
 	p("- Items a discovery submits enter the ledger and go through the evaluation at intake; approved ones run, the others wait in review (`nagent worker ledger`).")

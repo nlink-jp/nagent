@@ -23,11 +23,14 @@ All notable changes to this project are documented here. The format follows
   of `propose_runbook` now carries a description too, a required one's
   starting "Required.".
 - `runbook_options`' answer ends with the worker's state (not installed,
-  running, paused, stopped, the breaker tripped and so on).
+  running, paused, told to stop, stopped, the breaker tripped and so on),
+  read under a 3-second limit.
 - **A discovery and its task in one session**: a discovery's draft may
   name in `feeds` a task drafted earlier in the session. Saving the
   discovery first is refused with `save #<n> (<name>) first`, before a new
-  set's missing daily limits are said.
+  set's missing daily limits are said; on a new set the discovery is
+  checked with its task's daily limits, which the task's save writes.
+  `/runbook show #<n>` prints a discovery's draft with its task's draft.
 
 ### Changed
 
@@ -40,10 +43,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Saving a discovery that starts feeding a confirmed task, when
-  `[intake]` has a perspective naming a model set, made the task
-  unconfirmed without a word. The discovery's printout now says so, with
-  the task's intake destinations and `/runbook confirm <name>`.
+- A change that starts or stops feeding a confirmed task — saving a
+  discovery that names it or no longer names it, removing that discovery
+  — made the task unconfirmed without a word, when `[intake]` has a
+  perspective naming a model set. The confirmation screen of every change
+  now lists each confirmed task it unconfirms, with the task's intake
+  destinations and `/runbook confirm <name>`.
 
 ## [0.15.0] - 2026-12-12
 

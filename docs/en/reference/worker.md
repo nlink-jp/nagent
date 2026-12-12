@@ -862,17 +862,25 @@ of a runbook.
 - **A discovery and its task.** A discovery's draft may name in `feeds` a
   task drafted earlier in the same session (the newest draft of that name; a
   runbook of that name on disk holds over it). Save the task first: saving
-  the discovery before it is refused with `save #<n> (<name>) first`. On a
-  set with no `set.toml` yet, the task's daily limits serve when the
-  discovery's draft gives none; `set.toml` is written by the first save.
+  the discovery before it is refused with `save #<n> (<name>) first`; a
+  newer draft of the task named meanwhile is the one named then. On a set
+  with no `set.toml` yet, the discovery is checked with the task's daily
+  limits, since the task's save writes `set.toml`; limits the discovery's
+  draft gives are said not to be used. A draft named in `feeds` that is a
+  discovery is not laid over. `/runbook show #<n>` prints a discovery's draft
+  with its task's draft, so you can read it before saving the task.
 - **A tool the model set cannot offer** (`web_search` and `web_fetch` unless
   the set's `main`, or `summary`, is on Vertex AI) refuses the draft, a
   change of a saved runbook included.
-- **Saving a discovery can unconfirm its task.** When `[intake]` has a
-  perspective naming a model set, a task's fingerprint holds where its tasks
-  are evaluated, so saving the discovery that starts feeding it changes the
-  task's fingerprint. The discovery's printout says so, with the task's
-  intake destinations; confirm the task again with `/runbook confirm <name>`.
+- **A change can unconfirm a task.** When `[intake]` has a perspective
+  naming a model set, a task's fingerprint holds where its tasks are
+  evaluated, so a change that starts or stops feeding it — saving a
+  discovery that names it or no longer names it, removing that discovery —
+  changes the task's fingerprint. The confirmation screen of every change
+  lists each confirmed task it unconfirms, under "Other runbooks this change
+  unconfirms", with its intake destinations; confirm the task again with
+  `/runbook confirm <name>`. A task not confirmed before (a task turned off
+  never is) is not listed.
 - After writing, nagent asks the worker to reload and tells you whether the
   new set is in effect, or why not yet (the worker is stopped, its reload
   failed and it keeps the set it had, or it is another version of nagent).
