@@ -133,8 +133,9 @@ labels: build
 
 ## workerprobe: how a process run by launchd behaves on this Mac — restarts,
 ## a binary replaced under it, sleep, a locked screen, protected folders and
-## the keychain (Phase 3 step 1; RFP §7). Signed like nagent so TCC sees the
-## same kind of identity; dist/workerprobe.
+## the keychain (Phase 3 step 1; RFP §7), and whether launchctl's signal
+## reaches a job from ssh, cron and other jobs (RFP addendum I). Signed like
+## nagent so TCC sees the same kind of identity; dist/workerprobe.
 workerprobe:
 	@mkdir -p $(DIST_DIR)
 	go build -o $(DIST_DIR)/workerprobe ./tools/workerprobe

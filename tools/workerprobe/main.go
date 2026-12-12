@@ -1,13 +1,18 @@
 // Command workerprobe measures, on the operator's Mac, how a process run
 // by launchd behaves: restarts, a binary replaced under it, sleep, a
 // locked screen, protected folders and the keychain (development plan,
-// Phase 3 step 1; RFP §7; org ADR-023 — measure before designing). It is
+// Phase 3 step 1; RFP §7; org ADR-023 — measure before designing), and
+// whether a signal sent through launchctl reaches a job from other
+// contexts — ssh, cron, another launchd job, a DarkWake (RFP addendum I,
+// I.4). It is
 // a measuring tool, not part of nagent: it writes one JSON line per event
 // to the log it is given and reads no file's contents.
 //
 //	workerprobe tick  -log F [-every 5s] [-check 30s] [-keychain SERVICE] [-file PATH]
 //	workerprobe crash -log F [-after 2s] [-code 1]
 //	workerprobe tcc   -log F -path DIR
+//	workerprobe usr1  -log F [-every 5s]
+//	workerprobe send  -log F -target gui/UID/LABEL [-signal SIGUSR1] [-ctx NAME]
 package main
 
 import (
@@ -128,7 +133,7 @@ func errString(err error) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: workerprobe tick|crash|tcc -log FILE …")
+		fmt.Fprintln(os.Stderr, "usage: workerprobe tick|crash|tcc|usr1|send -log FILE …")
 		os.Exit(2)
 	}
 	fs := flag.NewFlagSet(os.Args[1], flag.ExitOnError)
@@ -140,6 +145,9 @@ func main() {
 	after := fs.Duration("after", 2*time.Second, "crash: run this long")
 	code := fs.Int("code", 1, "crash: exit code")
 	path := fs.String("path", "", "tcc: a directory to list")
+	target := fs.String("target", "", "send: the launchd service target, gui/<uid>/<label>")
+	sig := fs.String("signal", "SIGUSR1", "send: the signal to send")
+	ctxName := fs.String("ctx", "", "send: a name for the context the sender runs in")
 	_ = fs.Parse(os.Args[2:])
 	if *logPath == "" {
 		fmt.Fprintln(os.Stderr, "-log is required")
@@ -207,6 +215,60 @@ func main() {
 		t0 := time.Now()
 		entries, err := os.ReadDir(*path)
 		l.event("tcc", map[string]any{"path": *path, "took": time.Since(t0).Round(time.Millisecond).String(), "entries": len(entries), "err": errString(err)})
+	case "usr1":
+		// Receive SIGUSR1 as the worker does and log each one with the
+		// kernel's sleep and wake marks; tick to see sleeps.
+		usr1 := make(chan os.Signal, 8)
+		signal.Notify(usr1, syscall.SIGUSR1)
+		tick := time.NewTicker(*every)
+		defer tick.Stop()
+		last := time.Now()
+		for {
+			select {
+			case <-ctx.Done():
+				l.event("signal", map[string]any{"after": time.Since(l.start).String()})
+				return
+			case <-usr1:
+				f := map[string]any{}
+				for k, v := range sysctl("kern.sleeptime", "kern.waketime") {
+					f[k] = v
+				}
+				l.event("usr1", f)
+			case <-tick.C:
+				now := time.Now()
+				gap := now.Round(0).Sub(last.Round(0))
+				if gap > 3**every {
+					f := map[string]any{"wall_gap": gap.Round(time.Second).String()}
+					for k, v := range sysctl("kern.sleeptime", "kern.waketime") {
+						f[k] = v
+					}
+					l.event("gap", f)
+				}
+				last = now
+			}
+		}
+	case "send":
+		// Send a signal the way nagent's worker control does and log what
+		// launchctl said, with the context the sender ran in.
+		if *target == "" {
+			l.event("error", map[string]any{"msg": "-target is required"})
+			os.Exit(2)
+		}
+		mgr := exec.Command("/bin/launchctl", "managername")
+		mgr.Env = sandbox.ChildEnv(os.Environ())
+		mb, _ := mgr.Output()
+		cmd := exec.Command("/bin/launchctl", "kill", *sig, *target)
+		cmd.Env = sandbox.ChildEnv(os.Environ())
+		out, err := cmd.CombinedOutput()
+		l.event("send", map[string]any{
+			"ctx": *ctxName, "target": *target, "signal": *sig,
+			"managername": strings.TrimSpace(string(mb)), "uid": os.Getuid(),
+			"ssh": os.Getenv("SSH_CONNECTION") != "",
+			"err": errString(err), "out": strings.TrimSpace(string(out)),
+		})
+		if err != nil {
+			os.Exit(1)
+		}
 	default:
 		l.event("error", map[string]any{"msg": "unknown mode"})
 		os.Exit(2)
