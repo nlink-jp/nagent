@@ -1197,7 +1197,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum J: giving nagent's own model how to write runbooks (2026-12-12)
 
-> Status: being revised (2026-12-12). J-Q1 to J-Q5 were approved. After J.4's measurement J-Q1 is withdrawn, and J-Q6 to J-Q9 await the user's decision (J.5)
+> Status: approved (2026-12-12). J-Q1 to J-Q5 were approved. After J.4's measurement J-Q1 is withdrawn, and J-Q6 to J-Q9 were approved with the recommended options (J.5)
 > Measurement: `work/measurements-addendumJ-2026-12-12.md`
 > Origin: the user's proposal "nagent itself needs to know how to write runbooks for autonomous runs" (2026-12-12)
 
@@ -1299,7 +1299,7 @@ The two judgments do not see each other's answers. The second's input does not c
 - **J-Q5 The model measured**: local models only (nothing is paid).
   - Option not chosen: measure on Gemini too (the cost estimated and told before running).
 
-**Revision after the measurement (2026-12-12, proposed; awaiting the user's decision)**:
+**Revision after the measurement (2026-12-12, by the user; each approved with the recommended option)**:
 
 - **J-Q1 is withdrawn**: its condition ("if the measurement shows the model starts drafting without calling the guide's tool, the place is asked again in the design") was met: the guide's tool was read in none of 20 sessions. J-Q6 replaces it.
 - **J-Q6 Where the guide goes** (recommended): in the drafting tools' descriptions (`runbook_options`' description). No unwrapped tool is added, and no ADR is needed.
@@ -1367,3 +1367,4 @@ The two judgments do not see each other's answers. The second's input does not c
 43. **How to write runbooks (addendum J, 2026-12-12)**: after the v0.15.0 release, the user proposed that "nagent itself needs to know how to write runbooks for autonomous runs". Looking, what reaches the model is only the three tools' short descriptions and the names of the items in the input schema; the meaning of the kinds, triggers, completion criteria and body does not. Adding a guide to `runbook_options`' answer contradicts the defence that wraps tool answers as data not to be followed as instructions, so a separate unwrapped tool returning the guide alone was recommended.
 44. **Approval (2026-12-12)**: the user approved J-Q1 to J-Q5, each with the recommended option. Next come J.4's measurement (with a local model, counting the drafts' mistakes in three arrangements: as now, the unwrapped tool, the tools' descriptions) and the design.
 45. **Measurement and revision (2026-12-12)**: in J.4's measurement, the unwrapped guide tool was read in none of 20 sessions, and the guide in the tools' descriptions did best. Requests to be called from cron or launchd never reached a runbook in any arrangement, nor in a fourth the user added (a paragraph in the system prompt). J-Q1 was withdrawn, and the place (J-Q6), a command to start drafting (J-Q7), a discovery and its task (J-Q8) and one more measurement (J-Q9) were proposed.
+46. **Approval of the revision (2026-12-12)**: the user approved J-Q6 to J-Q9, each with the recommended option. Next come J-Q9's measurement (drafts started with `/runbook new`) and the design.
