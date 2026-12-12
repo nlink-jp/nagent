@@ -603,10 +603,15 @@ func (d *RunbookDispatcher) settleCallsAtStart() {
 	}
 	for _, name := range names {
 		if id, ok := strings.CutSuffix(name, ".taken"); ok && ValidCallID(id) && !have[id] {
-			cs := &CallState{ID: id}
-			if c, err := readCallFile(filepath.Join(dir, name)); err == nil {
-				cs.Runbook, cs.Source, cs.At = c.Runbook, c.Source, c.At
+			c, err := readCallFile(filepath.Join(dir, name))
+			if err != nil {
+				// Not a call (a directory, say, that could not be
+				// removed when it was taken): not answered (design
+				// §27.4).
+				_ = os.Remove(filepath.Join(dir, name))
+				continue
 			}
+			cs := &CallState{ID: id, Runbook: c.Runbook, Source: c.Source, At: c.At}
 			d.calls[id] = cs
 			d.setCalls([]string{id}, CallDropped, CallWorkerRestarted, nil)
 		}
@@ -671,8 +676,9 @@ func (d *RunbookDispatcher) pruneCalls(now time.Time) {
 }
 
 // followedCalls are the calls something still answers: a held slot, a
-// waiting fire, the running child, or a ledger entry (followCalls drops
-// one whose entry is gone).
+// waiting fire, the running child, or a ledger entry that still reads
+// (followCalls drops one whose entry is gone; one whose entry is there
+// but does not read follows nothing, and is cut off by its age).
 func (d *RunbookDispatcher) followedCalls() map[string]bool {
 	followed := map[string]bool{}
 	for _, sl := range d.slots {
@@ -691,7 +697,10 @@ func (d *RunbookDispatcher) followedCalls() map[string]bool {
 		}
 	}
 	for id, cs := range d.calls {
-		if cs.EntryID != "" {
+		if cs.EntryID == "" {
+			continue
+		}
+		if _, err := d.Ledger.Get(cs.EntryID); err == nil {
 			followed[id] = true
 		}
 	}

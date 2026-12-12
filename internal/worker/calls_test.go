@@ -469,6 +469,35 @@ func TestAFollowedCallIsNotLost(t *testing.T) {
 		h.d.pruneCalls(h.now)
 		h.wantCall(id, CallFired, "")
 	})
+	t.Run("a discovery waiting for the slot", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		h.queue("label", "")
+		h.step(false, false)
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.step(false, false)
+		h.wantCall(id, CallFired, "")
+		h.now = h.now.Add(25 * time.Hour)
+		h.d.pruneCalls(h.now)
+		h.wantCall(id, CallFired, "")
+		f.end(t, h, StatusDone)
+		h.wantCall(id, CallStarted, "")
+	})
+	t.Run("a task whose entry does not read is cut off", func(t *testing.T) {
+		// ADR-0007: a call taken always ends; an entry that is there but
+		// does not read follows nothing.
+		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		id := h.call("fix", "")
+		h.take(false, false, false)
+		s := h.wantCall(id, CallFired, "")
+		if err := os.WriteFile(filepath.Join(h.d.Ledger.Dir, s.EntryID, "entry.json"), []byte("[]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.now = h.now.Add(25 * time.Hour)
+		h.take(false, false, false)
+		h.d.pruneCalls(h.now)
+		h.wantCall(id, CallDropped, CallLost)
+	})
 	t.Run("an end state is final", func(t *testing.T) {
 		h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
 		id := h.call("find", "")
@@ -575,9 +604,18 @@ func TestCallsThatDoNotRead(t *testing.T) {
 	if _, err := os.Stat(target); err != nil {
 		t.Fatal("removing the link removed what it led to")
 	}
+	// A directory that cannot be removed stays, and is not answered at
+	// the next start either.
+	full := filepath.Join(dir, "0000000000000007.call")
+	if err := os.MkdirAll(filepath.Join(full, "inside"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.take(false, false, false)
 	h.d.settleCallsAtStart()
-	if _, ok, _ := ReadCallState(h.dir, "0000000000000002"); ok {
-		t.Fatal("an unreadable call was answered at the next start")
+	for _, id := range []string{"0000000000000002", "0000000000000007"} {
+		if _, ok, _ := ReadCallState(h.dir, id); ok {
+			t.Fatalf("%s was answered at the next start", id)
+		}
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "not-an-id.call")); err != nil {
 		t.Fatal("a file not named as a call was taken")
