@@ -367,20 +367,72 @@ func TestPruneCalls(t *testing.T) {
 	h.take(true, false, false)
 	refused := h.call("nope", "")
 	h.take(true, false, false)
+	// A call nothing follows any more: its waiting fire went without
+	// settling it (a path outside the design).
+	gone := h.call("find", "")
+	h.d.mu.Lock()
+	h.d.calls[gone] = &CallState{ID: gone, Runbook: "find", At: h.now, Status: CallFired}
+	h.d.mu.Unlock()
 	h.now = h.now.Add(25 * time.Hour)
 	h.d.pruneCalls(h.now)
-	h.wantCall(held, CallDropped, CallLost)
-	if len(h.d.HeldCalls()) != 0 {
-		t.Fatal("a lost call is still held")
+	h.wantCall(gone, CallDropped, CallLost)
+	// A held call is followed: its age does not cut it off.
+	h.wantCall(held, CallHeld, CallWaking)
+	if len(h.d.HeldCalls()) != 1 {
+		t.Fatal("the held call was let go")
 	}
 	if _, ok, _ := ReadCallState(h.dir, refused); ok {
 		t.Fatal("an answer a day old was kept")
 	}
 	h.now = h.now.Add(25 * time.Hour)
 	h.d.pruneCalls(h.now)
-	if _, ok, _ := ReadCallState(h.dir, held); ok {
+	if _, ok, _ := ReadCallState(h.dir, gone); ok {
 		t.Fatal("the lost call's answer was kept")
 	}
+}
+
+// A call still followed is never cut off by its age, and an end state is
+// final (design §27.5, §27.17): a held call that waits a 24-hour
+// min_interval starts, and a run that goes on after its call ended does
+// not answer it again.
+func TestAFollowedCallIsNotLost(t *testing.T) {
+	t.Run("held for a 24-hour min_interval", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, extDisc("find", 24*time.Hour), rbTask("label", "x"))
+		h.d.markHanded("find", h.now)
+		h.now = h.now.Add(10 * time.Minute)
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.wantCall(id, CallHeld, CallMinInterval)
+		h.now = h.now.Add(24*time.Hour - 5*time.Minute)
+		h.take(false, false, false)
+		h.step(false, false)
+		h.wantCall(id, CallStarted, "")
+		h.now = h.now.Add(time.Hour)
+		h.d.pruneCalls(h.now)
+		h.wantCall(id, CallStarted, "")
+		f.end(t, h, StatusDone)
+		h.wantCall(id, CallDone, "")
+	})
+	t.Run("a task waiting for the next day", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		id := h.call("fix", "")
+		h.take(false, false, false)
+		h.wantCall(id, CallFired, "")
+		h.now = h.now.Add(30 * time.Hour)
+		h.d.pruneCalls(h.now)
+		h.wantCall(id, CallFired, "")
+	})
+	t.Run("an end state is final", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+		id := h.call("find", "")
+		h.take(false, false, false)
+		h.step(false, false)
+		h.d.mu.Lock()
+		h.d.setCalls([]string{id}, CallDropped, CallLost, nil)
+		h.d.mu.Unlock()
+		f.end(t, h, StatusDone)
+		h.wantCall(id, CallDropped, CallLost)
+	})
 }
 
 // The caller's tag is recorded, never handed to the child (design §27.8).

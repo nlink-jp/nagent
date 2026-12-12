@@ -462,8 +462,14 @@ func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut fu
 				s = CallState{ID: id}
 			}
 			cs = &s
-			d.calls[id] = cs
 		}
+		if cs.Terminal() {
+			// An end state is final (design §27.5): a run that goes on
+			// after its call was dropped does not answer it again.
+			delete(d.calls, id)
+			continue
+		}
+		d.calls[id] = cs
 		cs.Status, cs.Reason, cs.Updated = status, reason, d.now().UTC()
 		if mut != nil {
 			mut(cs)
@@ -599,16 +605,13 @@ func (d *RunbookDispatcher) settleCallsAtStart() {
 
 // pruneCalls removes the answers of calls that ended more than a day
 // ago or past the newest keepCallStates, and drops as lost a call that
-// has not ended after a day (design §27.4, §27.5).
+// has not ended after a day and that nothing follows any more (design
+// §27.4, §27.5): a call still held, waiting, running or behind a ledger
+// entry is never cut off by its age.
 func (d *RunbookDispatcher) pruneCalls(now time.Time) {
+	followed := d.followedCalls()
 	for id, cs := range d.calls {
-		if !cs.At.IsZero() && now.Sub(cs.At) > lostAfter {
-			for name, sl := range d.slots {
-				sl.ids = without(sl.ids, id)
-				if len(sl.ids) == 0 {
-					delete(d.slots, name)
-				}
-			}
+		if !cs.At.IsZero() && now.Sub(cs.At) > lostAfter && !followed[id] {
 			d.setCalls([]string{id}, CallDropped, CallLost, nil)
 		}
 	}
@@ -638,14 +641,32 @@ func (d *RunbookDispatcher) pruneCalls(now time.Time) {
 	}
 }
 
-func without(ids []string, id string) []string {
-	out := ids[:0]
-	for _, x := range ids {
-		if x != id {
-			out = append(out, x)
+// followedCalls are the calls something still answers: a held slot, a
+// waiting fire, the running child, or a ledger entry (followCalls drops
+// one whose entry is gone).
+func (d *RunbookDispatcher) followedCalls() map[string]bool {
+	followed := map[string]bool{}
+	for _, sl := range d.slots {
+		for _, id := range sl.ids {
+			followed[id] = true
 		}
 	}
-	return out
+	for _, f := range d.waiting {
+		for _, id := range f.Calls {
+			followed[id] = true
+		}
+	}
+	if d.cur != nil {
+		for _, id := range d.cur.calls {
+			followed[id] = true
+		}
+	}
+	for id, cs := range d.calls {
+		if cs.EntryID != "" {
+			followed[id] = true
+		}
+	}
+	return followed
 }
 
 // markHanded records when a runbook was last handed to Fire, which
