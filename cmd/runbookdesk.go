@@ -259,6 +259,27 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 // errNotAsked is a save the model asked for twice in one operator message.
 var errNotAsked = errors.New("the operator was already asked in this message; wait for them to write before asking again")
 
+// askedIn says whether the model's save already asked in this operator
+// message.
+func (d *runbookDesk) askedIn() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.askedAt == d.message()
+}
+
+// claimAsk takes this operator message's one question for the model's
+// save; false when it was taken already.
+func (d *runbookDesk) claimAsk() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	cur := d.message()
+	if d.askedAt == cur {
+		return false
+	}
+	d.askedAt = cur
+	return true
+}
+
 // save is draft n through to the operator's answer (design §12.4). From
 // the model it asks at most once per operator message; typed by the
 // operator (/runbook save) it always asks. The result is short and holds
@@ -268,15 +289,8 @@ func (d *runbookDesk) save(ctx context.Context, n int, byModel bool) string {
 	if !ok {
 		return fmt.Sprintf("could not save (there is no draft #%d in this session)", n)
 	}
-	if byModel {
-		d.mu.Lock()
-		cur := d.message()
-		if d.askedAt == cur {
-			d.mu.Unlock()
-			return "could not save (" + errNotAsked.Error() + ")"
-		}
-		d.askedAt = cur
-		d.mu.Unlock()
+	if byModel && d.askedIn() {
+		return "could not save (" + errNotAsked.Error() + ")"
 	}
 	t, err := d.target()
 	if err != nil {
@@ -300,6 +314,11 @@ func (d *runbookDesk) save(ctx context.Context, n int, byModel bool) string {
 	p, err := t.planSave(dr.Name, dr.Raw, dr.DailyTokens, dr.DailyRuns)
 	if err != nil {
 		return "could not save (" + err.Error() + ")"
+	}
+	// Only a save that reaches the question uses up the message's one
+	// question: one refused before it asks nobody (design §28.17).
+	if byModel && !d.claimAsk() {
+		return "could not save (" + errNotAsked.Error() + ")"
 	}
 	switch done, err := d.decide(ctx, p, d.msgs.RbAskSave, d.msgs.RbDontSave, d.msgs.RbSave); {
 	case err != nil:

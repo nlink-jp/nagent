@@ -207,3 +207,34 @@ func TestDiscoverySaveWithoutNamedPerspective(t *testing.T) {
 		t.Fatalf("said a change that is not there:\n%s", screen)
 	}
 }
+
+// The model's save refused before anyone is asked does not use up the
+// message's one question: in the order the refusal tells it, the model's
+// next save asks (design §28.17).
+func TestModelSaveRefusedFirstStillAsks(t *testing.T) {
+	d, rec, proj := deskFor(t)
+	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.propose(discoveryDraft(proj), 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	rec.answer = 1
+	if got := d.save(context.Background(), 9, true); !strings.Contains(got, "no draft #9") {
+		t.Fatal(got)
+	}
+	if got := d.save(context.Background(), 2, true); !strings.Contains(got, "save #1 (label) first") || len(rec.asked) != 0 {
+		t.Fatalf("%q, asked %d times", got, len(rec.asked))
+	}
+	if got := d.save(context.Background(), 1, true); !strings.HasPrefix(got, "saved (") || len(rec.asked) != 1 {
+		t.Fatalf("the task after the refusal: %q, asked %d times", got, len(rec.asked))
+	}
+	// That one did ask: the discovery waits for the operator's next message.
+	if got := d.save(context.Background(), 2, true); !strings.Contains(got, "already asked in this message") || len(rec.asked) != 1 {
+		t.Fatalf("%q, asked %d times", got, len(rec.asked))
+	}
+	rec.message++
+	if got := d.save(context.Background(), 2, true); !strings.HasPrefix(got, "saved (") {
+		t.Fatal(got)
+	}
+}
