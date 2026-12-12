@@ -4611,6 +4611,9 @@ One independent verification of the implementation before release (against §27,
   - launchd cannot be asked.
   - The state directory cannot be found: "cannot be read now", without failing the whole answer.
   - The line is built by a pure function, and the situation is given to `runbookDesk` as a function (replaced in tests).
+  - Not installed says nothing of `desired`: the file is written by `install`, so its absence is not a fault then (§28.17).
+  - `desired` is `stopped` while the process still runs (during a stop): the line says it was told to stop (§28.17).
+  - Reading the situation (`launchctl`, `ps`) runs under a time limit of a few seconds; past it, "cannot be read now" (§28.17).
 - The notice of the web tools that cannot be used stays as now (§28.2).
 
 ### 28.8 A discovery and its task (J-Q8)
@@ -4618,14 +4621,17 @@ One independent verification of the implementation before release (against §27,
 - **When drafting**: `propose` adds to the overlay it loads the whole set with the drafts of this session that this draft's `feeds` names (of several drafts with one name, the highest number). A runbook on disk is not overlaid (the one on disk holds).
   - When the set has no `set.toml` and an overlaid draft carries the daily limits, a `set.toml` with those limits is overlaid too. The discovery's draft is not made to write the limits again.
   - The answer says "draft #2 names #1 (label-issue) in feeds; save #1 first".
-  - **Daily limits**: when the set has no `set.toml`, the limits of the draft being proposed are used if it carries them, and otherwise the overlaid draft's. `set.toml` is written by the first save and later saves' limits are not used, and the answer says so.
+  - **Daily limits** (amended, §28.17): when the set has no `set.toml` and an overlaid draft carries limits (the first such one in `feeds` order), the draft is checked with those, as that draft is saved first and its limits become `set.toml`; if the proposed draft carries limits of its own, the answer says they will not be used. Only when no overlaid draft carries limits are the proposed draft's used.
+  - **Only task drafts are overlaid** (§28.17): a draft named in `feeds` whose kind is not task is not overlaid, so the load answers that `feeds` names a discovery, not that the draft no longer passes.
   - **An overlaid draft that no longer passes** (the configuration changed, the model set is gone and the like): its errors are not listed; the answer reads "draft #1 (label-issue) no longer passes: <error>; draft it again".
   - **Numbers**: the number used in the overlay and the one in the save's "save #N first" follow one rule (the highest number of the name).
   - **After `/clear`**: drafts stay, as now, so that the operator can still save them with `/runbook save`. The answer names an overlaid draft's number and name, so a model after `/clear` sees it too.
+- **`/runbook show #N`** (§28.17): a draft is printed with the same overlay as when it was proposed (its fed drafts and their limits), so a discovery can be read before its task is saved; saving it is still refused until then.
 - **When saving**: the save's check stays as now, with the one draft being saved laid over the set on disk.
   - Before it (before `planSave`), the draft's `feeds` (the parsed head's values; no error text is matched) is checked for a name that is not on disk but is a draft of this session; if so, the save is refused with "save #<number> (<name>) first: <name> is a draft of this session". Otherwise, on a fresh set, `planSave`'s "the daily limits are needed" would come first.
-- **When saving a discovery unconfirms a task** (the hole there is now, §28.2):
-  - The save's confirmation screen lists the tasks `feeds` names whose fingerprint this save changes, with each one's item 4c (the intake's destinations).
+- **When a change unconfirms a task** (the hole there is now, §28.2; widened by §28.17):
+  - The confirmation screen of any change to the set (save, remove, disable, enable, restore) lists every task other than the one changed that is confirmed before the change and whose fingerprint the change alters — a task newly fed, a task dropped from `feeds`, the tasks of a discovery removed — with each one's item 4c (the intake's destinations) as it will be.
+  - A task that was not confirmed before is not listed (nothing changes for it). For a task turned off, the line names `/runbook enable <name>` instead, as `/runbook confirm` refuses a task turned off.
   - It says "saving makes <name> unconfirmed; confirm it again with `/runbook confirm <name>`".
   - Whether a fingerprint changes is decided by comparing that task's fingerprint in the set before and after the save.
   - The operator's "save" does not confirm the task (confirming is only an answer to what was shown, §14.13.4).
@@ -4718,3 +4724,12 @@ One independent verification of the implementation before release (against §27,
 - **Saving a discovery unconfirms a task** (medium; a hole there is now): the confirmation screen says so, and the guide says to confirm again (§28.2, §28.3, §28.8).
 - Low: the pair's edge cases (§28.8); the unusable tools' wording and scope (§28.9); the sentence count of `propose_runbook`'s description (§28.2); the basis of the guide's size (§28.3); numbers taken from the code and the duration form (§28.3); the remaining risk on OpenAI-compatible servers (§28.4, §28.13); the count and pass rule of the real-machine check (§28.15); test-design gaps (§28.11).
 - Approving point for decision 1 is stated to include rewriting RFP addendum J's J.2 (§28.14).
+
+### 28.17 What the verification of the implementation changed (2026-12-12)
+
+One independent verification of steps 1-6 (step 7): 13 findings (3 medium, 10 low); none about security. All were applied as triaged (the user's approval, 2026-12-12).
+
+- **The one save question of a message** (medium): a save the model asks for that is refused before you are asked (no such draft, changed on disk, "save #N first", the set's checks) no longer uses up the message's question.
+- **The worker line when not installed** (medium): says nothing of `desired` (§28.7).
+- **Every task a change unconfirms** (medium; widens §28.8): not only a task newly fed, but one dropped from `feeds` and those of a discovery removed, for every change to the set; only tasks confirmed before; `/runbook enable` for a task turned off (§28.8).
+- Low: limits on a fresh set taken from the draft saved first (§28.8); only task drafts overlaid (§28.8); `/runbook show #N` with the overlay (§28.8); the guide lists the tools a discovery cannot use from `workerReadOnlyRefused` (§28.3); the worker line under a time limit and saying "told to stop" (§28.7); tests §28.11 lists that were missing or weak; two doc comments moved.
