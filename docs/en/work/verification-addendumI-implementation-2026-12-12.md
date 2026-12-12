@@ -28,4 +28,19 @@ What the verifier checked and found right:
 | 7 | low | docs | The confirmation wording the Japanese reference quotes differs from the real one. CHANGELOG's and the design's `external (min 10m)` is `10m0s` in fact. §11.3's table did not follow §27.3. Leaving for a version change gives `restarting` | Taken. Corrected |
 | 8 | low | tests | Tests §27.11 named were missing (one start at 60 s after waking, a sleep again restarting the count, fires only recorded, the protected places, a full ledger, drops of a held call other than `paused`, an end state never rewritten) | Taken. Added (c10e460; the end state in 746ec43) |
 
-The fixed diff gets one more independent verification (ADR-029's second).
+## The second pass (the fixed diff, b2ea0dc..4a0fd3a)
+
+Another independent verifier was put on the fixed diff only (ADR-029's second). 5 low findings and 1 test gap; all were taken (ab75d29 and the docs' corrections). None was high or medium.
+
+What the verifier checked and found right: the cutoff reaches only calls nothing follows; the end-state guard does not stop the cleanup at start's or `followCalls`' rightful writes; the `runbook` check is the caller's; `callNames` always ends and its memory is bounded; removing a link's `.taken` does not remove what it leads to; `stale` refuses no rightful call (a clock set back refuses nothing); §11.3's table matches the checks.
+
+| # | Weight | Where | Finding | Handling |
+|---|---|---|---|---|
+| 1 | low | `calls.go` `followedCalls` | A ledger entry that is there but does not read is kept by `Prune` too, and the call is followed for good, never reaching an end state (a regression of the first fix) | Taken. Only an entry that reads follows a call; behind one that does not, the call is `lost` after a day. Test added |
+| 2 | low | the Japanese reference | The confirmation's value is the TOML string itself (`10m`); correcting it to `10m0s` was wrong (`10m0s` is `worker runbooks`' column) | Taken. Back to `10m` |
+| 3 | low | the reference's `trigger.call` | `start_failed` never appears in `trigger.call` | Taken. Removed from the list |
+| 4 | low | design §27.7, §27.17, the reference | A failed start is written over `fired` later in the same tick, so 4 without `--wait` depends on when the caller reads (5 is certain) | Taken. Wording corrected |
+| 5 | low | `calls.go` `settleCallsAtStart` | A `.taken` that cannot be removed (a directory with contents) is answered at the next start | Taken. At start too, a `.taken` that does not read as a call is not answered. Test added |
+| — | test | `followedCalls`' `waiting` branch | Removing it passes the tests | Taken. A test of a discovery call waiting for the slot past a day not being cut off |
+
+Each fixed branch was checked to fail the added tests when removed. No third pass was made (ADR-029: a third is by the maintainer's consent).

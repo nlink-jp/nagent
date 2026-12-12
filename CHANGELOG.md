@@ -26,8 +26,9 @@ All notable changes to this project are documented here. The format follows
   follows it.
 - **`nagent worker fire`** exits with fixed codes: 0 taken, 1 a mistake in
   the command, 3 not taken, 6 no answer; with `--wait` (and `--timeout`),
-  0 done, 4 failed, 5 stopped or dropped (without `--wait`, 4 or 5 only
-  when the start failed or the call was dropped in the tick that took it).
+  0 done, 4 failed, 5 stopped or dropped (without `--wait`, 5 when the call
+  was dropped where it was judged, and 4 when the start had already failed
+  by the time the reply was read).
   With no worker to take it, it writes nothing.
 - `trigger.call` events, and `trigger.fired` with `kind = external`, the
   first call's `source` and the number of `calls`. `nagent worker status`,

@@ -309,7 +309,7 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
   同じです。`idle` の手順書は呼べません。
 - `external` の `task` は、時刻のタスクと同じく承認なしで項目を動かします。そのため
   時刻の手順書と同じく、確かめるまで保留します。確かめるときの変更の一覧に
-  「外から呼べるようになった（最小の間隔 10m0s）」と出ます。
+  「外から呼べるようになった（最小の間隔 10m）」と出ます。
 
 **`fire` がすること**
 
@@ -356,7 +356,7 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
   呼びかけは、やり直しも含めて項目の終わりまで追い、`discovery` への呼びかけは子の
   終わりで終わります。受け取った呼びかけは必ず `refused`・`dropped`・`done`・
   `failed`・`stopped` のどれかに着き、着いたらもう変わりません。worker がまだ追って
-  いる呼びかけ（取り置き・空きを待つ・動いている・台帳の項目の後ろにいる。タスクは
+  いる呼びかけ（取り置き・空きを待つ・動いている・読める台帳の項目の後ろにいる。タスクは
   翌日の予算を待つことがある）は、古さでは打ち切りません。何も追わなくなったものは、
   1 日たつと `lost` として落とします。
 - `fire` 以外で書かれた呼びかけも同じ判定を通ります。呼びかけでないファイル
@@ -373,7 +373,7 @@ min_interval = "10m"   # external では必須。1 分から 24 時間
 | 0 | 受け取った：`fired`・`held`・`folded` | 実行が `done` |
 | 1 | コマンドの誤り（引数、読めない設定や手順書セット） | 同じ |
 | 3 | 受け取られなかった（断られた・worker が無い・待つ呼びかけが多すぎる） | 同じ |
-| 4 | 呼びかけを受け取った刻みで起動に失敗した | 実行が `failed` |
+| 4 | 返事を読んだときに、もう起動に失敗していた（読む時しだいで `fired` の 0 にもなる） | 実行が `failed` |
 | 5 | 呼びかけを受け取った刻みで落とされた（台帳が満杯など） | 実行が `stopped`、または取り置きが `dropped` |
 | 6 | worker が受け取ったが答えなかった | 同じ、または `--timeout` に届いた、または worker が 30 秒応答しなくなった |
 
@@ -1487,7 +1487,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 |---|---|
 | `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、`version` |
 | `trigger.fired` | `kind`（`time`・`discovery`・`state`・`external`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`）。`external` なら `source`（最初の呼びかけの名札）と `calls`（答える呼びかけの数） |
-| `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`・`start_failed`） |
+| `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`） |
 | `trigger.missed` | `kind`、`schedule`、`count`、`from`・`to`、`reason`（[時計と予定](#時計と予定)の表） |
 | `discovery.result` | `runbook`、`run_id`、`reported`・`accepted`・`duplicate`・`dropped`・`runbook_disabled` |
 | `ledger.state` | `id`、`runbook`、`from`・`to`、`reason`（[理由のコード](#理由のコード)）、`attempts` |
