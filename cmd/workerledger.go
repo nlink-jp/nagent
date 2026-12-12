@@ -209,7 +209,7 @@ func triggerText(r runbook.Runbook) string {
 	}
 	// A call from outside is one more way it starts (design §27.3).
 	if r.External() {
-		x := "a call from outside, at most once every " + r.MinInterval.String()
+		x := "external (min " + r.MinInterval.String() + ")"
 		if s == "" {
 			s = x
 		} else {

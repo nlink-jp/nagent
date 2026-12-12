@@ -36,6 +36,29 @@ func TestRecentWorkerEvents(t *testing.T) {
 	}
 }
 
+// Calls from outside are counted apart: a watcher calling every minute
+// does not push the fires and runs out of status (design §27.8).
+func TestRecentEventsCountCallsApart(t *testing.T) {
+	dir := t.TempDir()
+	today := time.Now().Format("2006-01-02")
+	lines := []string{
+		`{"time":"2026-12-01T01:00:00Z","event":"trigger.fired","attributes":{"schedule":"find","outcome":"on_time","source":"watcher","calls":2}}`,
+		`{"time":"2026-12-01T01:00:01Z","event":"run.end","attributes":{"runbook":"find","outcome":"done","reason":"","awake_sec":3}}`,
+	}
+	for i := 0; i < 10; i++ {
+		lines = append(lines, fmt.Sprintf(`{"time":"2026-12-01T01:01:%02dZ","event":"trigger.call","attributes":{"call_id":"%016d","runbook":"find","source":"watcher","outcome":"held","reason":"min_interval"}}`, i, i))
+	}
+	lines = append(lines, `{"time":"2026-12-01T01:02:00Z","event":"trigger.call","attributes":{"call_id":"1","runbook":"nope","outcome":"refused","reason":"no_runbook"}}`)
+	if err := os.WriteFile(filepath.Join(dir, today+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := recentWorkerEvents(dir, 8)
+	if len(got) != 5 || !strings.Contains(got[0], "fired find (on_time), called by watcher ×2") || !strings.Contains(got[1], "ended find") ||
+		!strings.Contains(got[2], "call find from watcher: held (min_interval)") || !strings.Contains(got[4], "call nope: refused (no_runbook)") {
+		t.Errorf("recent = %q", got)
+	}
+}
+
 // kern.sleeptime and kern.waketime print a timeval (S2).
 func TestParseKernTime(t *testing.T) {
 	got, ok := parseKernTime("{ sec = 1796026444, usec = 169232 } Mon Nov 30 17:14:04 2026\n")

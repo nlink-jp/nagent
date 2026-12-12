@@ -137,6 +137,14 @@ type CallTaker interface {
 	TakeCalls(now time.Time, waking, paused, leaving bool)
 }
 
+// CallHolder is a Dispatcher that holds calls from outside, for the
+// heartbeat (design §27.9).
+type CallHolder interface {
+	HeldCalls() []string
+}
+
+var _ CallHolder = (*RunbookDispatcher)(nil)
+
 // CallsDir is where calls are handed over.
 func CallsDir(workerDir string) string { return filepath.Join(workerDir, callsDirName) }
 

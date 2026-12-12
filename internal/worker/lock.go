@@ -140,6 +140,9 @@ type Heartbeat struct {
 	// (design §12.6, G10).
 	SetFingerprint string `json:"set_fingerprint,omitempty"`
 	ReloadError    string `json:"reload_error,omitempty"`
+	// HeldCalls are the calls from outside the worker holds, one line
+	// per runbook: why, and how many calls (design §27.9).
+	HeldCalls []string `json:"held_calls,omitempty"`
 }
 
 // WriteHeartbeat writes worker/heartbeat.

@@ -162,6 +162,9 @@ func (c *Controller) Status() Report {
 		for _, name := range SortedNames(s.hb.Next) {
 			r.say("next: %s at %s", name, s.hb.Next[name].Local().Format("2006-01-02 15:04"))
 		}
+		for _, h := range s.hb.HeldCalls {
+			r.say("held: %s", h)
+		}
 		for _, n := range s.hb.Notices {
 			r.say("notice: %s", n)
 		}

@@ -50,6 +50,7 @@ set [worker].runbooks names, one child at a time.
   nagent worker preflight   list its directories so macOS's access dialogs come up now
   nagent worker runbooks    check the runbook set and list it
   nagent worker reload      have the worker read the runbook set again
+  nagent worker fire        start a runbook now, on a call from outside (external = true)
   nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry`,
 	SilenceUsage: true,
 	// The ledger, the runs' results and the heartbeat's notices hold text
@@ -156,10 +157,18 @@ func workerStatus(out io.Writer) error {
 	return nil
 }
 
+// recentCalls is how many of the last calls from outside status shows,
+// counted apart from the fires and runs: a watcher calling every minute
+// must not push them out (design §27.8).
+const recentCalls = 3
+
 // recentWorkerEvents reads the last worker and trigger events from the
-// local telemetry log (design §10.3): today's file and yesterday's.
+// local telemetry log (design §10.3): today's file and yesterday's. The
+// last n of them, and the last recentCalls calls from outside, in the
+// order they came.
 func recentWorkerEvents(dir string, n int) []string {
 	var lines []string
+	var isCall []bool
 	now := time.Now()
 	for _, day := range []time.Time{now.AddDate(0, 0, -1), now} {
 		f, err := os.Open(filepath.Join(dir, day.Format("2006-01-02")+".jsonl"))
@@ -172,14 +181,28 @@ func recentWorkerEvents(dir string, n int) []string {
 			if strings.Contains(l, `"event":"worker.state"`) || strings.Contains(l, `"event":"trigger.`) ||
 				strings.Contains(l, `"event":"run.`) || strings.Contains(l, `"event":"discovery.result"`) {
 				lines = append(lines, summarizeWorkerEvent(l))
+				isCall = append(isCall, strings.Contains(l, `"event":"trigger.call"`))
 			}
 		}
 		_ = f.Close()
 	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+	keep := make([]bool, len(lines))
+	others, calls := 0, 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		switch {
+		case isCall[i] && calls < recentCalls:
+			keep[i], calls = true, calls+1
+		case !isCall[i] && others < n:
+			keep[i], others = true, others+1
+		}
 	}
-	return lines
+	var out []string
+	for i, l := range lines {
+		if keep[i] {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func summarizeWorkerEvent(line string) string {
@@ -200,7 +223,20 @@ func summarizeWorkerEvent(line string) string {
 	case "worker.state":
 		return fmt.Sprintf("%s  %s → %s (%s)", t, a("from"), a("to"), a("reason"))
 	case "trigger.fired":
+		if _, ok := rec.Attributes["calls"]; ok {
+			return fmt.Sprintf("%s  fired %s (%s), called by %s ×%s", t, a("schedule"), a("outcome"), a("source"), a("calls"))
+		}
 		return fmt.Sprintf("%s  fired %s (%s)", t, a("schedule"), a("outcome"))
+	case "trigger.call":
+		from := ""
+		if _, ok := rec.Attributes["source"]; ok {
+			from = " from " + a("source")
+		}
+		reason := ""
+		if _, ok := rec.Attributes["reason"]; ok {
+			reason = " (" + a("reason") + ")"
+		}
+		return fmt.Sprintf("%s  call %s%s: %s%s", t, a("runbook"), from, a("outcome"), reason)
 	case "trigger.missed":
 		return fmt.Sprintf("%s  missed %s ×%s (%s)", t, a("schedule"), a("count"), a("reason"))
 	case "run.start":

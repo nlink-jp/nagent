@@ -328,6 +328,9 @@ func (r *Runner) Run(ctx context.Context) int {
 		if rep, ok := r.Dispatch.(SetReporter); ok {
 			hb.SetFingerprint, hb.ReloadError = rep.SetState()
 		}
+		if ch, ok := r.Dispatch.(CallHolder); ok {
+			hb.HeldCalls = ch.HeldCalls()
+		}
 		_ = WriteHeartbeat(r.Dir, hb)
 
 		if leaving && !r.busy() {

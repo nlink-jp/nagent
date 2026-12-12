@@ -511,6 +511,11 @@ func TestACallAtWakingIsHeld(t *testing.T) {
 			_, ok, _ := ReadCallState(h.dir, id)
 			return ok
 		})
+		// The heartbeat says what is held (design §27.9).
+		waitFor(t, func() bool {
+			hb, _ := ReadHeartbeat(h.dir)
+			return len(hb.HeldCalls) == 1 && hb.HeldCalls[0] == "find (waking, 1 call(s))"
+		})
 		sig <- syscall.SIGTERM
 	})
 	mu.Lock()

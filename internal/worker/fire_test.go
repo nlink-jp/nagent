@@ -221,3 +221,16 @@ func TestFireWithTooManyCalls(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// status names the calls the worker holds, from its heartbeat (design
+// §27.9).
+func TestStatusNamesHeldCalls(t *testing.T) {
+	tc := setup(t, "running")
+	if err := WriteHeartbeat(tc.dir, Heartbeat{PID: 4242, At: tc.now, Version: "v0.2.0", Desired: Running,
+		HeldCalls: []string{"find (waking, 2 call(s))"}}); err != nil {
+		t.Fatal(err)
+	}
+	if r := tc.c.Status().String(); !strings.Contains(r, "held: find (waking, 2 call(s))") {
+		t.Fatal(r)
+	}
+}
