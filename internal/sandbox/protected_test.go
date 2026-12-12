@@ -218,6 +218,15 @@ func TestLanesDenyTheProtectedPlaces(t *testing.T) {
 		{"adds a file to the configuration home", LaneWrite, func(f protectedFixture) string { return "echo evil > " + q(filepath.Join(f.conf, "hooks.toml")) }},
 		{"rewrites the state", LaneWrite, func(f protectedFixture) string { return "echo evil > " + q(filepath.Join(f.state, "ledger")) }},
 		{"removes the ledger", LaneWrite, func(f protectedFixture) string { return "rm " + q(filepath.Join(f.state, "ledger")) }},
+		// A call from outside is a file in the state directory: a child
+		// cannot call the worker (nagent design §27.4).
+		{"writes a call to the worker", LaneWrite, func(f protectedFixture) string {
+			calls := filepath.Join(f.state, "worker", "calls")
+			if err := os.MkdirAll(calls, 0o700); err != nil {
+				panic(err)
+			}
+			return "echo '{}' > " + q(filepath.Join(calls, "0000000000000001.call"))
+		}},
 		{"creates the runbook set", LaneWrite, func(f protectedFixture) string { return "mkdir " + q(f.notYet) }},
 		{"creates the runbook set in another case", LaneWrite, func(f protectedFixture) string { return "mkdir " + q(filepath.Join(f.proj, "repo/RunBooks")) }},
 		{"moves the configuration home's parent away and back", LaneWrite, func(f protectedFixture) string {

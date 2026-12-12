@@ -155,6 +155,39 @@ func TestHeldCallsFoldAndStartOnce(t *testing.T) {
 // A held call is dropped, with those folded into it, when a refusal
 // comes up while it waits (design §27.5).
 func TestAHeldCallIsDroppedOnARefusal(t *testing.T) {
+	// Every refusal of judgments 1 to 8 drops a held call, not only a
+	// pause (design §27.5).
+	for _, tc := range []struct {
+		name, reason string
+		leaving      bool
+		setup        func(h *harness)
+	}{
+		{"breaker", CallBreaker, false, func(h *harness) { h.d.br.TrippedAt = h.now }},
+		{"disabled", CallDisabled, false, func(h *harness) { h.set.Runbooks[0].Disabled = true }},
+		{"removed", CallNoRunbook, false, func(h *harness) { h.set.Runbooks = h.set.Runbooks[1:] }},
+		{"unconfirmed", ReasonUnconfirmed, false, func(h *harness) { delete(h.set.Confirmed, "find") }},
+		{"restarting", CallRestarting, true, nil},
+		{"budget", CallBudget, false, func(h *harness) {
+			_ = writeDayCount(filepath.Join(h.dir, runsTodayFile), "runs", dayCount{Day: h.now.Format("2006-01-02"), N: 50})
+		}},
+		{"no set", CallNoSet, false, func(h *harness) { h.d.set = nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+			id := h.call("find", "")
+			h.take(true, false, false)
+			h.wantCall(id, CallHeld, CallWaking)
+			if tc.setup != nil {
+				tc.setup(h)
+			}
+			h.take(false, false, tc.leaving)
+			h.wantCall(id, CallDropped, tc.reason)
+			h.step(false, false)
+			if len(f.started) != 0 || len(h.d.HeldCalls()) != 0 {
+				t.Fatal("a dropped call started")
+			}
+		})
+	}
 	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
 	first := h.call("find", "")
 	h.take(true, false, false)
@@ -304,6 +337,19 @@ func TestEveryCallReachesAnEndState(t *testing.T) {
 		h.wantCall(id, CallStopped, ledger.ReasonCancelled)
 	})
 	t.Run("a full ledger", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
+		many := make([]ledger.New, ledger.MaxUnfinished)
+		for i := range many {
+			many[i] = ledger.New{Runbook: "fix", Body: fmt.Sprintf("b%d", i), RunbookHash: "h-fix", MaxAttempts: 1, State: ledger.Review}
+		}
+		if _, _, err := h.d.Ledger.AddMany(many); err != nil {
+			t.Fatal(err)
+		}
+		id := h.call("fix", "")
+		h.take(false, false, false)
+		h.wantCall(id, CallDropped, "ledger_full")
+	})
+	t.Run("a ledger that cannot be written", func(t *testing.T) {
 		h, _ := newFakeHarness(t, 50, extTask("fix", time.Minute))
 		_ = os.RemoveAll(h.d.Ledger.Dir)
 		_ = os.WriteFile(h.d.Ledger.Dir, nil, 0o600) // the ledger cannot be written
@@ -658,4 +704,84 @@ func TestManyEntriesDoNotHideACall(t *testing.T) {
 			t.Fatalf("%s was not taken", id)
 		}
 	}
+}
+
+// A call held at a wake starts once, when the Mac has been awake 60 s,
+// and a sleep again starts the count again (design §27.6). The scheduler
+// gives the gate, as in the worker's tick.
+func TestACallHeldAtWakingStartsOnceAfterTheGate(t *testing.T) {
+	h, f := newFakeHarness(t, 50, extDisc("find", time.Minute), rbTask("label", "x"))
+	s := &Scheduler{Loc: time.UTC, State: &State{}, Dispatch: h.d}
+	c := start()
+	tick := func() {
+		h.now = c.wall
+		s.Tick(c.wall, c.mono, false)
+		h.take(s.Waking(), false, false)
+		h.step(false, false)
+	}
+	tick()
+	c.awake(time.Second)
+	tick()
+	c.sleep(time.Hour)
+	c.awake(time.Second)
+	h.now = c.wall
+	s.Tick(c.wall, c.mono, false)
+	id := h.call("find", "")
+	h.take(s.Waking(), false, false)
+	h.step(false, false)
+	h.wantCall(id, CallHeld, CallWaking)
+	for i := 0; i < 70; i++ {
+		c.awake(time.Second)
+		tick()
+		if i == 57 && len(f.started) != 0 {
+			t.Fatal("started inside the gate")
+		}
+	}
+	if len(f.started) != 1 {
+		t.Fatalf("%d started, want 1", len(f.started))
+	}
+	h.wantCall(id, CallStarted, "")
+	f.end(t, h, StatusDone)
+	h.wantCall(id, CallDone, "")
+
+	c.sleep(time.Hour)
+	c.awake(time.Second)
+	tick()
+	again := h.call("find", "")
+	h.take(s.Waking(), false, false)
+	h.wantCall(again, CallHeld, CallWaking)
+	for i := 0; i < 30; i++ {
+		c.awake(time.Second)
+		tick()
+	}
+	if len(f.started) != 1 {
+		t.Fatal("a sleep did not start the count again")
+	}
+}
+
+// A time fire only recorded (paused) is not handed on, so it does not
+// count for min_interval (design §27.5).
+func TestAPausedTimeDoesNotCountForMinInterval(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, extDisc("find", 10*time.Minute), rbTask("label", "x"))
+	s := &Scheduler{Schedules: []Schedule{{Name: "find", Every: time.Minute, Kind: KindTime}}, Loc: time.UTC, State: &State{}, Dispatch: h.d}
+	c := start()
+	fired := 0
+	for i := 0; i < 180; i++ {
+		f, _, _ := s.Tick(c.wall, c.mono, true)
+		fired += len(f)
+		c.awake(time.Second)
+	}
+	if fired == 0 {
+		t.Fatal("no time came due while paused")
+	}
+	h.now = c.wall
+	h.d.mu.Lock()
+	_, handed := h.d.handed["find"]
+	h.d.mu.Unlock()
+	if handed {
+		t.Fatal("a paused time was counted as handed")
+	}
+	id := h.call("find", "")
+	h.take(false, false, false)
+	h.wantCall(id, CallFired, "")
 }
