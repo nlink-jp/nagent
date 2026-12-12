@@ -605,8 +605,10 @@ type Messages struct {
 	RbNoOtherMCP         string
 	RbDiscoveryRO        string
 	RbFeedFmt            string // %s runbook, %s power
-	// RbFeedUnconfirmsFmt: saving a discovery changes a fed task's
-	// fingerprint (design §28.8). %s name, %s name.
+	// RbOthersChanged heads the tasks a change unconfirms;
+	// RbFeedUnconfirmsFmt is one of them (design §28.8, §28.17). %s
+	// name, %s name.
+	RbOthersChanged      string
 	RbFeedUnconfirmsFmt  string
 	RbPowerShortFmt      string // %s can, %s cannot
 	RbCanShortFmt        string // %s list
@@ -1128,7 +1130,8 @@ keys:
 	RbNoOtherMCP:                "can use no other MCP server",
 	RbDiscoveryRO:               "runs read-only; MCP calls cannot be stopped by that, so narrow them with the server's credentials",
 	RbFeedFmt:                   "%s: %s",
-	RbFeedUnconfirmsFmt:         "saving this changes %s's fingerprint, as its tasks are evaluated at intake as below: it becomes unconfirmed, and its tasks cannot be approved until it is confirmed again with /runbook confirm %s",
+	RbOthersChanged:             "Other runbooks this change unconfirms",
+	RbFeedUnconfirmsFmt:         "this changes %s's fingerprint, as its tasks are evaluated at intake as below: it becomes unconfirmed, and its tasks cannot be approved until it is confirmed again with /runbook confirm %s",
 	RbPowerShortFmt:             "can %s — %s",
 	RbCanShortFmt:               "can: %s",
 	RbCannotShortFmt:            "limits: %s",
@@ -1631,7 +1634,8 @@ var ja = Messages{
 	RbNoOtherMCP:                "ほかの MCP サーバは使えない",
 	RbDiscoveryRO:               "読み取り専用で走る。ただし MCP の呼び出しはそれでは止まらないので、サーバの資格情報で狭める",
 	RbFeedFmt:                   "%s：%s",
-	RbFeedUnconfirmsFmt:         "これを保存すると、%s のタスクが下のとおり取り込みで評価されるので、その指紋が変わる。確かめていない状態に戻り、/runbook confirm %s で確かめ直すまで、そのタスクを承認できない",
+	RbOthersChanged:             "この変更で確かめが外れる他の手順書",
+	RbFeedUnconfirmsFmt:         "この変更で、%s のタスクが下のとおり取り込みで評価されるので、その指紋が変わる。確かめていない状態に戻り、/runbook confirm %s で確かめ直すまで、そのタスクを承認できない",
 	RbPowerShortFmt:             "できること %s — %s",
 	RbCanShortFmt:               "できること：%s",
 	RbCannotShortFmt:            "制約：%s",

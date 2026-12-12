@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nlink-jp/nagent/internal/runbook"
 )
@@ -145,16 +147,66 @@ func TestProposeRefusesAToolTheSetCannotOffer(t *testing.T) {
 
 // Saving a discovery that changes a confirmed task's fingerprint says
 // so with the task's item 4c, and the task is then unconfirmed until
-// confirmed again (design §28.8).
-func TestDiscoverySaveSaysTheTaskLosesItsConfirmation(t *testing.T) {
+// Every change to the set lists the confirmed tasks whose fingerprint it
+// alters — newly fed, dropped from feeds, of a discovery removed — and
+// no task that was not confirmed, which a task turned off never is
+// (design §28.8, §28.17).
+func TestChangesSayTheTasksTheyUnconfirm(t *testing.T) {
 	d, rec, proj := deskForWith(t, modelSetsConfig)
-	if _, err := d.propose(taskDraft(proj, "Label it."), 1000, 5); err != nil {
-		t.Fatal(err)
-	}
-	if got := d.save(context.Background(), 1, false); !strings.HasPrefix(got, "saved") {
-		t.Fatal(got)
-	}
 	tg, _ := d.target()
+	saveDraft := func(dr runbook.Draft) string {
+		t.Helper()
+		if _, err := d.propose(dr, 1000, 5); err != nil {
+			t.Fatal(err)
+		}
+		rec.emitted = nil
+		if got := d.save(context.Background(), len(d.Drafts()), false); !strings.HasPrefix(got, "saved") {
+			t.Fatal(got)
+		}
+		return strings.Join(rec.emitted, "\n")
+	}
+	confirmed := func(name string) bool {
+		t.Helper()
+		set, err := runbook.Load(tg.Dir, tg.Env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rb, _ := set.Find(name)
+		return set.IsConfirmed(rb)
+	}
+	confirm := func(name string) {
+		t.Helper()
+		if confirmed(name) {
+			// Back to the fingerprint last confirmed: confirmed again.
+			return
+		}
+		p, err := tg.planConfirm(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runbookApply(p, d.target, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if !confirmed(name) {
+			t.Fatalf("/runbook confirm %s did not confirm it", name)
+		}
+	}
+	lists := func(screen string, want ...string) {
+		t.Helper()
+		for _, n := range []string{"label", "label2"} {
+			says := strings.Contains(screen, "this changes "+n+"'s fingerprint")
+			if says != slices.Contains(want, n) {
+				t.Errorf("listed %s: %v, want %v\n%s", n, says, want, screen)
+			}
+		}
+		if (len(want) > 0) != strings.Contains(screen, d.msgs.RbOthersChanged) {
+			t.Errorf("the heading, with %v:\n%s", want, screen)
+		}
+	}
+	saveDraft(taskDraft(proj, "Label it."))
+	second := taskDraft(proj, "Label it too.")
+	second.Name = "label2"
+	saveDraft(second)
 	setPath := filepath.Join(tg.Dir, runbook.SetFile)
 	cur, err := os.ReadFile(setPath)
 	if err != nil {
@@ -163,27 +215,56 @@ func TestDiscoverySaveSaysTheTaskLosesItsConfirmation(t *testing.T) {
 	if err := os.WriteFile(setPath, append(cur, []byte("\n[intake]\noperator_review = true\n\n[[intake.perspective]]\nname = \"no-billing\"\nprompt = \"Reject billing.\"\nmodel_set = \"local\"\n")...), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.propose(discoveryDraft(proj), 0, 0); err != nil {
-		t.Fatal(err)
+	find := discoveryDraft(proj)
+	find.Feeds = []string{"label", "label2"}
+	// Newly fed: both, each with its item 4c and the way back.
+	screen := saveDraft(find)
+	lists(screen, "label", "label2")
+	for _, w := range []string{"/runbook confirm label", "/runbook confirm label2", "no-billing"} {
+		if !strings.Contains(screen, w) {
+			t.Errorf("missing %q:\n%s", w, screen)
+		}
 	}
-	rec.emitted = nil
-	if got := d.save(context.Background(), 2, false); !strings.HasPrefix(got, "saved") {
-		t.Fatal(got)
+	if confirmed("label") || confirmed("label2") {
+		t.Fatal("a fed task is still confirmed")
 	}
-	screen := strings.Join(rec.emitted, "\n")
-	if !strings.Contains(screen, "saving this changes label's fingerprint") || !strings.Contains(screen, "/runbook confirm label") {
-		t.Fatalf("the screen does not say the task loses its confirmation:\n%s", screen)
+	// label2 was not confirmed: dropping it says nothing.
+	confirm("label")
+	find.Feeds = []string{"label"}
+	lists(saveDraft(find))
+	// Fed again after being confirmed: listed.
+	confirm("label2")
+	find.Feeds = []string{"label", "label2"}
+	lists(saveDraft(find), "label2")
+	// Dropped from feeds after being confirmed: listed.
+	confirm("label2")
+	find.Feeds = []string{"label"}
+	lists(saveDraft(find), "label2")
+	// The discovery removed: its confirmed task is listed.
+	if !confirmed("label") {
+		t.Fatal("label lost its confirmation, though no change altered it")
 	}
-	set, err := runbook.Load(tg.Dir, tg.Env)
+	p, err := tg.planRemove("find")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rb, _ := set.Find("label"); set.IsConfirmed(rb) {
-		t.Fatal("the task is still confirmed")
+	lists(d.render.render(p), "label")
+	// A task turned off is not confirmed (turning it off changes its
+	// fingerprint): removing the discovery then lists nothing.
+	off, err := tg.planEnabled("label", false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := tg.planConfirm("label"); err != nil {
-		t.Fatalf("it cannot be confirmed again: %v", err)
+	if _, err := runbookApply(off, d.target, time.Now()); err != nil {
+		t.Fatal(err)
 	}
+	if confirmed("label") {
+		t.Fatal("a task turned off is still confirmed")
+	}
+	if p, err = tg.planRemove("find"); err != nil {
+		t.Fatal(err)
+	}
+	lists(d.render.render(p))
 }
 
 // Without a perspective naming a model set the task keeps its

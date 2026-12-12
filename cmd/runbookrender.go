@@ -174,6 +174,7 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	case opRemove:
 		old := r.runbookOf(p.Before, p.Name)
 		fmt.Fprintf(&b, m.RbRemoveFmt+"\n", p.Name, p.Name)
+		r.othersChanged(&b, p)
 		if old != nil {
 			r.diff(&b, p.Old, nil)
 			b.WriteString("\n" + m.RbSummary + "\n")
@@ -182,6 +183,7 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 		return b.String()
 	case opDisable:
 		fmt.Fprintf(&b, m.RbDisableFmt+"\n", p.Name)
+		r.othersChanged(&b, p)
 		r.diff(&b, p.Old, p.New)
 		return b.String()
 	}
@@ -244,17 +246,11 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 				fmt.Fprintf(&b, "  "+m.RbFeedFmt+"\n", f, r.powerShort(*fr))
 				// Wherever its targets run, to any of their uses (D5).
 				b.WriteString("    " + r.modelsShort(*fr) + "\n")
-				// A task on disk whose fingerprint this save changes
-				// loses its confirmation; said with its item 4c (§28.8).
-				if old := r.runbookOf(p.Before, f); old != nil && old.Hash != fr.Hash {
-					fmt.Fprintf(&b, "    "+m.RbFeedUnconfirmsFmt+"\n", f, f)
-					for _, l := range r.intakeLines(p.After, *fr) {
-						b.WriteString("      " + l + "\n")
-					}
-				}
 			}
 		}
 	}
+	// 6b. The tasks this change unconfirms (§28.8, §28.17).
+	r.othersChanged(&b, p)
 	// 7. Limits.
 	b.WriteString("\n" + m.RbLimits + "\n")
 	fmt.Fprintf(&b, "  "+m.RbRunLimitsFmt+"\n", rb.Awake, rb.MaxTurns, rb.Attempts, rb.Head.Budget.TokensPerRun)
@@ -283,6 +279,45 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	b.WriteString("\n" + m.RbSummary + "\n")
 	r.summary(&b, rb, p.After)
 	return b.String()
+}
+
+// lostConfirmations are the task runbooks other than the one changed that
+// are confirmed before the change and whose fingerprint it alters — a
+// task a discovery starts or stops feeding, the tasks of a discovery
+// removed or turned off (design §28.8, §28.17). The fingerprint of a task
+// holds where its tasks are evaluated at intake.
+func lostConfirmations(p *runbookPlan) []runbook.Runbook {
+	if p.Before == nil || p.After == nil {
+		return nil
+	}
+	var out []runbook.Runbook
+	for _, old := range p.Before.Runbooks {
+		if old.Name == p.Name || old.Head.Kind != runbook.KindTask || !p.Before.IsConfirmed(old) {
+			continue
+		}
+		if rb, ok := p.After.Find(old.Name); ok && rb.Hash != old.Hash {
+			out = append(out, rb)
+		}
+	}
+	return out
+}
+
+// othersChanged writes lostConfirmations, each with its item 4c as it
+// will be. A task turned off is never among them: turning it off changes
+// its fingerprint, and /runbook confirm refuses it.
+func (r runbookRenderer) othersChanged(b *strings.Builder, p *runbookPlan) {
+	lost := lostConfirmations(p)
+	if len(lost) == 0 {
+		return
+	}
+	m := r.msgs
+	b.WriteString("\n" + m.RbOthersChanged + "\n")
+	for _, rb := range lost {
+		fmt.Fprintf(b, "  "+m.RbFeedUnconfirmsFmt+"\n", rb.Name, rb.Name)
+		for _, l := range r.intakeLines(p.After, rb) {
+			b.WriteString("    " + l + "\n")
+		}
+	}
 }
 
 // tabless keeps a body line on its line: a tab is shown as spaces, and

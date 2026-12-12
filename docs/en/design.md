@@ -4631,7 +4631,7 @@ One independent verification of the implementation before release (against §27,
   - Before it (before `planSave`), the draft's `feeds` (the parsed head's values; no error text is matched) is checked for a name that is not on disk but is a draft of this session; if so, the save is refused with "save #<number> (<name>) first: <name> is a draft of this session". Otherwise, on a fresh set, `planSave`'s "the daily limits are needed" would come first.
 - **When a change unconfirms a task** (the hole there is now, §28.2; widened by §28.17):
   - The confirmation screen of any change to the set (save, remove, disable, enable, restore) lists every task other than the one changed that is confirmed before the change and whose fingerprint the change alters — a task newly fed, a task dropped from `feeds`, the tasks of a discovery removed — with each one's item 4c (the intake's destinations) as it will be.
-  - A task that was not confirmed before is not listed (nothing changes for it). For a task turned off, the line names `/runbook enable <name>` instead, as `/runbook confirm` refuses a task turned off.
+  - A task that was not confirmed before is not listed (nothing changes for it). A task turned off is never confirmed (turning it off changes its fingerprint), so it is not listed either; `/runbook confirm` would refuse it.
   - It says "saving makes <name> unconfirmed; confirm it again with `/runbook confirm <name>`".
   - Whether a fingerprint changes is decided by comparing that task's fingerprint in the set before and after the save.
   - The operator's "save" does not confirm the task (confirming is only an answer to what was shown, §14.13.4).
@@ -4731,5 +4731,5 @@ One independent verification of steps 1-6 (step 7): 13 findings (3 medium, 10 lo
 
 - **The one save question of a message** (medium): a save the model asks for that is refused before you are asked (no such draft, changed on disk, "save #N first", the set's checks) no longer uses up the message's question.
 - **The worker line when not installed** (medium): says nothing of `desired` (§28.7).
-- **Every task a change unconfirms** (medium; widens §28.8): not only a task newly fed, but one dropped from `feeds` and those of a discovery removed, for every change to the set; only tasks confirmed before; `/runbook enable` for a task turned off (§28.8).
+- **Every task a change unconfirms** (medium; widens §28.8): not only a task newly fed, but one dropped from `feeds` and those of a discovery removed, for every change to the set; only tasks confirmed before, which a task turned off never is (§28.8).
 - Low: limits on a fresh set taken from the draft saved first (§28.8); only task drafts overlaid (§28.8); `/runbook show #N` with the overlay (§28.8); the guide lists the tools a discovery cannot use from `workerReadOnlyRefused` (§28.3); the worker line under a time limit and saying "told to stop" (§28.7); tests §28.11 lists that were missing or weak; two doc comments moved.
