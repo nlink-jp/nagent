@@ -4229,3 +4229,263 @@ The second round, on the fixes alone (one verifier), changed:
 - **The thinking level** (§26.5): the copy of main's client was made once at start with the level main started with, so after `/thinking` titling still sent the old level (a level the model refuses would fail it once and spend the try). The client is now derived when the turn ends, with main's dial as it is then — the level a use riding main sends, as `summarize_file` does.
 - **The listing's cost** (§26.6): measured with the worker's children read.
 - Tests: the announcement order is now forced rather than raced for; that `runTUI` hands its `afterTurn` to `tuiNotices`, that no other TUI runner (a `!` line among them) titles, and that each of plain's calls follows an operator turn, are now checked.
+
+## 27. The design of RFP addendum I: starting a runbook now, on a call from outside (2026-12-12)
+
+> Status: draft (2026-12-12). The points for decision are in §27.14. What one independent verification changed is in §27.16
+> Subject: RFP addendum I (approved, 2026-12-12). Decisions I-Q1 to I-Q7
+> Version the code was checked at: v0.14.0 (9ff1c67; the commits since touch only the documents and `tools/workerprobe`)
+> Measurement: `docs/en/work/measurements-addendumI-2026-12-12.md` (cited by its table numbers X1 to X8)
+
+### 27.1 What is built, what is not, what does not change
+
+- **Built**:
+  - `[trigger].external` and `[trigger].min_interval` in a runbook's declaration (§27.3).
+  - The command `nagent worker fire <runbook> [--source <tag>] [--wait] [--timeout <duration>]` (§27.4, §27.7).
+  - `worker/calls/` in the state directory (calls, their replies and their progress; §27.4).
+  - `worker/handed.json` in the state directory (per runbook, the last time it was started; §27.5).
+  - The part of the worker that takes calls (takes, folds, refuses, holds; §27.5, §27.6).
+  - The telemetry event `trigger.call`, and the kind `external` of `trigger.fired` (§27.8).
+  - Additions to `nagent worker runbooks`, `status`, the TUI's `/worker` and the runbook drafting tool (`propose_runbook`) (§27.9).
+  - nagent ADR-0007 (§27.10).
+- **Not built** (out of scope in RFP addendum I.3):
+  - A call with content (`submit`, the option not chosen in I-Q1).
+  - The worker taking calls over HTTP or a socket. A webhook receiver.
+  - Calling an `idle` runbook from outside.
+  - Starting several runbooks with one call.
+  - Applying the make-up for missed times (`catch_up`) to calls from outside (I.3).
+- **Unchanged**:
+  - How time triggers are evaluated (design §10.4, `Scheduler.Tick`). A call from outside is not made a schedule of the scheduler.
+  - The path to starting a child (from `RunbookDispatcher.Fire` on: holding runbooks not confirmed §14.13, the budget §16.2, the breaker §16.3, one child slot §11.5). A call from outside is handed to the same `Fire` in the end.
+  - The state directory being a protected place (design §12.7). `worker/calls/` is inside it.
+  - How the operating commands (`pause`, `resume`, `stop`, `reload`, `ledger`) address the worker (design §10.3).
+
+### 27.2 How it is now (checked in the code)
+
+- **The worker's tick** (`Runner.Run` in `internal/worker/run.go`): every second it reads `desired`, checks the breaker (`BreakerTick`), decides `paused` (`desired` is not `running`, or the breaker has tripped), calls `Scheduler.Tick` unless it is waiting to change versions (`leaving`), calls `Supervisor.Step` (the ledger, idleness, watching the child) and writes the heartbeat. On `SIGUSR1` it calls `Refresh` (reads the ledger again) and, when `worker/reload` is there, reads the runbook set again. `worker/reload` is read only on `SIGUSR1`.
+- **Time fires** (`Scheduler.Tick`): per schedule, when `paused` it records `paused`; when there is a `HeldReason` (not confirmed, a stopped runbook and so on) it records `missed` with that reason; when `Dispatch.Running` it records `missed` with `previous_running`; otherwise it calls `Dispatch.Fire`. After a sleep it does not evaluate schedules until it has been awake for 60 seconds on the monotonic clock (`wakeGate`), and what fires after that is `late` (`gated`; the state is inside the scheduler and is not visible from outside).
+- **`RunbookDispatcher.Fire`**: does nothing when the runbook does not exist or is stopped (`Disabled`). When there is a `heldReason`, records `missed`. A `discovery` goes into `waiting` and starts when the child slot is free. A `task` puts a body-only entry into the ledger with `queued`, `Timed = true`, `Source = "time"` and `Key = "time:<scheduled time>"`.
+- **`RunbookDispatcher.Running`**: true when the runbook's child runs, when it is in `waiting`, or when a `Timed` entry of it has not ended.
+- **A runbook's declaration** (`checker.trigger` in `internal/runbook/runbook.go`): `discovery` requires `cron` or `every`; `idle` requires `idle_after` and cannot take a time; for `task` a time is optional. `catch_up` needs a time. `Timed()` is true when there is `cron` or `every`. `RunsUnapproved()` is `Timed() || kind != task` (a runbook that runs with no approval, held when not confirmed). A runbook's hash includes its declaration, so changing the declaration needs a new confirmation (§14.13).
+- **Ledger entries** (`New` in `internal/ledger`): carry `Source`, `Key`, `Timed` and `State`. A `Timed` entry does not pass through review (design §11.10).
+- **The control** (`Controller` in `internal/worker/control.go`): `look` builds the situation from the launchd registration (`launchctl print`), the lock and the heartbeat. It judges `responding` (a fresh heartbeat) and `starting` (within 10 seconds of starting). `Notify` sends with `launchctl kill SIGUSR1`, or to the lock's pid when the worker runs by hand.
+- **`status`'s recent fires**: from the telemetry's local log, `trigger.fired`, `trigger.missed`, `run.start`, `run.end` and others are turned into one line each (`cmd/worker.go`).
+- **The drafting tool** (`propose_runbook` in `cmd/runbookdesk.go`): its `trigger` takes only `cron`, `every`, `catch_up` and `idle_after`.
+- **The measurement** (the premise of §27):
+  - The signal arrived from every context measured, ssh and cron (the `Background` context) included (X1 to X6).
+  - With no one to receive, `launchctl kill` returns 113 when not registered and 3 when registered but not running (X7, X8).
+  - launchd's every-minute job and the `WatchPaths` job both ran during a DarkWake (24 seconds) and sent the signal. Just after waking, the missed ones came folded into one, within 0.11 seconds.
+
+### 27.3 The declaration
+
+```toml
+[trigger]
+external = true          # can be started by a call from outside (nagent worker fire); default false
+min_interval = "10m"     # required with external = true; 1 minute to 24 hours
+cron = "0 8 * * *"       # optional: write it to start on time too (as today)
+```
+
+- `external` can be written in `discovery` and `task`. Written in `idle`, it is an error (I-Q2).
+- `discovery`'s "`cron` or `every` is required" becomes "at least one of `cron`, `every` and `external = true` is required". A discovery that starts only on a call from outside can be written.
+- `min_interval` can be written only with `external = true`, and is then required (I-Q5). Its range is 1 minute (as `MinEvery`) to 24 hours. Written without `external`, it is an error.
+- `catch_up` still needs a time, as now. It does not apply to calls from outside (I.3).
+- `RunsUnapproved()` becomes `Timed() || External || kind != task`. A `task` that can be called from outside makes entries that run with no approval, so it is held when not confirmed (for the same reason as §14.13.2).
+- It is a change to the declaration, so a runbook that gains `external` does not run until it is confirmed again (§14.13). Today the confirmation's diff calls a change to the declaration only "the declaration" (`head` in `Changes` in `confirm.go`). When `external` or `min_interval` changes, a line naming it is added ("can now be called from outside (minimum interval 10m)" and so on). The operator sees by name, in the confirmation, that it can now be called from outside.
+- The declaration is checked by the same `checker` for the worker, `nagent worker runbooks` and the drafting tool (as now).
+
+### 27.4 Handing a call over
+
+**Where**: `worker/calls/` (inside the state directory; 0700, only the owner reads and writes).
+
+**The caller's steps (`nagent worker fire`)**:
+
+1. Check the arguments: the shape of the runbook name (lowercase letters, digits and `-`), the shape of `--source` (§27.8), the range of `--timeout`.
+2. Read the runbook set, and check that the named runbook exists and has `external = true`. Refusing here is to tell the caller the reason early. The judgment that counts is the worker's (§27.5).
+3. Look at the worker's situation with `Controller.look`. When it is not registered, not responding (neither `responding` nor `starting`), or runs by hand and the lock's pid cannot be confirmed, refuse without writing a call (exit code 3).
+4. Write the call: `worker/calls/<id>.call` (a temporary file and rename, 0600). `<id>` is 16 random hexadecimal digits. The content is JSON with only `runbook`, `source` and `at` (the wall clock).
+5. Send `SIGUSR1` to the worker (to the same target as `Controller.Notify`). Carry on if it cannot be sent: the worker reads on its tick too (§27.5).
+6. Wait for the reply: look for `worker/calls/<id>.state` every 250 ms, for up to 5 seconds (the worker reads on its 1-second tick, so it usually answers within a second).
+7. With no reply in 5 seconds, remove `<id>.call`. If it was removed, the worker has not taken it yet: say "the worker did not answer" and refuse (exit code 3). If it could not be removed (it is gone), the worker is in the middle of taking it: wait 5 more seconds for the reply. If there is still none, say "taken, but no answer" and exit with 6.
+
+**The worker taking it**: it renames `worker/calls/<id>.call` to `<id>.taken`, then reads it. A rename succeeds only once, so exactly one of the caller's removal (step 7) and the worker's taking succeeds. The worker always writes `<id>.state` for a call it took, and always brings it to an end state (§27.5). `.state` is replaced through a temporary file and rename each time it is written (`writeAtomic`; the caller never reads a half-written one).
+
+**Guards on reading** (stronger than how `desired` is read; at the level of how runbooks are read, §11.2): opened by path without following links (`O_NOFOLLOW`; `os.Root` is not used, since `os.Root` follows links inside the root even with `O_NOFOLLOW`), and dropped unless what was opened is a regular file and the same one as `Lstat` gives (`os.SameFile`). Dropped over 1 KiB. The JSON refuses unknown fields. A file whose name is not `<16 hexadecimal digits>.call` is not read. What is dropped is recorded as `refused` (reason `unreadable`) in `trigger.call` (no reply can be written).
+
+**Limits on numbers**: when more than 64 unprocessed `.call` files are there, the caller refuses without writing (exit code 3, reason `too_many_calls`). `.state` and `.taken` files that reached an end state are removed after 24 hours or past 256 (on the same tick as the cleanup of run records, `pruneRuns`). None is made that does not reach an end state (§27.5, "whereabouts").
+
+### 27.5 The worker's judgment
+
+On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` files in `worker/calls/` and judges them oldest first. The judgment sits in the tick's body, after `Scheduler.Tick` and before `Supervisor.Step`. `Tick` raises `gated` when it notices a break for sleep, inside `Tick`; judging before it would start a call just after waking (in the measurement the signal came 0.11 seconds after waking) as if awake. `SIGUSR1` only brings the tick forward, as today (today's `SIGUSR1` branch leaves the `select` and goes on into the tick's body). What is handed to `Fire` starts in the same tick's `Step` when the child slot is free. Reading on the tick is so that a call written without a signal, and a call made when the worker restarted before the signal came, are not left behind (the measurement's §4, question 2; point for decision 2).
+
+**The order of judgment** (the first that applies decides):
+
+| # | Condition | Result (`status` in `.state`) | Reason code |
+|---|---|---|---|
+| 1 | the runbook set is not loaded | `refused` | `no_set` |
+| 2 | the named runbook does not exist or is stopped (`Disabled`) | `refused` | `no_runbook`, `disabled` |
+| 3 | not `external = true` | `refused` | `not_external` |
+| 4 | `paused` (`desired` is not `running`) | `refused` | `paused` |
+| 5 | the breaker has tripped | `refused` | `breaker` |
+| 6 | waiting to change versions or to reload the configuration (`leaving`) | `refused` | `restarting` |
+| 7 | there is a `heldReason` (not confirmed, its model set changed, and so on) | `refused` | that reason's code |
+| 8 | the day's budget cannot start it: `daily_tokens` is spent, `daily_runs` is reached, either record cannot be read and is taken as spent (§16.2, J15), the runbook's `tokens_per_run` is over the day's limit (`NeverStarts`), or for a `task` the day's remainder is less than `tokens_per_run` | `refused` | `budget` |
+| 9 | the runbook has a held call | `folded` (joins the held one) | — |
+| 10 | less than 60 seconds since waking, `Running`, or within `min_interval` | `held` | `waking`, `previous_running`, `min_interval` |
+| 11 | none of the above | `fired` (handed to `Fire`) | — |
+
+- Judgments 1 to 8 are the conditions under which "the runbook would not start if started now". For a time fire, 4 and 7 of them make it `paused` or `missed`, 6 works by not evaluating the schedules, and 8 works by stopping the start (recorded, but the fire waits). For a call, every one of them refuses at the time of the call (I-Q4: waiting and starting later would act on an old signal).
+- **The held call** (I-Q3, I-Q5): one per runbook. The held call and the calls folded into it (judgment 9) point to the same run once the held call is started. The held call is looked at again on every tick, and handed to `Fire` once none of judgment 10's conditions holds. If meanwhile any of judgments 1 to 8 applies, the held call is dropped, and it and the calls folded into it become `dropped` (with that reason's code). A runbook the operator stopped or took the confirmation from is not later run on an old signal (I.3, "return without leaving anything").
+- **The held call lives only in the worker**: when the worker ends or crashes, the held call is gone. At start, any `.state` still `held` or `folded` is rewritten as `dropped` (reason `worker_restarted`). An old signal is not acted on after a restart (for the same reason as I-Q4).
+- **How `min_interval` counts**: from the wall time the runbook was last handed to `RunbookDispatcher.Fire` (`Fire.At`). Time fires and calls from outside both count; what was not handed, as `paused` or `missed`, does not. The scheduled time (`last_fired` in `schedule.json`) is not used: a make-up fire after sleep has an old scheduled time, and a fire only recorded advances it too. `RunbookDispatcher.Fire` writes the time it handed into a new file, `worker/handed.json` (runbook name → wall time; a temporary file and rename). Nothing is added to `schedule.json`: an entry made for a runbook with no schedule would have the scheduler count from an empty `LastEval` and `Anchor` once `cron` or `every` is added later. A restart does not reset the count. Names gone from the runbook set are removed at a reload.
+- **What is handed to `Fire`**: the `Fire` struct gains `Calls []string` (the calls' ids; for a held one, all of them, the folded ones included) and `Source string` (the first call's tag). They are empty for a time fire. A call from outside hands `Fire{Schedule: the runbook, Kind: "external", Scheduled: the call's time (the first call's, for a held one), At: now, Late: At - Scheduled, Outcome: on_time or late, Calls, Source}`. `late` when `Late` is over a minute.
+- **A `task` entry**: when `Kind == "external"`, `RunbookDispatcher.Fire` puts it in with `Source = "external"` and `Key = "external:<the first id in Calls>"` (`Timed = true` as for time: a body-only entry that does not pass through review). The description of `Timed` in `ledger.New` becomes "by time or by a call from outside".
+- **Recording progress**: the worker keeps rewriting `.state` after `fired`: `started` (with the run's id or the ledger entry's id) → `done`, `failed` or `stopped`. For a `task` it is written when the ledger entry reaches an end state (retries included, until it ends). For a `discovery` it is written when the child ends (where the tasks it found go is not included).
+- **Whereabouts: a call taken always reaches an end state**. `RunbookDispatcher.Fire` returns nothing, and a `discovery` fire waits in memory in `waiting`, so there are paths where it vanishes after `fired` without being started. On every one of them, the calls in `Fire.Calls` are brought to an end state. The dispatcher gains a way to write where calls went (`CallEvents.CallsEnded(ids, status, reason)` and `CallsStarted(ids, runID, entryID)`), called on these paths:
+
+| Path (code) | `.state` | Reason code |
+|---|---|---|
+| in `Fire`, the runbook does not exist, is stopped, or has a `heldReason` | `dropped` | `no_runbook`, `disabled`, that reason |
+| in `Fire`, the entry cannot be put into the ledger (`ledger_full`, `ledger_error`) | `dropped` | the same code |
+| `waiting` is dropped on a pause or the breaker (`dropWaiting`) | `dropped` | `paused`, `breaker` |
+| `startNext` drops a waiting fire because the runbook is gone, stopped or not confirmed | `dropped` | `no_runbook`, `disabled`, that reason |
+| the child is started (`start`) | `started` | — |
+| the child ends (`finish`), or the ledger entry reaches an end state | `done`, `failed`, `stopped` | the run's result's reason |
+| left in `waiting` when the worker ends (stop, a version change, a restart) | `dropped` (at the next start) | `worker_restarted` |
+
+- **Cleanup at start**: at start, every `.state` that has not reached an end state is looked at again. `held` and `folded`, a `discovery` `fired` but not started, and a `.taken` with no `.state` (it crashed after taking and before writing) become `dropped` (`worker_restarted`). A `started` `discovery` becomes `done` or `failed` from the run's record (`result.json`, which the cleanup at start of §11.10 settles first). A `task` keeps following its ledger entry (the ledger survives a restart).
+- **What still does not reach one**: a `.state` that has not reached an end state after 24 hours is made `dropped` (`lost`) as a path outside the design, and kept in `trigger.call` (so the cleanup can remove it).
+
+### 27.6 Just after waking, and DarkWake (the measurement's §4, question 1)
+
+- A call within 60 seconds of waking on the monotonic clock is held, not refused (judgment 10's `waking`). It is started once the 60 seconds have passed. If the machine sleeps again meanwhile, the 60 seconds count again from the next waking (point for decision 1).
+- Why: in the measurement, launchd watchers (an every-minute job, `WatchPaths`) sent calls during a DarkWake and within a second of waking. Refusing them would refuse a launchd watcher's call every time the machine slept. There is one held call per runbook, so however many calls piled up, the runbook starts once.
+- Whether it is just after waking is taken from the scheduler's `gated`, shown outside as `Scheduler.Waking()` (the same judgment is not made in two places). Just after the worker starts (`GateAtStart`) is treated the same.
+- The length of the DarkWake (24 seconds) supports the 60-second value (design §10.4 set it from a guess). The value is not changed.
+
+### 27.7 Waiting for the result (I-Q6), and exit codes
+
+- Without `--wait`, the command exits with 0 when the reply is `fired`, `held` or `folded`, and with 3 when it is `refused`. Either way it prints one line with the call's id, state and reason.
+- With `--wait`, it looks at `.state` every second until it reaches an end state:
+  - `done` → 0, `failed` → 4, `stopped` and `dropped` → 5, `refused` → 3.
+  - It prints only the call's id, the run's id or the ledger entry's id, the state and the reason code. Not the child's answer, the discovery's result or a task's body (I-Q6).
+- `--timeout <duration>`: only with `--wait`. 1 second to 24 hours. When it passes, the command exits with 6. Without `--timeout`, it waits until an end state is reached or the worker stops responding (below). There is no upper limit because `.state` always reaches an end state (§27.5). The run is not stopped (a caller who wants to stop it uses `nagent worker ledger cancel`).
+- **When the worker stops responding while the command waits**: when `Controller.look` shows a stale heartbeat (neither `responding` nor `starting`) for 30 seconds, it exits with 6 ("the worker is not responding"). If the worker restarts, the held call becomes `dropped` (§27.5), and it then exits with 5.
+- The exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | taken (without `--wait`); the run is done (`--wait`) |
+| 1 | an error of the command (arguments, a configuration that cannot be read; as nagent's errors today) |
+| 3 | not taken (I-Q4) |
+| 4 | the run failed (`--wait`) |
+| 5 | the run was stopped, or the held call was dropped (`--wait`) |
+| 6 | the wait's limit was reached; no answer from the worker |
+
+- 2 is not used (so as not to be confused with the shell's convention for misuse).
+
+### 27.8 The tag and telemetry (I-Q7)
+
+- The shape of `--source <tag>` is limited to `[a-z0-9][a-z0-9._-]{0,31}`. Telemetry is metadata only (RFP §2 Telemetry), so no free text goes in. A tag that does not fit is refused without writing a call (exit code 1).
+- The tag is kept only in `.call`, `.state` and telemetry. It goes neither into the child's `spec.json` nor into the prompt.
+- **`trigger.call`** (a new event): one per call, with `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`) and `reason`.
+- **`trigger.fired`**: gains `kind = external`. The tag is not put in `cause` (a `source` attribute is added). When started from a held call, the number of calls folded in (`calls`) is added.
+- `status`'s recent fires show `trigger.call` in one line (`call <runbook> from <tag>: <outcome> (<reason>)`). Today it shows up to the last 8 `trigger.` lines (`recentWorkerEvents`), so a watcher calling every minute would push the fire and run lines out. Call lines are counted apart, up to the last 3 (the 8 lines of fires and runs stay as they are).
+
+### 27.9 Where it shows
+
+- `nagent worker runbooks`: the trigger column gains `external (min 10m)`.
+- `nagent worker status` and the heartbeat: the held calls, per runbook (`held: <runbook> (<reason>, <number of calls>)`). The heartbeat gains `held_calls`.
+- The TUI's `/worker` (design §12.9): shows the same.
+- The drafting tool `propose_runbook`: `trigger` gains `external` (a boolean) and `min_interval` (a string). They are checked by the same `checker`.
+
+### 27.10 nagent ADR-0007
+
+- Title: "A call from outside is a signal with no content, and the worker judges it".
+- What it decides: (1) the worker opens no port and takes calls through a write into the state directory and `SIGUSR1` (who can call stays as it is for today's controls). (2) A signal carries no content (no new entrance for untrusted text; I-Q1). (3) Whether a call is taken is judged by the worker against the runbook set it loaded; the CLI's check is guidance. (4) The held call lives only in the worker and is dropped on a restart. (5) A call taken always reaches an end state.
+- Its relation to ADR-0002: ADR-0002's consequences keep the tick's work to "reading `desired`, the heartbeat, the binary and comparing times". ADR-0007 says it adds "reading the calls' directory" to this, amending ADR-0002 in part. ADR-0002 gains one line pointing to what ADR-0007 amended.
+- Written before implementation (nagent's CLAUDE.md).
+
+### 27.11 Test design
+
+- **Declaration** (`internal/runbook`): `external` in `idle` is an error. A `discovery` with only `external` passes. A missing `min_interval`, one out of range, and one written without `external` are errors. `RunsUnapproved` is true for a `task` with `external`.
+- **Judgment** (`internal/worker`, with a fake clock and dispatcher): each of the 11 rows of §27.5's table. Folding into a held call. A held call becoming `dropped` when judgments 1 to 8 apply on a later look. `min_interval` counting from time fires too, and not resetting on a restart. Rewriting `held` and `folded` at start.
+- **Just after waking**: a call within 60 seconds after a break for sleep is held and starts exactly once at 60 seconds. Sleeping again while it is held starts the count again.
+- **Handing over**: the race between the worker's rename of `.call` and the caller's removal (exactly one succeeds). Dropping a link, a file that is not regular, one over 1 KiB, one with an unknown field, and one with a name of another shape. The limit of 64.
+- **Without a signal**: a call written without sending `SIGUSR1` is read on the 1-second tick.
+- **CLI** (`cmd`): each exit code. `--wait` printing no answer of the child. `--timeout` refused without `--wait`. The shape of `--source`. The split between 3 and 6 when the worker does not answer.
+- **Whereabouts**: on each path of §27.5's whereabouts table, `.state` reaches an end state. The cleanup at start settles a `.taken` alone, a `fired` `discovery` and a `started` `discovery`. `--wait` exits with 5 when the held call is dropped.
+- **The order within a tick**: a call that comes in the same tick as a break for sleep (a tick brought forward by the signal) is held, not started as if awake.
+- **`min_interval`**: a call just after a make-up time fire (one with an old scheduled time) is held. A fire only recorded (`paused`) does not advance the interval. `handed.json` is used and `schedule.json` is not changed (adding `cron` later to a runbook started only from outside counts no missed fires).
+- **The tag and the records**: the `--source` tag enters neither the child's `spec.json` nor the prompt. `trigger.fired` records `kind = external`, `source` and `calls`.
+- **Ledger**: a `task` entry from outside starts at `queued` with `Source = "external"` and does not pass through review.
+- **Protected place**: `worker/calls/` cannot be written from the sandbox's write lane (added to today's tests of `ProtectedRules`).
+- **The confirmation's diff**: the diff of a runbook that gained `external` shows a line naming it.
+- **Mutations**: removing the worker's check of `external`, replacing the held call with a queue, removing judgment 4 (`paused`), and removing the write of the whereabouts in `dropWaiting` each make a test fail.
+
+### 27.12 Documents
+
+- README.md, README.ja.md: calls from outside (`fire`, the declaration's two keys, the exit codes, examples of calling from cron and `WatchPaths`).
+- The manual (`docs/{en,ja}/manual*.md`): how to pair it with an outside watcher (launchd's `WatchPaths`, cron, ssh, one's own receiver), the form for passing content (write a file that a discovery runbook reads), the held call after sleep, how to use the tag.
+- The reference (`docs/{en,ja}/reference/interface*.md`): the command, flags, exit codes, the declaration's keys, and the telemetry event `trigger.call`.
+- The table in design §11.3 (the triggers a `discovery` can take) is revised.
+- AGENTS.md (the worker's judgment is the one that counts; the held call lives only in the worker), CHANGELOG.
+
+### 27.13 Remaining holes and limits
+
+- **Any process of the same user can call**: MCP servers and other things running outside the sandbox can call too. This is the same level as today's controls (design §17). When called, only a runbook that declares it runs, with the tools it declares, within the budget and `min_interval`.
+- **The held call is lost on a restart**: a caller waiting with `--wait` learns it by 5. One not waiting learns it from `dropped` in `trigger.call` in `status`.
+- **The reply's 5 seconds**: when heavy work (reading the runbook set again, say) delays the worker's tick, the caller may give up first. That splits into 3 (not taken) and 6 (in the middle of taking).
+- **When not logged in**: the worker runs only while logged in (step 1's K3). A call over ssh while logged out is refused as not registered or not responding.
+- **The wording of `launchctl`'s exit codes (113, 3) is not used**: the judgment is made from the heartbeat and `launchctl print` (today's `look`), and a failed `kill` only says "it could not be sent, but the worker reads on its tick" (the measurement's §4, question 3; point for decision 3).
+
+### 27.14 Plan and points for decision
+
+**Steps** (each step ends with its tests and both languages' documents in the same commit, and `make check` passing):
+
+1. nagent ADR-0007 (§27.10), and the one line in ADR-0002.
+2. `runbook`: the declaration's two keys, the checks, `RunsUnapproved`, the line in the confirmation's diff, the drafting tool's fields.
+3. `worker`: handing over (`calls`), the judgment and the held call, `Scheduler.Waking`, `handed.json`, `Calls`, `Source` and `external` in `Fire`, the way to write the whereabouts, the ledger entry, the cleanup at start, cleanup.
+4. `cmd`: `nagent worker fire`, the exit codes, `--wait`, `--timeout`, `--source`.
+5. Telemetry, `status`, the heartbeat, `runbooks`, the TUI's `/worker`.
+6. The documents (§27.12).
+7. One independent verification. Sort the findings and fix them.
+8. Check on the real machine (§27.15). Release (raise the 0.x minor).
+
+**Points for decision**:
+
+1. **A call within 60 seconds of waking is held and started after the 60 seconds** (§27.6). This form is recommended. In the measurement, a watcher built on launchd calls just after waking each time the machine sleeps, so refusing would refuse that call every time. Option not chosen: refuse and return (as I-Q4 does).
+2. **Calls are read on the 1-second tick too, without waiting for the signal** (§27.5). This form is recommended. The signal arrived from every context measured, but this leaves nothing behind when a call is written without a signal or the worker restarts before one. The cost is one read of a small directory per tick. Option not chosen: read only on the signal and at start.
+3. **"The worker is not running" is told from the heartbeat and `launchctl print` (today's `Controller.look`)** (§27.4, §27.13). This form is recommended. It judges as `status` does and handles a worker run by hand. `launchctl kill`'s exit code is used only for whether the signal was sent. Option not chosen: tell it from `launchctl kill`'s exit codes (113, 3), which cannot tell a worker run by hand or one that does not respond.
+4. **The held call lives only in the worker and is dropped on a restart** (§27.5). This form is recommended, for the same reason as I-Q4's "do not act on an old signal". Option not chosen: keep the held call in a file and start it after the restart.
+5. **The exit codes are fixed as in §27.7's table and written in the manual and the reference**. This form is recommended. Outside scripts branch on them, so they are a promise kept across versions. Option not chosen: only 0 and 1, with the reason read from the printed text.
+
+### 27.15 To check on the real machine
+
+- On the development machine, register a development build with launchd (as in design §14's real-machine check, with the operator's consent), and prepare one `discovery` runbook that can be called from outside, on a local model (LM Studio, kind=openai). Nothing is paid.
+  - Call `fire` from a terminal, over ssh and from cron, and see it start.
+  - Call repeatedly while it runs, and see the calls fold into one that starts once after it ends.
+  - Call within `min_interval`, and see it start after the interval.
+  - Call during `pause`, and see it refused with 3.
+  - With `--wait`, see 0 returned and no answer of the child printed.
+  - Build calling from a launchd `WatchPaths` job, and across a sleep see it start once, 60 seconds after waking (the operator is asked to put the machine to sleep).
+- When done, put the registration back to the Homebrew build, and remove the measuring jobs and runbook one by one.
+
+### 27.16 What one independent verification changed (2026-12-12)
+
+The 13 findings (1 high, 5 medium, 7 low) of one independent verification of the design (its match with addendum I, the measurement record and the code; contradictions with earlier design sections and ADRs; recorded lessons) were checked in the code, sorted, and all taken. The record is `docs/en/work/verification-addendumI-design-2026-12-12.md`.
+
+The verifier checked every code fact in §27.2 and found it right. It also checked that no code splits the ledger on `Source == "time"`, and that making a `task` entry from outside `Timed` makes the holding of unconfirmed runbooks and `Running` work as for a time entry.
+
+- **Where a taken call goes** (high): `Fire` returns nothing and a discovery fire waits in memory, so there were 4 paths where it vanished after `fired` without starting; `--wait` never ended and `.state` stayed for good. The way to write the whereabouts and its table, the cleanup at start and the 24-hour cutoff were added (§27.5, §27.7).
+- **`Fire` cannot carry the calls** (medium): `Calls` and `Source` were added (§27.5).
+- **How `min_interval` counts** (medium): it counts from the wall time handed, not the scheduled time, and fires only recorded do not count (§27.5).
+- **Adding to `schedule.json`** (medium): an entry with no schedule would count from an old time once `cron` is added later. It became a separate file, `handed.json` (§27.5).
+- **The order within a tick** (medium): the judgment was placed after `Tick` and before `Step` (§27.5).
+- **The budget's judgment** (medium): spent tokens, records that cannot be read and `NeverStarts` were added, and the note on judgments 1 to 8 was corrected (§27.5).
+- **Missing tests**: the tag not entering the child, the record in `trigger.fired`, the whereabouts, the order within a tick and `min_interval` were added (§27.11).
+- **How `.state` is written**: a temporary file and rename, written out (§27.4).
+- **The wording of the reading guards**: corrected to "stronger than `desired`", with why `os.Root` is not used (§27.4).
+- **The confirmation's diff**: a line naming the change to `external` is added (§27.3, §27.11).
+- **ADR-0002**: the tick gains work, so ADR-0007 amends it in part (§27.10).
+- **No `--timeout`, and the exit code at the limit of 64**: decided (§27.4, §27.7).
+- **The `status` lines**: call lines are counted apart (§27.8).
