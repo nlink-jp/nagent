@@ -1096,6 +1096,105 @@ The two judgments do not see each other's answers. The second's input does not c
 
 - agent-report and gem-usage-lens read transcripts. Whether they read the new kind of record and the usage of the titling call, and how they count them, is each repository's decision.
 
+## Addendum I: starting a runbook now, on a call from outside (2026-12-12)
+
+> Status: draft (2026-12-12). I-Q1 to I-Q7 are decided at approval (I.5)
+> Origin: the user's proposal "consider a way to fire autonomous runs not only by the timer but by a call command from outside. If a trigger can come from the CLI, external scripts can make up general-purpose triggers" (2026-12-12)
+
+### I.1 Problem Statement
+
+- What makes the worker start a runbook is only time (`cron`, `every`) and state (idle, a task waiting in the ledger) (design §10.4, §11.11). There is no way to tell it from outside to start one now.
+- So to act on something that happens outside (a file arrives, a mail comes in, another job ends, a webhook comes), the only way is to run a discovery runbook at a short interval and have it go and look.
+  - A short interval calls the model on runs where nothing happened, and eats the day's budget (`daily_runs`, `daily_tokens`).
+  - A long interval delays the action after the event.
+- The tools that watch for events are already there, in the OS and around it (cron, launchd's `WatchPaths`, folder actions, Shortcuts, mail rules, the operator's own scripts and webhook receivers). With one way to call nagent from them, what starts a runbook can be widened to anything without building the watching into nagent.
+- Operating the worker is already done from the CLI. `pause`, `resume` and `stop` write `worker/desired`, `reload` writes `worker/reload`, and each tells the worker with `SIGUSR1` (design §10.3, §11.12). A call from outside can be made by adding one more kind to this path.
+
+### I.2 Functional Specification
+
+- **The call command**: `nagent worker fire <runbook>` asks the worker to start the named runbook now (I-Q1).
+  - All the outside says is "now". What to do is fixed in the runbook. There is no way to pass content (text or a file) along with it (I-Q1).
+  - The started runbook fetches what happened outside with the tools it declares. For a discovery runbook, what it finds goes through today's intake evaluation (design §15) into the ledger.
+- **Which runbooks can be called** (I-Q2):
+  - Only a runbook whose declaration has `external = true` under `[trigger]` can be called. By default none can.
+  - It can be written in `discovery` and `task`. It cannot be written in `idle` (idle is a trigger by state, not something to call from outside).
+  - `discovery` now requires exactly one of `cron` or `every`. With `external = true`, a discovery that starts only on a call from outside, with no time, can be written too.
+  - `task` puts a body-only entry into the ledger as `queued`, as it does on time (there is no ingested text, so it does not pass through `review`; design §11.10).
+- **Treated as a time fire is**: a call from outside does not take its own path to the start. A runbook not confirmed does not run (design §14.13), the day's budget and the breaker apply (design §16), limits such as `max_awake` apply, and there is one child slot — all as on a time fire.
+- **A call while it runs** (I-Q3): a call that comes while the same runbook is still running is held, one only, and the runbook is started once after it ends. Calls that come while one is held are folded into it.
+- **When a call cannot be taken** (I-Q4): in these cases nothing is left behind, and the CLI says why and exits with a non-zero code, so the calling script knows the call was not taken.
+  - the worker is not registered, not running, or not responding
+  - it is `stopped` or `paused`, or the breaker has tripped
+  - the named runbook does not exist, is invalid, is not confirmed, or does not have `external = true`
+  - the day's budget is spent
+- **A limit on the interval** (I-Q5): a runbook with `external = true` must declare a minimum interval (`min_interval`). A call that comes before the interval has passed since the last start is folded into I-Q3's held call and started after the interval.
+- **Waiting for the result** (I-Q6): with `--wait`, the command waits until the run it started ends and returns the end state (done, failed, stopped) as its exit code. `--timeout` sets how long it waits at most. Text the model wrote is not printed (untrusted text is not passed to the calling script). Only the run's id and state are printed.
+- **The caller's tag** (I-Q7): with `--source <label>`, the caller can attach a short label. It is kept in the telemetry and in `status`'s recent fires, and is not passed to the child.
+- **Where a signal does not arrive**: from ssh or cron, whether `launchctl kill gui/<uid>/…` arrives is not known (measured in I.4). Even without the signal, the worker reads calls on its 1-second tick. Today `reload` is read only on `SIGUSR1`, so calls are kept apart from it.
+- **Who can call**: as with today's `pause` and `ledger approve`, "the same user, outside the sandbox".
+  - A call is written into the state directory. The state directory is among the protected places (design §12.7, `internal/sandbox/protected.go`) and cannot be written from inside the sandbox. A worker's child is unattended, so it has no path where the operator approves each call either, and cannot start its own next run.
+  - For the model of an interactive session to call it, it goes through the path where the operator approves each call.
+  - MCP servers run outside the sandbox and can call it. This is the same level as today's operating commands (design §17).
+- **Where it shows**: `nagent worker runbooks` marks the runbooks that can be called from outside. `status`'s recent fires show fires from outside with their labels. The TUI's `/worker` screen shows the same (design §12.9).
+- **Telemetry**: `trigger.fired` gains the `kind` `external`. Calls not taken and calls folded are counted too. All of it is metadata only (RFP §2 Telemetry).
+
+### I.3 Design Decisions
+
+- **The entry is the CLI; the worker opens no port**: taking calls on a local port or a Unix socket means deciding afresh who can call. A local port can be reached from a child inside the sandbox too. With the CLI and a write into the state directory, who can call is the same as for today's operating commands, and the protected places stop the child as they are. Something that opens a door to the outside, such as a webhook, is the job of a receiver the operator places outside nagent, and that receiver calls `fire`.
+- **A signal only, with no content** (I-Q1): taking content adds one more entrance for untrusted text. Today's only entrance is the discovery result, and that is where the evaluators (design §15) sit. With a signal only, outside data is fetched by the runbook's tools and comes in through today's entrance. A use that wants to pass content can be built as "the outside script writes a file → `fire` → a discovery runbook reads it".
+- **The worker judges by its copy of the runbooks**: the CLI's check is there to tell the caller the reason early. The worker checks `external = true` in the runbook set it loaded before it starts anything. A call file written without the CLI does not start a runbook that does not declare it.
+- **One held call** (I-Q3): most signals from outside mean "something changed", and looking once after the last one is enough. Dropping them misses changes that happened while the runbook ran. Queuing all of them lets a burst of calls run the same runbook on and on.
+- **Return without leaving anything** (I-Q4): a call left behind that could not be taken would act on an old signal when the worker comes back. A signal means what it meant when it was sent, so if it cannot be taken then, it goes back to the caller to decide. The time fire's `catch_up` (making up once for what was missed) does not apply to calls from outside.
+- **The minimum interval is required** (I-Q5): the day's budget belongs to the whole runbook set, so if a burst of calls lets one runbook spend it, the time fires of the other runbooks stop as well. An interval per runbook makes the declaration decide how much one runbook can use.
+- **The tag is not passed to the child** (I-Q7): the label is text the caller writes, and passing it to the child puts it into the prompt. It is enough for telling fires apart in the records, so the child does not get it.
+- **Out of scope**:
+  - putting content into the ledger with the call (the option not chosen in I-Q1; if a use for it shows up, a separate addendum takes it).
+  - the worker taking calls over HTTP or a socket. A webhook receiver.
+  - calling an `idle` runbook from outside.
+  - starting several runbooks with one call (the caller can call `fire` several times).
+  - changes to gem-agent and lagent.
+
+### I.4 Development Plan
+
+- The design (concept, detailed design, plan) is written, goes through one independent verification, and is approved before implementation (ADR-029). Points that need a decision go into a nagent ADR before implementation. One independent verification is made before release.
+- **To measure before the design** (ADR-023):
+  - whether `launchctl kill SIGUSR1 gui/<uid>/jp.nlink.nagent.worker` arrives from a shell entered over ssh, from cron, and from another launchd job.
+  - how a call looks when it comes in the 60 seconds after waking (design §10.4's handling of DarkWake), including whether a launchd `WatchPaths` job wakes in the middle of sleep.
+- **Done when**:
+  - tests confirm:
+    - a runbook with `external = true` starts on `fire`, and `trigger.fired` with `kind = external` is recorded. A runbook that does not declare it, an `idle` runbook and a runbook not confirmed do not start. A call file written without the CLI does not start a runbook that does not declare it.
+    - calls while it runs fold into one, started once after it ends. Calls within `min_interval` start once after the interval.
+    - in each case of I-Q4, nothing is left behind and the exit code is non-zero.
+    - `--wait` returns done, failed and stopped as exit codes and prints no text from the model. It returns on `--timeout`.
+    - the `--source` label is kept in the records and does not enter the child's input.
+    - without a signal, a call is read on the 1-second tick.
+    - a call file cannot be written from inside the sandbox (the write lane).
+    - mutations: removing the worker's check of `external`, and replacing the held call with a queue, each make a test fail.
+  - on the real machine: a worker registered with launchd can be started by `fire` from a terminal, over ssh, and from cron.
+
+### I.5 Decisions
+
+**To decide at approval (with recommendations)**:
+
+- **I-Q1 The form of the call**: build a signal only (`fire`) (recommended). The content is fetched by the runbook's tools, and no new entrance for untrusted text is added.
+  - Options not chosen: build a call with content (`submit`; outside text goes into the ledger as `review` and through the evaluators) as well. Build only the call with content.
+- **I-Q2 Which runbooks can be called**: only `discovery` and `task` runbooks that declare `[trigger].external = true` (recommended).
+  - Option not chosen: every runbook with a time trigger can be called, with no declaration.
+- **I-Q3 A call while it runs**: hold one and start once after it ends (recommended).
+  - Options not chosen: drop it as for time and record `missed` (reason `previous_running`). Queue as many as come.
+- **I-Q4 When a call cannot be taken**: leave nothing and exit with a non-zero code (recommended).
+  - Option not chosen: leave the call and start it when the worker comes back or on `resume`.
+- **I-Q5 Against a burst of calls**: make `min_interval` required, and fold calls within the interval into the held call (recommended).
+  - Options not chosen: leave it to the day's budget and the breaker, with no new limit. Make `min_interval` optional.
+- **I-Q6 Waiting for the result**: build `--wait` and `--timeout`, returning the end state as the exit code (recommended). The calling script can branch on the result.
+  - Option not chosen: return at "taken", and see the result in `status` or the ledger.
+- **I-Q7 The caller's tag**: build `--source`, kept in the records only (recommended).
+  - Options not chosen: no tag. Pass the tag to the child too.
+
+**Dependencies (other repositories' decisions; not steps of this plan)**:
+
+- agent-report reads the telemetry's local log. Whether it reads the new `kind` of `trigger.fired`, and how it counts it, is agent-report's decision.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1140,3 +1239,4 @@ The two judgments do not see each other's answers. The second's input does not c
 35. **The window-title measurement (2026-12-10)**: H.4's measurement was made (`docs/en/work/measurements-addendumH-2026-12-10.md`). OSC 2 works in every terminal, and Japanese is shown. Saving and restoring the title works in iTerm2 and tmux, and not in Terminal.app. An empty OSC 2 returns Terminal.app and iTerm2 to the terminal's default title. Ending without restoring leaves the title in both terminals. What to send on exit is decided in the design.
 36. **The footer (H-Q8, 2026-12-10)**: after the measurement, the user asked whether the title would be better in the TUI's footer than in the window title. I recommended always showing it in the footer and adding the window title by a setting: the footer has no problem of restoring a previous title and looks the same in every terminal, but it cannot tell windows apart from outside them. The user chose that form.
 37. **The design's approval (2026-12-10)**: design §26 went through one independent verification (15 findings, none high). The sequence on exit was settled by an added measurement as an empty title followed by the restore (without telling terminals apart, iTerm2 and tmux return to the title before and Terminal.app to the terminal's default). The user approved all 5 points for decision, each in its recommended form. Implementation comes next.
+38. **A call from outside (addendum I, 2026-12-12)**: the user proposed starting autonomous runs not only by the timer but by a call command from outside. If the CLI can start them, outside scripts can make up general-purpose triggers. I recommended opening no port on the worker and riding the path today's operating commands take (a write into the state directory and `SIGUSR1`): who can call stays as it is, and the protected places stop the child as they are. I showed two forms, a signal only and a call with content, and recommended the signal only. The user had addendum I drafted. I-Q1 to I-Q7 are decided at approval.
