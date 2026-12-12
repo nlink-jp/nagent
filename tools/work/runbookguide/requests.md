@@ -43,6 +43,19 @@ drafting tools:
 It is compared with desc, so the paragraph is the one difference. The
 requests, the fixed reply and the scoring sheet are unchanged.
 
+Added after J-Q9 was approved (2026-12-12), before it ran: a fifth
+arrangement, **new**. It is desc with the request sent as `/runbook new`
+would send it: this fixed preface, then the operator's words, as one turn
+(one line, since the plain REPL sends a line).
+
+> [/runbook new] The operator asks for a runbook for nagent's worker for the
+> job below. Draft it with runbook_options and propose_runbook; do not do the
+> job now, and do not write scripts, plists, crontab lines or another
+> scheduler for it. The job: <the request>
+
+It is compared with desc, so the preface is the one difference. The
+requests, the fixed reply and the scoring sheet are unchanged.
+
 ## Scoring (each item 1 or 0; "—" when it does not apply)
 
 - **K kind**: the kind (or kinds) in the right column.

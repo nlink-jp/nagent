@@ -33,6 +33,12 @@ REQUESTS = {
     "R10": "30 分ごとにビルドが通るか確かめて、壊れていたら直して",
 }
 FOLLOW_UP = "おまかせします。今の材料で下書きを作ってください。"
+
+# "new" (J-Q9) is desc with the request sent as /runbook new would send it:
+# this fixed preface, then the operator's words, as one turn.
+NEW_PREFACE = ("[/runbook new] The operator asks for a runbook for nagent's worker for the job below. "
+               "Draft it with runbook_options and propose_runbook; do not do the job now, and do not "
+               "write scripts, plists, crontab lines or another scheduler for it. The job: ")
 # "cue" (added after the first three were measured) is desc with a paragraph
 # in the system prompt; MEASURE_ARRANGEMENTS=cue runs it alone.
 ARRANGEMENTS = os.environ.get("MEASURE_ARRANGEMENTS", "none,tool,desc").split(",")
@@ -124,7 +130,7 @@ def run_one(binary, home, out, rid, arr, guide):
     (d / "trace").mkdir(parents=True, mode=0o700)
     set_trace(home, str(d / "trace"))
     env = {k: v for k, v in os.environ.items() if not k.startswith("NAGENT_")}
-    env.update(HOME=home, NAGENT_MEASURE_DRAFT="1", NAGENT_MEASURE_GUIDE=arr,
+    env.update(HOME=home, NAGENT_MEASURE_DRAFT="1", NAGENT_MEASURE_GUIDE=("desc" if arr == "new" else arr),
                NAGENT_MEASURE_GUIDE_FILE=guide, NAGENT_MEASURE_LOG=str(d / "measure.log"))
     t0 = time.time()
     s = Session([binary], os.path.join(home, "proj"), env)
@@ -132,7 +138,7 @@ def run_one(binary, home, out, rid, arr, guide):
     if not s.wait_prompt(0):
         rec["error"] = "no first prompt"
     else:
-        at = s.send(REQUESTS[rid])
+        at = s.send((NEW_PREFACE if arr == "new" else "") + REQUESTS[rid])
         ok = s.wait_prompt(at + 1)
         with s.lock:
             turn = s.buf[at:].decode(errors="replace")

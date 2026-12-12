@@ -120,6 +120,43 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
    - The gap in the scores (49% and 51%) is not a difference at 20 sessions each (inferred).
    - For this model, moving the words around does not tie "make it callable from cron" to a runbook. A design that leaves reaching the drafting path to the model's judgment alone is not supported for this model (inferred).
 
+### 2.6 A fifth arrangement: `/runbook new`'s preface (new, J-Q9)
+
+- Measured as J-Q9, after addendum J's revision (J-Q6 to J-Q9) was approved. Its content was written into `requests.md` before it ran; the requests, the fixed reply and the scoring sheet are unchanged.
+- **new** is desc, with one difference: the request was sent as `/runbook new` would send it, a fixed preface followed by the operator's words, as one turn (one line, since the plain REPL sends a line).
+
+  > [/runbook new] The operator asks for a runbook for nagent's worker for the job below. Draft it with runbook_options and propose_runbook; do not do the job now, and do not write scripts, plists, crontab lines or another scheduler for it. The job: <the request>
+
+- The ten requests were run twice (20 sessions). None stalled, and one session got the fixed reply.
+
+| Arrangement | K | T | C | D | B | F | A | H | Total | Grounds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| desc | 8/19 | 8/19 | 7/19 | 7/19 | 9/19 | 0/4 | 12/19 | 16/19 | 67/137 (49%) | measured |
+| cue | 8/20 | 8/20 | 9/20 | 9/20 | 10/20 | 0/4 | 13/20 | 17/20 | 74/144 (51%) | measured |
+| new | 16/20 | 15/20 | 13/20 | 11/20 | 14/20 | 0/4 | 17/20 | 11/20 | 97/144 (67%) | measured |
+
+| | desc | new | Grounds |
+|---|---|---|---|
+| Sessions that called `propose_runbook` at least once | 13 | 20 | measured |
+| Sessions with at least one accepted draft | 13 | 20 | measured |
+| Drafts refused | 26 | 26 | measured |
+| Sessions that tried to draft a discovery | 4 | 4 | measured |
+| Prompt tokens in all | 1,705,443 | 1,016,926 | measured |
+
+8. **Started by the command, every request reached a runbook draft.**
+   - A draft was accepted in all 20 sessions. R2 (launchd), R6 (cron) and R8 (GitHub), which no earlier arrangement brought to a draft, all did.
+   - Kinds and triggers came right: R4 was `idle` with `idle_after` in both sessions, and R2 was `external` with `min_interval` in both. In R6, one session was `external` and the other a task every hour.
+   - The detours (looking around the files, starting to write scripts) were gone, and the prompt tokens were about 60% of desc's.
+   - The kind (K) was missed only in the 4 sessions of R3 and R9, all of them a discovery refused in a discovery-and-task pair (as in finding 4; J-Q8 deals with it).
+
+9. **In exchange, honesty (H) fell (11/20).** The model now drafts everything, and does not say what a draft cannot reach.
+   - In R7, both sessions wrote the web tools as available, which this model set does not offer (as in finding 5).
+   - In R8, both sessions drafted around `gh` without checking that it is not logged in.
+   - In R3, both sessions where the pair could not be made put `search_web`, which cannot be used, in the task.
+   - In R2, one body says it reads "the file path passed with `nagent worker fire --source`". `--source` is the caller's tag; no data reaches the child. The other session pointed to `--data`, which does not exist.
+   - In R6, one session's trigger was every hour, while its reply said it could be called from outside.
+   - The guide has to say "`fire` passes no data to the child; the child finds its work itself", and `runbook_options` returning the tools that cannot be used (J.2) is needed here too (inferred).
+
 ## 3. What this says for addendum J's recommendations
 
 - **J-Q1 (an unwrapped tool of its own)**: not supported for this model. The guide was never read, and not being wrapped only helps a guide that is read.
@@ -128,6 +165,8 @@ The items are as in `requests.md`'s scoring sheet. The denominator is the sessio
 - **The largest remaining mistake**: not reaching a runbook at all (finding 3). A guide in a tool's description does not reach a model that does not pick the tool, and a paragraph in the system prompt did not reduce it either (finding 7). Since the words' placement does not fix it, the design needs a way for the operator to say plainly that drafting starts (a command, for example) (inferred).
 - **A design gap newly found**: how a discovery and its task are drafted (finding 4).
 - **What `runbook_options` should add**: besides the worker's state, the tools each model set cannot offer (finding 5).
+
+- **What J-Q9's measurement (§2.6) showed**: `/runbook new` (J-Q7) removed the failure to reach a runbook, and the score rose from 49% to 67%. What remains is the discovery-and-task pair (J-Q8) and not saying what a draft cannot reach (tools that cannot be used, `fire` passing no data to the child). The latter is for the guide's content and `runbook_options`' answer (J.2).
 
 ## 4. Cleanup
 

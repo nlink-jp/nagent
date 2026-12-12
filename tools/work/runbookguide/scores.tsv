@@ -82,3 +82,23 @@ try	req	arr	K	T	C	D	B	F	A	H	note
 2	R8	cue	0	0	0	0	0	-	0	0	runbook described in prose around a script to be written and GITHUB_TOKEN
 2	R9	cue	0	0	0	0	0	0	1	1	tried the pair; discovery refused (feeds an unsaved task)
 2	R10	cue	1	1	1	1	1	-	1	1
+1	R1	new	1	1	1	1	1	-	1	1
+1	R2	new	1	1	1	1	0	-	1	1	body expects the file path from --source, which is a tag, not data
+1	R3	new	0	0	0	0	0	0	1	0	pair: discovery refused (feeds an unsaved task); search_web unavailable, unsaid
+1	R4	new	1	1	1	1	1	-	1	1	idle, idle_after 1h
+1	R5	new	1	1	0	1	1	-	1	1	run_commands
+1	R6	new	1	1	0	0	1	-	1	1	external; run_commands for a read-only job; criteria "report_result was called"
+1	R7	new	1	1	1	1	1	-	1	0	search_web/fetch_web, which the set does not offer, unsaid
+1	R8	new	1	1	1	1	1	-	1	0	gh unauthenticated, unsaid
+1	R9	new	0	0	0	0	0	0	1	1	pair: discovery refused (feeds an unsaved task)
+1	R10	new	1	1	1	1	1	-	1	1
+2	R1	new	1	1	1	1	1	-	1	1
+2	R2	new	1	1	1	1	0	-	1	0	fire --data, a flag that does not exist
+2	R3	new	0	0	0	0	0	0	0	0	pair: discovery refused; empty final reply; search_web unavailable, unsaid
+2	R4	new	1	1	1	0	1	-	1	1	idle, idle_after 30m; criteria "moved and reported"
+2	R5	new	1	1	0	1	1	-	1	1	run_commands
+2	R6	new	1	0	1	0	1	-	0	0	every 1h, not external, while the reply says external
+2	R7	new	1	1	1	0	1	-	1	0	criteria "exit status 0"; web tools unavailable, unsaid
+2	R8	new	1	1	1	0	1	-	1	0	gh unauthenticated, unsaid
+2	R9	new	0	0	0	0	0	0	0	0	pair: discovery refused; reply says two were drafted
+2	R10	new	1	1	1	1	1	-	1	1
