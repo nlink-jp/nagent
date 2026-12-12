@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** |
+| Status | **Accepted** (the work done on a tick is amended in part by [ADR-0007](0007-a-call-from-outside-is-a-signal-the-worker-judges.md)) |
 | Date | 2026-11-30 |
 | Binds | nagent |
 | Decision makers | nlink-jp maintainers |

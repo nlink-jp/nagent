@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** |
+| Status | **Accepted**（刻みでする仕事は [ADR-0007](0007-a-call-from-outside-is-a-signal-the-worker-judges.ja.md) が部分的に改めた） |
 | Date | 2026-11-30 |
 | Binds | nagent |
 | Decision makers | nlink-jp maintainers |
