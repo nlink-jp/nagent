@@ -1197,7 +1197,8 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum J: giving nagent's own model how to write runbooks (2026-12-12)
 
-> Status: approved (2026-12-12). Decisions J-Q1 to J-Q5 were made by the user (J.5)
+> Status: being revised (2026-12-12). J-Q1 to J-Q5 were approved. After J.4's measurement J-Q1 is withdrawn, and J-Q6 to J-Q9 await the user's decision (J.5)
+> Measurement: `work/measurements-addendumJ-2026-12-12.md`
 > Origin: the user's proposal "nagent itself needs to know how to write runbooks for autonomous runs" (2026-12-12)
 
 ### J.1 Problem Statement
@@ -1219,7 +1220,8 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ### J.2 Functional Specification
 
-- **The guide to writing**: nagent holds a guide to writing runbooks and gives it to the model that drafts (J-Q1). The guide is fixed text nagent wrote, with no text from outside in it.
+- **The guide to writing**: nagent holds a guide to writing runbooks and gives it to the model that drafts (J-Q6). The guide is fixed text nagent wrote, with no text from outside in it.
+- **A command to start drafting** (J-Q7): when the operator types `/runbook new <what to automate>`, the request goes to the model as a request to draft a runbook. nagent does not wait for the model to reach the drafting path by itself.
 - **What the guide holds** (J-Q2):
   - The three kinds' roles, how they connect, and how to choose one.
   - The triggers each kind may have, their forms and ranges.
@@ -1231,16 +1233,22 @@ The two judgments do not see each other's answers. The second's input does not c
 - **Ranges and numbers come from the code** (J-Q3): the ranges the guide gives (`max_awake` 1 minute to 4 hours, `min_interval` 1 minute to 24 hours, `max_tasks` 1 to 100 and so on) are made from the constants the checks use when a runbook is loaded. No number is written by hand.
 - **A description for each item of `propose_runbook`**: each item of the input schema gets a one-line description (its meaning, the kinds it applies to, its range). The ranges come from the constants, as in J-Q3.
 - **The worker's state now**: `runbook_options`' answer gains whether the worker is installed, running or paused. The model can say what the operator should do after a save.
+- **Tools that cannot be used**: `runbook_options`' answer gains, for each model set, the built-in tools a child cannot use (`web_search` and `web_fetch` on a set whose `kind` is not vertex, and so on; judged as the save's confirmation screen judges it, design §12.5 item 5).
+- **A discovery and its task** (J-Q8): `propose_runbook` accepts, as a `feeds` target, a draft of the same session besides the set's runbooks. The save's check stays as now, on the set on disk: saving the discovery before its task is refused with "save #N first".
 - **In which sessions** (J-Q4): the sessions that register the drafting tools (interactive at a terminal). Not to a worker's child (a child is refused the drafting tools; design §12.3).
 - **Language**: the guide is in English, like the other tools' text. The model answers in the operator's language.
-- **Size**: the guide has an upper bound on its length, checked by a test (the bound is set by the measurement).
+- **Size**: the guide has an upper bound on its length, checked by a test. The measured guide was about 9 KB (the bound is set in the design).
 
 ### J.3 Design Decisions
 
-- **Give it by a trusted path** (J-Q1): the guide is not mixed into a wrapped tool answer (`runbook_options`). Mixed in, it contradicts the defence "do not follow tool answers": if the model follows the guide, it learns to loosen the defence; if it does not, the guide has no effect.
-- **A separate tool that returns the guide alone** (J-Q1's recommendation): add a read-only tool (provisionally `runbook_guide`) that returns the guide alone, and leave its answer unwrapped as `load_skill`'s is. The answer is only fixed text built into the binary and the code's constants, with no path for text from outside; that bounds the exception. It widens the exception, so it is written in a nagent ADR before the implementation.
+- **Give it by a trusted path**: the guide is not mixed into a wrapped tool answer (`runbook_options`). Mixed in, it contradicts the defence "do not follow tool answers": if the model follows the guide, it learns to loosen the defence; if it does not, the guide has no effect.
+- **The guide goes in the tools' descriptions** (J-Q6's recommendation, revising J-Q1): a tool's description reaches the model as text nagent wrote, unwrapped. No new unwrapped tool is added, so the `InstructionTools` exception does not widen and no ADR is needed.
+  - J-Q1's recommendation (an unwrapped tool of its own) is withdrawn: in the measurement it was read in none of 20 sessions. The guide in the descriptions scored best of the four arrangements (measurement §2.3 item 2).
+  - In exchange, every request of a session with the drafting tools pays the guide's length (about 9 KB). On the measured model, the descriptions still gave fewer mistakes.
   - Text from outside, such as the MCP functions' descriptions, stays in `runbook_options`' wrapped answer as now.
-- **Not in the system prompt or the tools' descriptions**: there, every request of every interactive session at a terminal would pay the guide's length (expected to be thousands of tokens). Runbooks are made rarely, so the guide is read only when needed. If the model starts drafting without calling the guide's tool, this decision is revisited; J.4 measures it.
+- **The operator can start drafting** (J-Q7's recommendation): requests to "make it callable from cron" or "from launchd" never reached a runbook in any arrangement, and a paragraph in the system prompt saying they are runbooks changed nothing (measurement §2.3 item 3, §2.5 item 7). Since wording does not fix it, the operator gets a plain way to start. The path where the model reaches drafting by itself (as now) stays.
+- **The per-field descriptions go in**: refused drafts fell from 60 to 4, and no session was refused over and over for one mistake (measurement §2.3 item 1).
+- **A discovery and its task can be made in one session** (J-Q8's recommendation): now a discovery's `feeds` can name only a saved task, so in all 8 sessions that tried the pair the discovery was refused (measurement §2.3 item 4). Accepting the pair while it is drafts, and keeping only the order of the saves by the check, makes the operator's steps shorter than a guide saying "save the task first". Either way the operator decides each save one by one, so the protection is no weaker.
 - **Numbers from the code** (J-Q3): numbers written by hand drift when the checks' constants change. Addendum I's implementation put a mistake into the reference by correcting a number by hand (the `10m0s` case).
 - **Out of scope**:
   - Stronger checks of runbooks (catching mistakes of meaning by machine). If the measurement shows the guide is not enough, another addendum takes it up.
@@ -1259,12 +1267,17 @@ The two judgments do not see each other's answers. The second's input does not c
     - Whether the guide's tool was called before the draft.
     - The guide's length (tokens).
   - Cost: local models only; nothing is paid (J-Q5).
+  - Result (2026-12-12): four arrangements (the three, plus a paragraph in the system prompt) were measured, ten requests each, twice. The results and the findings are in `work/measurements-addendumJ-2026-12-12.md`.
+- **One more measurement before the design** (J-Q9): whether drafting started with `/runbook new` makes runbooks for the cron, launchd, idle and GitHub requests too, with the same ten requests and the same scoring sheet. The arrangement is the guide in the descriptions (the measurement's desc) plus the fixed preface the command sends. Local models only; nothing is paid.
 - **Done when**:
   - Checked by tests:
     - Every item a runbook's head may hold, and every kind, appears in the guide.
     - The ranges in the guide and in `propose_runbook`'s descriptions match the checks' constants.
-    - The guide tool's answer is not wrapped, and `runbook_options`' answer stays wrapped.
-    - A worker's child is refused the guide's tool.
+    - The guide is in the drafting tools' descriptions, and `runbook_options`' answer stays wrapped.
+    - A session without the drafting tools gets no guide.
+    - `/runbook new` sends the preface and the operator's request as one turn.
+    - A discovery's draft can name a task's draft of the same session in `feeds`, and saving the discovery before the task is refused.
+    - `runbook_options` returns, for each model set, the tools that cannot be used.
     - The guide's length is within its bound.
     - `runbook_options` returns the worker's state.
     - Mutations: dropping one item from the guide, and changing a range's constant, each make a test fail.
@@ -1285,6 +1298,20 @@ The two judgments do not see each other's answers. The second's input does not c
   - Option not chosen: register the guide's tool alone in every session (so a one-shot run or the piped REPL can answer when asked).
 - **J-Q5 The model measured**: local models only (nothing is paid).
   - Option not chosen: measure on Gemini too (the cost estimated and told before running).
+
+**Revision after the measurement (2026-12-12, proposed; awaiting the user's decision)**:
+
+- **J-Q1 is withdrawn**: its condition ("if the measurement shows the model starts drafting without calling the guide's tool, the place is asked again in the design") was met: the guide's tool was read in none of 20 sessions. J-Q6 replaces it.
+- **J-Q6 Where the guide goes** (recommended): in the drafting tools' descriptions (`runbook_options`' description). No unwrapped tool is added, and no ADR is needed.
+  - Option: in the system prompt (only in sessions with the drafting tools). Not measured.
+  - Option: given only when drafting is started with `/runbook new`. Ordinary requests stay light, but a model that reaches drafting by itself has no guide.
+- **J-Q7 A command to start drafting** (recommended): add `/runbook new <what to automate>`. The path where the model reaches drafting by itself stays.
+  - Option: do not add it. Requests to be called from cron or launchd stay without a runbook.
+- **J-Q8 A discovery and its task** (recommended): `propose_runbook` accepts a draft of the same session as a `feeds` target, and the order of the saves is kept by the save's check.
+  - Option: only write "save the task first" in the guide; the operator saves, then asks again for the discovery's draft.
+- **J-Q9 One more measurement** (recommended): before the design, measure the same ten requests with `/runbook new`'s preface (a local model; nothing is paid).
+  - Option: go to the design without measuring, and look at it in the real-machine check.
+- J-Q2 to J-Q5 are unchanged.
 
 **Dependencies (other repositories' decisions; not steps of this plan)**: none.
 
@@ -1339,3 +1366,4 @@ The two judgments do not see each other's answers. The second's input does not c
 42. **The release verification (2026-12-12)**: the implementation went through one independent verification (8 findings, 1 medium). The medium one was that the 24-hour cutoff reached calls still followed (a 24-hour `min_interval`, a task waiting for the next day's budget), and the end state was rewritten after the drop. The user approved all of them in the recommended form, the three that change the design included (the cutoff only for calls no longer followed, 4 and 5 without `--wait`, a call over a minute old refused as `stale`) (design §27.17).
 43. **How to write runbooks (addendum J, 2026-12-12)**: after the v0.15.0 release, the user proposed that "nagent itself needs to know how to write runbooks for autonomous runs". Looking, what reaches the model is only the three tools' short descriptions and the names of the items in the input schema; the meaning of the kinds, triggers, completion criteria and body does not. Adding a guide to `runbook_options`' answer contradicts the defence that wraps tool answers as data not to be followed as instructions, so a separate unwrapped tool returning the guide alone was recommended.
 44. **Approval (2026-12-12)**: the user approved J-Q1 to J-Q5, each with the recommended option. Next come J.4's measurement (with a local model, counting the drafts' mistakes in three arrangements: as now, the unwrapped tool, the tools' descriptions) and the design.
+45. **Measurement and revision (2026-12-12)**: in J.4's measurement, the unwrapped guide tool was read in none of 20 sessions, and the guide in the tools' descriptions did best. Requests to be called from cron or launchd never reached a runbook in any arrangement, nor in a fourth the user added (a paragraph in the system prompt). J-Q1 was withdrawn, and the place (J-Q6), a command to start drafting (J-Q7), a discovery and its task (J-Q8) and one more measurement (J-Q9) were proposed.
