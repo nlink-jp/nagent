@@ -4232,7 +4232,7 @@ The second round, on the fixes alone (one verifier), changed:
 
 ## 27. The design of RFP addendum I: starting a runbook now, on a call from outside (2026-12-12)
 
-> Status: draft (2026-12-12). The points for decision are in §27.14. What one independent verification changed is in §27.16
+> Status: approved (2026-12-12). The user approved all 5 points for decision, each in its recommended form (§27.14). What one independent verification changed is in §27.16
 > Subject: RFP addendum I (approved, 2026-12-12). Decisions I-Q1 to I-Q7
 > Version the code was checked at: v0.14.0 (9ff1c67; the commits since touch only the documents and `tools/workerprobe`)
 > Measurement: `docs/en/work/measurements-addendumI-2026-12-12.md` (cited by its table numbers X1 to X8)
@@ -4451,7 +4451,7 @@ On every tick (not waiting for `SIGUSR1`), the worker takes the new `.call` file
 7. One independent verification. Sort the findings and fix them.
 8. Check on the real machine (§27.15). Release (raise the 0.x minor).
 
-**Points for decision**:
+**Points for decision** (2026-12-12; the user approved all 5, each in its recommended form):
 
 1. **A call within 60 seconds of waking is held and started after the 60 seconds** (§27.6). This form is recommended. In the measurement, a watcher built on launchd calls just after waking each time the machine sleeps, so refusing would refuse that call every time. Option not chosen: refuse and return (as I-Q4 does).
 2. **Calls are read on the 1-second tick too, without waiting for the signal** (§27.5). This form is recommended. The signal arrived from every context measured, but this leaves nothing behind when a call is written without a signal or the worker restarts before one. The cost is one read of a small directory per tick. Option not chosen: read only on the signal and at start.
