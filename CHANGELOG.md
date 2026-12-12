@@ -37,6 +37,12 @@ All notable changes to this project are documented here. The format follows
   `nagent worker runbooks` shows `external (min 10m0s)`; `propose_runbook`
   drafts `external` and `min_interval`, and confirming names the change.
 
+### Security
+
+- `golang.org/x/net` v0.64.0, with x/crypto v0.60.0 moving with it:
+  govulncheck no longer reports GO-2026-7051 (excessive CPU in IDNA
+  processing), reached from the OpenAI-compatible client's requests.
+
 ## [0.14.0] - 2026-12-10
 
 ### Added
