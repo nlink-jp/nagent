@@ -44,9 +44,36 @@ func TestRunbookGuideNamesEverything(t *testing.T) {
 	want = append(want, runbook.KindDiscovery, runbook.KindTask, runbook.KindIdle)
 	want = append(want, runbook.CanWordNames()...)
 	want = append(want, workerRefused...)
+	want = append(want, workerReadOnlyRefused...)
 	for _, w := range want {
 		if !strings.Contains(g, w) {
 			t.Errorf("the guide does not name %q", w)
+		}
+	}
+	// Each key where the guide says what it is: a common word such as
+	// name or project is found elsewhere in the prose, so its own
+	// sentence is what is looked for (design §28.11). A key added to the
+	// head fails here until the guide explains it.
+	where := map[string]string{
+		"name": "- name: lowercase letters", "kind": "1. Choose the kind", "description": "- description: one line",
+		"project": "- project: an existing directory", "add_dirs": "add_dirs: other directories it may write",
+		"read_dirs": "read_dirs: other directories it may only read", "model_set": "- model_set (required)",
+		"can": "The can words are", "tools": "MCP functions go in tools as", "feeds": "naming it in feeds",
+		"enabled": "enabled = false keeps", "trigger": "2. Triggers ([trigger])", "cron": "- cron: five fields",
+		"every": "- every: a length", "catch_up": "- catch_up (only", "idle_after": "- idle_after: a length",
+		"external": "- external = true", "min_interval": "It needs min_interval,", "limits": "[limits].max_awake (required)",
+		"max_awake": "[limits].max_awake (required)", "max_turns": "[limits].max_turns", "max_attempts": "[limits].max_attempts",
+		"budget": "[budget].tokens_per_run (required)", "tokens_per_run": "[budget].tokens_per_run (required)",
+		"done": "never as a [done] table", "criteria": "Put them in the criteria field", "max_tasks": "max_tasks (1 to",
+		"daily_tokens": "- daily_tokens and daily_runs:", "daily_runs": "- daily_tokens and daily_runs:",
+	}
+	for _, k := range keys {
+		s, ok := where[k]
+		switch {
+		case !ok:
+			t.Errorf("no sentence of the guide is known to explain %q", k)
+		case !strings.Contains(g, s):
+			t.Errorf("the guide no longer explains %q (%q)", k, s)
 		}
 	}
 }
