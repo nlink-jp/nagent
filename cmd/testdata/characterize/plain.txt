@@ -28,6 +28,7 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
   /settings  view and edit settings, with provenance
   /riskbook  view the risk rules; /riskbook learn drafts them from your answers
   /runbook   the worker's runbooks: list, show, save a draft, disable, enable, remove, history, restore, budget
+  /runbook new <job>  have the model draft a runbook for a job (TUI); you save it
   /ledger    the worker's ledger: list, show, approve, reject, cancel, retry
   /worker    the worker's state (in the TUI, its screen); /worker pause|resume|reload
   /jobs      alarms the model set (TUI): /jobs stop <id> cancels one; runs mid-turn too

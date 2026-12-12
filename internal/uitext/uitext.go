@@ -644,59 +644,62 @@ type Messages struct {
 	RbModelsShortFmt      string // %s set, %s destinations
 	RbModelsUnknown       string
 	// Confirming a runbook (nagent design §14.13).
-	RbConfirming              string
-	RbNeverConfirmed          string
-	RbNeverConfirmedTask      string
-	RbChangedSinceFmt         string // %s date
-	RbChangeFormat            string
-	RbChangeModelSetFmt       string // %s was, %s now
-	RbChangeDestFmt           string // %s use, %s was, %s now
-	RbChangeTools             string
-	RbChangeLane              string
-	RbChangeMCPFmt            string // %s server
-	RbChangeIntakeFmt         string // %s perspective, %s was, %s now
-	RbChangeBody              string
-	RbChangeHead              string
-	RbChangeCallFmt           string
-	RbChangeCallOff           string
-	RbChangeCallIntervalFmt   string
-	RbChangeRest              string
-	RbChangeFile              string
-	RbYesConfirms             string
-	RbConfirmHintFmt          string // %s name
-	RbConfirmTaskHintFmt      string // %s name
-	RbAskConfirm              string
-	RbDontConfirm             string
-	RbConfirmIt               string
-	RbAlreadyConfirmedFmt     string // %s name
-	RbConfirmDisabledFmt      string // %s name, %s name
-	RbNothingToConfirm        string
-	RbUnconfirmedMark         string
-	RbUnconfirmedTaskMark     string
-	RbUnconfirmedCountFmt     string // %d count
-	RbDisabledMark            string
-	RbRemoveFmt               string // %s name, %s name
-	RbDisableFmt              string // %s name
-	RbBudgetFmt               string // %s before, %s after
-	RbBudgetKeeps             string
-	RbBudgetRewrites          string
-	RbBudgetValFmt            string // %d tokens, %d runs
-	RbNone                    string
-	RbAskSave                 string
-	RbAskChange               string
-	RbDontSave                string
-	RbSave                    string
-	RbDontChange              string
-	RbChangeIt                string
-	RbNotChanged              string
-	RbNotWrittenFmt           string // %v reason
-	RbWrittenFmt              string // %s what, %s fingerprint
-	RbInEffect                string
-	RbNotInEffectFmt          string // %s reason
-	RbSetName                 string
-	RbAsItIs                  string
-	RbNotAtTerminal           string
-	RbUsage                   string
+	RbConfirming            string
+	RbNeverConfirmed        string
+	RbNeverConfirmedTask    string
+	RbChangedSinceFmt       string // %s date
+	RbChangeFormat          string
+	RbChangeModelSetFmt     string // %s was, %s now
+	RbChangeDestFmt         string // %s use, %s was, %s now
+	RbChangeTools           string
+	RbChangeLane            string
+	RbChangeMCPFmt          string // %s server
+	RbChangeIntakeFmt       string // %s perspective, %s was, %s now
+	RbChangeBody            string
+	RbChangeHead            string
+	RbChangeCallFmt         string
+	RbChangeCallOff         string
+	RbChangeCallIntervalFmt string
+	RbChangeRest            string
+	RbChangeFile            string
+	RbYesConfirms           string
+	RbConfirmHintFmt        string // %s name
+	RbConfirmTaskHintFmt    string // %s name
+	RbAskConfirm            string
+	RbDontConfirm           string
+	RbConfirmIt             string
+	RbAlreadyConfirmedFmt   string // %s name
+	RbConfirmDisabledFmt    string // %s name, %s name
+	RbNothingToConfirm      string
+	RbUnconfirmedMark       string
+	RbUnconfirmedTaskMark   string
+	RbUnconfirmedCountFmt   string // %d count
+	RbDisabledMark          string
+	RbRemoveFmt             string // %s name, %s name
+	RbDisableFmt            string // %s name
+	RbBudgetFmt             string // %s before, %s after
+	RbBudgetKeeps           string
+	RbBudgetRewrites        string
+	RbBudgetValFmt          string // %d tokens, %d runs
+	RbNone                  string
+	RbAskSave               string
+	RbAskChange             string
+	RbDontSave              string
+	RbSave                  string
+	RbDontChange            string
+	RbChangeIt              string
+	RbNotChanged            string
+	RbNotWrittenFmt         string // %v reason
+	RbWrittenFmt            string // %s what, %s fingerprint
+	RbInEffect              string
+	RbNotInEffectFmt        string // %s reason
+	RbSetName               string
+	RbAsItIs                string
+	RbNotAtTerminal         string
+	RbUsage                 string
+	// RbNewUsage and RbNewNoDesk answer /runbook new (design §28.6).
+	RbNewUsage                string
+	RbNewNoDesk               string
 	LedgerUsage               string
 	LedgerRejectedByIntakeFmt string // %s id, %s reason
 	LedgerAskOverrule         string
@@ -930,6 +933,7 @@ var en = Messages{
   /settings  view and edit settings, with provenance
   /riskbook  view the risk rules; /riskbook learn drafts them from your answers
   /runbook   the worker's runbooks: list, show, save a draft, disable, enable, remove, history, restore, budget
+  /runbook new <job>  have the model draft a runbook for a job (TUI); you save it
   /ledger    the worker's ledger: list, show, approve, reject, cancel, retry
   /worker    the worker's state (in the TUI, its screen); /worker pause|resume|reload
   /jobs      alarms the model set (TUI): /jobs stop <id> cancels one; runs mid-turn too
@@ -1211,7 +1215,9 @@ keys:
 	RbSetName:                   "the runbook set",
 	RbAsItIs:                    "as it is on disk",
 	RbNotAtTerminal:             "This works only in a session at a terminal (standard input and output both a terminal): piped text could type the command and the answer to its question.",
-	RbUsage:                     "usage: /runbook [list] | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | confirm [<name>] | budget <tokens> <runs>",
+	RbNewUsage:                  "usage: /runbook new <what to automate> — the model drafts a runbook for it; you save it",
+	RbNewNoDesk:                 "/runbook new works only in the TUI (an interactive session at a terminal): only there can the model draft runbooks",
+	RbUsage:                     "usage: /runbook [list] | new <what to automate> | show <name|#n> | drafts | save #n | disable <name> | enable <name> | remove <name> | history <name> | restore <name> <n> | confirm [<name>] | budget <tokens> <runs>",
 	LedgerUsage:                 "usage: /ledger | show <id> | approve <id> | reject <id> [reason] | cancel <id> | retry <id>",
 	LedgerRejectedByIntakeFmt:   "%s was rejected by the evaluators at intake (%s):",
 	LedgerAskOverrule:           "Overturn the evaluators' rejection and queue this task?",
@@ -1430,6 +1436,7 @@ var ja = Messages{
   /settings  設定の表示と編集（出所つき）
   /riskbook  リスクルールの表示。/riskbook learn は回答記録から起草
   /runbook   worker の手順書：一覧・表示・下書きの保存・使わない・使う・削除・以前の版・戻す・日々の上限
+  /runbook new <仕事>  モデルにその仕事の手順書を下書きさせる（TUI）。保存はあなたがする
   /ledger    worker の台帳：一覧・表示・承認・却下・取り消し・やり直し
   /worker    worker の状態（TUI では専用の画面）。/worker pause|resume|reload
   /jobs      モデルが設定したアラーム（TUI）。/jobs stop <id> で消す。ターンの最中にも使える
@@ -1711,7 +1718,9 @@ var ja = Messages{
 	RbSetName:                   "手順書のセット",
 	RbAsItIs:                    "いまディスクにある版",
 	RbNotAtTerminal:             "端末で動くセッション（標準入力と標準出力がどちらも端末）でだけ使えます：パイプで渡した文字が、コマンドとその問いへの答えの両方を打ててしまうためです。",
-	RbUsage:                     "使い方：/runbook [list] | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | confirm [<名前>] | budget <トークン> <回数>",
+	RbNewUsage:                  "使い方：/runbook new <自動化したいこと> — モデルがその手順書を下書きし、保存はあなたがする",
+	RbNewNoDesk:                 "/runbook new は TUI（端末での対話のセッション）でだけ使える。モデルが手順書を下書きできるのはそこだけ",
+	RbUsage:                     "使い方：/runbook [list] | new <自動化したいこと> | show <名前|#n> | drafts | save #n | disable <名前> | enable <名前> | remove <名前> | history <名前> | restore <名前> <n> | confirm [<名前>] | budget <トークン> <回数>",
 	LedgerUsage:                 "使い方：/ledger | show <id> | approve <id> | reject <id> [理由] | cancel <id> | retry <id>",
 	LedgerRejectedByIntakeFmt:   "%s は取り込み時の評価器が却下しました（%s）：",
 	LedgerAskOverrule:           "評価器の却下を覆して、このタスクを待ちに入れますか？",

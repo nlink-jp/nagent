@@ -219,9 +219,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 		Settings:        &as.settingsData,
 		ApplySetting:    sess.settings.Apply,
 		RefreshSettings: sess.settings.data,
-		ExpandInput: func(in string) (string, bool, string) {
-			return expandSkillInput(in, sess.skillsList)
-		},
+		ExpandInput:     sess.expandInput,
 		Shell: func(shellCtx context.Context, command string) {
 			runners.Go(func() {
 				out := runDirectShell(shellCtx, sess.registry, sess.ag, command, adm.afterShell)
@@ -395,7 +393,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 			writeSettingsTable(sess.stderr, sess.settings.data())
 			continue
 		}
-		if turn, handled, errMsg := expandSkillInput(input, sess.skillsList); handled {
+		if turn, handled, errMsg := sess.expandInput(input); handled {
 			if errMsg != "" {
 				fmt.Fprintln(sess.stderr, errMsg)
 				continue

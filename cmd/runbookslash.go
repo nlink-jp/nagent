@@ -31,7 +31,11 @@ func runbookSlashTurn(input string) bool {
 		return false
 	}
 	switch f[0] {
-	case "/runbook", "/ledger":
+	case "/runbook":
+		// /runbook new is a turn of the model's, not a command: it is
+		// expanded before this is asked (expandRunbookNew, §28.6).
+		return len(f) < 2 || f[1] != "new"
+	case "/ledger":
 		return true
 	case "/worker":
 		return len(f) > 1
