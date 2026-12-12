@@ -232,10 +232,14 @@ func workerStateLine(s worker.Situation, br worker.BreakerState, err error) stri
 		what = "not running; launchd restarts it"
 	}
 	switch {
+	case s.Process == worker.ProcNotRegistered:
+		// install writes worker/desired: none yet is no fault (§28.17).
 	case !s.Desired.Readable:
 		what += "; its desired state cannot be read, so it holds as if paused"
 	case s.Desired.State == worker.Paused:
 		what += "; paused: nothing starts until `nagent worker resume`"
+	case s.Desired.State == worker.Stopped && s.Process != worker.ProcStopped:
+		what += "; told to stop: it stops after what it runs now"
 	}
 	switch {
 	case br.Unreadable:

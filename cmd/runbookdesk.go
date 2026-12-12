@@ -784,11 +784,32 @@ func wireRunbookDesk(sess *liveSession, cfgPath string, ask askFunc) *runbookDes
 // currentWorkerStateLine reads the worker's state now for
 // runbook_options (design §28.7).
 func currentWorkerStateLine() string {
-	dir, err := workerDir()
-	if err != nil {
-		return workerStateLine(worker.Situation{}, worker.BreakerState{}, err)
+	return lineWithin(workerStateTimeout, func() string {
+		dir, err := workerDir()
+		if err != nil {
+			return workerStateLine(worker.Situation{}, worker.BreakerState{}, err)
+		}
+		return workerStateLine(workerController(dir).Situation(), worker.ReadBreaker(dir), nil)
+	})
+}
+
+// workerStateTimeout bounds reading the worker's situation (launchctl,
+// ps) inside runbook_options (design §28.17).
+const workerStateTimeout = 3 * time.Second
+
+// lineWithin is f's line, or "cannot be read now" past d. A launchctl
+// that hangs is left to finish on its own; the tool call is not held.
+func lineWithin(d time.Duration, f func() string) string {
+	ch := make(chan string, 1)
+	go func() { ch <- f() }()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case s := <-ch:
+		return s
+	case <-t.C:
+		return workerStateLine(worker.Situation{}, worker.BreakerState{}, errors.New("timed out"))
 	}
-	return workerStateLine(workerController(dir).Situation(), worker.ReadBreaker(dir), nil)
 }
 
 // globalMCPCatalogue lists the functions of the global configuration's

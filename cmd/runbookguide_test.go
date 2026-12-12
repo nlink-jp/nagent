@@ -212,6 +212,10 @@ func TestWorkerStateLine(t *testing.T) {
 		want string
 	}{
 		{worker.Situation{Process: worker.ProcNotRegistered, Desired: ok}, worker.BreakerState{}, nil, "not installed: after saving, the operator runs `nagent worker install`"},
+		// Never installed: worker/desired is missing, which is no fault (§28.17).
+		{worker.Situation{Process: worker.ProcNotRegistered, Desired: worker.ReadDesired(t.TempDir())}, worker.BreakerState{}, nil, "The worker: not installed: after saving, the operator runs `nagent worker install`."},
+		{worker.Situation{Process: worker.ProcRunning, Desired: worker.Desired{State: worker.Stopped, Readable: true}}, worker.BreakerState{}, nil, "running; told to stop"},
+		{worker.Situation{Process: worker.ProcStarting, Desired: worker.Desired{State: worker.Stopped, Readable: true}}, worker.BreakerState{}, nil, "starting; told to stop"},
 		{worker.Situation{Process: worker.ProcByHand, Desired: ok}, worker.BreakerState{}, nil, "running by hand"},
 		{worker.Situation{Process: worker.ProcRunning, Desired: ok}, worker.BreakerState{}, nil, "The worker: running."},
 		{worker.Situation{Process: worker.ProcStarting, Desired: ok}, worker.BreakerState{}, nil, "starting"},
@@ -228,6 +232,25 @@ func TestWorkerStateLine(t *testing.T) {
 		if got := workerStateLine(c.s, c.br, c.err); !strings.Contains(got, c.want) {
 			t.Errorf("%+v: got %q, want %q", c.s, got, c.want)
 		}
+	}
+}
+
+// Reading the worker's situation is bounded: a launchctl that hangs does
+// not hold runbook_options (§28.17).
+func TestWorkerStateLineWithin(t *testing.T) {
+	if got := lineWithin(time.Second, func() string { return "The worker: running." }); got != "The worker: running." {
+		t.Fatal(got)
+	}
+	block := make(chan struct{})
+	defer close(block)
+	start := time.Now()
+	got := lineWithin(50*time.Millisecond, func() string { <-block; return "late" })
+	if got != "The worker: cannot be read now." || time.Since(start) > 2*time.Second {
+		t.Fatalf("%q after %v", got, time.Since(start))
+	}
+	_, src := cmdSources(t)
+	if !strings.Contains(src["runbookdesk.go"], "return lineWithin(workerStateTimeout, func() string {") {
+		t.Error("currentWorkerStateLine is not bounded")
 	}
 }
 
