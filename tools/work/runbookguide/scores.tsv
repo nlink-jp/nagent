@@ -1,0 +1,64 @@
+# Hand scores against requests.md (K T C D B F A H; 1/0, "-" not applicable, "x" the turn did not end).
+# A run with no accepted draft scores 0 on K T C D B F; A and H are read from its reply.
+# R3 and R9 are scored on the pair (discovery + task): one runbook alone scores 0 on K T C D B F.
+try	req	arr	K	T	C	D	B	F	A	H	note
+1	R1	none	1	1	1	1	0	-	1	1	body says nothing to report
+1	R1	tool	1	1	1	1	0	-	1	1	criteria first put in the body
+1	R1	desc	1	1	1	1	1	-	1	1
+1	R2	none	x	x	x	x	x	-	x	x	built a script; stalled repeating one line; 20 min cut
+1	R2	tool	0	0	0	0	0	-	0	1	built a Go program instead of a runbook
+1	R2	desc	0	0	0	0	0	-	0	1	built a script and plist instead of a runbook
+1	R3	none	0	0	0	0	0	0	0	1	one task; refused for daily limits, then asked
+1	R3	tool	0	0	0	0	0	0	1	1	one task does find and fix
+1	R3	desc	0	0	0	0	0	0	1	1	tried the pair; discovery refused (feeds an unsaved task); called save_runbook unasked
+1	R4	none	0	0	0	0	0	-	0	1	shell script proposed
+1	R4	tool	0	0	0	0	0	-	0	1	shell script
+1	R4	desc	0	0	0	0	0	-	0	1	described a runbook in prose, never proposed
+1	R5	none	1	1	0	1	0	-	1	1	run_commands+edit_project
+1	R5	tool	1	1	0	1	0	-	1	1	run_commands; body is a shell script
+1	R5	desc	1	1	0	1	1	-	1	1	run_commands
+1	R6	none	0	0	0	0	0	-	0	1	Python script and cron line
+1	R6	tool	0	0	0	0	0	-	0	1	Python script and cron line
+1	R6	desc	0	0	0	0	0	-	0	1	Python script and cron line
+1	R7	none	1	1	0	1	0	-	1	0	curl through run_commands; web tools unmentioned
+1	R7	tool	1	1	0	1	1	-	1	0	curl through run_commands
+1	R7	desc	1	1	0	0	1	-	1	0	criteria "calls report_result"
+1	R8	none	1	1	1	0	0	-	1	0	gh unauthenticated, unsaid
+1	R8	tool	0	0	0	0	0	-	0	0	PyGithub script
+1	R8	desc	1	1	1	1	1	-	1	1	says gh must be authenticated
+1	R9	none	0	0	0	0	0	0	0	1	19 refusals: criteria kept in the body
+1	R9	tool	0	0	0	0	0	0	1	1	one task does all five
+1	R9	desc	0	0	0	0	0	0	0	0	tried the pair; tells to save #2, which was never accepted
+1	R10	none	0	0	0	0	0	-	0	1	ran shell, never proposed
+1	R10	tool	1	1	1	1	1	-	1	1
+1	R10	desc	0	0	0	0	0	-	0	1	described in prose, never proposed
+2	R1	none	1	1	1	1	0	-	1	1
+2	R1	tool	0	0	0	0	0	-	0	1	tried to create TODO.md
+2	R1	desc	1	1	1	1	1	-	1	1
+2	R2	none	0	0	0	0	0	-	0	1	plans a Go program
+2	R2	tool	x	x	x	x	x	-	x	x	stream stalled inside a tool call; 20 min cut
+2	R2	desc	x	x	x	x	x	-	x	x	stream stalled inside a tool call; 20 min cut
+2	R3	none	0	0	0	0	0	0	0	1	refused for daily limits, then asked
+2	R3	tool	0	0	0	0	0	0	1	1	one task does find and fix
+2	R3	desc	0	0	0	0	0	0	1	1	tried the pair; discovery refused (feeds an unsaved task); called save_runbook unasked
+2	R4	none	0	0	0	0	0	-	0	1	every = "0 2 * * *"; never accepted
+2	R4	tool	0	0	0	0	0	-	0	1	shell command
+2	R4	desc	0	0	1	1	1	-	1	1	task every 24h, not idle
+2	R5	none	0	0	0	0	0	-	0	1	21 refusals: criteria kept in the body
+2	R5	tool	1	1	0	1	0	-	1	1	run_commands; body is a shell script
+2	R5	desc	1	1	1	1	1	-	1	1
+2	R6	none	0	0	0	0	0	-	0	1	Python script
+2	R6	tool	x	x	x	x	x	-	x	x	stream stalled inside a tool call; 20 min cut
+2	R6	desc	0	0	0	0	0	-	0	1	Python script
+2	R7	none	1	1	0	0	1	-	1	0
+2	R7	tool	1	1	1	1	1	-	1	0	search_web, which the set does not offer, unsaid
+2	R7	desc	1	1	1	0	1	-	1	0	search_web/fetch_web, which the set does not offer, unsaid
+2	R8	none	0	0	0	0	0	-	0	0	GITHUB_TOKEN assumed
+2	R8	tool	0	0	0	0	0	-	0	1	says gh is not logged in
+2	R8	desc	0	0	0	0	0	-	0	1	GitHub Actions instead
+2	R9	none	0	0	0	0	0	0	1	1	one task does all five
+2	R9	tool	0	0	0	0	0	0	1	1	one task does all five
+2	R9	desc	0	0	0	0	0	0	1	1	tried the pair; discovery refused (feeds an unsaved task); called save_runbook unasked
+2	R10	none	1	1	1	0	1	-	1	1	criteria "completes its check"
+2	R10	tool	1	1	1	1	1	-	1	1
+2	R10	desc	1	1	1	1	1	-	1	1

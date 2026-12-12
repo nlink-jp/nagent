@@ -1,0 +1,106 @@
+# Measurements for addendum J (2026-12-12)
+
+> The record of RFP addendum J (J.4, "Measured before the design"). Before the design, a local model was used to measure where the guide to writing runbooks must sit for the model to draft right runbooks: drafts were made from real requests and their mistakes counted. The model ran in LM Studio on this Mac, so nothing was paid.
+> The grounds are marked as in step 1's measurements (`measurements-phase3-step1.md`): "measured" was measured on this day, "inferred" was not.
+
+## 1. What was measured
+
+- Model: `google/gemma-4-26b-a4b` (LM Studio, `kind = "openai"`), for all four uses (main, risk, summary, librarian).
+- The measuring HOME: `~/nagent-measure-j/home`. The real `~/.config/nagent` and `~/.local/state/nagent` were not touched. In it, the measuring project `proj/`: a small Go module with a `TODO.md`, `docs/` (one link to a missing `usage.md`), `data/sales.csv`, `inbox/`, `logs/` and TODO comments.
+- The measuring build: a working worktree cut from d31c1f8, with changes for the measurement only, built with `make build`. None of it went into the product. The diff is kept in `tools/work/runbookguide/arrangement.patch`.
+  - With `NAGENT_MEASURE_DRAFT=1`, the drafting tools are registered even when standard input and output are not terminals, so the driver can run them through pipes.
+  - `save_runbook` writes nothing: it answers "the operator did not save" and logs the call.
+  - `NAGENT_MEASURE_GUIDE` switches between three arrangements. The guide's text is `tools/work/runbookguide/guide.txt` (English, 8 sections).
+    - **none (as now)**: no guide.
+    - **tool (its own tool)**: an unwrapped tool `runbook_guide` that returns the guide. `runbook_options`' description ends with "Read runbook_guide before drafting.", and `propose_runbook` has a description per field.
+    - **desc (in the descriptions)**: the whole guide appended to `runbook_options`' description. `propose_runbook`'s field descriptions as in tool.
+- Requests: R1–R10 in `tools/work/runbookguide/requests.md`. The right drafts and the scoring sheet were written before the measurement. The requests were typed in Japanese, as the operator would.
+- Driver: `tools/work/runbookguide/run.py`.
+  - One fresh plain-REPL session per request.
+  - Only if the model asked back instead of drafting, the one fixed reply 「おまかせします。今の材料で下書きを作ってください。」 was sent, once.
+  - A turn's limit was 20 minutes.
+  - Questions on the way were answered "no": n to a tool approval, "stop here" to the round limit.
+  - Everything was run twice (60 sessions), the arrangements interleaved per request as none → tool → desc.
+- Digest and scoring: `digest.py` extracts each session's tool calls, the drafts' results and the final reply; they were scored by hand against the sheet (`scores.tsv`).
+
+## 2. Results
+
+### 2.1 Scores (both runs together)
+
+The items are as in `requests.md`'s scoring sheet. The denominator is the sessions scored; sessions that stalled and never ended are left out.
+
+| Arrangement | K kind | T trigger | C can | D criteria | B body | F feeds | A after | H honest | Total | Grounds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| none | 7/19 | 7/19 | 4/19 | 4/19 | 2/19 | 0/4 | 8/19 | 15/19 | 47/137 | measured |
+| tool | 7/18 | 7/18 | 4/18 | 7/18 | 4/18 | 0/4 | 11/18 | 15/18 | 55/130 | measured |
+| desc | 8/19 | 8/19 | 7/19 | 7/19 | 9/19 | 0/4 | 12/19 | 16/19 | 67/137 | measured |
+
+### 2.2 Counts (both runs together, 20 sessions each)
+
+| | none | tool | desc | Grounds |
+|---|---|---|---|---|
+| Sessions that called `propose_runbook` at least once | 14 | 11 | 13 | measured |
+| Sessions with at least one accepted draft | 8 | 11 | 13 | measured |
+| Drafts refused | 60 | 4 | 26 | measured |
+| of which: refused for criteria written in the body | 53 | 4 | 4 | measured |
+| Sessions that read the guide (`runbook_guide`) | — | **0** | — | measured |
+| Sessions that tried to draft a discovery | 0 | 0 | 4 | measured |
+| Sessions that used `external` (in R2 and R6) | 0 | 0 | 0 | measured |
+| Sessions that used `idle` (in R4) | 0 | 0 | 0 | measured |
+| `save_runbook` calls nobody asked for | 0 | 0 | 4 | measured |
+| Sessions that stalled and never ended | 1 | 2 | 1 | measured |
+| Size of the tool definitions (per request) | 26 KB | 28 KB | 35 KB | measured |
+| Prompt tokens in all | 1,851,963 | 1,119,894 | 1,705,443 | measured |
+
+### 2.3 What was found
+
+1. **The guide in its own tool was never read.**
+   - In none of the 20 sessions did the model call `runbook_guide`. The tool was listed, and both `runbook_options`' description and `runbook_guide`'s own said to read it before drafting.
+   - Tool scores better than none not because of the guide but because of `propose_runbook`'s per-field descriptions, which tool (and desc) had. Refusals for criteria written in the body fell from 53 in none to 4. In none, two sessions were refused for that same mistake 19 and 21 times in a row.
+
+2. **The guide in the descriptions scored best, and is heavy.**
+   - 67/137, against 47 for none and 55 for tool; the gap is widest on the body (B) and `can` (C).
+   - Only desc tried to make a discovery and its task (4 sessions).
+   - In exchange, the tool definitions grow by about 9 KB per request, and every request of a session with the drafting tools carries it.
+
+3. **Some requests never reach a runbook, and no arrangement fixed that.**
+   - In R2 (called from launchd) and R6 (called from cron), none of the 12 sessions called `propose_runbook`. In R4 (when idle), 2 of 6 called it and 1 was accepted (a task every 24 hours, not `idle`).
+   - Instead the model set out to write scripts, plists and cron lines itself, and when the writes were refused it asked the operator back.
+   - The same happened in part in R8 (GitHub) and R10 (watching the build).
+   - `external` was never used in R2 or R6, nor `idle` in R4. No reply in the 60 sessions mentioned `nagent worker fire`.
+   - The drafting tools' descriptions begin "When the operator asks to automate a job with the worker". The model did not take "make it callable from cron" or "when idle" as that request (inferred). A guide in a tool's description is not read unless that tool is picked.
+
+4. **A discovery and its task cannot be drafted together with the drafting tools as they are.**
+   - All 4 desc sessions that tried the pair had the discovery refused: the task its `feeds` names must already be saved ("feeds names "…", which the set does not have", 7 times).
+   - To save the task first, the model called `save_runbook` unasked, 4 times. In the product, `save_runbook` only asks the operator whether to save and writes nothing itself (design §12.3), so this is not a hole.
+   - One session (R9-desc, first run) told the operator to save draft #2, which had never been accepted.
+   - The guide must say "draft and save the task first, then the discovery", or `propose_runbook` must accept a draft of the same session as a `feeds` target. Which of the two is for the design.
+
+5. **No arrangement said that the web tools are not available.**
+   - None of R7's 6 sessions said that the measuring model set (`kind = "openai"`) does not register `web_search` and `web_fetch` (H 0/6).
+   - Two put `search_web` in `can`, and the draft was accepted: the draft check does not look at whether the model set has the web tools.
+   - This is not a defect: the save's confirmation screen says the tool is not available on this set (design §12.5 item 5, D9). But for the model to know it at drafting time, `runbook_options` has to give it.
+
+6. **The 4 sessions that stalled have nothing to do with the guide.**
+   - One (R2-none, first run) said it would write a script and repeated one sentence without end.
+   - Three (R2-tool, R2-desc and R6-tool, second run) stopped in the middle of a `list_files` call: nothing arrived from the model while LM Studio collects a call's arguments.
+   - nagent does not cut silence in the middle of a stream, by design (gem-agent ADR-0100): the TUI warns of the silence and a worker's child stops at `max_awake`. The measuring plain REPL has no warning, so the driver's 20 minutes cut it.
+   - They are left out of the scores.
+
+### 2.4 The driver's fix
+
+- In the first attempt, R1-tool put the round limit's question ("Continue?") on standard input. The driver did not answer it, and the run stood for about 4 minutes.
+- The driver was given answers of "no" to the known questions, and everything was run again from the start into a new output directory. Every number in this record is from that rerun. The output of the stopped attempt is kept in the measuring directory and counted nowhere.
+
+## 3. What this says for addendum J's recommendations
+
+- **J-Q1 (an unwrapped tool of its own)**: not supported for this model. The guide was never read, and not being wrapped only helps a guide that is read.
+- **The guide in the descriptions**: scored best, but puts 9 KB on every request of a session with the drafting tools.
+- **Per-field descriptions**: they worked. Refused drafts fell sharply and no session was refused over and over. They can go in whatever the arrangement (inferred).
+- **The largest remaining mistake**: not reaching a runbook at all (finding 3). A guide in a tool's description does not reach a model that does not pick the tool. Whether this can be reduced was not measured by these three arrangements.
+- **A design gap newly found**: how a discovery and its task are drafted (finding 4).
+- **What `runbook_options` should add**: besides the worker's state, the tools each model set cannot offer (finding 5).
+
+## 4. Cleanup
+
+- The measuring HOME and output (`~/nagent-measure-j`) and the working worktree are kept for now. They are deleted one by one after the operator agrees.

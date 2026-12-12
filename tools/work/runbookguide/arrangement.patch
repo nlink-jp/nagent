@@ -1,0 +1,176 @@
+diff --git a/cmd/measurej.go b/cmd/measurej.go
+new file mode 100644
+index 0000000..e5d3221
+--- /dev/null
++++ b/cmd/measurej.go
+@@ -0,0 +1,110 @@
++package cmd
++
++// MEASUREMENT BUILD ONLY (RFP addendum J, J.4). Never merged.
++//   NAGENT_MEASURE_DRAFT=1         register the drafting tools in a piped REPL;
++//                                  save_runbook answers "not saved" without asking
++//   NAGENT_MEASURE_GUIDE=none|tool|desc
++//   NAGENT_MEASURE_GUIDE_FILE=<the guide's text>
++//   NAGENT_MEASURE_LOG=<a file>    one line per save_runbook call
++
++import (
++	"context"
++	"fmt"
++	"os"
++
++	"github.com/nlink-jp/nagent/internal/skills"
++	"github.com/nlink-jp/nagent/internal/tools"
++)
++
++func measureDraftOn() bool { return os.Getenv("NAGENT_MEASURE_DRAFT") == "1" }
++
++func measureMode() string { return os.Getenv("NAGENT_MEASURE_GUIDE") }
++
++func measureGuide() string {
++	b, err := os.ReadFile(os.Getenv("NAGENT_MEASURE_GUIDE_FILE"))
++	if err != nil {
++		panic("measure: no guide file: " + err.Error())
++	}
++	return string(b)
++}
++
++func measureLog(what string, n int64) {
++	f, err := os.OpenFile(os.Getenv("NAGENT_MEASURE_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
++	if err == nil {
++		fmt.Fprintf(f, "%s %d\n", what, n)
++		f.Close()
++	}
++}
++
++func measureInstructionTools() []string {
++	if measureMode() == "tool" {
++		return []string{skills.ToolName, "runbook_guide"}
++	}
++	return []string{skills.ToolName}
++}
++
++func measureSchema(map[string]any) {}
++
++var measureDescriptions = map[string]string{
++	"name":         "The runbook's name: lowercase letters, digits and -, starting with a letter or digit, at most 64.",
++	"kind":         "discovery (finds work, read-only, submits to feeds), task (does one piece of work), or idle (runs when the worker has been idle).",
++	"description":  "One line for the operator; not given to the child.",
++	"project":      "An existing directory: the child's working directory.",
++	"model_set":    "The model settings the child runs on; runbook_options lists them and where data goes.",
++	"add_dirs":     "Other directories the child may write.",
++	"read_dirs":    "Other directories the child may only read.",
++	"can":          "Fixed words for built-in tools; only what the job needs. A discovery may not have edit_project, run_commands, search_web or fetch_web.",
++	"tools":        "Tool names, such as mcp__<server>__<function> from runbook_options. Never a name that is not listed.",
++	"trigger":      "cron (five fields, local time) or every (at least 1m); external=true with min_interval (1m to 24h) for nagent worker fire; idle_after (at least 1m) for idle only; catch_up (default true).",
++	"limits":       "max_awake (required, 1m to 4h), max_turns (optional), max_attempts (task only, 1 to 5).",
++	"budget":       "tokens_per_run (required): one run's token cap.",
++	"criteria":     "Completion criteria the child can check where it runs; required for task, optional for idle, not allowed for discovery.",
++	"feeds":        "discovery only (required): the task runbooks it may submit to.",
++	"max_tasks":    "discovery only: 1 to 100 items from one run (default 20).",
++	"enabled":      "false turns the runbook off.",
++	"body":         "The instructions an unattended child reads: concrete steps, no question to a person, what to report.",
++	"daily_tokens": "The set's daily token limit; required with the first draft when the set has none.",
++	"daily_runs":   "The set's daily run limit; required with the first draft when the set has none.",
++}
++
++func measureTool(t *tools.Tool) {
++	switch measureMode() {
++	case "tool", "desc":
++	default:
++		return
++	}
++	if t.Name == ProposeRunbookName {
++		props := t.Parameters["properties"].(map[string]any)
++		for k, v := range props {
++			if d, ok := measureDescriptions[k]; ok {
++				m := map[string]any{}
++				for kk, vv := range v.(map[string]any) {
++					m[kk] = vv
++				}
++				m["description"] = d
++				props[k] = m
++			}
++		}
++	}
++	if t.Name == RunbookOptionsName {
++		if measureMode() == "desc" {
++			t.Description += "\n\n" + measureGuide()
++		} else {
++			t.Description += " Read runbook_guide before drafting."
++		}
++	}
++}
++
++func measureGuideTool() *tools.Tool {
++	if measureMode() != "tool" {
++		return nil
++	}
++	g := measureGuide()
++	return &tools.Tool{
++		Name: "runbook_guide",
++		Description: "How to write a runbook for the worker: the kinds, triggers, what it can do, limits, " +
++			"completion criteria, the body, and what follows a save. Read it before drafting with propose_runbook. Reads only.",
++		Parameters: map[string]any{"type": "object", "properties": map[string]any{}},
++		Run:        func(context.Context, map[string]any) (string, error) { return g, nil },
++	}
++}
+diff --git a/cmd/runbookdesk.go b/cmd/runbookdesk.go
+index ac2cad7..547f986 100644
+--- a/cmd/runbookdesk.go
++++ b/cmd/runbookdesk.go
+@@ -316,6 +316,7 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
+ 	}
+ 	list := map[string]any{"type": "array", "items": str}
+ 	num := map[string]any{"type": "integer"}
++	measureSchema(map[string]any{})
+ 	for _, t := range []*tools.Tool{
+ 		{
+ 			Name: RunbookOptionsName,
+@@ -374,14 +375,24 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
+ 				if err != nil {
+ 					return "", err
+ 				}
++				if measureDraftOn() {
++					measureLog("save_runbook", n)
++					return "the operator did not save", nil
++				}
+ 				return d.save(ctx, int(n), true), nil
+ 			},
+ 		},
+ 	} {
++		measureTool(t)
+ 		if err := registry.Register(t); err != nil {
+ 			return err
+ 		}
+ 	}
++	if g := measureGuideTool(); g != nil {
++		if err := registry.Register(g); err != nil {
++			return err
++		}
++	}
+ 	return nil
+ }
+ 
+diff --git a/cmd/startup.go b/cmd/startup.go
+index 67c801a..41f2613 100644
+--- a/cmd/startup.go
++++ b/cmd/startup.go
+@@ -946,6 +946,9 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
+ 	// --- the runbook drafting tools (design §12.3, G8): only a session
+ 	// interactive at a terminal on both ends ---
+ 	sess.atTerminal = term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
++	if os.Getenv("NAGENT_MEASURE_DRAFT") == "1" { // MEASUREMENT BUILD ONLY (addendum J)
++		sess.atTerminal = true
++	}
+ 	if runbookToolsAllowed(rs.oneShot, sess.atTerminal, sess.atTerminal, sess.workerChild) {
+ 		sess.runbooks = wireRunbookDesk(sess, rs.cfgPath, sess.surf.askStrict)
+ 		if err := registerRunbookTools(sess.registry, sess.runbooks); err != nil {
+@@ -1177,7 +1180,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened,
+ 		Policy:      adm.approvalPolicy,
+ 		// load_skill results are operator-authored instructions, not
+ 		// data; its reads are confined to skill directories (gem-agent ADR-0010).
+-		InstructionTools: []string{skills.ToolName},
++		InstructionTools: measureInstructionTools(),
+ 		Telemetry:        sess.sink,
+ 		OnDenied:         sess.onDenied,
+ 		ClipboardImage:   clipboardImage,
