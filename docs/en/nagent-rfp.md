@@ -1317,7 +1317,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 ## Addendum K: passing reference data with a call from outside (2026-12-16)
 
-> Status: draft (2026-12-16). K-Q1 to K-Q8 are decided at approval (K.5)
+> Status: approved (2026-12-16). Decisions K-Q1 to K-Q8 were made by the user (K.5)
 > Origin: the user's proposal "a call from outside only names a runbook; nothing like a parameter can be passed, as a defence. That is a little too strict, and I want to be able to hand over reference data" (2026-12-16), followed by "with this form, the way of writing runbooks that we teach the model needs correcting too" (the same day)
 > Decisions it revises: addendum I's I-Q1 (a signal only), and nagent ADR-0007's decisions 2 (a signal with no content) and 4 (held calls live only in the worker)
 
@@ -1478,24 +1478,24 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 
 ### K.5 Decisions
 
-**To decide at approval (in each, the option given first is the recommendation)**:
+**Decisions at approval (2026-12-16, by the user; each the recommended option)**:
 
 - **K-Q1 What to pass**: only the inputs the runbook declares, as reference data.
-  - Options: leave it as now (write a file and signal). Pass it as a request through the evaluation at intake (`submit`). Allow one piece of free text with no declaration.
+  - Options not chosen: leave it as now (write a file and signal). Pass it as a request through the evaluation at intake (`submit`). Allow one piece of free text with no declaration.
 - **K-Q2 `text` to a `task`**: pass it without the evaluation and name it on the screens. If K.4's measurement shows attachments let injections through more easily, it is asked again.
-  - Options: allow `text` only for a `discovery` (a child that can write then gets it as a task that passed the evaluation). Apply only the `injection` perspective's evaluation to a `task`'s `text`.
+  - Options not chosen: allow `text` only for a `discovery` (a child that can write then gets it as a task that passed the evaluation). Apply only the `injection` perspective's evaluation to a `task`'s `text`.
 - **K-Q3 The types**: five: `integer`, `choice`, `id`, `file`, `text`.
-  - Options: `text` only. Let a regular expression give the form.
+  - Options not chosen: `text` only. Let a regular expression give the form.
 - **K-Q4 A required input and other triggers**: a runbook with a required input is for calls from outside only.
-  - Option: allow them together, and have the body say what a run without the input does.
+  - Option not chosen: allow them together, and have the body say what a run without the input does.
 - **K-Q5 Folding**: fold only the same inputs, and line up different ones in the order they came, within a bound.
-  - Options: give everything held to one run. Keep only the last one. Refuse while one is held.
+  - Options not chosen: give everything held to one run. Keep only the last one. Refuse while one is held.
 - **K-Q6 A restart**: keep a call with inputs that was taken.
-  - Options: drop it, as now. Keep it during `pause` and the breaker too.
+  - Options not chosen: drop it, as now. Keep it during `pause` and the breaker too.
 - **K-Q7 The guide and the machine**: revise the guide, and have the machine do the line to call with, the inputs' descriptions, the checks of combinations and the refusal of a draft that never mentions an input. Ship it in the same version as the feature.
-  - Option: only rewrite the guide.
+  - Option not chosen: only rewrite the guide.
 - **K-Q8 The models measured**: the quality of drafts is measured on a local model (nothing is paid). How easily an injection gets through is measured on a local model and on a Vertex AI model too, since the effect can differ between models. The cost is estimated, told and agreed before running.
-  - Option: measure both on local models only.
+  - Option not chosen: measure both on local models only.
 
 **Dependencies (other repositories' decisions; not steps of this plan)**: none.
 
@@ -1554,3 +1554,4 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 46. **Approval of the revision (2026-12-12)**: the user approved J-Q6 to J-Q9, each with the recommended option. Next come J-Q9's measurement (drafts started with `/runbook new`) and the design.
 47. **Approval of the design (2026-12-12)**: design §28 was written, and one independent verification's 12 findings applied (§28.16). The user approved the three points for decision (refusing at drafting time a built-in tool the model set cannot offer; adding "say what cannot be reached" to `/runbook new`'s preface; the guide bounded at 12 KiB), each with the recommended option. Following the first, J.2's "tools that cannot be used" and J.4's test item were rewritten. Next comes the implementation.
 48. **Passing reference data (addendum K, 2026-12-16)**: the user said that naming only a runbook in a call from outside is too strict, and asked to look into handing over reference data. Looking, I-Q1's "no new entrance for untrusted text" does not hold today when a `task` runbook reads a file with its own tools, and going through a file only makes mix-ups easier. I told passing a request apart from passing reference data, and recommended delivering only the inputs a runbook declares, as wrapped data. The user pointed out that this form also needs the way of writing runbooks taught to the model corrected: the guide spends a section on saying data cannot be passed. Seen from the guide's side, the form was revised: the declaration is a list of items, the types are fixed at five, a runbook with a required input is for calls from outside only, and nagent writes the line to call with. The user asked for the addendum to be drafted. K-Q1 to K-Q8 are decided at approval.
+49. **Approval (2026-12-16)**: the user approved K-Q1 to K-Q8, each with the recommended option. Next come K.4's measurements (how easily an injection gets through, and the quality of drafts) and the design.
