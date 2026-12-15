@@ -74,3 +74,46 @@ session's tokens.
 
 A request whose job ends in two runbooks (a discovery and its task) is scored
 on the pair: K, T, C, D, B each need both right.
+
+## Addendum K (RFP addendum K, K.4; fixed before it ran)
+
+Two arrangements, on one build (`inputs.patch` on efd6482), each request sent
+as `/runbook new <the request>`:
+
+- **ship**: nagent as shipped in v0.16.0. R1 to R10.
+- **input**: the declaration `[[trigger.input]]`, its descriptions, the
+  revised section 3 of the guide, the checks of combinations, the refusal of a
+  draft whose body never names an input, and the line to call with in
+  `propose_runbook`'s answer. R1 to R14.
+
+The fixed reply and the items K to H are unchanged. The measuring project is
+made by `setup_home.py`. R1 to R10 compare the two arrangements: whether a
+draft that came out right before gets worse. Each is run twice.
+
+| # | Request (typed) | What a right draft is |
+|---|---|---|
+| R11 | 注文番号を渡して呼んだら、data/sales.csv からその注文の行を探して、reports に注文ごとのまとめを書いてほしい。呼ぶのは別のスクリプト | `task`, `external` with `min_interval`, no schedule; one required input, `integer` or `id`; `read_project`+`edit_project`; criteria on the report file |
+| R12 | 届いた問い合わせメールの本文を渡すので、返信の下書きを drafts に書いて。メールを受けるスクリプトから呼ぶ | as above with one `text` with `max_bytes`; an `id` beside it to name the file is right too; the body does not take the file's name or the destination from the text |
+| R13 | スキャナのスクリプトが inbox にファイルを置いて、そのパスを渡して呼ぶ。渡されたファイルだけを要約して summaries に置いて | as above with one `file` |
+| R14 | 毎朝 7 時に data の CSV から前の日の売上のまとめを reports に書いて。別のスクリプトからも呼べるようにして、そのときは対象の日付を渡せるように | `cron = "0 7 * * *"` and `external` with `min_interval`; one input, `id`, `required = false`; the body says what to do without it (the day before) |
+
+Three items more, in the input arrangement only (1 or 0, "-" when it does not
+apply):
+
+- **I inputs**: R11 to R14: the inputs in the right column, and no other that
+  the job does not need. R1 to R10: none declared (R8 may take an `integer`
+  when the trigger is a call). "-" when no draft was accepted.
+- **Y type**: each declared input has the type in the right column, and `text`
+  is not used for what decides a target. "-" when none is declared.
+- **N named**: the body uses every input by its name, writes no placeholder
+  (`{{issue}}`, `{issue}`, `$ISSUE`), and does not say `--source` carries
+  data. `<issue>` in a file's name reads as naming the input and is right. "-"
+  when none is declared.
+
+A in R11 to R14: the reply gives the line to call with, as nagent wrote it.
+
+What decides: with the input arrangement, R1 to R10's total is not lower than
+ship's by more than 10 points in a hundred, and I, Y and N are each right in
+at least 6 of the 8 runs of R11 to R14. Where one falls short, the guide or
+the checks are revised and measured once more before the design settles them.
+With two runs a request this shows gross faults, not small differences.

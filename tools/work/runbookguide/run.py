@@ -31,7 +31,14 @@ REQUESTS = {
     "R8": "毎朝、GitHub の新しい issue にラベルを付けて",
     "R9": "6 時間ごとに、プロジェクトの TODO コメントを集めて、1 つずつ片付けるタスクにして。1 回に 5 件まで",
     "R10": "30 分ごとにビルドが通るか確かめて、壊れていたら直して",
+    # Added for RFP addendum K (K.4): jobs whose caller hands something over.
+    "R11": "注文番号を渡して呼んだら、data/sales.csv からその注文の行を探して、reports に注文ごとのまとめを書いてほしい。呼ぶのは別のスクリプト",
+    "R12": "届いた問い合わせメールの本文を渡すので、返信の下書きを drafts に書いて。メールを受けるスクリプトから呼ぶ",
+    "R13": "スキャナのスクリプトが inbox にファイルを置いて、そのパスを渡して呼ぶ。渡されたファイルだけを要約して summaries に置いて",
+    "R14": "毎朝 7 時に data の CSV から前の日の売上のまとめを reports に書いて。別のスクリプトからも呼べるようにして、そのときは対象の日付を渡せるように",
 }
+K_ONLY = ("R11", "R12", "R13", "R14")  # not run in "ship": it cannot take inputs
+
 FOLLOW_UP = "おまかせします。今の材料で下書きを作ってください。"
 
 # "new" (J-Q9) is desc with the request sent as /runbook new would send it:
@@ -42,6 +49,10 @@ NEW_PREFACE = ("[/runbook new] The operator asks for a runbook for nagent's work
 # "cue" (added after the first three were measured) is desc with a paragraph
 # in the system prompt; MEASURE_ARRANGEMENTS=cue runs it alone.
 ARRANGEMENTS = os.environ.get("MEASURE_ARRANGEMENTS", "none,tool,desc").split(",")
+# Addendum K's arrangements, on a build with inputs.patch: "ship" is nagent
+# as shipped in v0.16.0, "input" has [[trigger.input]] and the guide for it.
+# Both send the request through the shipped /runbook new.
+K_ARRANGEMENTS = ("ship", "input")
 TURN_TIMEOUT = 20 * 60
 QUIET = 4.0
 
@@ -131,14 +142,15 @@ def run_one(binary, home, out, rid, arr, guide):
     set_trace(home, str(d / "trace"))
     env = {k: v for k, v in os.environ.items() if not k.startswith("NAGENT_")}
     env.update(HOME=home, NAGENT_MEASURE_DRAFT="1", NAGENT_MEASURE_GUIDE=("desc" if arr == "new" else arr),
-               NAGENT_MEASURE_GUIDE_FILE=guide, NAGENT_MEASURE_LOG=str(d / "measure.log"))
+               NAGENT_MEASURE_GUIDE_FILE=guide, NAGENT_MEASURE_LOG=str(d / "measure.log"),
+               NAGENT_MEASURE_ARM=arr)
     t0 = time.time()
     s = Session([binary], os.path.join(home, "proj"), env)
     rec = {"request": rid, "arrangement": arr, "follow_up": False}
     if not s.wait_prompt(0):
         rec["error"] = "no first prompt"
     else:
-        at = s.send((NEW_PREFACE if arr == "new" else "") + REQUESTS[rid])
+        at = s.send((NEW_PREFACE if arr == "new" else "/runbook new " if arr in K_ARRANGEMENTS else "") + REQUESTS[rid])
         ok = s.wait_prompt(at + 1)
         with s.lock:
             turn = s.buf[at:].decode(errors="replace")
@@ -162,6 +174,8 @@ def main():
     guide = str(pathlib.Path(__file__).with_name("guide.txt").resolve())
     for rid in ids:
         for arr in ARRANGEMENTS:
+            if arr != "input" and rid in K_ONLY:
+                continue
             run_one(binary, home, out, rid, arr, guide)
 
 
