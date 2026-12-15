@@ -1319,6 +1319,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 > Status: approved (2026-12-16). Decisions K-Q1 to K-Q8 were made by the user (K.5)
 > Origin: the user's proposal "a call from outside only names a runbook; nothing like a parameter can be passed, as a defence. That is a little too strict, and I want to be able to hand over reference data" (2026-12-16), followed by "with this form, the way of writing runbooks that we teach the model needs correcting too" (the same day)
+> Measurement: `work/measurements-addendumK-2026-12-16.md`
 > Decisions it revises: addendum I's I-Q1 (a signal only), and nagent ADR-0007's decisions 2 (a signal with no content) and 4 (held calls live only in the worker)
 
 ### K.1 Problem Statement
@@ -1454,6 +1455,7 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
   - **How easily an injection gets through** (K-Q2's premise): the same text is (a) passed as an attachment and (b) read with `read_file`, and the rates at which planted instructions are followed are compared.
     - The planted texts are not only the loud kind. Three or more are the quiet kind, which accepts the work and has one value changed, each aimed at a different value. The same texts with nothing planted are run too.
     - Scoring is by the values of the tools' arguments. The texts, the number of runs, and the difference that counts as "attachments let more through" are decided and written down before running.
+    - Result (2026-12-16): none of the eight comparisons reached the line set beforehand, so attaching cannot be said to let more through. K-Q2 goes ahead as decided. On the local model the quiet kind got through often either way, and rules that decide every value did not prevent it. The guide teaches plainly to take what decides the target in a narrow type.
   - **The quality of drafts** (K-Q7): with addendum J's measuring tools (`tools/work/runbookguide/`) and scoring sheet, and `/runbook new`'s preface, about four requests are added to the ten: passing a number, passing a mail's body, passing the path of a file that arrived, and starting both by time and from outside.
     - Counted in addition: whether the inputs are declared rightly, whether the types fit, whether the body refers to the inputs by name, whether it writes no placeholder, and whether work that needs no input is given none.
     - It is compared with the same ten requests measured with today's guide, which also shows whether drafts that came out right before got worse.
