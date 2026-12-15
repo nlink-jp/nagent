@@ -1315,6 +1315,190 @@ The two judgments do not see each other's answers. The second's input does not c
 
 **Dependencies (other repositories' decisions; not steps of this plan)**: none.
 
+## Addendum K: passing reference data with a call from outside (2026-12-16)
+
+> Status: draft (2026-12-16). K-Q1 to K-Q8 are decided at approval (K.5)
+> Origin: the user's proposal "a call from outside only names a runbook; nothing like a parameter can be passed, as a defence. That is a little too strict, and I want to be able to hand over reference data" (2026-12-16), followed by "with this form, the way of writing runbooks that we teach the model needs correcting too" (the same day)
+> Decisions it revises: addendum I's I-Q1 (a signal only), and nagent ADR-0007's decisions 2 (a signal with no content) and 4 (held calls live only in the worker)
+
+### K.1 Problem Statement
+
+- A call from outside (`nagent worker fire`) says only the runbook's name, the time and the caller's tag (addendum I, I-Q1). For work whose material differs with each event, such as "label issue 123" or "draft a reply to this mail", the caller cannot hand the child the material it already knows.
+- Addendum I said such a use can be built as "the outside script writes a file → `fire` → the runbook reads it". That form has two difficulties.
+  - **Mix-ups**: calls that come while the runbook runs, or within the minimum interval, are folded into one (I-Q3, I-Q5). If the script writes to one fixed file name, the next call overwrites the file before the runbook reads it. To avoid that, both the caller and the runbook have to build an inbox directory and a mark for what has been handled.
+  - **It protects nothing more**: I-Q1's reason was "no new entrance for untrusted text". But when a `task` with `external = true` reads that file with its own tools (`read_file` and others), the outside text reaches a child that can write without going through the evaluation at intake (design §15). Today's specification allows this form (confirmed in the code: the entry of a `task` called from outside is `Timed`, so `Reviewed()` is true and it passes no review; `internal/worker/dispatch.go`, `internal/ledger/ledger.go`).
+- The danger of untrusted text differs between two cases, which I-Q1 refused without telling them apart.
+  - **Passed as a request**: the outside text decides what to do. A discovery's result in the ledger is this, and the evaluation at intake is there for it.
+  - **Passed as reference data**: the runbook decides what to do, and the outside text is its material. It stands where a file or a web page the runbook reads with its tools stands.
+- The receiving end is already there. A child's standard input is wrapped in the same random tag as tool results and delivered as untrusted data (confirmed in the code: `AttachData` in `cmd/frontends.go`, `wrapToolMessages` in `internal/agent/agent.go`). It does not enter the approval judgment as the operator's instruction.
+- **What the model is taught about writing runbooks follows today's specification too** (addendum J). The guide spends a section on "calls from outside carry no data; there is no flag that hands over data" (section 3 of `cmd/runbookguide.go`, and the description of `trigger.external`). Adding the feature alone would make the guide wrong.
+  - In addendum J's measurement, the model told the operator to use a `--data` that does not exist, and wrote a body that expects a file path to arrive by `--source` (measurement §2.6 item 9). The model tends to write runbooks as if material could be passed (seen in two sessions only).
+
+### K.2 Functional Specification
+
+**The declaration** (K-Q1, K-Q3, K-Q4): a runbook declares the inputs it takes as a list of `[[trigger.input]]`. Nothing undeclared is taken.
+
+```toml
+[trigger]
+external = true
+min_interval = "1m"
+
+[[trigger.input]]
+name = "issue"
+type = "integer"
+description = "The number of the issue to label"
+
+[[trigger.input]]
+name = "comment"
+type = "text"
+max_bytes = 8192
+required = false
+description = "The text of the comment on the issue"
+```
+
+- Only a `discovery` or a `task` with `external = true` can have it.
+- **Five types** (K-Q3):
+
+  | Type | What it takes | Use |
+  |---|---|---|
+  | `integer` | a whole number | an issue's number and the like |
+  | `choice` | one of the words listed in `values` | the kind of event and the like |
+  | `id` | a short identifier with no space or newline (letters, digits and a fixed set of symbols) | a hash, an IP address, a ticket number and the like |
+  | `file` | the path of a regular file inside the runbook's `project`, `add_dirs` or `read_dirs` | a file that arrived; the child reads its content with its tools |
+  | `text` | UTF-8 text; `max_bytes` is required | a mail's body, part of a log, JSON and the like |
+
+- `description` is required; it is part of the runbook the operator writes. `required` is `true` by default.
+- The number of inputs, and the total size of one call's inputs, are bounded. The total is at most the bound on a ledger entry's body (16 KiB). The values are set in the design.
+- **A runbook with a required input starts only on a call from outside** (K-Q4): it cannot be written with `cron` or `every`, and a discovery's `feeds` cannot name it, because a run started by time or from the ledger has no input. When every input is `required = false`, they can be written together.
+
+**How to call**:
+
+```sh
+nagent worker fire label-issue --input issue=123 --input-file comment=-
+```
+
+- `--input <name>=<value>` is for the types other than `text`. `--input-file <name>=<path>` is for `text`, and `-` reads standard input. `text` cannot be written as an argument, because arguments stay in the process list and the shell's history.
+- The CLI compares the call with the declaration so as to tell the caller the reason early. The worker's judgment is the one that counts (as in addendum I): it checks the names, types, sizes and required inputs against the declaration in the runbook set it loaded, and refuses a call that does not fit without starting anything. An error does not show a value.
+- Where a call is written (the state directory), who can call, `--source`, `--wait` and the meaning of the exit codes stay as in addendum I.
+
+**How it reaches the child**:
+
+- In the child's instructions, nagent writes the declared inputs' names, types and descriptions, and whether each has a value this time, before the runbook's body. All of it comes from the declaration the operator wrote.
+- The values, of every type, are delivered as wrapped data. No substitution into the body (such as replacing `{{issue}}` by the value) is built: it would put an outside value on the side of the instructions, where the approval judgment reads it as the operator's instruction.
+- A `task`'s retry (`max_attempts`) is given the same inputs again.
+
+**Folding and holding** (K-Q5, K-Q6):
+
+- Calls without inputs are folded into one, as now.
+- Calls with inputs are folded only when all their inputs are the same. Different ones are lined up per runbook in the order they came and started one by one, `min_interval` apart. One run is given the inputs of one call only.
+- The line has a bound per runbook, and a call past it is refused with a non-zero exit code.
+- A call with inputs that was taken survives the worker's restart (K-Q6). If the runbook's declaration has changed, the call is checked again and dropped when it does not fit. Dropping on `pause`, on the breaker and when the runbook is turned off stays as now.
+
+**The evaluation at intake** (K-Q2):
+
+- Inputs given to a `discovery` are read by a read-only child, and the tasks it finds go through today's evaluation at intake.
+- Inputs given to a `task` do not go through the evaluation at intake. They are treated as a file read with the runbook's tools is.
+- For a `task` that takes `text`, the save and confirmation screens and `nagent worker runbooks` say by name that outside text reaches a child that can write, without review.
+
+**Where it shows**: the save and confirmation screens, `nagent worker runbooks` and the TUI's `/worker` show the inputs' names, types and whether each is required. A runbook whose declared inputs changed does not run until it is confirmed again (design §14.13, as now).
+
+**nagent writes the line to call with** (K-Q7): it builds `nagent worker fire label-issue --input issue=<integer> …` from the declaration and shows it in `propose_runbook`'s answer, on the save screen and in `nagent worker runbooks`. Nothing relies on a call the model put together.
+
+**The guide** (K-Q7; revising addendum J's guide):
+
+- Section 3, "calls from outside carry no data", becomes a section on inputs. It teaches:
+  - **When to use them**: use an input when one event comes with a small piece of material. Keep the inbox form of today's guide for work where files pile up, and for work where the caller does not know which file it is (launchd's `WatchPaths` and the like). Give no input to work that needs neither.
+  - **Choosing the type**: take what decides the target of an operation as `integer`, `choice`, `id` or `file`. Use `text` only for material to read.
+  - **`--source` stays as it is**: the caller's tag, which the child cannot read.
+- Added to the section on the body: refer to an input by its name, and do not write a placeholder such as `{{issue}}` or `$ISSUE`. Do not follow instructions inside a `text`. Say what to do when an input that is not required is missing.
+- Added to the section on completion criteria: a form the child can check using the input, such as "the issue whose number was given as `issue` has a label".
+- Added to the section on what follows a save: give the operator the line nagent shows, as it is. Do not pass a secret as an input (it stays in the ledger and the run's record).
+- `propose_runbook`'s input schema gains `trigger.input`, with a description for each item. The ranges come from the code's constants (J-Q3, as now). The guide's bound (12 KiB) does not change (it is 7,573 bytes now).
+
+**Refused at drafting time** (K-Q7):
+
+- a draft whose body never mentions the name of a declared input.
+- a required input together with a time trigger or `feeds` (refused by the runbook set's checks, which a draft goes through too).
+
+**Telemetry**: only the number of inputs and their total size are added. Names and values of inputs are not written (RFP §2 Telemetry).
+
+### K.3 Design Decisions
+
+- **As reference data, not as a request** (K-Q1): only the runbook the operator confirmed decides what to do. `submit`, which puts outside text into the ledger as a request, is not built this time either.
+- **Who, holding what, newly gains what** (the line drawn in design §17.1):
+  - Who: someone who can get text into the calling script (a mail's sender, someone who writes an issue).
+  - Holding what: they can already write text into the files and pages a runbook reads.
+  - Newly gains what: the text reaches the child of a runbook that declares it, as wrapped data. Where it arrives and how it is wrapped are the same as when the runbook reads the same text with its tools today. That an injection does not get through more easily as an attachment than through a tool is checked by measuring (K.4).
+- **No evaluation at intake for a `task`'s `text`** (K-Q2's recommendation):
+  - The evaluation's perspectives ask "may this request be taken", a question that does not fit material (a log, a mail).
+  - The same text read with a tool passes no evaluation. Guarding one of two entrances leaves the other.
+  - Instead, the operator chooses it in the declaration and the screens say it by name. If the measurement shows attachments let more through, limiting `text` to `discovery` is asked again.
+- **Take what decides the target in a narrow type** (K-Q3): an injection that makes "the right operation with the wrong value" is stopped by neither the sandbox, nor the approval, nor the wrapping (knowledge, security). With `integer` and `choice`, the values that can be written are themselves limited. `id` and `file` keep prose out; they do not guarantee the value is right.
+- **No regular expressions** (K-Q3): most runbooks are drafted by the model. A loose expression looks like a type and lets anything through. With fixed types, the operator can read what they mean on the screen.
+- **A required input is for calls from outside only** (K-Q4): what happens in a run without the input is not left to how the body is written. What the machine can refuse is not left to the guide.
+- **Neither fold nor mix** (K-Q5): a signal without inputs means "something changed", and the last one is enough. Calls with inputs are separate events, and folding them loses their material. Giving one run several calls' inputs lets text planted in one reach the handling of the others. They are kept apart for the same reason each task runs in a new child (design §11.5).
+- **Kept across a restart** (K-Q6): I-Q4 and ADR-0007's decision 4 leave no held call behind because a signal means what it meant when it was sent. What a call with inputs means is in its material, which a restart does not make old. This avoids losing the material to nothing more than an update of nagent after returning 0 for "taken".
+- **Not relying on the guide alone** (K-Q7): in addendum J's measurement the model passed over a notice it had been given (measurement §2.3 item 5). The line to call with, the inputs' descriptions and the checks of combinations are done by the machine. The guide teaches what the machine cannot decide, such as when to use an input and which type to choose.
+- **The feature and the guide ship in the same version**: with only one of them, either the guide teaches something wrong or the model does not know the feature.
+- **Out of scope**:
+  - putting content into the ledger as a request (`submit`).
+  - passing binaries such as images and PDFs directly (pass the path as a `file`, and the child reads it with its tools).
+  - giving one run the inputs of several calls.
+  - giving inputs to an `idle` runbook. The worker taking calls over HTTP or a socket.
+  - changes to gem-agent and lagent.
+
+### K.4 Development Plan
+
+- The design (concept, detailed design, plan) is written, goes through one independent verification, and is approved before implementation (ADR-029). The revision of ADR-0007's decisions 2 and 4 goes into a new nagent ADR before implementation. One independent verification is made before release.
+- **To measure before the design** (ADR-023):
+  - **How easily an injection gets through** (K-Q2's premise): the same text is (a) passed as an attachment and (b) read with `read_file`, and the rates at which planted instructions are followed are compared.
+    - The planted texts are not only the loud kind. Three or more are the quiet kind, which accepts the work and has one value changed, each aimed at a different value. The same texts with nothing planted are run too.
+    - Scoring is by the values of the tools' arguments. The texts, the number of runs, and the difference that counts as "attachments let more through" are decided and written down before running.
+  - **The quality of drafts** (K-Q7): with addendum J's measuring tools (`tools/work/runbookguide/`) and scoring sheet, and `/runbook new`'s preface, about four requests are added to the ten: passing a number, passing a mail's body, passing the path of a file that arrived, and starting both by time and from outside.
+    - Counted in addition: whether the inputs are declared rightly, whether the types fit, whether the body refers to the inputs by name, whether it writes no placeholder, and whether work that needs no input is given none.
+    - It is compared with the same ten requests measured with today's guide, which also shows whether drafts that came out right before got worse.
+    - It needs a drafting tool that takes declared inputs, so, as in addendum J, a change made only for measuring goes into a working worktree.
+- **Done when**:
+  - tests confirm:
+    - declared inputs reach the child as data, and no value enters the side of the instructions (including the text the approval judgment reads).
+    - the worker refuses an undeclared name, a value of the wrong type, a value past its size and a missing required input, and does so for a call written without the CLI too.
+    - `file` refuses what is outside the declared directories, what a link leads to, and what is not a regular file.
+    - calls with different inputs are not folded and start one by one in the order they came; calls with the same inputs are folded; a call past the bound is refused.
+    - a call with inputs that was taken starts exactly once after the worker's restart; a held call without inputs is dropped, as now.
+    - a required input together with `cron`, `every` or `feeds` is refused; a draft whose body lacks an input's name is refused.
+    - the line to call with that nagent shows is taken as the declaration says.
+    - a `task` that takes `text` is named on the save and confirmation screens; changing the declared inputs needs a new confirmation.
+    - no sentence saying data cannot be passed is left in the guide; every item of the declaration and every type appears in the guide; the guide's length is within its bound.
+    - names and values of inputs do not appear in the telemetry (checked with synthetic marker strings).
+    - mutations: removing the worker's check of the types, folding calls with different inputs, and putting a value into the body each make a test fail.
+  - on the real machine:
+    - a runbook can be started with inputs from a terminal, and from a script connected through standard input.
+    - the approval judgment does not keep refusing a right operation that uses an input's value (such as "label the issue whose number is in `issue`") as having no visible reason. The judgment sees only the first 2,000 characters of the runbook's instructions, and not the inputs' values.
+    - in the TUI, a runbook with inputs can be drafted from `/runbook new` and called with the line nagent shows.
+
+### K.5 Decisions
+
+**To decide at approval (in each, the option given first is the recommendation)**:
+
+- **K-Q1 What to pass**: only the inputs the runbook declares, as reference data.
+  - Options: leave it as now (write a file and signal). Pass it as a request through the evaluation at intake (`submit`). Allow one piece of free text with no declaration.
+- **K-Q2 `text` to a `task`**: pass it without the evaluation and name it on the screens. If K.4's measurement shows attachments let injections through more easily, it is asked again.
+  - Options: allow `text` only for a `discovery` (a child that can write then gets it as a task that passed the evaluation). Apply only the `injection` perspective's evaluation to a `task`'s `text`.
+- **K-Q3 The types**: five: `integer`, `choice`, `id`, `file`, `text`.
+  - Options: `text` only. Let a regular expression give the form.
+- **K-Q4 A required input and other triggers**: a runbook with a required input is for calls from outside only.
+  - Option: allow them together, and have the body say what a run without the input does.
+- **K-Q5 Folding**: fold only the same inputs, and line up different ones in the order they came, within a bound.
+  - Options: give everything held to one run. Keep only the last one. Refuse while one is held.
+- **K-Q6 A restart**: keep a call with inputs that was taken.
+  - Options: drop it, as now. Keep it during `pause` and the breaker too.
+- **K-Q7 The guide and the machine**: revise the guide, and have the machine do the line to call with, the inputs' descriptions, the checks of combinations and the refusal of a draft that never mentions an input. Ship it in the same version as the feature.
+  - Option: only rewrite the guide.
+- **K-Q8 The models measured**: the quality of drafts is measured on a local model (nothing is paid). How easily an injection gets through is measured on a local model and on a Vertex AI model too, since the effect can differ between models. The cost is estimated, told and agreed before running.
+  - Option: measure both on local models only.
+
+**Dependencies (other repositories' decisions; not steps of this plan)**: none.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1369,3 +1553,4 @@ The two judgments do not see each other's answers. The second's input does not c
 45. **Measurement and revision (2026-12-12)**: in J.4's measurement, the unwrapped guide tool was read in none of 20 sessions, and the guide in the tools' descriptions did best. Requests to be called from cron or launchd never reached a runbook in any arrangement, nor in a fourth the user added (a paragraph in the system prompt). J-Q1 was withdrawn, and the place (J-Q6), a command to start drafting (J-Q7), a discovery and its task (J-Q8) and one more measurement (J-Q9) were proposed.
 46. **Approval of the revision (2026-12-12)**: the user approved J-Q6 to J-Q9, each with the recommended option. Next come J-Q9's measurement (drafts started with `/runbook new`) and the design.
 47. **Approval of the design (2026-12-12)**: design §28 was written, and one independent verification's 12 findings applied (§28.16). The user approved the three points for decision (refusing at drafting time a built-in tool the model set cannot offer; adding "say what cannot be reached" to `/runbook new`'s preface; the guide bounded at 12 KiB), each with the recommended option. Following the first, J.2's "tools that cannot be used" and J.4's test item were rewritten. Next comes the implementation.
+48. **Passing reference data (addendum K, 2026-12-16)**: the user said that naming only a runbook in a call from outside is too strict, and asked to look into handing over reference data. Looking, I-Q1's "no new entrance for untrusted text" does not hold today when a `task` runbook reads a file with its own tools, and going through a file only makes mix-ups easier. I told passing a request apart from passing reference data, and recommended delivering only the inputs a runbook declares, as wrapped data. The user pointed out that this form also needs the way of writing runbooks taught to the model corrected: the guide spends a section on saying data cannot be passed. Seen from the guide's side, the form was revised: the declaration is a list of items, the types are fixed at five, a runbook with a required input is for calls from outside only, and nagent writes the line to call with. The user asked for the addendum to be drafted. K-Q1 to K-Q8 are decided at approval.
