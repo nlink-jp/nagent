@@ -131,7 +131,7 @@ func (d *RunbookDispatcher) settleCallsAtStart() {
 		case StoppedSince(d.Dir, l.cs.At):
 			d.endCalls([]string{l.id}, CallDropped, CallPaused) // row 4
 		case !l.answered:
-			d.retaken = append(d.retaken, takenCall{l.id, *l.call}) // row 6
+			d.retaken = append(d.retaken, takenCall{id: l.id, c: *l.call, retaken: true}) // row 6
 		case l.call == nil || (l.cs.Status != CallHeld && l.cs.Status != CallFired):
 			d.endCalls([]string{l.id}, CallDropped, CallWorkerRestarted)
 		default:
@@ -259,9 +259,10 @@ func StoppedSince(dir string, t time.Time) bool {
 func CallsLeft(dir string) bool { return len(callNames(dir, ".call", ".taken")) > 0 }
 
 // UndoneInputs says, per runbook and reason, how many calls that carried
-// inputs ended dropped or failed in the last day, oldest name first: what
-// they handed over is gone, and status's few recent lines do not show it
-// (design §29.10).
+// inputs ended in the last day and were not done, by name: what they
+// handed over is gone, and status's few recent lines do not show it. A
+// refused one is left out, since its caller was told, unless the worker
+// that took it ended before it answered (design §29.10).
 func UndoneInputs(dir string, now time.Time) []string {
 	counts := map[string]int{}
 	for _, name := range callNames(dir, ".state") {
@@ -273,9 +274,16 @@ func UndoneInputs(dir string, now time.Time) []string {
 		if err != nil || !ok || s.Inputs == 0 || now.Sub(s.Updated) > keepCallsFor {
 			continue
 		}
-		if s.Status == CallDropped || s.Status == CallFailed {
-			counts[strings.TrimSpace(s.Runbook+" "+s.Status+" "+s.Reason)]++
+		switch s.Status {
+		case CallDropped, CallFailed, CallStopped:
+		case CallRefused:
+			if !s.Retaken {
+				continue
+			}
+		default:
+			continue
 		}
+		counts[strings.TrimSpace(s.Runbook+" "+s.Status+" "+s.Reason)]++
 	}
 	out := make([]string, 0, len(counts))
 	for k, n := range counts {

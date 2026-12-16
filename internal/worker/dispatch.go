@@ -1009,13 +1009,17 @@ func (d *RunbookDispatcher) dropWaiting() {
 		why = CallBreaker
 	}
 	for _, f := range d.waiting {
-		f.Outcome = OutcomePaused
-		if d.Events != nil {
-			d.Events.TriggerFired(f, f.Schedule, "")
-		}
-		d.endCalls(f.Calls, CallDropped, why)
+		d.dropPaused(f, why)
 	}
 	d.waiting = nil
+}
+
+func (d *RunbookDispatcher) dropPaused(f Fire, why string) {
+	f.Outcome = OutcomePaused
+	if d.Events != nil {
+		d.Events.TriggerFired(f, f.Schedule, "")
+	}
+	d.endCalls(f.Calls, CallDropped, why)
 }
 
 // runsToday reads the day's runs (design §11.6), failing closed on a
@@ -1041,6 +1045,12 @@ func (d *RunbookDispatcher) startNext(now time.Time, awake time.Duration) bool {
 				why = CallDisabled
 			}
 			d.endCalls(f.Calls, CallDropped, why)
+			return false
+		}
+		// Nor a call's, when the operator paused and resumed between two
+		// steps (design §29.6).
+		if len(f.Calls) > 0 && StoppedSince(d.Dir, f.Scheduled) {
+			d.dropPaused(f, CallPaused)
 			return false
 		}
 		// A fire that waited from before a reload that left it unconfirmed

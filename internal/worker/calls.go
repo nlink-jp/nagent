@@ -136,6 +136,9 @@ type CallState struct {
 	// they were together: never a name or a value.
 	Inputs     int `json:"inputs,omitempty"`
 	InputBytes int `json:"input_bytes,omitempty"`
+	// Retaken: judged by a worker after the one that took it, when its
+	// caller may have gone without an answer (design §29.10).
+	Retaken bool `json:"retaken,omitempty"`
 	// Into is the call a folded one was folded into, kept once it starts
 	// with it (design §29.7, row 1).
 	Into string `json:"into,omitempty"`
@@ -325,6 +328,8 @@ type callSlot struct {
 type takenCall struct {
 	id string
 	c  Call
+	// retaken: the last worker took it and did not judge it.
+	retaken bool
 }
 
 // takeNewCalls takes every call waiting, oldest first. A file that does
@@ -395,6 +400,11 @@ func (d *RunbookDispatcher) lookAtHeld(name string, now time.Time, waking, pause
 	var waits []string
 	for _, sl := range d.slots[name] {
 		drop, wait := d.heldFate(rb, ok, sl, paused, leaving, now)
+		if drop == "" && StoppedSince(d.Dir, sl.first) {
+			// Paused and resumed between two looks: paused says only what
+			// holds now, and the rest was not to start (design §29.6).
+			drop = CallPaused
+		}
 		if drop != "" {
 			d.endCalls(sl.ids, CallDropped, drop)
 			continue
@@ -432,6 +442,7 @@ func (d *RunbookDispatcher) setSlots(name string, q []*callSlot) {
 // judgeCall judges one call just taken (design §27.5, §29.6).
 func (d *RunbookDispatcher) judgeCall(t takenCall, now time.Time, waking, paused, leaving bool) {
 	d.calls[t.id] = newCallState(t.id, t.c)
+	d.calls[t.id].Retaken = t.retaken
 	refuse := func(why string) { d.endCalls([]string{t.id}, CallRefused, why) }
 	if now.Sub(t.c.At) > staleAfter {
 		// An old signal is not acted on (design §27.5, judgment 0).

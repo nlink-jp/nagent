@@ -867,6 +867,91 @@ func TestWhatWaitsAndWhatWasLostAreSaid(t *testing.T) {
 	}
 }
 
+// A pause and a resume between two looks still drop what waited then, in
+// the queue and in the slot's line, and nothing called after them (design
+// §29.6).
+func TestAPauseNotSeenStillDrops(t *testing.T) {
+	blink := func(h *harness) {
+		h.t.Helper()
+		for _, s := range []string{Paused, Running} {
+			h.now = h.now.Add(time.Microsecond)
+			if err := WriteDesired(h.dir, s, h.now); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+		h.now = h.now.Add(time.Microsecond)
+	}
+	t.Run("held", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, withInputs(extDisc("find", time.Minute)), rbTask("label", "x"))
+		first := h.callWith("find", issue(1))
+		bare := h.call("find", "cron")
+		h.take(true, false, false)
+		blink(h)
+		after := h.callWith("find", issue(1))
+		h.tick()
+		h.wantCall(first, CallDropped, CallPaused)
+		if taken(h, first) {
+			t.Fatal("what it carried is still there")
+		}
+		h.wantCall(after, CallStarted, "")
+		h.wantIssues(f, "1")
+		_ = bare // without its required input it was refused when it came
+	})
+	t.Run("handed on and waiting for the slot", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, withInputs(extDisc("find", time.Minute)), rbTask("label", "x"))
+		h.queue("label", "")
+		h.step(false, false)
+		id := h.callWith("find", issue(1))
+		h.take(false, false, false)
+		h.wantCall(id, CallFired, "")
+		blink(h)
+		f.end(t, h, StatusDone)
+		h.tick()
+		h.tick()
+		h.wantCall(id, CallDropped, CallPaused)
+	})
+}
+
+// What was lost is counted however it ended; a refusal the caller was
+// told of is not (design §29.10).
+func TestEveryWayACallIsLostIsCounted(t *testing.T) {
+	want := func(h *harness, want string) {
+		h.t.Helper()
+		if got := strings.Join(UndoneInputs(h.dir, h.now), "; "); got != want {
+			h.t.Fatalf("%q, want %q", got, want)
+		}
+	}
+	t.Run("the runbook changed under a queued task", func(t *testing.T) {
+		h, f := newFakeHarness(t, 50, withInputs(extTask("label", time.Minute)), rbTask("other", "x"))
+		h.queue("other", "")
+		h.step(false, false)
+		id := h.callWith("label", issue(1))
+		h.tick()
+		rb := h.set.Runbooks[0]
+		rb.Head.Trigger.Input = []runbook.Input{{Name: "ticket", Type: runbook.InputID, Description: "d"}}
+		h.set.Runbooks[0] = rb
+		f.end(t, h, StatusDone)
+		h.tick()
+		h.tick()
+		h.wantCall(id, CallStopped, runbook.InputUndeclared)
+		want(h, "label stopped input_undeclared ×1")
+	})
+	t.Run("refused", func(t *testing.T) {
+		h, _ := newFakeHarness(t, 50, withInputs(extDisc("find", time.Minute)), rbTask("label", "x"))
+		h.useUp()
+		told := h.callWith("find", issue(1))
+		h.tick()
+		h.wantCall(told, CallRefused, CallBudget)
+		want(h, "")
+		untold := h.callWith("find", issue(2))
+		h.d.takeNewCalls()
+		h.restart()
+		h.tick()
+		h.wantCall(untold, CallRefused, CallBudget)
+		want(h, "find refused budget ×1")
+	})
+}
+
 // Every event a call with inputs makes carries how many there were and how
 // large, and never a name or a value (design §29.12).
 func TestEventsCarryNoInput(t *testing.T) {
