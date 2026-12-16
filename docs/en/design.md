@@ -5083,4 +5083,6 @@ It was then run 4 more times (for $0.15, by calculation).
 
 The manual's section on writing runbooks (§18.3) now says to add a risk rule for a runbook that changes something outside. The judgment's instructions are unchanged.
 
-Not checked yet: changing the version of a worker that launchd runs (to be seen after the release).
+After the release, the version change of a worker that launchd runs was seen (2026-12-16, with Homebrew, from v0.16.0 to v0.17.0). At almost the moment the upgrade ended, the worker ended by itself (`exited (upgrade)`), and launchd started it on the new version about a second later. `status` showed the new pid and v0.17.0. This worker had no runbooks, and no calls were waiting.
+
+Not checked yet: changing the version under launchd while calls wait, with the rest then starting once each. Across a forced kill it has been checked with a worker started by hand (the first point above).
