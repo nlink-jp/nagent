@@ -697,8 +697,8 @@ version), `trigger.fired` (kind, schedule, runbook, for a state trigger
 its cause, when due, when fired, seconds late, outcome; for a call from
 outside its tag and how many calls), `trigger.missed`
 (kind, schedule, count, span, reason) — design §10.10 —, `trigger.call`
-(a call from outside: its id, runbook, tag, outcome, reason — design
-§27.8) and
+(a call from outside: its id, runbook, tag, outcome, reason, and with
+inputs how many and how large together — design §27.8, §29.12) and
 `discovery.result` (counts reported, accepted, duplicate, dropped, and
 sent to a disabled runbook), `runbook.change` (a runbook, the operation,
 the new and earlier fingerprints, whether the worker loaded the new set —

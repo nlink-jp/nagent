@@ -6,6 +6,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Inputs of a call from outside** (design §29, RFP addendum K, nagent
+  ADR-0008). A runbook may declare up to 8 inputs with
+  `[[trigger.input]]` — `integer`, `choice`, `id`, `file` or `text` — and
+  `nagent worker fire <name> --input issue=123 --input-file comment=-`
+  hands them over. A value that does not fit its declaration is refused,
+  by the command and by the worker. The child gets each value as data,
+  wrapped apart from its instructions, and nothing is put into the body. A
+  model may still follow instructions written in a `text`: where a task
+  takes one, the screens that save and confirm it say so.
+- Calls with other inputs wait in a queue, up to 32 for a runbook, and
+  start one at a time. They wait for the next day's budget, and outlive a
+  restart of the worker or the Mac; none is started twice. `pause`, `stop`
+  and `nagent worker uninstall` drop them.
+- `nagent worker runbooks`, the screens that save and confirm a runbook,
+  and the TUI's `/worker` show what a call hands over and the line that
+  calls the runbook. `nagent worker ledger show` gives an entry's inputs,
+  as data. `nagent worker status` counts the calls with inputs that were
+  not done in the last 24 hours, by runbook and reason.
+- The guide to writing runbooks says when an input is for, which type to
+  choose and how the body refers to it. `propose_runbook` takes
+  `trigger.input`, refuses a body that leaves an input out or is written as
+  if a value were put into it, and answers with the line that calls the
+  runbook.
+- Telemetry: `trigger.call` has `inputs` and `input_bytes` for a call with
+  inputs. Names and values are in none of the worker's events.
+
+### Changed
+
+- Every start of a called runbook is recorded before its child is started,
+  and a call's file is removed once the call ends rather than a day later.
+
+### Fixed
+
+- A held call never started when the runbook's `every` was shorter than its
+  `min_interval`: each scheduled start began the wait again. The wait now
+  ends when it would have without them.
+- A call whose task failed once and then succeeded on its retry was
+  reported `done` with the earlier failure's reason.
+- `propose_runbook` takes `daily_tokens` and `daily_runs` inside `budget`
+  as well, where `set.toml` has them, and says what is wrong with
+  `criteria` by that argument's name.
+- A `nagent_purpose` the model puts on a tool that does not take one no
+  longer makes the tool refuse the call.
+
 ## [0.16.0] - 2026-12-12
 
 ### Added

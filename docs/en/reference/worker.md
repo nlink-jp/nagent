@@ -53,12 +53,12 @@ flowchart TB
 | `nagent worker pause` | Set the desired state to `paused`: start no new child; one running finishes |
 | `nagent worker resume` | Set the desired state to `running` and ask for the breaker to be cleared; start the worker if it is not running |
 | `nagent worker stop` | Set the desired state to `stopped` and end it, even if it does not respond |
-| `nagent worker uninstall` | Remove it from launchd and delete the plist. The state directory is kept |
+| `nagent worker uninstall` | Remove it from launchd, delete the plist, and drop the calls from outside that wait to start. The state directory is kept |
 | `nagent worker preflight [--dir <path>]` | List the worker's directories as a one-shot launchd job, so macOS's access dialogs come up now; typed by hand, also show a test notification. `--dir` (repeatable) lists only those |
 | `nagent worker runbooks` | Load and check the runbook set as the worker will, and show each runbook's trigger, tools, limits, model set and where each use sends data, the model of each evaluator perspective, which are unconfirmed, and its largest recent run beside its `tokens_per_run`. An invalid set gets every problem listed |
 | `nagent worker runbooks confirm <name>` | Print a runbook in full and ask whether to confirm it as it is. Only when standard input and output are both a terminal |
 | `nagent worker reload` | Have the worker read the runbook set again. If the set on disk does not load it says so, and the worker keeps the set it had |
-| `nagent worker fire <name> [--source <tag>] [--wait [--timeout <length>]]` | Start a runbook that declares `[trigger].external = true` now, on a call from outside ([Calls from outside](#calls-from-outside)). Exits with a fixed code |
+| `nagent worker fire <name> [--input <name>=<value>] [--input-file <name>=<path>] [--source <tag>] [--wait [--timeout <length>]]` | Start a runbook that declares `[trigger].external = true` now, on a call from outside ([Calls from outside](#calls-from-outside)). Exits with a fixed code |
 | `nagent worker ledger` | Counts per state, the entries not finished, and the latest 20 the evaluators rejected |
 | `nagent worker ledger show <id>` | One entry in full |
 | `nagent worker ledger approve <id> [--overrule]` | Approve an entry under review; `--overrule` overturns the evaluators' rejection |
@@ -324,9 +324,10 @@ recorded in `trigger.missed` with the reason and the count.
 
 `nagent worker fire <name>` starts a runbook now, from anything that can run a
 command: cron, a launchd job watching a file (`WatchPaths`), ssh, a script of
-your own. The call carries no content — only which runbook, when, and a tag
-naming the caller. What happened outside is fetched by the runbook with the
-tools it declares. The worker opens no port (nagent ADR-0007).
+your own. The call carries which runbook, when, a tag naming the caller, and the
+values of the [inputs](#the-inputs-of-a-call) the runbook declares, and nothing
+else: the rest the runbook fetches with the tools it declares. The worker opens
+no port (nagent ADR-0007, ADR-0008).
 
 A runbook is called only if it declares it ([The head](#the-head)):
 
@@ -345,9 +346,10 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 
 **What `fire` does**
 
-1. It checks the name, `--source` and `--timeout`, reads the runbook set, and
-   refuses at once a runbook the set does not have, a disabled one, or one
-   without `external = true`.
+1. It checks the name, `--source`, `--timeout` and how the inputs are written,
+   reads the runbook set, and refuses at once a runbook the set does not have, a
+   disabled one, one without `external = true`, or inputs that do not fit the
+   declaration.
 2. With no worker to take the call — not installed, not running, not
    responding — it writes nothing and exits with 3.
 3. It writes the call to `worker/calls/<id>.call` (`<id>`: 16 hexadecimal
@@ -369,23 +371,40 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 | 5 | The breaker has tripped | `refused` | `breaker` |
 | 6 | It is waiting to restart on a new version or configuration | `refused` | `restarting` |
 | 7 | The runbook is held (unconfirmed, model set held) | `refused` | `unconfirmed`, `model_set_held` |
+| 7b | The inputs do not fit the declaration: a name it does not declare, a required one missing, a value that is not of its type, or one too large | `refused` | `input_undeclared`, `input_missing`, `input_invalid`, `input_too_large` |
 | 8 | The day's budget cannot start it: tokens or runs used up (or their count unreadable), its `tokens_per_run` above `daily_tokens`, or for a `task` less left than `tokens_per_run` | `refused` | `budget` |
-| 9 | A call to the runbook is already held | `folded` (into the held one) | — |
-| 10 | Less than 60 s awake after a wake; its previous run still going or a fire waiting; within `min_interval` | `held` | `waking`, `previous_running`, `min_interval` |
+| 9 | A call to the runbook with all the same inputs is already held (two with no inputs are the same too) | `folded` (into the held one) | — |
+| 9b | It has inputs, and 32 calls with inputs are already held for the runbook | `refused` | `too_many_held` |
+| 10 | Less than 60 s awake after a wake; its previous run still going or a fire waiting; within `min_interval`; an earlier call to the runbook is held | `held` | `waking`, `previous_running`, `min_interval` |
 | 11 | None of these | `fired` | — |
 
 - A refused call is not kept for later: an old call does not start anything.
-- **Held calls**: one per runbook. Calls that come while one is held are folded
-  into it; when it starts, they all point at the same run. The held call is
-  looked at on every tick and started once nothing in row 10 holds it. If one
-  of rows 1 to 8 comes up meanwhile — you paused, or turned the runbook off —
-  it is dropped with that reason, with the calls folded into it.
-- A held call lives only in the worker. When the worker is about to restart on
-  a new version or configuration, it is dropped (`restarting`); when the
-  worker ends otherwise, it is dropped at the next start (`worker_restarted`).
+- **Held calls** wait in a queue for each runbook, in the order they came. Calls
+  with all the same inputs are folded into one; when it starts, they all point
+  at the same run. Calls with other inputs stand apart and start one at a time.
+  A queue holds at most one call without inputs. Its first is looked at on
+  every tick and started once nothing in row 10 holds it. If one of rows 1 to 8
+  comes up meanwhile — you paused, or turned the runbook off — the whole queue
+  is dropped with that reason, with the calls folded into it.
+- **A held call with inputs is not dropped for a reason that passes by
+  waiting**: it waits through `no_set`, `restarting`, `budget` (it starts the
+  next day; a runbook whose `tokens_per_run` is above `daily_tokens`, which
+  never starts, excepted), `ledger_full` and `ledger_error`. The values are
+  nowhere but in the call: dropped, they are lost.
+- A held call without inputs lives only in the worker. When the worker is about
+  to restart on a new version or configuration, it is dropped (`restarting`);
+  when the worker ends otherwise, it is dropped at the next start
+  (`worker_restarted`).
+- **A call with inputs outlives the worker.** After a logout, a restart of the
+  Mac, a new version or a crash it goes back to the queue in the order it came.
+  No call is started more than once: one that may or may not have been started
+  is not, and ends `failed` (`worker_restarted`). If you typed `pause` or `stop`
+  meanwhile, even with no worker running, it is dropped instead (`paused`);
+  `uninstall` drops it too.
 - **`min_interval`** counts from when the runbook was last handed on to start,
   by its schedule or by a call (`worker/handed.json`); a restart does not reset
-  it.
+  it. A scheduled start that comes once a call is first in the queue does not
+  lengthen that call's wait.
 - After `fired`, the worker keeps writing where the call went: `started` (with
   the run's id, or the ledger entry's), then `done`, `failed` or `stopped`. A
   `task`'s call follows its entry to its end, retries included; a
@@ -396,7 +415,7 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
   may wait for the next day's budget); one nothing follows any more after a day
   is dropped as `lost`.
 - A call written outside `fire` goes through the same judgment. A file that is
-  not a call (a link, over 1 KiB, a field it does not know, a runbook name or a
+  not a call (a link, over 128 KiB, a field it does not know, a runbook name or a
   tag of the wrong shape) is not answered: it is recorded as `refused`
   (`unreadable`) and removed.
 - A call more than a minute old when the worker takes it is refused (`stale`):
@@ -409,7 +428,7 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 | Code | Without `--wait` | With `--wait` |
 |---|---|---|
 | 0 | Taken: `fired`, `held` or `folded` | The run is `done` |
-| 1 | A mistake in the command (arguments, a configuration or runbook set that does not load) | the same |
+| 1 | A mistake in the command (arguments, how an input is written, an input file that cannot be read, a configuration or runbook set that does not load) | the same |
 | 3 | Not taken (refused, no worker, too many calls waiting) | the same |
 | 4 | The start had already failed when the reply was read (it may read `fired`, 0, instead) | The run `failed` |
 | 5 | Dropped in the tick that took the call (the ledger full, say) | The run was `stopped`, or the held call `dropped` |
@@ -419,6 +438,8 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
 with `, run <id>` or `, entry <id>` once there is one — never what the run
 answered.
 
+- `--input <name>=<value>`, `--input-file <name>=<path>`: the value of an input
+  the runbook declares ([The inputs of a call](#the-inputs-of-a-call)).
 - `--source <tag>`: lowercase letters, digits, `.`, `_` and `-`, up to 32,
   starting with a letter or digit. Kept in the call, its answer and telemetry
   only; the child never sees it.
@@ -433,13 +454,102 @@ answered.
 **Who can call**: any process of your user outside the sandbox — the same as
 for `pause` or `ledger approve`. A worker's child cannot: the state directory
 is a protected place. Whoever calls, only a runbook that declares it runs, with
-its own tools, within the budget and `min_interval`.
+its own tools, within the budget and `min_interval`. A caller can hand over only
+the inputs declared: the runbook's body, tools, directories and models are out
+of its reach.
 
 A cron line that looks for new mail every 15 minutes when something arrived:
 
 ```cron
 */15 * * * * test -n "$(ls ~/inbox)" && /opt/homebrew/bin/nagent worker fire mail-triage --source cron.inbox
 ```
+
+### The inputs of a call
+
+A call can hand over values the child could not find itself: an issue's number,
+the text of an alert, the path of the file to handle. Only the inputs a runbook
+declares in its head can be handed over.
+
+```toml
+[trigger]
+external = true
+min_interval = "1m"
+
+[[trigger.input]]
+name = "issue"
+type = "integer"
+description = "the number of the issue to label"
+
+[[trigger.input]]
+name = "comment"
+type = "text"
+max_bytes = 8192
+required = false
+description = "what was written in the issue's comment"
+```
+
+```sh
+nagent worker fire label-issue --input issue=123 --input-file comment=-
+```
+
+| Key | Rule |
+|---|---|
+| `name` | Lowercase letters, digits, `-` and `_`, starting with a letter, up to 32; once in a runbook |
+| `type` | One of the five in the next table |
+| `description` | Required. One line of at most 120 characters; the child gets it |
+| `values` | Required for `choice`, and only for it. 1 to 16 words, each at most 32 bytes with no space |
+| `max_bytes` | Required for `text`, and only for it. 2,048 to 16,384 |
+| `required` | Default `true` |
+
+| `type` | What it takes |
+|---|---|
+| `integer` | A whole number of at most 18 digits, with no extra leading 0 |
+| `choice` | Exactly one of the words in `values` |
+| `id` | Letters, digits and `.`, `_`, `:`, `@`, `+`, `-`, starting with a letter or digit, up to 128; one holding `..` or a `/` is refused |
+| `file` | The path of a regular file inside `project`, `add_dirs` or `read_dirs`, not a link. The child gets its real path and reads it with its own tools |
+| `text` | UTF-8 text of at most `max_bytes` |
+
+- At most 8 inputs, whose largest sizes as declared add up to at most 16,384
+  bytes (an `integer` counts 20, a `choice` 32, an `id` 128, a `file` 1,024, a
+  `text` its `max_bytes`).
+- A runbook with a required input starts only on a call: it cannot have `cron`
+  or `every`, and a discovery cannot name it in `feeds`. With `required = false`
+  on every input it can; say in the body what to do without the value.
+- A `text` goes with `--input-file` and every other input with `--input`, which
+  keeps texts out of the process list and the shell's history.
+  `--input-file <name>=-` reads standard input. A `file`'s path may be relative
+  to where you type the command.
+- An empty value is refused: call without an optional input you have nothing
+  for.
+- `nagent worker runbooks`, and the screens that save and confirm a runbook,
+  show the line that calls it.
+- `fire`'s refusals name the input and say why, and never repeat a value or a
+  path you typed.
+
+**How the child gets them**: its instructions carry only each declared input's
+name, type and description, and whether it was given. A value is never put into
+the body: each is handed over by itself, wrapped as data (the wrapping used for
+[untrusted data](architecture.md) such as a tool's output or an attachment). In
+the body, refer to it by its name: "the number given as `issue`". The values are
+checked against the declaration once more just before they are used: if the
+runbook has changed so that they no longer fit, it is not started.
+
+> **A model may follow instructions written in a `text`.** Wrapped as it is, a
+> local model we measured followed unobtrusive planted instructions in many of
+> the runs. A `text` for a `task` does not pass the evaluation at intake either.
+> Do not let a `text` decide what an operation acts on or where something is
+> sent: hand that over as another input, of type `integer`, `choice`, `id` or
+> `file`. What the child can do at all is bounded by the runbook's tools and
+> directories and by the judgment of its calls.
+
+The values stay in the ledger entry (`inputs.json`), the run's record
+(`spec.json`, 30 days) and the project's session record: never hand over a
+secret. The worker's telemetry events carry only how many inputs there were and
+how large they were together; but if the child uses a value as a tool's
+argument, `tool.call` holds it as it does any argument.
+
+A worker of v0.16.0 or earlier that still runs, just after an upgrade, cannot
+read a call with inputs: `fire` then exits with 6.
 
 ### macOS access (preflight)
 
@@ -614,6 +724,7 @@ Read the issue, choose the one label that fits it, and set it.
 | `[trigger].idle_after` | string | required for `idle` | — | A length, at least 1 minute; `idle` only |
 | `[trigger].external` | boolean | optional | `false` | `true`: `nagent worker fire` may start it ([Calls from outside](#calls-from-outside)); not for `idle` |
 | `[trigger].min_interval` | string | required with `external` | — | 1 minute to 24 hours: the shortest time between two starts on a call; only with `external = true` |
+| `[[trigger.input]]` | array of tables | optional | none | The values a call may hand over ([The inputs of a call](#the-inputs-of-a-call)); only with `external = true` |
 | `[limits].max_awake` | string | required | — | 1 minute to 4 hours: one run's cap, in time awake |
 | `[limits].max_turns` | integer | optional | `[agent].max_turns` | Positive; never extended |
 | `[limits].max_attempts` | integer | optional (`task` only) | 1 | 1 to 5: total tries when it fails |
@@ -824,8 +935,8 @@ of a runbook.
 
 | Tool or command | What it does |
 |---|---|
-| `runbook_options` | The material for a draft: the `can` words, the MCP functions and descriptions of the servers in the global list (as untrusted data), the model sets with the tools each cannot offer, the runbooks there are, the daily limits and the worker's state. Its description carries nagent's guide to writing runbooks (kinds, triggers, what a call from outside passes, limits, completion criteria, the body, what follows a save), its numbers taken from the checks |
-| `propose_runbook` | Draft one. Writes nothing; checks it with the whole set as it would be and numbers it like `#1` (at most 20 a session). A draft never changes; a corrected one is a new number. Always names `model_set`. Each field of its input carries a description |
+| `runbook_options` | The material for a draft: the `can` words, the MCP functions and descriptions of the servers in the global list (as untrusted data), the model sets with the tools each cannot offer, the runbooks there are, the daily limits and the worker's state. Its description carries nagent's guide to writing runbooks (kinds, triggers, calls from outside and their inputs, limits, completion criteria, the body, what follows a save), its numbers taken from the checks |
+| `propose_runbook` | Draft one. Writes nothing; checks it with the whole set as it would be and numbers it like `#1` (at most 20 a session). A draft never changes; a corrected one is a new number. Always names `model_set`. Each field carries a description. It refuses a body that does not mention a declared input by its name, and one written as if a value were put into it (`{{issue}}`, `{issue}`, `$ISSUE`). For a runbook that can be called from outside, its answer gives the line that calls it |
 | `save_runbook` | Ask you whether to save a draft: at most once per message of yours, and not again after "Do not save" until you write |
 | `/runbook new <what to automate>` | Have the model draft a runbook for the job: your words run as one turn after a fixed request to draft (not to do the job, nor to write a script or another scheduler). TUI only; nothing is saved by it |
 | `/runbook` | The runbooks (kind, model set, when, fingerprint; those turned off and those unconfirmed) |
@@ -840,7 +951,8 @@ of a runbook.
 | `/runbook budget <tokens> <runs>` | Change `daily_tokens` and `daily_runs` |
 
 - The printout, in order: the name, kind, description, and whether new or a
-  change; when it runs (a cron in words and as written); the project and
+  change; when it runs (a cron in words and as written); for one that can be
+  called from outside, what a call hands over and the line that calls it; the project and
   directories; what it can do (each MCP function with where its server is
   defined, the command, the names of its environment variables and the
   server's own description, marked unchecked — not shown when this session's
@@ -1107,6 +1219,7 @@ per entry.
 |---|---|
 | `entry.json` | The id, the runbook's name, the source (`source`, `key`, `title`), the discovery runbook's name and fingerprint, when it was taken in, its state, attempts and their bound, the approved fingerprint and who approved (`operator`, `intake`), where its evaluation stands, the last reason, its run ids, a cancel asked for, the timed-task mark, and its history of moves (at most 100) |
 | `body` | The task's text |
+| `inputs.json` | The values a call handed over; absent when it handed over none. There but unreadable, the task is not started and goes to `stopped` (`input_unreadable`) |
 | `eval.jsonl` | The verdicts: your decisions (who, when, approve or reject, why) and each evaluator perspective's verdict |
 
 - An id is the time taken in and random digits, so ids sort by time.
@@ -1170,7 +1283,8 @@ What `reason` in `ledger.state` may say:
 | `cancel <id>` | `review`, `queued`, `running` | Waiting: `stopped` at once. Running: a cancel is asked for, and the worker, checking on each tick, stops the child and makes it `stopped`; with the worker not running, its cleanup at start does |
 | `retry <id>` | `failed` with no attempts left | Adds one attempt and puts it back in `queued`; one that never passed review (not a timed task, and never approved) goes back to `review` |
 
-- `ledger show <id>` shows the task's text, its history, each evaluator's
+- `ledger show <id>` shows the task's text, the inputs a call handed over
+  (marked as data, not instructions), its history, each evaluator's
   verdict, code and reason (marked as the evaluator model's output), where its
   evaluation stands (waiting, tries, why it is not evaluated, done), each
   run's tokens (while the run's record is kept, 30 days), the last result, and
@@ -1672,11 +1786,11 @@ can write (a project, say), directly or through a shell
 
 | Where | What it shows |
 |---|---|
-| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
+| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`, with `<n> starts waiting` when some have other inputs), the calls with inputs that were not done in the last 24 hours, by runbook and reason (`calls with inputs not done in the last 24 hours:`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
 | The heartbeat's notices | No runbook set, or an invalid one kept in favour of the old; unconfirmed runbooks; holds; the day's limits; tasks waiting for the next day; unreadable counts; a missing binary; an unreadable `desired`; waiting for a clock set back to catch up |
 | `nagent worker runbooks` | The set on disk, checked, and each runbook in detail |
 | `nagent worker ledger`, `show` | The ledger |
-| The `/worker` screen | Runbooks, ledger, and the worker (its state, the desired state, the next scheduled time, whether it runs the set on disk, the day's tokens, the breaker and the calls from outside held) |
+| The `/worker` screen | Runbooks, ledger, and the worker (its state, the desired state, the next scheduled time, whether it runs the set on disk, the day's tokens, the breaker and the calls from outside held). Under the runbook selected, its inputs and the line that calls it |
 | A terminal session's start | How many runbooks are unconfirmed; that your review after the evaluators is off |
 
 `status` and `approve` say when the set on disk may differ from the one the
@@ -1694,7 +1808,7 @@ session; events inside a child (`session.start`, `tool.call`,
 |---|---|
 | `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`, `config`), `version` |
 | `trigger.fired` | `kind` (`time`, `discovery`, `state`, `external`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`); for `external`, `source` (the first call's tag) and `calls` (how many calls it answers) |
-| `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`) |
+| `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`), and for a call with inputs `inputs` (how many) and `input_bytes` (their size together) |
 | `trigger.missed` | `kind`, `schedule`, `count`, `from`, `to`, `reason` (the table under [The clock and schedules](#the-clock-and-schedules)) |
 | `discovery.result` | `runbook`, `run_id`, `reported`, `accepted`, `duplicate`, `dropped`, `runbook_disabled` |
 | `ledger.state` | `id`, `runbook`, `from`, `to`, `reason` ([Reason codes](#reason-codes)), `attempts` |
@@ -1722,7 +1836,7 @@ worker's child; never a prompt, a task's text or an answer.
 | `heartbeat` | The heartbeat (pid, start time, time, version, next scheduled time, the running child, notices, the loaded set's fingerprint and the last reload's error, the calls held) |
 | `schedule.json` | For each schedule, when it was last evaluated and the scheduled time last fired |
 | `handed.json` | For each runbook, when it was last handed on to start, which `min_interval` counts from |
-| `calls/` | Calls from outside: `<id>.call` (waiting), `<id>.taken` (taken), `<id>.state` (the answer and where it went) |
+| `calls/` | Calls from outside: `<id>.call` (waiting), `<id>.taken` (taken; it holds the inputs, and is removed once the call ends), `<id>.state` (the answer and where it went) |
 | `children` | The running child and its `caffeinate`: pids, start times, run id |
 | `reload` | A request to reload |
 | `breaker.json`, `breaker-reset` | The breaker's record, and a request to clear it |
@@ -1730,7 +1844,7 @@ worker's child; never a prompt, a task's text or an answer.
 | `tokens-today.json`, `runs-today.json`, `intake-today.json` | The day's counts |
 | `worker.out`, `worker.err` | The worker's standard output and error |
 | `preflight.jsonl`, `preflight.plist` | The preflight job's results and its plist (removed when it ends) |
-| `ledger/` | The ledger (`lock`, `<id>/entry.json`, `body`, `eval.jsonl`) |
+| `ledger/` | The ledger (`lock`, `<id>/entry.json`, `body`, `inputs.json`, `eval.jsonl`) |
 | `runs/<run-id>/` | One run's record ([Output and the run's record](#output-and-the-runs-record)) |
 
 **Elsewhere**

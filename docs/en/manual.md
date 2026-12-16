@@ -4265,13 +4265,43 @@ then start it from anywhere:
 nagent worker fire mail-triage --source cron.inbox
 ```
 
-The call carries nothing but the runbook's name and the tag you give with
+This call carries nothing but the runbook's name and the tag you give with
 `--source`: what the runbook works on it fetches itself, with its own tools.
+
+To hand over a value the child could not find itself — an issue's number, the
+text of an alert — declare it as an input in the runbook's head:
+
+```toml
+[[trigger.input]]
+name = "issue"
+type = "integer"
+description = "the number of the issue to label"
+```
+
+```sh
+nagent worker fire label-issue --input issue=123
+```
+
+In the body, refer to it by its name, as in "the number given as `issue`": a
+value is never put into the body. Declare a long text with `type = "text"` and
+hand it over from a file or standard input, as in `--input-file comment=-`.
+`nagent worker runbooks` shows the line that calls each runbook, ready to copy.
+When you make a runbook in a conversation, say that you want to call it with the
+issue's number, and the model drafts the declaration too.
+
+> **A model may follow instructions written in a text.** Which issue to change or
+> where to send something should not be read out of a text: hand it over as
+> another input, a number or one of a few fixed words. What you hand over stays
+> in the records, so never hand over a secret.
+
 The worker judges each call: it refuses it when you have paused it, when the
 breaker has tripped or the day's budget is used up, and holds it (and starts it
 later) while the Mac has just woken, the runbook's previous run is still going,
-or `min_interval` has not passed. Calls that come while one is held are folded
-into it, so one run answers them all.
+or `min_interval` has not passed. Calls with all the same inputs that come while
+one is held are folded into it, so one run answers them all; calls with other
+inputs wait in line and start one at a time, in the order they came. A call with
+inputs survives a restart of the Mac. `pause`, `stop` and `uninstall` drop it:
+`nagent worker status` says how many were dropped.
 
 `fire` exits with a fixed code a script can test: 0 taken, 3 not taken, 6 no
 answer; with `--wait` it waits for the run and exits 0 when it is done, 4 when
@@ -4355,6 +4385,8 @@ nagent worker uninstall
 **How you know it worked.** It says `removed from launchd`. The ledger and the
 run records stay in `~/.local/state/nagent/worker/`; delete them yourself if
 you do not want them. Answers given to macOS's access dialogs stay with macOS.
+Calls from outside that were waiting to start are dropped, and it says how many:
+`dropped 1 call(s) from outside that waited`.
 
 To remove nagent itself, type `nagent worker uninstall` **first**, then
 `brew uninstall nagent`.
@@ -4382,8 +4414,8 @@ looks every hour, once it is 30 days old. Neither is removed after
 | A task never starts (`warning: … never start`, a `never_starts` notification) | Its runbook's `tokens_per_run` is more than the set's `daily_tokens`, so it never fits in a day. Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`. After raising `daily_tokens`, a queued task starts once the day has its `tokens_per_run` left (otherwise the next day). Lowering `tokens_per_run` changes the runbook: saving it in a session confirms it, and after editing the file you confirm it again. A task approved for the old version goes back to review and starts once approved again; a task its schedule queued starts once the runbook is confirmed, but is stopped (`unconfirmed`) if the worker reads the changed runbook before it is confirmed |
 | The budget is used up (a notification, the day's limits in `status`) | Nothing of that kind starts until midnight. Wait, or raise the limit: tokens and runs with `/runbook budget`, evaluations (`daily_intake`) by editing `set.toml`, checking with `nagent worker runbooks`, then typing `nagent worker reload`. A day's count that cannot be read stops it as if used up, too |
 | Nothing ran at the scheduled time | See why under `recent:` in `nagent worker status`. For `unconfirmed`, confirm the runbook. For `asleep`, `stopped` or `not_running`, the Mac slept, you had stopped the worker, or it was not running; it catches up once when it is back |
-| `nagent worker fire` exits with 3 | The line it prints says why: the runbook does not declare `external = true` (`not_external`), the worker is not running, is paused (`paused`) or stopped by the breaker (`breaker`), the runbook is unconfirmed, or the day's budget is used up (`budget`); `stale` means the call waited more than a minute to be taken (the Mac slept just after it, say). Fix that and call again: a refused call is not kept |
-| A call is `held` and nothing starts yet | It starts once what holds it is over: `waking` (the Mac has just woken), `previous_running` or `min_interval`. `nagent worker status` shows it under `held:` |
+| `nagent worker fire` exits with 3 | The line it prints says why: the runbook does not declare `external = true` (`not_external`), the worker is not running, is paused (`paused`) or stopped by the breaker (`breaker`), the runbook is unconfirmed, the day's budget is used up (`budget`), or the inputs do not fit the declaration (`input_missing` and the like; the names it declares are listed); `stale` means the call waited more than a minute to be taken (the Mac slept just after it, say). Fix that and call again: a refused call is not kept |
+| A call is `held` and nothing starts yet | It starts once what holds it is over: `waking` (the Mac has just woken), `previous_running` or `min_interval`. With inputs it waits for the next day's budget too (`budget`). `nagent worker status` shows it under `held:` |
 | A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
 | A discovered task does not run | See `nagent worker ledger show <id>`. It says whether it waits for the evaluators, is not evaluated for a reason (its runbook is unconfirmed or turned off, its discovery runbook is gone), or waits for your approval under `operator_review`. For one that is queued (`queued`) and still does not run, see `nagent worker status`: if less than its `tokens_per_run` is left of the day and it waits for the next, a `notice: N queued task(s) wait for the next day: …` line says so |
 | The evaluators do not answer (`evaluator_unavailable`, a notification) | The evaluator's model (the `risk` use of the taking runbook's set) cannot be reached, or does not answer in the form asked for. It is tried again after 5 and 30 minutes and rejected the third time. Fix the connection or use a model with thinking; a rejected task comes back with `--overrule` |

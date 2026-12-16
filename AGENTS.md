@@ -147,10 +147,16 @@ cmd/workerexec.go  the hidden `worker exec`: the -p session narrowed to a runboo
                    [directories], SIGTERM = cancel (M3); report_result / submit_task
 internal/worker/calls.go  design §27 (nagent ADR-0007): calls from outside — the worker takes
                    worker/calls/<id>.call by renaming it, judges it (TakeCalls, after the
-                   Tick, before sup.Step), holds one per runbook in memory, and writes
-                   <id>.state until the call ends; fire.go is the caller's side
-                   (Controller.Fire, the exit codes)
-cmd/workerfire.go  `worker fire` (design §27.4, §27.7); fireExit is replaced by tests
+                   Tick, before sup.Step), holds a queue per runbook — one slot for each
+                   different set of inputs (§29.6) — and writes <id>.state until the call
+                   ends; fire.go is the caller's side (Controller.Fire, the exit codes);
+                   restore.go is what a start, and an uninstall, do with the calls with
+                   inputs left behind (§29.7)
+internal/runbook/input.go  [[trigger.input]] (design §29, nagent ADR-0008): the declaration's
+                   checks, CheckInputs (the CLI and the worker both call it; the worker's
+                   judgment counts) and CallLine, the one source of "how to call it";
+                   inputdraft.go is what only propose_runbook refuses
+cmd/workerfire.go  `worker fire` (design §27.4, §27.7, §29.5); fireExit is replaced by tests
 cmd/workerledger.go `worker runbooks`, `reload`, `ledger` (show/approve/reject/cancel/retry);
                    the functions behind them (ledgerList … workerReload) take a writer, so
                    /ledger and /worker run the same ones
@@ -686,6 +692,18 @@ a new hook) is an architecture change and takes the same rows as a
   (`endCalls`/`endRunCalls`); a new path that starts or drops work must
   too, or the caller waits to its timeout. The tag (`--source`) never
   reaches a child's spec or prompt.
+- **A call's inputs are data everywhere but in the spec's own field**
+  (design §29, ADR-0008). The child's instruction names them and says
+  whether each was given; a value goes in as an attachment of its own
+  (`attachInputs`). Never put one in `workerPrompt`, `judgedPrompt` (what
+  the judge of a call reads), an error, a telemetry event of the worker or
+  a line of `fire`'s: a caller's output may be logged, and what stands
+  after the `=` may be a value typed where a path was meant.
+- **A call with inputs starts at most once** (design §29.7). `started` is
+  written, and synced, before the child is started; a call whose state
+  does not say is looked up by its ledger key, and failed rather than
+  started when it still cannot be told. Keep a write's error: a state that
+  could not be written must not let the child start, nor its `.taken` go.
 - **A side call that runs outside a turn does not ride main's client.**
   Without `[model.summary]` the summary use *is* main's client, observer
   and thoughts switch included; the TUI drops a side call's stream only
