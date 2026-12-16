@@ -14,7 +14,9 @@ import (
 )
 
 // headKeys are the keys a runbook's head may hold: the toml tags of
-// Head, followed into its tables (design §28.11).
+// Head, followed into its tables (design §28.11). A key of a list of tables
+// is given as table.key: an input's name is explained apart from the
+// runbook's.
 func headKeys(t reflect.Type) []string {
 	var out []string
 	for i := 0; i < t.NumField(); i++ {
@@ -26,6 +28,11 @@ func headKeys(t reflect.Type) []string {
 		out = append(out, tag)
 		if f.Type.Kind() == reflect.Struct {
 			out = append(out, headKeys(f.Type)...)
+		}
+		if f.Type.Kind() == reflect.Slice && f.Type.Elem().Kind() == reflect.Struct {
+			for _, k := range headKeys(f.Type.Elem()) {
+				out = append(out, tag+"."+k)
+			}
 		}
 	}
 	return out
@@ -40,7 +47,12 @@ func TestRunbookGuideNamesEverything(t *testing.T) {
 		t.Fatalf("only %d keys found: %v", len(keys), keys)
 	}
 	var want []string
-	want = append(want, keys...)
+	for _, k := range keys {
+		want = append(want, k[strings.LastIndex(k, ".")+1:])
+	}
+	for _, typ := range runbook.InputTypes() {
+		want = append(want, "\n  - "+typ+": ")
+	}
 	want = append(want, runbook.KindDiscovery, runbook.KindTask, runbook.KindIdle)
 	want = append(want, runbook.CanWordNames()...)
 	want = append(want, workerRefused...)
@@ -65,6 +77,9 @@ func TestRunbookGuideNamesEverything(t *testing.T) {
 		"max_awake": "[limits].max_awake (required)", "max_turns": "[limits].max_turns", "max_attempts": "[limits].max_attempts",
 		"budget": "[budget].tokens_per_run (required)", "tokens_per_run": "[budget].tokens_per_run (required)",
 		"done": "never as a [done] table", "criteria": "Put them in the criteria field", "max_tasks": "max_tasks (1 to",
+		"input": "inputs ([[trigger.input]])", "input.name": "Each input has a name (the body refers to it by this), a type, a description (the child gets it) and required (default true)",
+		"input.type": "Choose the type by what the value is", "input.description": "a description (the child gets it)",
+		"input.values": "one of a few known words (values)", "input.max_bytes": "(max_bytes, at least 2048)", "input.required": "set required = false on every input",
 		"daily_tokens": "- daily_tokens and daily_runs:", "daily_runs": "- daily_tokens and daily_runs:",
 	}
 	for _, k := range keys {
@@ -100,22 +115,34 @@ func TestRunbookGuideNumbersFollowTheBounds(t *testing.T) {
 	b.MinEvery, b.MinIdleAfter, b.MinAwake, b.MaxAwake = 7*time.Minute, 11*time.Minute, 3*time.Minute, 9*time.Hour
 	b.MinCallInterval, b.MaxCallInterval = 13*time.Minute, 47*time.Hour
 	b.MaxAttempts, b.MaxMaxTasks, b.DefaultMaxTasks, b.MaxNameLen = 9, 77, 33, 99
+	b.MaxInputs, b.MaxInputNameLen, b.MinInputTextBytes, b.MaxInputBytes = 71, 72, 73000, 74000
 	b.FireOK, b.FireRefused, b.FireNoAnswer, b.FireFailed, b.FireStopped = 40, 41, 42, 43, 44
 	b.ChildRefused = []string{"zz_refused_tool"}
 	other := runbookGuide(b)
 	for _, w := range []string{"at least 7m", "at least 11m", "3m to 9h", "13m to 47h", "1 to 9 tries", "1 to 77, default 33",
-		"exits 40", "41 when it was refused", "42 when the worker", "43 failed", "44 stopped", "zz_refused_tool"} {
+		"exits 40", "41 when it was refused", "42 when the worker", "43 failed", "44 stopped", "zz_refused_tool", "at most 71", "at least 73000"} {
 		if !strings.Contains(other, w) {
 			t.Errorf("with other bounds the guide lacks %q", w)
 		}
 	}
 	desc := proposeFieldDescriptions(b)
 	for k, w := range map[string]string{"name": "at most 99", "trigger.every": "at least 7m", "trigger.idle_after": "at least 11m",
-		"limits.max_awake": "3m to 9h", "trigger.min_interval": "13m to 47h", "limits.max_attempts": "1 to 9", "max_tasks": "1 to 77 items from one run (default 33)"} {
+		"limits.max_awake": "3m to 9h", "trigger.min_interval": "13m to 47h", "limits.max_attempts": "1 to 9", "max_tasks": "1 to 77 items from one run (default 33)",
+		"trigger.input": "at most 71", "trigger.input.name": "at most 72", "trigger.input.max_bytes": "73000 to 74000"} {
 		if !strings.Contains(desc[k], w) {
 			t.Errorf("with other bounds %s lacks %q: %q", k, w, desc[k])
 		}
 	}
+}
+
+// innerFields are the fields inside a schema's field: an object's, or those
+// of the objects a list holds.
+func innerFields(f map[string]any) map[string]any {
+	if items, ok := f["items"].(map[string]any); ok {
+		f = items
+	}
+	inner, _ := f["properties"].(map[string]any)
+	return inner
 }
 
 // fieldTexts collects a schema's field descriptions by path.
@@ -127,7 +154,7 @@ func fieldTexts(schema map[string]any) map[string]string {
 			f := v.(map[string]any)
 			s, _ := f["description"].(string)
 			out[prefix+name] = s
-			if inner, ok := f["properties"].(map[string]any); ok {
+			if inner := innerFields(f); inner != nil {
 				walk(prefix+name+".", inner)
 			}
 		}
@@ -218,7 +245,7 @@ func TestProposeRunbookFieldDescriptions(t *testing.T) {
 			if prefix == "" && required[name] != strings.HasPrefix(s, "Required.") {
 				t.Errorf("%s: required %v, description %q", name, required[name], s)
 			}
-			if inner, ok := f["properties"].(map[string]any); ok {
+			if inner := innerFields(f); inner != nil {
 				walk(prefix+name+".", inner)
 			}
 		}
@@ -293,5 +320,27 @@ func TestRunbookOptionsSaysTheWorker(t *testing.T) {
 	_, src := cmdSources(t)
 	if !strings.Contains(src["runbookdesk.go"], "d.workerState = currentWorkerStateLine") {
 		t.Error("the session's desk does not read the worker's state")
+	}
+}
+
+// Nothing the model reads says a call cannot hand over data any more
+// (design §29.11), and the guide says what an input is not for.
+func TestRunbookGuideOnInputs(t *testing.T) {
+	texts := []string{runbookGuide(theGuideBounds())}
+	for _, s := range proposeFieldDescriptions(theGuideBounds()) {
+		texts = append(texts, s)
+	}
+	for _, s := range texts {
+		for _, old := range []string{"carry no data", "passes nothing", "no flag that hands", "passes no data"} {
+			if strings.Contains(s, old) {
+				t.Errorf("still said: %q", old)
+			}
+		}
+	}
+	for _, w := range []string{"Most runbooks take no input", "never taken from a text", "do not write {{issue}}, {issue} or $ISSUE",
+		"There is no type for a URL", "pass it on exactly as it is", "never pass a secret", "[--input ...]"} {
+		if !strings.Contains(texts[0], w) {
+			t.Errorf("the guide lacks %q", w)
+		}
 	}
 }

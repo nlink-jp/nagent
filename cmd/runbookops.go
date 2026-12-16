@@ -198,7 +198,7 @@ func (t runbookTarget) planDraft(name string, raw []byte, dailyTokens int64, dai
 	}
 	if cur == nil {
 		if dailyTokens <= 0 || dailyRuns <= 0 {
-			return nil, errors.New("the set has no set.toml yet: the draft must give the daily limits (daily_tokens and daily_runs)")
+			return nil, errors.New("the set has no set.toml yet, so it has no daily limits: pass daily_tokens and daily_runs as arguments")
 		}
 		setTOML = runbook.SetTOML(dailyTokens, dailyRuns)
 	}

@@ -353,3 +353,126 @@ func TestRunbookToolsWiring(t *testing.T) {
 		t.Errorf("operatorMessages is added to in %d places", n)
 	}
 }
+
+// An input comes through the drafting tool as strictly as the rest (design
+// §29.11).
+func TestDraftFromArgsTakesTheInputs(t *testing.T) {
+	with := func(in any) (runbook.Draft, error) {
+		d, _, _, err := draftFromArgs(map[string]any{"name": "fix", "trigger": map[string]any{"external": true, "input": in}})
+		return d, err
+	}
+	d, err := with([]any{
+		map[string]any{"name": "kind", "type": "choice", "description": "which", "values": []any{"bug", "other"}, "required": false},
+		map[string]any{"name": "note", "type": "text", "description": "what", "max_bytes": float64(4096)},
+	})
+	if err != nil || len(d.Trigger.Input) != 2 {
+		t.Fatalf("%v %+v", err, d.Trigger)
+	}
+	a, b := d.Trigger.Input[0], d.Trigger.Input[1]
+	if a.Name != "kind" || a.Type != "choice" || a.Description != "which" || strings.Join(a.Values, " ") != "bug other" || a.IsRequired() ||
+		b.MaxBytes != 4096 || b.Required != nil {
+		t.Fatalf("%+v", d.Trigger.Input)
+	}
+	for _, bad := range []any{"issue", map[string]any{"name": "x"}, []any{"issue"},
+		[]any{map[string]any{"name": "x", "default": "1"}}, []any{map[string]any{"name": 1.0}},
+		[]any{map[string]any{"values": "a"}}, []any{map[string]any{"max_bytes": "2k"}}, []any{map[string]any{"required": "no"}}} {
+		if _, err := with(bad); err == nil || !strings.Contains(err.Error(), "trigger.input") {
+			t.Errorf("%v: %v", bad, err)
+		}
+	}
+}
+
+// The daily limits are taken from budget too, where set.toml has them; two
+// different ones are not guessed between (design §29.11).
+func TestDraftFromArgsTakesTheDailyLimitsInBudget(t *testing.T) {
+	for _, tc := range []struct {
+		out, in map[string]any
+		tokens  int64
+		runs    int
+		err     string
+	}{
+		{map[string]any{}, map[string]any{"daily_tokens": 1000.0, "daily_runs": 5.0}, 1000, 5, ""},
+		{map[string]any{"daily_tokens": 1000.0}, map[string]any{"daily_tokens": 1000.0, "daily_runs": 5.0}, 1000, 5, ""},
+		{map[string]any{"daily_tokens": 1000.0, "daily_runs": 5.0}, map[string]any{}, 1000, 5, ""},
+		{map[string]any{"daily_runs": 6.0}, map[string]any{"daily_runs": 5.0}, 0, 0, "daily_runs is given twice"},
+		{map[string]any{}, map[string]any{"daily_runs": "5"}, 0, 0, "daily_runs must be a number"},
+	} {
+		tc.in["tokens_per_run"] = 100.0
+		tc.out["budget"] = tc.in
+		d, tokens, runs, err := draftFromArgs(tc.out)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%v: %v", tc.out, err)
+			}
+			continue
+		}
+		if err != nil || tokens != tc.tokens || runs != tc.runs || d.Budget.TokensPerRun != 100 {
+			t.Errorf("%v: %v %d %d %+v", tc.out, err, tokens, runs, d.Budget)
+		}
+	}
+}
+
+// What the tool refuses, it refuses in its own argument names, and the
+// answer to a runbook that can be called ends with a line the command
+// takes (design §29.11).
+func TestProposeSaysWhatToSendAndHowToCall(t *testing.T) {
+	d, _, proj := deskFor(t)
+	noCriteria := taskDraft(proj, "b")
+	noCriteria.Criteria = " "
+	if _, err := d.propose(noCriteria, 1000, 5); err == nil || !strings.Contains(err.Error(), "needs the criteria argument") || strings.Contains(err.Error(), "[done]") {
+		t.Errorf("%v", err)
+	}
+	disc := taskDraft(proj, "b")
+	disc.Kind = runbook.KindDiscovery
+	if _, err := d.propose(disc, 1000, 5); err == nil || !strings.Contains(err.Error(), "leave the criteria argument out") || strings.Contains(err.Error(), "[done]") {
+		t.Errorf("%v", err)
+	}
+	if _, err := d.propose(taskDraft(proj, "b"), 0, 0); err == nil || !strings.Contains(err.Error(), "pass daily_tokens and daily_runs as arguments") {
+		t.Errorf("%v", err)
+	}
+
+	called := taskDraft(proj, "Label the issue whose number was given as issue, from what comment says.")
+	called.Trigger = runbook.Trigger{External: true, MinInterval: "10m", Input: []runbook.Input{
+		{Name: "issue", Type: runbook.InputInteger, Description: "its number"},
+		{Name: "comment", Type: runbook.InputText, Description: "what was written", MaxBytes: 2048}}}
+	for _, bad := range []string{"Label the issue.", "Label {{issue}} from comment.", "Label $ISSUE, the issue, from comment."} {
+		x := called
+		x.Body = bad
+		if _, err := d.propose(x, 1000, 5); err == nil || !strings.Contains(err.Error(), "by its name") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	out, err := d.propose(called, 1000, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const lead = "Once saved it is called with: nagent worker fire label "
+	_, rest, ok := strings.Cut(out, lead)
+	args, _, ok2 := strings.Cut(rest, " — give the operator this line as it is.")
+	if !ok || !ok2 || strings.Contains(out, "takes no input") {
+		t.Fatalf("%q", out)
+	}
+	args = strings.NewReplacer("<integer>", "7", "<path, or - for standard input>", "-").Replace(args)
+	f := strings.Fields(args)
+	if len(f) != 4 || f[0] != "--input" || f[2] != "--input-file" {
+		t.Fatalf("%q", f)
+	}
+	given, err := parseFireInputs([]string{f[1]}, []string{f[3]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rb := runbook.Runbook{Name: "label", Head: runbook.Head{Kind: runbook.KindTask, Trigger: called.Trigger}}
+	in, refused, err := readFireInputs(rb, given, strings.NewReader("text"))
+	if err != nil || refused != nil || in["issue"] != "7" || in["comment"] != "text" {
+		t.Fatalf("%v %v %v", in, refused, err)
+	}
+
+	plain := taskDraft(proj, "Label them.")
+	plain.Trigger = runbook.Trigger{External: true, MinInterval: "10m"}
+	if out, err := d.propose(plain, 1000, 5); err != nil || !strings.Contains(out, "nagent worker fire label — give") || !strings.Contains(out, "It takes no input") {
+		t.Errorf("%v %q", err, out)
+	}
+	if out, err := d.propose(taskDraft(proj, "Label them."), 1000, 5); err != nil || strings.Contains(out, "worker fire") {
+		t.Errorf("%v %q", err, out)
+	}
+}

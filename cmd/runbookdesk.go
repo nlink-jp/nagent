@@ -235,6 +235,9 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 	if !runbook.ValidName(dr.Name) {
 		return "", fmt.Errorf("name %q may hold only lowercase letters, digits and '-'", dr.Name)
 	}
+	if err := draftCriteria(dr); err != nil {
+		return "", err
+	}
 	raw := dr.Bytes()
 	if len(raw) > runbook.MaxRunbookBytes {
 		return "", fmt.Errorf("the runbook is %d bytes; at most %d", len(raw), runbook.MaxRunbookBytes)
@@ -268,6 +271,9 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 	if err := runbook.CheckDraft(dr, rb); err != nil {
 		return "", err
 	}
+	if err := runbook.CheckDraftInputs(dr); err != nil {
+		return "", err
+	}
 	// Judged as the save's screen judges it (D9), and refused here: the
 	// notice alone was passed over (design §28.9).
 	if u := runbook.UnusableTools(rb); len(u) > 0 {
@@ -289,6 +295,9 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 		what = "a change to the runbook " + dr.Name
 	}
 	out := fmt.Sprintf("draft #%d (%s) is checked and kept unchanged. The operator can save it with `/runbook save #%d`, or call %s with number %d if they ask you to save it.", n, what, n, SaveRunbookName, n)
+	if s := callNote(dr); s != "" {
+		notes = append(notes, s)
+	}
 	for _, s := range notes {
 		out += " " + s
 	}
@@ -519,7 +528,12 @@ func registerRunbookTools(registry *tools.Registry, d *runbookDesk) error {
 			"tools": list(),
 			"trigger": map[string]any{"type": "object", "properties": map[string]any{
 				"cron": str(), "every": str(), "catch_up": map[string]any{"type": "boolean"}, "idle_after": str(),
-				"external": map[string]any{"type": "boolean"}, "min_interval": str()}},
+				"external": map[string]any{"type": "boolean"}, "min_interval": str(),
+				"input": map[string]any{"type": "array", "items": map[string]any{"type": "object",
+					"properties": map[string]any{
+						"name": str(), "type": map[string]any{"type": "string", "enum": runbook.InputTypes()}, "description": str(),
+						"values": list(), "max_bytes": num(), "required": map[string]any{"type": "boolean"}},
+					"required": []string{"name", "type", "description"}}}}},
 			"limits": map[string]any{"type": "object", "properties": map[string]any{
 				"max_awake": str(), "max_turns": num(), "max_attempts": num()}},
 			"budget":   map[string]any{"type": "object", "properties": map[string]any{"tokens_per_run": num()}},
@@ -645,11 +659,14 @@ func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
 		}
 		return m
 	}
-	tr := obj("trigger", "cron", "every", "catch_up", "idle_after", "external", "min_interval")
+	tr := obj("trigger", "cron", "every", "catch_up", "idle_after", "external", "min_interval", "input")
 	get(tr, "cron", &d.Trigger.Cron)
 	get(tr, "every", &d.Trigger.Every)
 	get(tr, "idle_after", &d.Trigger.IdleAfter)
 	get(tr, "min_interval", &d.Trigger.MinInterval)
+	if v, ok := tr["input"]; ok && err == nil {
+		d.Trigger.Input, err = inputArgs(v)
+	}
 	if v, ok := tr["external"]; ok && err == nil {
 		b, isBool := v.(bool)
 		if !isBool {
@@ -668,7 +685,9 @@ func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
 	get(lim, "max_awake", &d.Limits.MaxAwake)
 	getInt(lim, "max_turns", &d.Limits.MaxTurns)
 	getInt(lim, "max_attempts", &d.Limits.MaxAttempts)
-	bud := obj("budget", "tokens_per_run")
+	// set.toml has the daily limits in its [budget], so a model puts them in
+	// this one: there they are taken as if given beside it (design §29.11).
+	bud := obj("budget", "tokens_per_run", "daily_tokens", "daily_runs")
 	if err == nil {
 		d.Budget.TokensPerRun, err = intArg(bud, "tokens_per_run")
 	}
@@ -679,16 +698,111 @@ func draftFromArgs(args map[string]any) (runbook.Draft, int64, int, error) {
 		}
 		d.Enabled = &b
 	}
-	var tokens int64
-	var runs int
-	if err == nil {
-		tokens, err = intArg(args, "daily_tokens")
+	daily := func(k string) int64 {
+		if err != nil {
+			return 0
+		}
+		var out, in int64
+		if out, err = intArg(args, k); err != nil {
+			return 0
+		}
+		if _, ok := bud[k]; !ok {
+			return out
+		}
+		if in, err = intArg(bud, k); err != nil {
+			return 0
+		}
+		if _, both := args[k]; both && in != out {
+			err = fmt.Errorf("%s is given twice with different values: give it once, as an argument", k)
+		}
+		return in
 	}
-	getInt(args, "daily_runs", &runs)
+	tokens, runs := daily("daily_tokens"), daily("daily_runs")
 	if err != nil {
 		return runbook.Draft{}, 0, 0, err
 	}
-	return d, tokens, runs, nil
+	return d, tokens, int(runs), nil
+}
+
+// inputArgs reads trigger.input as strictly as the rest.
+func inputArgs(v any) ([]runbook.Input, error) {
+	list, ok := v.([]any)
+	if !ok {
+		return nil, errors.New("trigger.input must be a list of objects")
+	}
+	var out []runbook.Input
+	for i, x := range list {
+		m, ok := x.(map[string]any)
+		if !ok {
+			return nil, errors.New("trigger.input must be a list of objects")
+		}
+		in, err := inputArg(m)
+		if err != nil {
+			return nil, fmt.Errorf("trigger.input[%d]: %w", i, err)
+		}
+		out = append(out, in)
+	}
+	return out, nil
+}
+
+func inputArg(m map[string]any) (in runbook.Input, err error) {
+	for k := range m {
+		switch k {
+		case "name", "type", "description", "values", "max_bytes", "required":
+		default:
+			return in, fmt.Errorf("unknown argument %q", k)
+		}
+	}
+	for _, x := range []struct {
+		k    string
+		into *string
+	}{{"name", &in.Name}, {"type", &in.Type}, {"description", &in.Description}} {
+		if *x.into, err = strArg(m, x.k); err != nil {
+			return in, err
+		}
+	}
+	if in.Values, err = listArg(m, "values"); err != nil {
+		return in, err
+	}
+	n, err := intArg(m, "max_bytes")
+	if err != nil {
+		return in, err
+	}
+	in.MaxBytes = int(n)
+	if v, ok := m["required"]; ok {
+		b, isBool := v.(bool)
+		if !isBool {
+			return in, errors.New("required must be true or false")
+		}
+		in.Required = &b
+	}
+	return in, nil
+}
+
+// draftCriteria says what is wrong with a draft's criteria in the tool's
+// own argument names: loading speaks of the file's [done] (design §29.11).
+func draftCriteria(dr runbook.Draft) error {
+	switch {
+	case dr.Kind == runbook.KindDiscovery && dr.Criteria != "":
+		return errors.New("a discovery has no completion criteria: leave the criteria argument out and send the rest again")
+	case dr.Kind == runbook.KindTask && strings.TrimSpace(dr.Criteria) == "":
+		return errors.New("a task needs the criteria argument: what the child can check, where it runs, to know the work is done")
+	}
+	return nil
+}
+
+// callNote ends propose_runbook's answer for a runbook that can be called
+// with the line that calls it (K-Q7, design §29.11).
+func callNote(dr runbook.Draft) string {
+	line := runbook.CallLine(dr.Name, dr.Trigger)
+	if line == "" {
+		return ""
+	}
+	s := "Once saved it is called with: " + line + " — give the operator this line as it is."
+	if len(dr.Trigger.Input) == 0 {
+		s += " It takes no input: a call hands nothing to the child."
+	}
+	return s
 }
 
 func strArg(m map[string]any, k string) (string, error) {
