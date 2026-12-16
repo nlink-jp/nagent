@@ -16,6 +16,10 @@ const heartbeatFresh = 10 * time.Second
 // §10.3).
 const StopWait = 35 * time.Second
 
+// UndonePrefix starts status's line of UndoneInputs; the /worker screen
+// finds the line by it.
+const UndonePrefix = "calls with inputs not done in the last 24 hours: "
+
 // Controller carries out status, pause, resume and stop from any state
 // (design §10.3's table). Its parts are injected so every cell of the
 // table is a test.
@@ -222,6 +226,9 @@ func (c *Controller) Status() Report {
 	case s.hbErr == nil:
 		// An earlier process's heartbeat: only what it last ran.
 		r.say("last ran: version %s, %s", s.hb.Version, s.hb.At.Local().Format("2006-01-02 15:04"))
+	}
+	if lost := UndoneInputs(c.Dir, c.now()); len(lost) > 0 {
+		r.say("%s%s", UndonePrefix, strings.Join(lost, "; "))
 	}
 	r.say("the worker runs only while you are logged in")
 	return r

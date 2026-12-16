@@ -35,6 +35,9 @@ type WorkerRow struct {
 	Key     string
 	Text    string
 	Actions []WorkerAction
+	// Detail is shown under the rows while this one is selected, one line
+	// each; left out where the screen is too short for it.
+	Detail []string
 }
 
 // WorkerData is the screen's content. The TUI holds none of its own: it
@@ -54,6 +57,10 @@ type WorkerScreen struct {
 	// print into the conversation.
 	Do func(row WorkerRow, action WorkerAction) (WorkerData, string)
 }
+
+// minWorkerRows is the fewest lines of the list kept beside a row's
+// detail: below it the detail is left out.
+const minWorkerRows = 4
 
 // workerLoaded carries the screen's content back to the event loop.
 type workerLoaded struct {
@@ -176,9 +183,16 @@ func (m Model) workerViewIn(height int) string {
 	}
 	rows := m.worker.Rows
 	budget := height - 6
-	if budget < 1 {
-		budget = 1
+	// The most any row has is kept free, so the list does not move as the
+	// cursor does.
+	detail := 0
+	for _, row := range rows {
+		detail = max(detail, len(row.Detail))
 	}
+	if budget-detail < minWorkerRows {
+		detail = 0
+	}
+	budget = max(budget-detail, 1)
 	start, end := windowAround(m.workerCursor, len(rows), budget, func(i int) bool {
 		return i == 0 || rows[i].Section != rows[i-1].Section
 	})
@@ -200,6 +214,11 @@ func (m Model) workerViewIn(height int) string {
 	}
 	if end < len(rows) {
 		b.WriteString("\n" + m.st.hint.Render(fmt.Sprintf(m.msgs.SettingsMoreBelowFmt, len(rows)-end)))
+	}
+	if detail > 0 && m.workerCursor < len(rows) {
+		for _, l := range rows[m.workerCursor].Detail {
+			b.WriteString("\n" + m.st.hint.Render("    "+l))
+		}
 	}
 	switch {
 	case m.workerConfirm != nil:

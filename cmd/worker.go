@@ -236,6 +236,9 @@ func summarizeWorkerEvent(line string) string {
 		if _, ok := rec.Attributes["reason"]; ok {
 			reason = " (" + a("reason") + ")"
 		}
+		if _, ok := rec.Attributes["inputs"]; ok {
+			from += " with " + a("inputs") + " input(s)"
+		}
 		return fmt.Sprintf("%s  call %s%s: %s%s", t, a("runbook"), from, a("outcome"), reason)
 	case "trigger.missed":
 		return fmt.Sprintf("%s  missed %s ×%s (%s)", t, a("schedule"), a("count"), a("reason"))
@@ -322,8 +325,8 @@ type runSink struct{ s *telemetry.Sink }
 func (e runSink) TriggerFired(f worker.Fire, runbook, cause string) {
 	e.s.TriggerFiredBy(f.Kind, f.Schedule, runbook, cause, f.Source, len(f.Calls), f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
 }
-func (e runSink) TriggerCall(id, runbook, source, outcome, reason string) {
-	e.s.TriggerCall(id, runbook, source, outcome, reason)
+func (e runSink) TriggerCall(id, runbook, source, outcome, reason string, inputs, inputBytes int) {
+	e.s.TriggerCall(id, runbook, source, outcome, reason, inputs, inputBytes)
 }
 func (e runSink) TriggerMissed(m worker.Missed) {
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
@@ -761,6 +764,7 @@ func errOf(s string) error {
 }
 
 func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
+	var left error
 	out := cmd.OutOrStdout()
 	l := worker.Launchctl{UID: os.Getuid()}
 	svc, err := l.Print()
@@ -783,8 +787,48 @@ func runWorkerUninstall(cmd *cobra.Command, _ []string) error {
 	if dir, err := workerDir(); err == nil {
 		removePreflightJob(worker.Launchctl{UID: os.Getuid(), Label: worker.PreflightLabel}, filepath.Join(dir, "preflight.plist"))
 		fmt.Fprintf(out, "kept the worker's state in %s\n", dir)
+		// The worker launchd ran may still be ending its children.
+		wait := time.Duration(0)
+		if svc.Registered {
+			wait = worker.StopWait
+		}
+		left = dropLeftCalls(out, dir, wait)
 	}
 	fmt.Fprintln(out, "access-dialog answers given to nagent stay with macOS; tccutil cannot remove them per program")
+	return left
+}
+
+// dropLeftCalls ends the calls from outside that still wait, once no
+// worker runs, so an install later does not start them (design §29.7). It
+// waits up to wait for the worker that was just removed to let its lock
+// go; a lock it cannot take is an error, as the calls are still there.
+func dropLeftCalls(out io.Writer, dir string, wait time.Duration) error {
+	if !worker.CallsLeft(dir) {
+		return nil
+	}
+	const again = "the calls from outside that wait were not dropped, and an install later may start them — stop that worker, then run `nagent worker uninstall` again"
+	deadline := time.Now().Add(wait)
+	lock, holder, err := worker.AcquireLock(dir)
+	for errors.Is(err, worker.ErrLocked) && time.Now().Before(deadline) {
+		time.Sleep(200 * time.Millisecond)
+		lock, holder, err = worker.AcquireLock(dir)
+	}
+	if errors.Is(err, worker.ErrLocked) {
+		return fmt.Errorf("a worker still runs (pid %d): %s", holder.PID, again)
+	}
+	if err != nil {
+		return fmt.Errorf("the calls from outside that wait were not dropped, and an install later may start them: %w", err)
+	}
+	defer lock.Release()
+	led, err := ledger.Open(filepath.Join(dir, "ledger"))
+	if err != nil {
+		return fmt.Errorf("the calls from outside that wait were not dropped, and an install later may start them: %w", err)
+	}
+	sink, _ := workerSink(nil)
+	defer sink.Shutdown()
+	if n := worker.DropLeftCalls(dir, led, runSink{sink}, time.Now); n > 0 {
+		fmt.Fprintf(out, "dropped %d call(s) from outside that waited; what is in the ledger stays\n", n)
+	}
 	return nil
 }
 

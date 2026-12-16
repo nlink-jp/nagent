@@ -15,7 +15,10 @@ import (
 	"github.com/nlink-jp/nagent/internal/runbook"
 )
 
-func (e *runEvents) TriggerCall(id, rb, source, outcome, reason string) {
+func (e *runEvents) TriggerCall(id, rb, source, outcome, reason string, inputs, bytes int) {
+	e.mu.Lock()
+	e.calls = append(e.calls, [2]int{inputs, bytes})
+	e.mu.Unlock()
 	e.add("call %s %s %s %s", rb, source, outcome, reason)
 }
 

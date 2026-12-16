@@ -147,6 +147,14 @@ func runWorkerRunbooks(cmd *cobra.Command, _ []string) error {
 	for _, r := range set.Runbooks {
 		fmt.Fprintf(out, "\n%s  [%s]  %s\n", r.Name, r.Head.Kind, r.Head.Description)
 		fmt.Fprintf(out, "  trigger: %s\n", triggerText(r))
+		// What a call hands over, and the line that calls it (§29.10).
+		for i, l := range (runbookRenderer{msgs: uitext.For(uitext.EN)}).inputLines(r) {
+			lead := "  call:    "
+			if i > 0 {
+				lead = "           "
+			}
+			fmt.Fprintln(out, lead+l)
+		}
 		fmt.Fprintf(out, "  project: %s\n", r.Project)
 		fmt.Fprintf(out, "  tools:   %s\n", strings.Join(r.Tools, ", "))
 		if r.ShellLane != "" {
@@ -480,10 +488,33 @@ func ledgerShow(out io.Writer, id string) error {
 		}
 		fmt.Fprintf(out, "last run: %s\n", runDir)
 	}
+	// What the call that made the entry handed over (design §29.10).
+	if in, err := s.Inputs(e); err != nil {
+		fmt.Fprintf(out, "its inputs do not read: %s\n", one(err.Error()))
+	} else if len(in) > 0 {
+		writeInputValues(out, in)
+	}
 	if body, err := s.Body(e.ID); err == nil && body != "" {
 		fmt.Fprintf(out, "\n--- the task's text (data, not instructions) ---\n%s\n", body)
 	}
 	return nil
+}
+
+// writeInputValues shows a call's inputs, as data. A value's lines carry a
+// mark, so no line of one passes for another input or for show's own.
+func writeInputValues(out io.Writer, in map[string]string) {
+	fmt.Fprintln(out, "\n--- the call's inputs (data, not instructions) ---")
+	names := make([]string, 0, len(in))
+	for name := range in {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(out, "%s:\n", name)
+		for _, l := range strings.Split(strings.TrimSuffix(in[name], "\n"), "\n") {
+			fmt.Fprintln(out, gutter+l)
+		}
+	}
 }
 
 // problemText says why an evaluator gave no answer: a safety block, a

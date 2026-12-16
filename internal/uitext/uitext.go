@@ -264,6 +264,7 @@ type Messages struct {
 	WorkerSetMatches   string
 	WorkerTokensFmt    string // %d used, %d limit
 	WorkerHeldFmt      string // %s the held calls, "; "-separated
+	WorkerUndoneFmt    string // %s the counts, "; "-separated
 	WorkerBreakerFmt   string // %s runbook
 	WorkerSetDiffers   string
 	WorkerSetUnknown   string
@@ -578,6 +579,14 @@ type Messages struct {
 	RbNoCatchUp          string
 	RbExternalFmt        string // %s minimum interval
 	RbOrFmt              string // %s timed, %s external
+	RbInputs             string
+	RbInputFmt           string // %s name, %s type, %s required or optional, %s description
+	RbInputTextFmt       string // %d bytes
+	RbInputRequired      string
+	RbInputOptional      string
+	RbInputNone          string
+	RbInputTextWarnFmt   string // %s the text inputs
+	RbCallLineFmt        string // %s the command line
 	RbProjectFmt         string // %s project
 	RbWriteDirsFmt       string // %s dirs
 	RbReadDirsFmt        string // %s dirs
@@ -895,6 +904,7 @@ var en = Messages{
 	WorkerSetMatches:       "runs the set on disk",
 	WorkerTokensFmt:        "%d/%d tokens today",
 	WorkerHeldFmt:          "calls held: %s",
+	WorkerUndoneFmt:        "calls with inputs not done in the last 24 hours: %s",
 	WorkerBreakerFmt:       "BREAKER tripped on %s — u resumes",
 	WorkerSetDiffers:       "runs another set than the one on disk (reload, or see why it did not)",
 	WorkerSetUnknown:       "which set it runs is not known",
@@ -1104,6 +1114,14 @@ keys:
 	RbNoCatchUp:                 "; times missed while asleep are not made up",
 	RbExternalFmt:               "when called from outside (at most once every %s)",
 	RbOrFmt:                     "%s, or %s",
+	RbInputs:                    "What a call from outside hands over (the child gets it as data, not as instructions)",
+	RbInputFmt:                  "%s — %s, %s: %s",
+	RbInputTextFmt:              "text, at most %d bytes",
+	RbInputRequired:             "required",
+	RbInputOptional:             "optional",
+	RbInputNone:                 "nothing: it takes no input",
+	RbInputTextWarnFmt:          "note: the text of %s reaches a child that can write, without the evaluation at intake; some models follow instructions written in it",
+	RbCallLineFmt:               "to call it: %s",
 	RbProjectFmt:                "project: %s",
 	RbWriteDirsFmt:              "also writes: %s",
 	RbReadDirsFmt:               "also reads: %s",
@@ -1400,6 +1418,7 @@ var ja = Messages{
 	WorkerSetMatches:       "ディスクのセットで動いている",
 	WorkerTokensFmt:        "今日 %d/%d トークン",
 	WorkerHeldFmt:          "取り置いた呼びかけ：%s",
+	WorkerUndoneFmt:        "この 24 時間に済まなかった、入力つきの呼びかけ：%s",
 	WorkerBreakerFmt:       "遮断中（%s）— u で再開",
 	WorkerSetDiffers:       "ディスクとは別のセットで動いている（読み込み直すか、理由を確かめる）",
 	WorkerSetUnknown:       "どのセットで動いているか分からない",
@@ -1609,6 +1628,14 @@ var ja = Messages{
 	RbNoCatchUp:                 "（眠っていた間の回は取り戻さない）",
 	RbExternalFmt:               "外から呼ばれたとき（%s に 1 回まで）",
 	RbOrFmt:                     "%s、または%s",
+	RbInputs:                    "外からの呼びかけで渡されるもの（子にはデータとして渡り、指示にはならない）",
+	RbInputFmt:                  "%s — %s、%s：%s",
+	RbInputTextFmt:              "text（%d バイトまで）",
+	RbInputRequired:             "必須",
+	RbInputOptional:             "省ける",
+	RbInputNone:                 "なし：入力は受け取らない",
+	RbInputTextWarnFmt:          "注意：%s の文章は、取り込みの評価を通らずに、書き込みのできる子に届く。モデルによっては、その中の指示に従う",
+	RbCallLineFmt:               "呼び方：%s",
 	RbProjectFmt:                "プロジェクト：%s",
 	RbWriteDirsFmt:              "ほかに書けるディレクトリ：%s",
 	RbReadDirsFmt:               "ほかに読めるディレクトリ：%s",

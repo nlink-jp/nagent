@@ -7,6 +7,7 @@ package worker
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -173,7 +174,7 @@ func (d *RunbookDispatcher) failAtStart(ids []string) {
 		cs := d.calls[id]
 		d.endCalls([]string{id}, CallFailed, CallWorkerRestarted)
 		if ce, ok := d.Events.(CallEvents); ok && cs != nil {
-			ce.TriggerCall(id, cs.Runbook, cs.Source, CallFailed, CallWorkerRestarted)
+			ce.TriggerCall(id, cs.Runbook, cs.Source, CallFailed, CallWorkerRestarted, cs.Inputs, cs.InputBytes)
 		}
 	}
 }
@@ -251,6 +252,37 @@ func StoppedSince(dir string, t time.Time) bool {
 		}
 	}
 	return false
+}
+
+// CallsLeft reports whether a call is there that a worker would take up:
+// one not taken yet, or one whose end is not recorded.
+func CallsLeft(dir string) bool { return len(callNames(dir, ".call", ".taken")) > 0 }
+
+// UndoneInputs says, per runbook and reason, how many calls that carried
+// inputs ended dropped or failed in the last day, oldest name first: what
+// they handed over is gone, and status's few recent lines do not show it
+// (design §29.10).
+func UndoneInputs(dir string, now time.Time) []string {
+	counts := map[string]int{}
+	for _, name := range callNames(dir, ".state") {
+		id, ok := strings.CutSuffix(name, ".state")
+		if !ok || !ValidCallID(id) {
+			continue
+		}
+		s, ok, err := ReadCallState(dir, id)
+		if err != nil || !ok || s.Inputs == 0 || now.Sub(s.Updated) > keepCallsFor {
+			continue
+		}
+		if s.Status == CallDropped || s.Status == CallFailed {
+			counts[strings.TrimSpace(s.Runbook+" "+s.Status+" "+s.Reason)]++
+		}
+	}
+	out := make([]string, 0, len(counts))
+	for k, n := range counts {
+		out = append(out, fmt.Sprintf("%s ×%d", k, n))
+	}
+	sort.Strings(out)
+	return out
 }
 
 // DropLeftCalls ends the calls with inputs that wait, with no worker

@@ -100,6 +100,19 @@ var (
 	inputIDRE      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$`)
 )
 
+// ValidInputName reports whether s has the shape of an input's name.
+func ValidInputName(s string) bool { return inputNameRE.MatchString(s) }
+
+// FindInput is the declared input of this name.
+func (r Runbook) FindInput(name string) (Input, bool) {
+	for _, in := range r.Head.Trigger.Input {
+		if in.Name == name {
+			return in, true
+		}
+	}
+	return Input{}, false
+}
+
 // breaksLine is a character that would end or disturb a line the
 // declaration or a path is shown on.
 func breaksLine(r rune) bool {

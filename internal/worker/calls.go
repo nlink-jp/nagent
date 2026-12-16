@@ -153,9 +153,10 @@ func (s CallState) Terminal() bool {
 }
 
 // CallEvents is a RunEvents that records calls (trigger.call, design
-// §27.8).
+// §27.8). inputs is how many inputs the call carried and inputBytes how
+// large they were together, never a name or a value (design §29.12).
 type CallEvents interface {
-	TriggerCall(id, runbook, source, outcome, reason string)
+	TriggerCall(id, runbook, source, outcome, reason string, inputs, inputBytes int)
 }
 
 // CallTaker is a Supervisor that takes calls on the tick, after the
@@ -345,7 +346,7 @@ func (d *RunbookDispatcher) takeNewCalls() []takenCall {
 			// Not a call: not answered, and not kept (design §27.4).
 			_ = os.Remove(taken)
 			if ce, ok := d.Events.(CallEvents); ok {
-				ce.TriggerCall(id, "", "", CallRefused, CallUnreadable)
+				ce.TriggerCall(id, "", "", CallRefused, CallUnreadable, 0, 0)
 			}
 			continue
 		}
@@ -696,7 +697,7 @@ func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut fu
 		switch status {
 		case CallFired, CallHeld, CallFolded, CallRefused, CallDropped:
 			if ce, ok := d.Events.(CallEvents); ok {
-				ce.TriggerCall(id, cs.Runbook, cs.Source, status, reason)
+				ce.TriggerCall(id, cs.Runbook, cs.Source, status, reason, cs.Inputs, cs.InputBytes)
 			}
 		}
 		if cs.Terminal() {
@@ -920,7 +921,8 @@ func (d *RunbookDispatcher) pruneHanded(set *runbook.Set) {
 }
 
 // HeldCalls says, per runbook, the calls it holds, for the heartbeat
-// and status (design §27.9).
+// and status (design §27.9, §29.10): why the first waits, how many starts
+// wait when there is more than one, and the calls they stand for.
 func (d *RunbookDispatcher) HeldCalls() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -935,7 +937,11 @@ func (d *RunbookDispatcher) HeldCalls() []string {
 		for _, sl := range q {
 			n += len(sl.ids)
 		}
-		out = append(out, fmt.Sprintf("%s (%s, %d call(s))", name, q[0].reason, n))
+		starts := ""
+		if len(q) > 1 {
+			starts = fmt.Sprintf("%d starts waiting, ", len(q))
+		}
+		out = append(out, fmt.Sprintf("%s (%s, %s%d call(s))", name, q[0].reason, starts, n))
 	}
 	return out
 }

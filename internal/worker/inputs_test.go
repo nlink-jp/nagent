@@ -280,7 +280,7 @@ func TestWhatAHeldCallWithInputsWaitsFor(t *testing.T) {
 				}
 				return
 			}
-			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0], "("+tc.wait+", 10 call(s))") {
+			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0], "("+tc.wait+", 10 starts waiting, 10 call(s))") {
 				t.Fatalf("%q", held)
 			}
 			h.wantIssues(f, "")
@@ -322,7 +322,7 @@ func TestAQueueWaitsForTheLedger(t *testing.T) {
 	}
 	h.wantCall(a, CallHeld, ReasonLedgerError)
 	h.wantCall(b, CallHeld, ReasonLedgerError)
-	if held := h.d.HeldCalls(); len(held) != 1 || held[0] != "fix (ledger_error, 2 call(s))" {
+	if held := h.d.HeldCalls(); len(held) != 1 || held[0] != "fix (ledger_error, 2 starts waiting, 2 call(s))" {
 		t.Fatalf("%q", held)
 	}
 	if h.ev.has("missed fix") {
@@ -835,5 +835,65 @@ func TestTheLargestSpecIsRead(t *testing.T) {
 	got, err := ReadSpec(filepath.Join(dir, SpecFile), runs, SpecHash(s))
 	if err != nil || len(got.Inputs) != 1 || got.Inputs[0] != s.Inputs[0] {
 		t.Fatal(err)
+	}
+}
+
+// status counts the starts that wait apart from the calls they stand for,
+// and what calls with inputs lost in the last day (design §29.10).
+func TestWhatWaitsAndWhatWasLostAreSaid(t *testing.T) {
+	h, _ := newFakeHarness(t, 50, withInputs(extDisc("find", time.Minute)), rbTask("label", "x"))
+	h.callWith("find", issue(1))
+	h.callWith("find", issue(1))
+	h.callWith("find", issue(2))
+	h.take(true, false, false)
+	if got := h.d.HeldCalls(); len(got) != 1 || got[0] != "find (waking, 2 starts waiting, 3 call(s))" {
+		t.Fatalf("%q", got)
+	}
+	if got := UndoneInputs(h.dir, h.now); len(got) != 0 {
+		t.Fatalf("%q", got)
+	}
+	h.take(false, true, false)
+	want := "find dropped paused ×3"
+	if got := UndoneInputs(h.dir, h.now); len(got) != 1 || got[0] != want {
+		t.Fatalf("%q", got)
+	}
+	if got := UndoneInputs(h.dir, h.now.Add(25*time.Hour)); len(got) != 0 {
+		t.Fatalf("a day later: %q", got)
+	}
+	tc := setup(t, "unregistered")
+	tc.c.Dir, tc.c.Now = h.dir, func() time.Time { return h.now }
+	if r := tc.c.Status().String(); !strings.Contains(r, UndonePrefix+want) {
+		t.Fatal(r)
+	}
+}
+
+// Every event a call with inputs makes carries how many there were and how
+// large, and never a name or a value (design §29.12).
+func TestEventsCarryNoInput(t *testing.T) {
+	const mark = "987654321"
+	in := map[string]string{"issue": mark}
+	h, _ := newFakeHarness(t, 50, withInputs(extDisc("find", time.Minute)), withInputs(extTask("fix", time.Minute)), rbTask("label", "x"))
+	h.callWith("find", in)
+	h.callWith("fix", in)
+	h.callWith("fix", map[string]string{"issue": mark + "x"}) // refused
+	h.callWith("find", map[string]string{mark: "1"})          // undeclared
+	h.tick()
+	h.callWith("find", in)
+	h.take(true, false, false)
+	h.take(false, true, false) // held, then dropped
+	h.ev.mu.Lock()
+	defer h.ev.mu.Unlock()
+	if len(h.ev.calls) < 6 {
+		t.Fatalf("%d calls recorded: %q", len(h.ev.calls), h.ev.lines)
+	}
+	for _, c := range h.ev.calls {
+		if c[0] != 1 || c[1] == 0 {
+			t.Errorf("inputs %d, %d bytes", c[0], c[1])
+		}
+	}
+	for _, l := range h.ev.lines {
+		if strings.Contains(l, mark) || strings.Contains(l, "issue") {
+			t.Errorf("an event carries an input: %q", l)
+		}
 	}
 }

@@ -508,8 +508,11 @@ func (s *Sink) TriggerFiredBy(kind, schedule, runbook, cause, source string, cal
 
 // TriggerCall records one call from outside (design §27.8): its id, the
 // runbook it named, the caller's tag, what the worker made of it, and
-// why. A tag is a short closed shape, never free text.
-func (s *Sink) TriggerCall(id, runbook, source, outcome, reason string) {
+// why. A tag is a short closed shape, never free text. inputs is how many
+// inputs the call handed over and inputBytes how large they were together,
+// both left out when there were none; their names and values are never
+// given (design §29.12).
+func (s *Sink) TriggerCall(id, runbook, source, outcome, reason string, inputs, inputBytes int) {
 	attrs := []attribute.KeyValue{attribute.String("call_id", id), attribute.String("runbook", runbook),
 		attribute.String("outcome", outcome)}
 	if source != "" {
@@ -517,6 +520,9 @@ func (s *Sink) TriggerCall(id, runbook, source, outcome, reason string) {
 	}
 	if reason != "" {
 		attrs = append(attrs, attribute.String("reason", reason))
+	}
+	if inputs > 0 {
+		attrs = append(attrs, attribute.Int("inputs", inputs), attribute.Int("input_bytes", inputBytes))
 	}
 	s.emit("trigger.call", attrs...)
 }

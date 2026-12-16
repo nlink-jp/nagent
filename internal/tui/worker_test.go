@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func runeKey(r rune) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}} }
@@ -153,5 +154,39 @@ func TestWorkerScreenFitsTheFrame(t *testing.T) {
 	}
 	if !strings.Contains(view, "entry 149") {
 		t.Fatalf("the cursor's row is not shown:\n%s", view)
+	}
+}
+
+// A selected row's detail is shown under the list within the frame, and
+// left out where the terminal is too short for it; the list does not move
+// as the cursor leaves it (design §29.10).
+func TestWorkerScreenDetail(t *testing.T) {
+	for _, height := range []int{30, 9} {
+		m, _ := workerModel(t, 200)
+		next, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: height})
+		m = next.(Model)
+		next, cmd := m.openWorker()
+		m = next.(Model)
+		l, _ := loadedFrom(t, cmd)
+		l.Data.Rows[0].Detail = []string{"issue — integer\x1b[2J", "to call it: " + strings.Repeat("long ", 40)}
+		next, _ = m.Update(l)
+		m = next.(Model)
+		view := m.View()
+		if strings.Contains(view, "issue — integer") != (height == 30) || strings.Contains(view, "\x1b[2J") {
+			t.Fatalf("height %d:\n%s", height, view)
+		}
+		if n := strings.Count(view, "\n") + 1; n > height {
+			t.Fatalf("%d lines in a %d-row terminal", n, height)
+		}
+		for _, line := range strings.Split(view, "\n") {
+			if lipgloss.Width(line) > 60 {
+				t.Fatalf("a line of %d cells", lipgloss.Width(line))
+			}
+		}
+		rows := strings.Count(view, "entry ")
+		view = press(m, tea.KeyMsg{Type: tea.KeyDown}).View()
+		if strings.Contains(view, "to call it") || height == 30 && strings.Count(view, "entry ") != rows {
+			t.Fatalf("height %d: %d rows, then\n%s", height, rows, view)
+		}
 	}
 }

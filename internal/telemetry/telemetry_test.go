@@ -383,14 +383,14 @@ func TestWorkerEvents(t *testing.T) {
 func TestCallEvents(t *testing.T) {
 	s, rec := recordingSink(t)
 	at := time.Date(2026, 12, 12, 10, 0, 5, 0, time.UTC)
-	s.TriggerCall("0123456789abcdef", "find", "watcher", "held", "waking")
+	s.TriggerCall("0123456789abcdef", "find", "watcher", "held", "waking", 2, 4096)
 	s.TriggerFiredBy("external", "find", "find", "", "watcher", 3, at.Add(-5*time.Second), at, 5, "on_time")
-	s.TriggerCall("fedcba9876543210", "nope", "", "refused", "no_runbook")
+	s.TriggerCall("fedcba9876543210", "nope", "", "refused", "no_runbook", 0, 0)
 	for i, want := range []struct {
 		name  string
 		attrs map[string]string
 	}{
-		{"trigger.call", map[string]string{"call_id": "0123456789abcdef", "runbook": "find", "source": "watcher", "outcome": "held", "reason": "waking"}},
+		{"trigger.call", map[string]string{"call_id": "0123456789abcdef", "runbook": "find", "source": "watcher", "outcome": "held", "reason": "waking", "inputs": "2", "input_bytes": "4096"}},
 		{"trigger.fired", map[string]string{"kind": "external", "schedule": "find", "runbook": "find", "source": "watcher", "calls": "3",
 			"scheduled_at": "2026-12-12T10:00:00Z", "fired_at": "2026-12-12T10:00:05Z", "late_sec": "5", "outcome": "on_time"}},
 		{"trigger.call", map[string]string{"call_id": "fedcba9876543210", "runbook": "nope", "outcome": "refused", "reason": "no_runbook"}},

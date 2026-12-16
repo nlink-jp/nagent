@@ -34,6 +34,8 @@ const (
 type FireRequest struct {
 	Runbook string
 	Source  string
+	// Inputs are the values handed over, checked against the declaration.
+	Inputs map[string]string
 	// Wait follows the call to an end state; Timeout, with Wait, gives
 	// up after that long (0 waits for as long as the worker responds).
 	Wait    bool
@@ -82,7 +84,7 @@ func (c *Controller) Fire(req FireRequest) (FireResult, error) {
 	if err != nil {
 		return FireResult{}, err
 	}
-	err = WriteCall(c.Dir, id, Call{Runbook: req.Runbook, Source: req.Source, At: c.now().UTC()})
+	err = WriteCall(c.Dir, id, Call{Runbook: req.Runbook, Source: req.Source, At: c.now().UTC(), Inputs: req.Inputs})
 	if errors.Is(err, ErrTooManyCalls) {
 		return FireResult{Code: FireRefused, Line: fmt.Sprintf("not called: %d calls already wait for the worker (%s)", MaxPendingCalls, CallTooMany)}, nil
 	}

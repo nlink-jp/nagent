@@ -213,6 +213,13 @@ func (r runbookRenderer) renderLines(p *runbookPlan) string {
 	}
 	// 2. When.
 	b.WriteString("\n" + m.RbWhen + "\n  " + r.whenText(*rb) + "\n")
+	// 2b. What a call from outside hands over, and how to call (§29.10).
+	if lines := r.inputLines(*rb); len(lines) > 0 {
+		b.WriteString("\n" + m.RbInputs + "\n")
+		for _, l := range lines {
+			b.WriteString("  " + l + "\n")
+		}
+	}
 	// 3. Where.
 	b.WriteString("\n" + m.RbWhere + "\n")
 	r.where(&b, *rb)
@@ -395,6 +402,50 @@ func (r runbookRenderer) whenText(rb runbook.Runbook) string {
 		s = fmt.Sprintf(m.RbLedgerAndFmt, s)
 	}
 	return s
+}
+
+// inputLines say what a call from outside hands over, one line an input,
+// what that means for a task that takes a text, and the line that calls it
+// (design §29.10); nil for a runbook that cannot be called.
+func (r runbookRenderer) inputLines(rb runbook.Runbook) []string {
+	line := runbook.CallLine(rb.Name, rb.Head.Trigger)
+	if line == "" {
+		return nil
+	}
+	m := r.msgs
+	var out []string
+	for _, in := range rb.Head.Trigger.Input {
+		typ := in.Type
+		switch in.Type {
+		case runbook.InputChoice:
+			typ += " (" + strings.Join(in.Values, ", ") + ")"
+		case runbook.InputText:
+			typ = fmt.Sprintf(m.RbInputTextFmt, in.MaxBytes)
+		}
+		need := m.RbInputRequired
+		if !in.IsRequired() {
+			need = m.RbInputOptional
+		}
+		out = append(out, whole(fmt.Sprintf(m.RbInputFmt, in.Name, typ, need, in.Description)))
+	}
+	if len(out) == 0 {
+		out = append(out, m.RbInputNone)
+	}
+	if w := r.inputWarning(rb); w != "" {
+		out = append(out, w)
+	}
+	return append(out, fmt.Sprintf(m.RbCallLineFmt, line))
+}
+
+// inputWarning is the caution for a task that takes a text: it reaches a
+// child that can write, with no evaluation at intake in between; "" for
+// any other runbook.
+func (r runbookRenderer) inputWarning(rb runbook.Runbook) string {
+	texts := rb.TextInputs()
+	if rb.Head.Kind != runbook.KindTask || len(texts) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(r.msgs.RbInputTextWarnFmt, strings.Join(texts, ", "))
 }
 
 // cronWords puts the common shapes of a cron expression in words; any
@@ -600,6 +651,9 @@ func (r runbookRenderer) summary(b *strings.Builder, rb *runbook.Runbook, set *r
 	m := r.msgs
 	fmt.Fprintf(b, "  "+m.RbHeadFmt+"\n", rb.Name, r.kindText(rb.Head.Kind), line(rb.Head.Description))
 	b.WriteString("  " + r.whenText(*rb) + "\n")
+	if w := r.inputWarning(*rb); w != "" {
+		b.WriteString("  " + w + "\n")
+	}
 	r.where(b, *rb)
 	fmt.Fprintf(b, "  "+m.RbCanShortFmt+"\n", strings.Join(r.canLines(*rb, false), m.RbListSep))
 	fmt.Fprintf(b, "  "+m.RbCannotShortFmt+"\n", strings.Join(r.cannotLines(*rb), m.RbListSep))

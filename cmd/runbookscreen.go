@@ -85,6 +85,7 @@ func (w workerScreen) runbookRow(set *runbook.Set, rb runbook.Runbook) tui.Worke
 		// width, and the state at its end was cut away (measured on the
 		// real machine, step 2b).
 		Text:    whole(fmt.Sprintf("%s — %s — %s — %s — %s", rb.Name, state, rb.Head.Kind, w.render.setName(rb.ModelSet), w.render.whenText(rb))),
+		Detail:  w.render.inputLines(rb),
 		Actions: w.runbookActions(set, rb, toggle),
 	}
 }
@@ -219,6 +220,12 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 	}
 	if h := heldCalls(lines); len(h) > 0 {
 		row.Text += " — " + whole(fmt.Sprintf(m.WorkerHeldFmt, strings.Join(h, "; ")))
+	}
+	// Under the row, not at its end: the row is cut at the screen's width.
+	for _, l := range lines {
+		if u, ok := strings.CutPrefix(l, worker.UndonePrefix); ok {
+			row.Detail = append(row.Detail, whole(fmt.Sprintf(m.WorkerUndoneFmt, u)))
+		}
 	}
 	return row
 }

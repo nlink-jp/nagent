@@ -110,6 +110,7 @@ func readAllStdin() (string, error) {
 type runEvents struct {
 	mu    sync.Mutex
 	lines []string
+	calls [][2]int // the inputs and their bytes of each trigger.call
 }
 
 func (e *runEvents) add(f string, a ...any) {
