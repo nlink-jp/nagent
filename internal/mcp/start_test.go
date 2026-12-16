@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 	"time"
 )
@@ -69,6 +70,35 @@ func TestCloseDuringAStartKillsIt(t *testing.T) {
 	}
 	if c.live() != nil {
 		t.Error("the closed start became current")
+	}
+}
+
+// Close between the process starting and the client holding its kill: the
+// start is ended all the same, and does not become current.
+func TestCloseRightAfterTheSpawnIsSeen(t *testing.T) {
+	f := heldHello(t)
+	var c *Client
+	spawn := func() (io.WriteCloser, io.ReadCloser, func(), error) {
+		in, out, kill, err := f.spawn()
+		c.Close()
+		return in, out, kill, err
+	}
+	c = newClient("slowhello", spawn, 30*time.Second, 30*time.Second, "test", "")
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.ListTools(context.Background())
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("a start closed while opening must fail")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not stop the start")
+	}
+	if !f.wasKilled(1) || c.live() != nil {
+		t.Error("the process of the start that was closed is left")
 	}
 }
 

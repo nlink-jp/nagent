@@ -52,6 +52,8 @@ All notable changes to this project are documented here. The format follows
   `/`, refuse the whole set; a model's draft with `project = "."` was saved
   that way. Such a path is now refused wherever the set is read, and a
   draft's is written out from the session's project.
+- An MCP server whose connection was closed in the instant after its
+  process began was left running until nagent ended.
 - `nagent worker status` said `called by <nil>` of a run started by a call
   without `--source`.
 - `propose_runbook` takes `daily_tokens` and `daily_runs` inside `budget`

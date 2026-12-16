@@ -154,7 +154,7 @@ type Client struct {
 	// startSem holds one start at a time. A channel rather than a mutex,
 	// so a second caller waiting on a start still answers to its own ctx.
 	startSem chan struct{}
-	mu       sync.Mutex // guards cur, starting and instructions
+	mu       sync.Mutex // guards cur, starting, closes and instructions
 	cur      *incarnation
 	// instructions is what the server said about itself when it was
 	// opened (the optional `instructions` field), shaped by
@@ -165,6 +165,9 @@ type Client struct {
 	// starting is the kill of a start still being opened, so that Close
 	// reaches a process that is not yet the current incarnation.
 	starting func()
+	// closes counts the calls of Close, so that a start sees one that came
+	// after its process began and before starting held its kill.
+	closes int
 }
 
 // NewStdio creates a client that spawns command with args and extra env.
@@ -237,6 +240,7 @@ func (c *Client) Close() {
 	c.mu.Lock()
 	inc, starting := c.cur, c.starting
 	c.starting = nil
+	c.closes++
 	c.mu.Unlock()
 	if starting != nil {
 		starting() // its Open fails, and nothing becomes current
@@ -299,11 +303,19 @@ func (c *Client) ensureStarted(ctx context.Context) (*incarnation, error) {
 	if inc := c.live(); inc != nil {
 		return inc, nil
 	}
+	c.mu.Lock()
+	closes := c.closes
+	c.mu.Unlock()
 	stdin, stdout, kill, err := c.spawn()
 	if err != nil {
 		return nil, &startError{Server: c.name, Err: err}
 	}
 	c.mu.Lock()
+	if c.closes != closes {
+		c.mu.Unlock()
+		kill()
+		return nil, &startError{Server: c.name, Phase: "open", Err: errors.New("closed while starting")}
+	}
 	c.starting = kill
 	c.mu.Unlock()
 	defer func() {
