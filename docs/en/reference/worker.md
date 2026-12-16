@@ -399,7 +399,8 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
   Mac, a new version or a crash it goes back to the queue in the order it came.
   No call is started more than once: one that may or may not have been started
   is not, and ends `failed` (`worker_restarted`). If you typed `pause` or `stop`
-  meanwhile, even with no worker running, it is dropped instead (`paused`);
+  meanwhile, even with no worker running, it is dropped instead (`paused`), after a `stop`
+  when the worker next starts;
   `uninstall` drops it too.
 - **`min_interval`** counts from when the runbook was last handed on to start,
   by its schedule or by a call (`worker/handed.json`); a restart does not reset
@@ -1786,7 +1787,7 @@ can write (a project, say), directly or through a shell
 
 | Where | What it shows |
 |---|---|
-| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`, with `<n> starts waiting` when some have other inputs), the calls with inputs that were not done in the last 24 hours, by runbook and reason (`calls with inputs not done in the last 24 hours:`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
+| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`, with `<n> starts waiting` when some have other inputs), the calls with inputs that were not done in the last 24 hours, by runbook and reason, those refused at once left out (`calls with inputs not done in the last 24 hours:`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
 | The heartbeat's notices | No runbook set, or an invalid one kept in favour of the old; unconfirmed runbooks; holds; the day's limits; tasks waiting for the next day; unreadable counts; a missing binary; an unreadable `desired`; waiting for a clock set back to catch up |
 | `nagent worker runbooks` | The set on disk, checked, and each runbook in detail |
 | `nagent worker ledger`, `show` | The ledger |

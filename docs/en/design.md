@@ -4867,7 +4867,7 @@ These are added to §27.5's table of judgments. The number shows where they go.
 | 10 | today's conditions, and also: the runbook has a held call that came first | `held` | today's codes |
 
 - **Held calls become a line per runbook**: `slots` becomes a map from the runbook's name to a list in the order of arrival. One run is given the inputs of one call only.
-- **Whether to drop is looked at for the whole line on every tick; whether to start, for the head only**. A `resume` right after a `pause` does not leave the rest to start. Once the head is handed to `Fire` the runbook is `running`, so the next one waits for `min_interval` and for the run to end.
+- **Whether to drop is looked at for the whole line on every tick; whether to start, for the head only**. A `resume` right after a `pause` does not leave the rest to start. In case both come between two ticks and the worker never sees `paused`, a `pause` or `stop` since the call was taken is looked for in `desired.log` too (as in row 4 of §29.7's table). A discovery waiting for its turn to start is looked at the same way just before it starts. Once the head is handed to `Fire` the runbook is `running`, so the next one waits for `min_interval` and for the run to end.
 - A call without inputs is in the line at most once. Whether it is dropped is judged as now: even behind calls with inputs that wait for the budget, it is dropped on the tick that finds no budget.
 - Sameness is compared on the normalized values.
 - The bound of 32 counts only calls with inputs (point for decision 2). Calls with the same inputs do not add to it. A caller without `--wait` learns of it too, by exit code 3.
@@ -4937,10 +4937,10 @@ nagent worker fire label-issue --input issue=<integer> [--input-file comment=<pa
 ```
 
 - **The save and confirmation screens**: one line per input with its name, type, whether it is required, and its description. For a `task` that takes `text`, one more line is added, in both languages, meaning: "`comment`'s text reaches a child that can write, without the evaluation at intake. Depending on the model, it follows instructions inside it". The second sentence rests on measurement 1.
-- `nagent worker runbooks` and the TUI's `/worker`: the list of inputs, the same notice, and the line to call with.
+- `nagent worker runbooks` and the TUI's `/worker`: the list of inputs, the same notice, and the line to call with. `/worker` wraps them at the screen's width, and where they do not fit its last line says that there is more (nothing is cut in silence).
 - `nagent worker ledger show`: shows the inputs, marked as data and not instructions.
 - Held calls in the heartbeat, `status` and `/worker`: per runbook, the length of the line, the head's reason, and the number of calls.
-- **Lost material**: `status` and `/worker` show, per runbook and reason, how many calls with inputs ended as `dropped` or `failed` in the last 24 hours (counted from `.state`). Today's `status` shows only the last 3 calls, so dropping many at once cannot be seen. One settled as `failed` at start is written to `trigger.call` too.
+- **Lost material**: `status` and `/worker` show, per runbook and reason, how many calls with inputs ended as `dropped`, `failed` or `stopped` in the last 24 hours (counted from `.state`). A `refused` one is not counted, since its caller was told; but one whose worker ended before it answered, and which the next worker refused (row 6 of §29.7), is, since its caller may not have been. Today's `status` shows only the last 3 calls, so dropping many at once cannot be seen. One settled as `failed` at start is written to `trigger.call` too.
 - **The confirmation's diff** (`confirm.go`): `Elements` gains `Inputs` (name → type, whether required, `max_bytes`, and for `choice` the number of words and a fingerprint of the list). The shortened form of a large record (`Compact`) keeps it too (8 inputs bound its size). Inputs that were added, removed or changed are named. A change to a description alone is told, as now, as a change of the declaration. The record of a runbook without inputs does not change by a byte (as when `Intake` was added).
 
 ### 29.11 The guide, and refusals at drafting
@@ -5049,3 +5049,13 @@ The draft of the design was checked once against the code. There were 14 finding
 | The description of the wrapping's random tag differs from the code | Corrected (§29.2, §29.8) |
 | The refusal of placeholders misses some and refuses others wrongly | The forms were settled in a table, leaving out environment variables' names (§29.11) |
 | The total bound, the shortened record of a confirmation, an `id`'s leading `:`, a `started` discovery, exit code 1's text | Each settled (§29.3, §29.10, §29.4, §29.7, §29.5) |
+
+Once implemented, it was verified once more against this section. There was no way for a call to start twice, or to be lost in silence. There were 5 findings, and all were corrected.
+
+| Finding | What changed |
+|---|---|
+| When `pause` and `resume` both come between two ticks, the rest starts | A running worker looks at `desired.log` too (§29.6) |
+| One that ended `stopped`, and one refused after a restart, are not counted as lost material | Counted (§29.10) |
+| Among exit code 1's texts, the one for a flag that cannot be read and the one for a wrong runbook name repeat what was typed | They no longer do (§29.5) |
+| `/worker` cuts the line to call with, and the notice, at the screen's width with no mark | They wrap (§29.10) |
+| The manual reads as if `stop` dropped them at once | It says that after `stop` they are dropped when the worker next starts |

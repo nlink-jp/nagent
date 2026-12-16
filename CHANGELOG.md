@@ -25,7 +25,8 @@ All notable changes to this project are documented here. The format follows
   and the TUI's `/worker` show what a call hands over and the line that
   calls the runbook. `nagent worker ledger show` gives an entry's inputs,
   as data. `nagent worker status` counts the calls with inputs that were
-  not done in the last 24 hours, by runbook and reason.
+  not done in the last 24 hours, by runbook and reason, those refused at
+  once left out.
 - The guide to writing runbooks says when an input is for, which type to
   choose and how the body refers to it. `propose_runbook` takes
   `trigger.input`, refuses a body that leaves an input out or is written as

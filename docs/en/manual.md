@@ -4300,8 +4300,9 @@ later) while the Mac has just woken, the runbook's previous run is still going,
 or `min_interval` has not passed. Calls with all the same inputs that come while
 one is held are folded into it, so one run answers them all; calls with other
 inputs wait in line and start one at a time, in the order they came. A call with
-inputs survives a restart of the Mac. `pause`, `stop` and `uninstall` drop it:
-`nagent worker status` says how many were dropped.
+inputs survives a restart of the Mac. `pause` and `uninstall` drop it, and after
+`stop` it is dropped when the worker next starts: `nagent worker status` says how
+many were dropped.
 
 `fire` exits with a fixed code a script can test: 0 taken, 3 not taken, 6 no
 answer; with `--wait` it waits for the run and exits 0 when it is done, 4 when
