@@ -160,15 +160,30 @@ func toolDefs(registry *tools.Registry, declare func(name string) bool) ([]llm.T
 	return defs, injected
 }
 
+// ownPurposeTools are the registered tools that declare the argument
+// themselves.
+func ownPurposeTools(registry *tools.Registry) map[string]bool {
+	own := map[string]bool{}
+	for _, t := range registry.List() {
+		if declaresPurpose(t.Parameters) {
+			own[t.Name] = true
+		}
+	}
+	return own
+}
+
 // stripPurpose removes the reserved argument from what a tool actually
 // receives — and from what the risk evaluator reads. The map itself is
 // never modified: it lives in the history, and replay depends on it
 // being exactly what the model emitted.
 //
-// Only calls whose schema nagent extended are stripped; an argument
-// a server declared itself belongs to that server.
+// It goes from every call but one to a tool that declares the argument
+// itself, where it belongs to that tool. A model puts it on a tool nagent
+// did not add it to as well — propose_runbook, measured — and that tool
+// refused the call for an argument it does not know (design §29.11). Which
+// calls show a purpose is purposeTools' business, not this table's.
 func (a *Agent) stripPurpose(name string, args map[string]any) map[string]any {
-	if !a.purposeTools[name] {
+	if a.ownPurpose[name] {
 		return args
 	}
 	if _, ok := args[PurposeArg]; !ok {

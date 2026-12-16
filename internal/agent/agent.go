@@ -305,10 +305,12 @@ type Agent struct {
 	history  []llm.Message
 	toolDefs []llm.ToolDef
 	// purposeTools names the tools whose advertised schema nagent
-	// extended with the purpose argument (gem-agent ADR-0047). Only those calls
-	// have it stripped before execution — an argument a server declared
-	// itself belongs to that server.
+	// extended with the purpose argument (gem-agent ADR-0047): only their
+	// calls show a purpose.
 	purposeTools map[string]bool
+	// ownPurpose names the tools that declare that argument themselves: only
+	// their calls keep it (stripPurpose).
+	ownPurpose map[string]bool
 }
 
 // Options configures New.
@@ -548,6 +550,7 @@ func New(opts Options) *Agent {
 		toolDefs:      defs,
 
 		purposeTools: purposeTools,
+		ownPurpose:   ownPurposeTools(opts.Registry),
 
 		policy:       opts.Policy,
 		autoCompact:  opts.AutoCompact,
@@ -1053,6 +1056,7 @@ func (a *Agent) JudgeAs(instruction string) { a.judgeAs = instruction }
 // discipline. cause is the recomposition's word (design §19.3).
 func (a *Agent) RefreshTools(cause string) {
 	a.toolDefs, a.purposeTools = toolDefs(a.registry, a.declare)
+	a.ownPurpose = ownPurposeTools(a.registry)
 	a.track.addCause(cause)
 }
 

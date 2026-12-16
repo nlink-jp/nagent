@@ -322,3 +322,47 @@ func TestNonObjectSchemaUntouched(t *testing.T) {
 		t.Errorf("a non-object schema was rewritten: %v", out)
 	}
 }
+
+// A model puts the purpose on a tool nagent did not add it to: it does not
+// reach that tool, which would refuse a call for an argument it does not
+// know, and the history keeps it. No purpose is shown for the call (design
+// §29.11). After RefreshTools too.
+func TestPurposeOnAToolItWasNotAddedTo(t *testing.T) {
+	reg, err := tools.New(t.TempDir(), nil, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]any
+	for _, name := range []string{"draft", "own"} {
+		props := map[string]any{"x": map[string]any{"type": "string"}}
+		if name == "own" {
+			props[PurposeArg] = map[string]any{"type": "string"}
+		}
+		if err := reg.Register(&tools.Tool{Name: name, Description: "d", Parameters: map[string]any{"type": "object", "properties": props},
+			Run: func(_ context.Context, args map[string]any) (string, error) {
+				got = append(got, args)
+				return "ok", nil
+			}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := map[string]any{"x": "1", PurposeArg: declared}
+	mb := &mockBackend{responses: []*llm.Response{
+		{ToolCalls: []llm.ToolCall{{ID: "c1", Name: "draft", Args: args}, {ID: "c2", Name: "own", Args: args}}},
+		{Content: "done"},
+	}}
+	a := New(Options{Backend: mb, Registry: reg, Gate: &approveAll{}, System: "sys", MaxTurns: 5})
+	a.RefreshTools("test")
+	if _, err := a.Run(context.Background(), "draft it", nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || len(got[0]) != 1 || got[0]["x"] != "1" || got[1][PurposeArg] != declared {
+		t.Fatalf("%v", got)
+	}
+	if a.history[1].ToolCalls[0].Args[PurposeArg] != declared {
+		t.Error("the history does not hold what the model sent")
+	}
+	if _, purpose := a.Describe(llm.ToolCall{Name: "draft", Args: args}); purpose != "" {
+		t.Errorf("a purpose is shown: %q", purpose)
+	}
+}
