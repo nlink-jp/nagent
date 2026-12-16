@@ -156,9 +156,15 @@ func restDigest(e Elements) string {
 
 // Change is one element that differs between a confirmation and now.
 type Change struct {
-	What     string // fingerprint_version, model_set, dest, tools, shell_lane, mcp, intake, rest, call, input, head, body, file
+	What     string // one of ChangeKinds
 	Key      string // the use, the server, the perspective or the input, for dest, mcp, intake and input
 	Was, Now string
+}
+
+// ChangeKinds are the values of Change.What: whatever shows a change has
+// words for each.
+func ChangeKinds() []string {
+	return []string{"fingerprint_version", "rest", "model_set", "dest", "tools", "shell_lane", "mcp", "intake", "call", "input", "head", "body", "file"}
 }
 
 // Changes lists what differs between was and now, in a fixed order.

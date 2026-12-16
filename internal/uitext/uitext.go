@@ -657,6 +657,7 @@ type Messages struct {
 	RbChangeLane            string
 	RbChangeMCPFmt          string // %s server
 	RbChangeIntakeFmt       string // %s perspective, %s was, %s now
+	RbChangeInputFmt        string // %s input, %s was, %s now
 	RbChangeBody            string
 	RbChangeHead            string
 	RbChangeCallFmt         string
@@ -1177,6 +1178,7 @@ keys:
 	RbChangeLane:                "the shell's lane",
 	RbChangeMCPFmt:              "the definition of the MCP server %s",
 	RbChangeIntakeFmt:           "where the intake perspective %s sends tasks: %s → %s",
+	RbChangeInputFmt:            "the input %s: %s → %s",
 	RbChangeBody:                "the body",
 	RbChangeHead:                "the declaration",
 	RbChangeCallFmt:             "can now be called from outside (minimum interval %s)",
@@ -1681,6 +1683,7 @@ var ja = Messages{
 	RbChangeLane:                "シェルのレーン",
 	RbChangeMCPFmt:              "MCP サーバ %s の定義",
 	RbChangeIntakeFmt:           "取り込みの観点 %s がタスクを送る先：%s → %s",
+	RbChangeInputFmt:            "入力 %s：%s → %s",
 	RbChangeBody:                "本文",
 	RbChangeHead:                "宣言",
 	RbChangeCallFmt:             "外から呼べるようになった（最小の間隔 %s）",

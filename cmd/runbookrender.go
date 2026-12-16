@@ -679,6 +679,8 @@ func (r runbookRenderer) changeText(c runbook.Change) string {
 		return fmt.Sprintf(m.RbChangeMCPFmt, whole(c.Key))
 	case "intake":
 		return fmt.Sprintf(m.RbChangeIntakeFmt, whole(c.Key), orNone(m, c.Was), orNone(m, c.Now))
+	case "input":
+		return fmt.Sprintf(m.RbChangeInputFmt, whole(c.Key), orNone(m, c.Was), orNone(m, c.Now))
 	case "body":
 		return m.RbChangeBody
 	case "call":
@@ -693,8 +695,12 @@ func (r runbookRenderer) changeText(c runbook.Change) string {
 		return m.RbChangeHead
 	case "rest":
 		return m.RbChangeRest
+	case "file":
+		return m.RbChangeFile
 	}
-	return m.RbChangeFile
+	// A kind with no words of its own is named as it is: never said to be
+	// a change of the file alone.
+	return whole(strings.TrimSpace(c.What+" "+c.Key)) + ": " + orNone(m, c.Was) + " → " + orNone(m, c.Now)
 }
 
 func orNone(m *uitext.Messages, s string) string {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -335,5 +336,26 @@ func TestInputProblemIsAnError(t *testing.T) {
 	var p *InputProblem
 	if !errors.As(err, &p) || !strings.Contains(err.Error(), "issue") {
 		t.Fatal(err)
+	}
+}
+
+// Every kind a comparison makes is one of ChangeKinds, which the screens
+// have words for.
+func TestChangesMakeOnlyTheListedKinds(t *testing.T) {
+	a := Elements{FingerprintVersion: "1", ModelSet: "a", Dests: map[string]string{"main": "a"}, Tools: []string{"a"}, ShellLane: "a",
+		MCP: map[string]string{"m": "a"}, Intake: map[string]string{"scope": "a"}, Call: "a", Inputs: map[string]string{"issue": "a"}, Head: "a", Body: "a", File: "a", Rest: "a"}
+	small := a
+	small.Compact, small.Rest = true, "b"
+	seen := map[string]bool{}
+	for _, c := range append(append(Changes(a, Elements{}), Changes(a, small)...), Changes(Elements{File: "a"}, Elements{File: "b"})...) {
+		if !slices.Contains(ChangeKinds(), c.What) {
+			t.Errorf("%s is not listed", c.What)
+		}
+		seen[c.What] = true
+	}
+	for _, k := range ChangeKinds() {
+		if !seen[k] {
+			t.Errorf("%s was not made", k)
+		}
 	}
 }

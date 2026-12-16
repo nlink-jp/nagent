@@ -360,6 +360,22 @@ func TestChangeTextNamesEachElement(t *testing.T) {
 	if got := r.changeText(runbook.Change{What: "intake", Key: "scope", Was: "pro A", Now: "pro B"}); got != fmt.Sprintf(m.RbChangeIntakeFmt, "scope", "pro A", "pro B") {
 		t.Errorf("intake: %q", got)
 	}
+	if got := r.changeText(runbook.Change{What: "input", Key: "issue", Now: "integer"}); got != fmt.Sprintf(m.RbChangeInputFmt, "issue", m.RbNone, "integer") {
+		t.Errorf("input: %q", got)
+	}
+	// No two kinds are said alike, and one nobody gave words to is named
+	// rather than said to be the file's other bytes.
+	said := map[string]string{}
+	for _, what := range append(runbook.ChangeKinds(), "a_kind_to_come") {
+		got := r.changeText(runbook.Change{What: what, Key: "k", Was: "a", Now: "b"})
+		if other, ok := said[got]; ok || got == "" {
+			t.Errorf("%s is said as %s is: %q", what, other, got)
+		}
+		said[got] = what
+		if what != "a_kind_to_come" && strings.HasPrefix(got, what+" k: ") {
+			t.Errorf("%s has no words of its own: %q", what, got)
+		}
+	}
 	// Being callable from outside is named (design §27.3).
 	for _, c := range []struct {
 		ch   runbook.Change
