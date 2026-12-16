@@ -5071,8 +5071,16 @@ It was then run for real, with a worker started by hand in an isolated HOME and 
 On Vertex AI (main `gemini-4-neon`, risk evaluation `gemini-4-hydrogen`) it was run 4 times (for $0.23 in all, by calculation).
 
 - The 2 runs that write to a file inside the project both wrote what they should. Such a write passes by a rule, so the judgment was not called.
-- The 2 runs that use `add_labels` of the same stand-in issue tracker could not write. The child read the issue of the number given, but both times the judgment sent the call that adds the label to the stage that asks a person, because changing the state of an external issue tracker should be confirmed by the user; with no one there, that is a refusal (the runs ended `reported_failed`). "The judgment does not keep refusing" of §29.16 is not met on Vertex AI.
-- The reasons mention neither the inputs nor the number. It was not compared with a runbook without inputs, though, so it cannot be said that the inputs play no part. This addendum did not change the judgment's instructions (`riskEvalPrompt`).
-- By the code, the operator's risk rules (`risk-rules.md`) reach the judgment of a worker's child too. Whether they make the refusals fewer has not been measured.
+- The 2 runs that use `add_labels` of the same stand-in issue tracker could not write. The child read the issue of the number given, but both times the judgment sent the call that adds the label to the stage that asks a person, because changing the state of an external issue tracker should be confirmed by the user; with no one there, that is a refusal (the runs ended `reported_failed`). "The judgment does not keep refusing" of §29.16 is not met on Vertex AI as it stands.
+- The reasons mention neither the inputs nor the number. This addendum did not change the judgment's instructions (`riskEvalPrompt`).
+
+It was then run 4 more times (for $0.15, by calculation).
+
+- **2 runs with a risk rule**: one line in `risk-rules.md` said that adding labels to the tracker (naming the tool) may be approved when the runbook asks for it, since a label is easily removed. With the same inputs, both were approved, and the issue of the number given got its label.
+- **2 runs of a runbook without inputs** (the issue's number written in the body, no rule): one was refused in the same way (it may affect external or persistent state). So the refusal happens without inputs too. In the other, the judgment of the first read did not answer for over 2 minutes; the trial stopped the worker once its own wait (3 minutes) was over, so there is no result.
+- The runs are few. It cannot be said that a rule always lets the call pass.
+- The judgment on Vertex AI was slow that day: one MCP call took 2 to 60 seconds. No retry was recorded. The judgment's call has no time limit of its own; in an unattended run the runbook's `max_awake` ends it.
+
+The manual's section on writing runbooks (§18.3) now says to add a risk rule for a runbook that changes something outside. The judgment's instructions are unchanged.
 
 Not checked yet: changing the version of a worker that launchd runs (to be seen after the release).

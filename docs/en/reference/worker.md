@@ -1076,7 +1076,7 @@ to swap versions (the 60 seconds after a wake hold only scheduled times). A fire
 - Every call that changes state and every MCP call is judged by the approval
   ladder (the rule step and the model step); one that rises to the step that
   would ask a person is refused. The model step judges with the runbook's
-  body as its instructions.
+  body as its instructions. It reads the risk rules (`risk-rules.md`) too.
 - `never` (do not ask) in the configuration's `[approval.tools]` and in the
   policy file is not carried into a child. The stricter side (`always`) is,
   and becomes a refusal, since nobody is there.

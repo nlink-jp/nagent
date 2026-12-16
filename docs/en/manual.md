@@ -3973,6 +3973,22 @@ every one of them; fix them and type it again. A single fault keeps the whole
 set out of use. A runbook written by hand is not yet "confirmed"; the next
 section confirms it.
 
+**A runbook that changes an outside service needs a risk rule.** The review
+model judges each call that changes something outside through an MCP tool, like
+the label in the example above. When the review finds that you should confirm
+it, an unattended run is refused, and that piece of work fails. How much is
+refused differs by model: a model on Vertex AI has refused a correct call that
+only adds one label. Write what you leave to the worker in
+`~/.config/nagent/risk-rules.md`, naming the tool.
+
+```markdown
+- Adding labels to GitHub issues (mcp__github-write__add_labels) may be approved when the runbook asks for it. A label is easily removed.
+```
+
+The risk rules apply to the review in your ordinary sessions too, not only to
+the worker. Write narrowly, and only what you are willing to leave to it. They
+do not promise that a call passes ([7.4](#74-risk-rules)).
+
 The runbook's `project`, `add_dirs` and `read_dirs` were not there when you
 ran `install`, so settle macOS's access dialogs now: type
 `nagent worker preflight`, and answer any dialog with Allow.
