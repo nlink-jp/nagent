@@ -5068,4 +5068,11 @@ It was then run for real, with a worker started by hand in an isolated HOME and 
 - A draft from `/runbook new` was saved, and could be called with the line given. One of the three drafts wrote `{issue_id}` in its body without declaring an input. The tool answered that it takes no input and let it through, and the call was refused with `input_undeclared` (as in §29.11: a placeholder with a name that is not declared is not refused).
 - Two defects that were there before were found and corrected. A draft with `project = "."` passed in the session, and made the whole set invalid for the worker, which runs at `/` (a relative path is now refused on loading, and a draft's is turned into an absolute one). A call without a tag was shown as `called by <nil>`.
 
-Not checked yet: changing the version of a worker that launchd runs (to be seen after the release), and the approval judgment on Vertex AI. Two runs on Vertex AI both wrote what they should (for $0.13), but to files inside the project, so the judgment was not called.
+On Vertex AI (main `gemini-4-neon`, risk evaluation `gemini-4-hydrogen`) it was run 4 times (for $0.23 in all, by calculation).
+
+- The 2 runs that write to a file inside the project both wrote what they should. Such a write passes by a rule, so the judgment was not called.
+- The 2 runs that use `add_labels` of the same stand-in issue tracker could not write. The child read the issue of the number given, but both times the judgment sent the call that adds the label to the stage that asks a person, because changing the state of an external issue tracker should be confirmed by the user; with no one there, that is a refusal (the runs ended `reported_failed`). "The judgment does not keep refusing" of §29.16 is not met on Vertex AI.
+- The reasons mention neither the inputs nor the number. It was not compared with a runbook without inputs, though, so it cannot be said that the inputs play no part. This addendum did not change the judgment's instructions (`riskEvalPrompt`).
+- By the code, the operator's risk rules (`risk-rules.md`) reach the judgment of a worker's child too. Whether they make the refusals fewer has not been measured.
+
+Not checked yet: changing the version of a worker that launchd runs (to be seen after the release).
