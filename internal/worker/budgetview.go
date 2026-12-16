@@ -31,7 +31,7 @@ func ReadDayCounts(dir string, now time.Time) (tokens, runs, intake DayView) {
 // RunningUsage is what the child running now has spent so far.
 func RunningUsage(dir string) (Usage, bool) {
 	var recs []childRecord
-	b, err := readNoFollow(filepath.Join(dir, childrenFile), maxSpecBytes)
+	b, err := readNoFollow(filepath.Join(dir, childrenFile), maxRecordBytes)
 	if err != nil || json.Unmarshal(b, &recs) != nil || len(recs) == 0 || !ledger.ValidID(recs[0].RunID) {
 		return Usage{}, false
 	}

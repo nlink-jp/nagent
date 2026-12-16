@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -405,5 +406,96 @@ func TestRetryKeepsTheReviewGate(t *testing.T) {
 	must(s.Move(cleared.ID, []string{Review}, Failed, ReasonRunbookMissing, func(e *Entry) { e.MaxAttempts = e.Attempts }))
 	if got, err := s.Retry(cleared.ID); err != nil || got.State != Review {
 		t.Fatalf("cleared: %+v %v", got, err)
+	}
+}
+
+// The inputs of a call are kept beside the entry, private to the user,
+// survive a retry and go with the entry (design §29.9).
+func TestInputs(t *testing.T) {
+	s, c := newStore(t)
+	in := map[string]string{"issue": "123", "comment": "a <b> \"c\"\n"}
+	e, err := s.Add(New{Runbook: "fix", Key: "external:a", State: Queued, Timed: true, MaxAttempts: 1, Inputs: in})
+	if err != nil || !e.HasInputs {
+		t.Fatalf("%+v %v", e, err)
+	}
+	p := filepath.Join(s.Dir, e.ID, inputsFile)
+	if st, err := os.Stat(p); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", st, err)
+	}
+	if body, _ := s.Body(e.ID); body != "" {
+		t.Fatalf("the inputs reached the body: %q", body)
+	}
+	if _, err := s.Start(e.ID, NewID(c.t)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Finish(e.ID, false, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Retry(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	e, _ = s.Get(e.ID)
+	if got, err := s.Inputs(e); err != nil || !maps.Equal(got, in) {
+		t.Fatalf("%v %v", got, err)
+	}
+	// None is not an error, and does not read is not none.
+	plain, _ := s.Add(New{Runbook: "fix", State: Queued, MaxAttempts: 1})
+	if got, err := s.Inputs(plain); err != nil || got != nil || plain.HasInputs {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, bad := range []string{"", "{}", "[]", "{"} {
+		if err := os.WriteFile(p, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Inputs(e); err == nil {
+			t.Fatalf("%q was read", bad)
+		}
+	}
+	if _, err := s.Cancel(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.t = c.t.Add(KeepFinished + time.Hour)
+	if _, err := s.Prune(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(s.Dir, e.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the entry was not removed")
+	}
+}
+
+// An entry that could not be written leaves nothing behind.
+func TestAFailedAddLeavesNoDirectory(t *testing.T) {
+	s, _ := newStore(t)
+	if _, err := s.Add(New{Runbook: "fix", State: Queued, Inputs: map[string]string{"a": strings.Repeat("\x01", maxInputsBytes)}}); err == nil {
+		t.Fatal("inputs past the bound were taken")
+	}
+	if ids, err := s.ids(); err != nil || len(ids) != 0 {
+		t.Fatalf("%v %v", ids, err)
+	}
+}
+
+// A key is found in an ended entry too, an entry that does not read is
+// said rather than skipped, and what a crash left is neither.
+func TestFindKeys(t *testing.T) {
+	s, c := newStore(t)
+	a, _ := s.Add(New{Runbook: "fix", Key: "external:a", State: Queued, Timed: true, MaxAttempts: 1})
+	if _, err := s.Cancel(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.t = c.t.Add(time.Minute)
+	bad, _ := s.Add(New{Runbook: "fix", Key: "external:b", State: Queued, Timed: true, MaxAttempts: 1})
+	if err := os.WriteFile(filepath.Join(s.Dir, bad.ID, entryFile), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := s.Add(New{Runbook: "fix", Key: "external:c", State: Queued, Timed: true, MaxAttempts: 1})
+	if err := os.Remove(filepath.Join(s.Dir, left.ID, entryFile)); err != nil {
+		t.Fatal(err)
+	}
+	found, unread, err := s.FindKeys(map[string]bool{"external:a": true, "external:b": true, "external:c": true})
+	if err != nil || len(found) != 1 || found["external:a"].ID != a.ID || len(unread) != 1 || unread[0] != bad.ID {
+		t.Fatalf("%v %v %v", found, unread, err)
+	}
+	if !MadeSince(bad.ID, c.t) || MadeSince(bad.ID, c.t.Add(time.Second)) || MadeSince("x", c.t) {
+		t.Fatal("MadeSince")
 	}
 }

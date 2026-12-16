@@ -106,6 +106,9 @@ type Fire struct {
 	// tag (design §27.5); empty for any other fire.
 	Calls  []string
 	Source string
+	// Inputs are the values the calls handed over, as the declaration
+	// takes them (design §29.6); empty for any other fire.
+	Inputs map[string]string
 }
 
 // Missed is a run of scheduled times that did not fire.
@@ -203,6 +206,16 @@ func readSmall(path string, limit int) ([]byte, error) {
 }
 
 func writeAtomic(path string, b []byte, mode os.FileMode) error {
+	return write(path, b, mode, false)
+}
+
+// writeSynced is writeAtomic that returns once the bytes and the name are
+// on the disk, for a record that must outlive a power loss.
+func writeSynced(path string, b []byte, mode os.FileMode) error {
+	return write(path, b, mode, true)
+}
+
+func write(path string, b []byte, mode os.FileMode, sync bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -219,10 +232,24 @@ func writeAtomic(path string, b []byte, mode os.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
+	if sync {
+		if err := tmp.Sync(); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	if err := os.Rename(tmp.Name(), path); err != nil || !sync {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	return dir.Sync()
 }
 
 // Scheduler decides fires from the wall clock on every tick (nagent

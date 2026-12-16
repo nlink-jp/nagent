@@ -74,7 +74,9 @@ func WriteDesired(dir, state string, now time.Time) error {
 }
 
 func appendHistory(path string, now time.Time, state string) error {
-	line := now.UTC().Format(time.RFC3339) + " " + state + "\n"
+	// To the nanosecond: a call made just before a pause is told from one
+	// made just after (StoppedSince).
+	line := now.UTC().Format(time.RFC3339Nano) + " " + state + "\n"
 	old, err := readSmall(path, stateCap)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		old = nil // a damaged history is replaced, not trusted
@@ -111,14 +113,17 @@ func ReadDesiredHistory(dir string) DesiredHistory {
 	}
 	var h DesiredHistory
 	for _, line := range strings.Split(string(b), "\n") {
-		ts, st, ok := strings.Cut(strings.TrimSpace(line), " ")
-		t, err := time.Parse(time.RFC3339, ts)
-		if !ok || err != nil {
-			continue
+		if c, ok := parseChange(line); ok {
+			h = append(h, c)
 		}
-		h = append(h, change{at: t, state: st})
 	}
 	return h
+}
+
+func parseChange(line string) (change, bool) {
+	ts, st, ok := strings.Cut(strings.TrimSpace(line), " ")
+	t, err := time.Parse(time.RFC3339, ts)
+	return change{at: t, state: st}, ok && err == nil
 }
 
 // MostlyStopped reports whether the desired state was stopped for at

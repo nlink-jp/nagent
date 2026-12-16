@@ -51,6 +51,9 @@ const (
 	// (design §14.6).
 	ReasonModelSetMissing = "model_set_missing"
 	ReasonModelSetChanged = "model_set_changed"
+	// ReasonInputUnreadable: the entry was put in with inputs, and they
+	// do not read (design §29.9). It is never run as if it had none.
+	ReasonInputUnreadable = "input_unreadable"
 )
 
 // Bounds (design §11.8, §11.9).
@@ -64,7 +67,9 @@ const (
 	MaxHistory    = 100
 	maxEntryBytes = 64 << 10
 	maxEvalBytes  = 256 << 10
-	maxEntries    = MaxUnfinished + MaxFinished + 1024
+	// maxInputsBytes holds 16 KiB of values however JSON escapes them.
+	maxInputsBytes = 128 << 10
+	maxEntries     = MaxUnfinished + MaxFinished + 1024
 )
 
 // allowed is the transition table (design §11.10).
@@ -79,6 +84,14 @@ var allowed = map[string]map[string]bool{
 var (
 	unfinishedCap = MaxUnfinished
 	finishedCap   = MaxFinished
+)
+
+// The files of one entry.
+const (
+	entryFile  = "entry.json"
+	bodyFile   = "body"
+	evalFile   = "eval.jsonl"
+	inputsFile = "inputs.json"
 )
 
 // ErrFull is returned when the ledger holds MaxUnfinished unfinished
@@ -129,9 +142,12 @@ type Entry struct {
 	// Timed marks an entry a time trigger or a call from outside put in:
 	// only the worker's Fire sets it, never a discovery's report (A10,
 	// design §27.5).
-	Timed   bool         `json:"timed,omitempty"`
-	Runs    []string     `json:"runs,omitempty"`
-	History []Transition `json:"history,omitempty"`
+	Timed bool `json:"timed,omitempty"`
+	// HasInputs says the entry was put in with the inputs of a call from
+	// outside, kept apart from the body (design §29.9).
+	HasInputs bool         `json:"has_inputs,omitempty"`
+	Runs      []string     `json:"runs,omitempty"`
+	History   []Transition `json:"history,omitempty"`
 	// Finished is when it reached a state it does not leave.
 	Finished time.Time `json:"finished,omitempty"`
 	// Moved is the last transition the call that returned this entry
@@ -192,6 +208,9 @@ type New struct {
 	// §15.2, I5).
 	Discovery     string
 	DiscoveryHash string
+	// Inputs are the values a call from outside handed over, checked
+	// against the runbook's declaration (design §29.9).
+	Inputs map[string]string
 }
 
 // Store is a ledger directory.
@@ -217,11 +236,13 @@ func (s *Store) now() time.Time {
 
 var idRE = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$`)
 
+const idTime = "20060102T150405Z"
+
 // NewID is a time and a random part, sorting by time.
 func NewID(now time.Time) string {
 	var b [4]byte
 	_, _ = rand.Read(b[:])
-	return now.UTC().Format("20060102T150405Z") + "-" + hex.EncodeToString(b[:])
+	return now.UTC().Format(idTime) + "-" + hex.EncodeToString(b[:])
 }
 
 // ValidID guards every path built from an id.
@@ -296,21 +317,93 @@ func (s *Store) add(n New) (Entry, error) {
 	if len(n.Body) > MaxBodyBytes || len(n.Key) > MaxKeyBytes {
 		return Entry{}, errors.New("the task's body or key is too large")
 	}
+	var inputs []byte
+	if len(n.Inputs) > 0 {
+		var err error
+		if inputs, err = json.Marshal(n.Inputs); err != nil {
+			return Entry{}, err
+		}
+		if len(inputs) > maxInputsBytes {
+			return Entry{}, errors.New("the task's inputs are too large")
+		}
+	}
 	now := s.now()
 	e := Entry{
 		ID: NewID(now), Runbook: n.Runbook, Source: n.Source, Key: n.Key, Title: n.Title,
 		Ingested: now, State: n.State, MaxAttempts: max(n.MaxAttempts, 1), RunbookHash: n.RunbookHash, Timed: n.Timed,
-		Discovery: n.Discovery, DiscoveryHash: n.DiscoveryHash,
+		Discovery: n.Discovery, DiscoveryHash: n.DiscoveryHash, HasInputs: len(n.Inputs) > 0,
 		History: []Transition{{At: now, To: n.State}},
 	}
 	dir := s.entryDir(e.ID)
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return Entry{}, err
 	}
-	if err := writeAtomic(filepath.Join(dir, "body"), []byte(n.Body)); err != nil {
+	err := writeAtomic(filepath.Join(dir, bodyFile), []byte(n.Body))
+	if err == nil && e.HasInputs {
+		err = writeAtomic(filepath.Join(dir, inputsFile), inputs)
+	}
+	if err == nil {
+		err = s.write(e)
+	}
+	if err != nil {
+		// Not left behind: a call with inputs tries again on every tick
+		// (design §29.6).
+		_ = s.remove(e.ID)
 		return Entry{}, err
 	}
-	return e, s.write(e)
+	return e, nil
+}
+
+// Inputs reads the inputs an entry was put in with, nil when it had none.
+// Inputs that do not read are an error, never none (design §29.9).
+func (s *Store) Inputs(e Entry) (map[string]string, error) {
+	if !e.HasInputs {
+		return nil, nil
+	}
+	if !ValidID(e.ID) {
+		return nil, fmt.Errorf("%q is not a ledger id", e.ID)
+	}
+	b, err := readSmall(filepath.Join(s.entryDir(e.ID), inputsFile), maxInputsBytes)
+	if err != nil {
+		return nil, err
+	}
+	var in map[string]string
+	if err := json.Unmarshal(b, &in); err != nil || len(in) == 0 {
+		return nil, fmt.Errorf("ledger %s: its inputs do not read", e.ID)
+	}
+	return in, nil
+}
+
+// FindKeys finds the entries, ended ones too, whose key is one of keys.
+// unread are the entries that are there and do not read: one put in since
+// a caller's own key was made may hold it, so the caller does not take the
+// key for absent (design §29.7, MadeSince).
+func (s *Store) FindKeys(keys map[string]bool) (found map[string]Entry, unread []string, err error) {
+	ids, err := s.ids()
+	if err != nil {
+		return nil, nil, err
+	}
+	found = map[string]Entry{}
+	for _, id := range ids {
+		e, err := s.read(id)
+		if err != nil {
+			if s.leaked(id) {
+				continue // a crash before its entry.json: never put in
+			}
+			unread = append(unread, id)
+			continue
+		}
+		if e.Key != "" && keys[e.Key] {
+			found[e.Key] = e
+		}
+	}
+	return found, unread, nil
+}
+
+// MadeSince reports whether an entry's id was made at or after t, to the
+// second the id holds.
+func MadeSince(id string, t time.Time) bool {
+	return ValidID(id) && id[:len(idTime)] >= t.UTC().Format(idTime)
 }
 
 func (s *Store) write(e Entry) error {
@@ -318,7 +411,7 @@ func (s *Store) write(e Entry) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(s.entryDir(e.ID), "entry.json"), b)
+	return writeAtomic(filepath.Join(s.entryDir(e.ID), entryFile), b)
 }
 
 // Get reads one entry.
@@ -330,7 +423,7 @@ func (s *Store) Get(id string) (Entry, error) {
 }
 
 func (s *Store) read(id string) (Entry, error) {
-	b, err := readSmall(filepath.Join(s.entryDir(id), "entry.json"), maxEntryBytes)
+	b, err := readSmall(filepath.Join(s.entryDir(id), entryFile), maxEntryBytes)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -349,7 +442,7 @@ func (s *Store) Body(id string) (string, error) {
 	if !ValidID(id) {
 		return "", fmt.Errorf("%q is not a ledger id", id)
 	}
-	b, err := readSmall(filepath.Join(s.entryDir(id), "body"), MaxBodyBytes)
+	b, err := readSmall(filepath.Join(s.entryDir(id), bodyFile), MaxBodyBytes)
 	return string(b), err
 }
 
@@ -554,7 +647,7 @@ func (s *Store) Decide(id string, d Decision, hash string) (Entry, error) {
 	if err := s.appendEval(id, d); err != nil {
 		return e, err
 	}
-	e.Eval = "eval.jsonl"
+	e.Eval = evalFile
 	if d.Approved {
 		e.ApprovedHash, e.ApprovedBy = hash, ApprovedByOperator
 		s.transition(&e, Queued, ReasonApproved)
@@ -565,7 +658,7 @@ func (s *Store) Decide(id string, d Decision, hash string) (Entry, error) {
 }
 
 func (s *Store) appendEval(id string, d Decision) error {
-	p := filepath.Join(s.entryDir(id), "eval.jsonl")
+	p := filepath.Join(s.entryDir(id), evalFile)
 	if st, err := os.Lstat(p); err == nil && st.Size() > maxEvalBytes {
 		return errors.New("the evaluation record is full")
 	}
@@ -587,7 +680,7 @@ func (s *Store) Evaluations(id string) ([]Decision, error) {
 	if !ValidID(id) {
 		return nil, fmt.Errorf("%q is not a ledger id", id)
 	}
-	b, err := readSmall(filepath.Join(s.entryDir(id), "eval.jsonl"), maxEvalBytes)
+	b, err := readSmall(filepath.Join(s.entryDir(id), evalFile), maxEvalBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -726,7 +819,7 @@ func (s *Store) Prune() (int, error) {
 // content is not JSON: what a crash between the directory and the file
 // leaves.
 func (s *Store) leaked(id string) bool {
-	b, err := readSmall(filepath.Join(s.entryDir(id), "entry.json"), maxEntryBytes)
+	b, err := readSmall(filepath.Join(s.entryDir(id), entryFile), maxEntryBytes)
 	if errors.Is(err, os.ErrNotExist) {
 		return true
 	}
@@ -745,7 +838,7 @@ func finishedAt(e Entry) time.Time {
 
 func (s *Store) remove(id string) error {
 	dir := s.entryDir(id)
-	if err := removeKnown(dir, []string{"entry.json", "body", "eval.jsonl"}); err != nil {
+	if err := removeKnown(dir, []string{entryFile, bodyFile, evalFile, inputsFile}); err != nil {
 		return err
 	}
 	return os.Remove(dir)

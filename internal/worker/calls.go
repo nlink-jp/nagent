@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,8 +37,13 @@ const (
 	// MaxPendingCalls is how many calls may wait to be taken: past it
 	// the caller refuses without writing.
 	MaxPendingCalls = 64
-	maxCallBytes    = 1 << 10
-	maxStateBytes   = 4 << 10
+	// maxCallBytes holds 16 KiB of inputs however JSON escapes them
+	// (design §29.5).
+	maxCallBytes  = 128 << 10
+	maxStateBytes = 4 << 10
+	// MaxHeldInputs is how many held calls with inputs one runbook may
+	// have waiting (design §29.6).
+	MaxHeldInputs = 32
 	// A call that reached an end state is kept this long, and at most
 	// keepCallStates of them; one that has not reached it after lostAfter
 	// is dropped as lost.
@@ -68,7 +74,7 @@ const (
 
 // Why a call was refused, held or dropped (design §27.5). A runbook's
 // heldReason (unconfirmed, model_set_held) and the ledger's codes
-// (ledger_full, ledger_error) are used as they are, and so is
+// (ReasonLedgerFull, ReasonLedgerError) are used as they are, and so is
 // previous_running.
 const (
 	CallNoSet           = "no_set"
@@ -86,6 +92,10 @@ const (
 	CallUnreadable      = "unreadable"
 	CallStale           = "stale"
 	CallStartFailed     = "start_failed"
+	// CallTooManyHeld: MaxHeldInputs calls with inputs already wait for
+	// this runbook. A value that does not fit its declaration is refused
+	// with runbook.InputUndeclared and the like (design §29.4).
+	CallTooManyHeld = "too_many_held"
 	// CallTooMany is the caller's own refusal: too many calls wait.
 	CallTooMany = "too_many_calls"
 )
@@ -99,12 +109,14 @@ var SourceRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 // ErrTooManyCalls: more than MaxPendingCalls wait to be taken.
 var ErrTooManyCalls = errors.New("too many calls wait for the worker")
 
-// Call is what a caller writes: which runbook, under whose tag, when.
-// It carries nothing else (RFP I-Q1).
+// Call is what a caller writes: which runbook, under whose tag, when, and
+// the inputs the runbook declares (RFP addendum K). A call without inputs
+// is written as it was before there were any.
 type Call struct {
-	Runbook string    `json:"runbook"`
-	Source  string    `json:"source,omitempty"`
-	At      time.Time `json:"at"`
+	Runbook string            `json:"runbook"`
+	Source  string            `json:"source,omitempty"`
+	At      time.Time         `json:"at"`
+	Inputs  map[string]string `json:"inputs,omitempty"`
 }
 
 // CallState is the worker's answer to one call, and where it went.
@@ -120,6 +132,15 @@ type CallState struct {
 	RunID   string    `json:"run_id,omitempty"`
 	EntryID string    `json:"entry_id,omitempty"`
 	Updated time.Time `json:"updated"`
+	// Inputs is how many inputs the call carried and InputBytes how large
+	// they were together: never a name or a value.
+	Inputs     int `json:"inputs,omitempty"`
+	InputBytes int `json:"input_bytes,omitempty"`
+	// Into is the call a folded one was folded into, kept once it starts
+	// with it (design §29.7, row 1).
+	Into string `json:"into,omitempty"`
+	// unsaved: the state as it is now is not on disk.
+	unsaved bool
 }
 
 // Terminal reports whether the state will not change again.
@@ -250,7 +271,7 @@ func callNames(workerDir string, suffixes ...string) []string {
 
 // readCallFile reads a call as the worker takes it (design §27.4): by
 // path without following a link, a regular file that is the one Lstat
-// names, at most 1 KiB, with no field it does not know.
+// names, at most maxCallBytes, with no field it does not know.
 func readCallFile(path string) (Call, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -284,13 +305,20 @@ func readCallFile(path string) (Call, error) {
 	return c, nil
 }
 
-// callSlot is one runbook's held call, and those folded into it
-// (design §27.5): it lives only in the worker.
+// callSlot is one held call, and those folded into it because their inputs
+// are the same (design §27.5, §29.6). It lives in the worker; one with
+// inputs is made again from its .taken after a restart (§29.7).
 type callSlot struct {
 	first  time.Time
 	ids    []string
 	source string
 	reason string // why it is held now
+	inputs map[string]string
+	// front: it has come to the front of its queue; handed is the
+	// runbook's last start then, which min_interval counts from.
+	front     bool
+	handed    time.Time
+	wasHanded bool
 }
 
 type takenCall struct {
@@ -333,7 +361,7 @@ func (d *RunbookDispatcher) takeNewCalls() []takenCall {
 }
 
 // TakeCalls implements CallTaker: the held calls are looked at again,
-// then the new ones judged (design §27.5). paused is the operator's
+// then the new ones judged (design §27.5, §29.6). paused is the operator's
 // desired state, not the breaker's.
 func (d *RunbookDispatcher) TakeCalls(now time.Time, waking, paused, leaving bool) {
 	d.mu.Lock()
@@ -346,53 +374,128 @@ func (d *RunbookDispatcher) TakeCalls(now time.Time, waking, paused, leaving boo
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		sl := d.slots[name]
-		rb, ok := d.findRunbook(name)
-		if why := d.callRefusal(rb, ok, paused, leaving, now); why != "" {
-			delete(d.slots, name)
-			d.endCalls(sl.ids, CallDropped, why)
+		d.lookAtHeld(name, now, waking, paused, leaving)
+	}
+	// What the last worker took and did not judge comes before what is
+	// taken now (design §29.7, row 6).
+	taken := append(d.retaken, d.takeNewCalls()...)
+	d.retaken = nil
+	for _, t := range taken {
+		d.judgeCall(t, now, waking, paused, leaving)
+	}
+}
+
+// lookAtHeld looks at one runbook's held calls again: whether one is
+// dropped is asked of each, whether one starts of the first alone (design
+// §29.6).
+func (d *RunbookDispatcher) lookAtHeld(name string, now time.Time, waking, paused, leaving bool) {
+	rb, ok := d.findRunbook(name)
+	var kept []*callSlot
+	var waits []string
+	for _, sl := range d.slots[name] {
+		drop, wait := d.heldFate(rb, ok, sl, paused, leaving, now)
+		if drop != "" {
+			d.endCalls(sl.ids, CallDropped, drop)
 			continue
 		}
-		if why := d.callWait(rb, waking, now); why != "" {
+		kept, waits = append(kept, sl), append(waits, wait)
+	}
+	d.setSlots(name, kept)
+	// At most one is handed on: the runbook is running then, and the next
+	// one, at the front now, waits from that start on (design §29.6).
+	for i, sl := range kept {
+		why := waits[i]
+		if why == "" {
+			why = d.callWait(rb, sl, waking, now)
+		}
+		if why == "" {
+			why = d.fireCalls(rb, sl, now)
+		}
+		if why != "" {
 			sl.reason = why
-			continue
+			return
 		}
+		d.setSlots(name, kept[i+1:])
+	}
+}
+
+// setSlots keeps a runbook's queue, or forgets one that is empty.
+func (d *RunbookDispatcher) setSlots(name string, q []*callSlot) {
+	if len(q) == 0 {
 		delete(d.slots, name)
-		d.fireCalls(rb, sl, now)
+		return
 	}
-	for _, t := range d.takeNewCalls() {
-		cs := &CallState{ID: t.id, Runbook: t.c.Runbook, Source: t.c.Source, At: t.c.At}
-		d.calls[t.id] = cs
-		if now.Sub(t.c.At) > staleAfter {
-			// An old signal is not acted on (design §27.5, judgment 0).
-			d.setCalls([]string{t.id}, CallRefused, CallStale, nil)
-			continue
-		}
-		rb, ok := d.findRunbook(t.c.Runbook)
-		if why := d.callRefusal(rb, ok, paused, leaving, now); why != "" {
-			d.setCalls([]string{t.id}, CallRefused, why, nil)
-			continue
-		}
-		if sl := d.slots[rb.Name]; sl != nil {
+	d.slots[name] = q
+}
+
+// judgeCall judges one call just taken (design §27.5, §29.6).
+func (d *RunbookDispatcher) judgeCall(t takenCall, now time.Time, waking, paused, leaving bool) {
+	d.calls[t.id] = newCallState(t.id, t.c)
+	refuse := func(why string) { d.endCalls([]string{t.id}, CallRefused, why) }
+	if now.Sub(t.c.At) > staleAfter {
+		// An old signal is not acted on (design §27.5, judgment 0).
+		refuse(CallStale)
+		return
+	}
+	rb, ok := d.findRunbook(t.c.Runbook)
+	if why := d.callRefusal(rb, ok, paused, leaving); why != "" {
+		refuse(why)
+		return
+	}
+	inputs, problem := rb.CheckInputs(t.c.Inputs)
+	if problem != nil {
+		refuse(problem.Code)
+		return
+	}
+	if d.overBudget(rb, now) {
+		refuse(CallBudget)
+		return
+	}
+	q := d.slots[rb.Name]
+	withInputs := 0
+	for _, sl := range q {
+		if maps.Equal(sl.inputs, inputs) {
 			sl.ids = append(sl.ids, t.id)
-			d.setCalls([]string{t.id}, CallFolded, "", nil)
-			continue
+			_ = d.setCalls([]string{t.id}, CallFolded, "", func(s *CallState) { s.Into = sl.ids[0] })
+			return
 		}
-		sl := &callSlot{first: t.c.At, ids: []string{t.id}, source: t.c.Source}
-		if why := d.callWait(rb, waking, now); why != "" {
-			sl.reason = why
-			d.slots[rb.Name] = sl
-			d.setCalls([]string{t.id}, CallHeld, why, nil)
-			continue
+		if len(sl.inputs) > 0 {
+			withInputs++
 		}
-		d.fireCalls(rb, sl, now)
 	}
+	if len(inputs) > 0 && withInputs >= MaxHeldInputs {
+		refuse(CallTooManyHeld)
+		return
+	}
+	sl := &callSlot{first: t.c.At, ids: []string{t.id}, source: t.c.Source, inputs: inputs}
+	why := ""
+	if len(q) > 0 {
+		// Behind the ones that came first, whatever they wait for.
+		if why = d.callWait(rb, nil, waking, now); why == "" {
+			why = q[0].reason
+		}
+	} else if why = d.callWait(rb, sl, waking, now); why == "" {
+		if why = d.fireCalls(rb, sl, now); why == "" {
+			return
+		}
+	}
+	sl.reason = why
+	d.slots[rb.Name] = append(q, sl)
+	_ = d.setCalls([]string{t.id}, CallHeld, why, nil)
+}
+
+func newCallState(id string, c Call) *CallState {
+	cs := &CallState{ID: id, Runbook: c.Runbook, Source: c.Source, At: c.At, Inputs: len(c.Inputs)}
+	for _, v := range c.Inputs {
+		cs.InputBytes += len(v)
+	}
+	return cs
 }
 
 // ensureCalls makes the maps a dispatcher built without Init lacks.
 func (d *RunbookDispatcher) ensureCalls() {
 	if d.slots == nil {
-		d.slots = map[string]*callSlot{}
+		d.slots = map[string][]*callSlot{}
 	}
 	if d.calls == nil {
 		d.calls = map[string]*CallState{}
@@ -406,9 +509,9 @@ func (d *RunbookDispatcher) findRunbook(name string) (runbook.Runbook, bool) {
 	return d.set.Find(name)
 }
 
-// callRefusal is judgments 1 to 8 of design §27.5: why the runbook
-// would not start if started now, "" when nothing stops it.
-func (d *RunbookDispatcher) callRefusal(rb runbook.Runbook, ok, paused, leaving bool, now time.Time) string {
+// callRefusal is judgments 1 to 7 of design §27.5: why the runbook would
+// not start if started now, "" when nothing stops it.
+func (d *RunbookDispatcher) callRefusal(rb runbook.Runbook, ok, paused, leaving bool) string {
 	switch {
 	case d.set == nil:
 		return CallNoSet
@@ -425,13 +528,45 @@ func (d *RunbookDispatcher) callRefusal(rb runbook.Runbook, ok, paused, leaving 
 	case leaving:
 		return CallRestarting
 	}
-	if why := d.heldReason(rb); why != "" {
-		return why
+	return d.heldReason(rb)
+}
+
+// heldFate is whether a held call is dropped, or waits whatever
+// callWait says. One without inputs is dropped on whatever would refuse a
+// new one (design §27.5). One with inputs carries its material and does
+// not grow old by waiting, so it waits out what passes by itself: a set
+// not read yet, a change of version, the day's budget (design §29.6). What
+// the operator did — a pause first of all — drops it.
+func (d *RunbookDispatcher) heldFate(rb runbook.Runbook, ok bool, sl *callSlot, paused, leaving bool, now time.Time) (drop, wait string) {
+	if len(sl.inputs) == 0 {
+		if why := d.callRefusal(rb, ok, paused, leaving); why != "" {
+			return why, ""
+		}
+		if d.overBudget(rb, now) {
+			return CallBudget, ""
+		}
+		return "", ""
 	}
-	if d.overBudget(rb, now) {
-		return CallBudget
+	switch {
+	case paused:
+		return CallPaused, ""
+	case d.br.Tripped():
+		return CallBreaker, ""
+	case d.set == nil:
+		return "", CallNoSet
 	}
-	return ""
+	if why := d.callRefusal(rb, ok, false, false); why != "" {
+		return why, ""
+	}
+	switch {
+	case d.set.NeverStarts(rb):
+		return CallBudget, ""
+	case leaving:
+		return "", CallRestarting
+	case d.overBudget(rb, now):
+		return "", CallBudget
+	}
+	return "", ""
 }
 
 // overBudget is judgment 8: the day's budget cannot start the runbook
@@ -452,37 +587,88 @@ func (d *RunbookDispatcher) overBudget(rb runbook.Runbook, now time.Time) bool {
 	return rb.Head.Kind == runbook.KindTask && rb.Head.Budget.TokensPerRun > b.DailyTokens-tokens.N
 }
 
-// callWait is judgment 10: why a call is held rather than started now.
-func (d *RunbookDispatcher) callWait(rb runbook.Runbook, waking bool, now time.Time) string {
+// callWait is judgment 10: why a call is held rather than started now. sl
+// is the first in its runbook's queue, nil for a call behind one.
+// min_interval counts from the runbook's last start as it stood when the
+// call came to the front: a schedule shorter than min_interval would
+// otherwise put the call off at each of its fires, for ever (design
+// §29.6).
+func (d *RunbookDispatcher) callWait(rb runbook.Runbook, sl *callSlot, waking bool, now time.Time) string {
+	from, handed := d.handed[rb.Name]
+	if sl != nil {
+		if !sl.front {
+			sl.front, sl.handed, sl.wasHanded = true, from, handed
+		}
+		from, handed = sl.handed, sl.wasHanded
+	}
 	switch {
 	case waking:
 		return CallWaking
 	case d.running(rb.Name):
 		return ReasonPreviousRunning
-	}
-	if at, ok := d.handed[rb.Name]; ok && now.Sub(at) < rb.MinInterval {
+	case handed && now.Sub(from) < rb.MinInterval:
 		return CallMinInterval
 	}
 	return ""
 }
 
-// fireCalls hands a call, or a held one and those folded into it, to
-// Fire.
-func (d *RunbookDispatcher) fireCalls(rb runbook.Runbook, sl *callSlot, now time.Time) {
+// fireCalls hands a held call, and those folded into it, to Fire, and
+// says why it stays held instead, "" when it was handed on or dropped.
+// Its inputs are held to the runbook as it is now (design §29.6).
+func (d *RunbookDispatcher) fireCalls(rb runbook.Runbook, sl *callSlot, now time.Time) string {
+	inputs, problem := rb.CheckInputs(sl.inputs)
+	if problem != nil {
+		d.endCalls(sl.ids, CallDropped, problem.Code)
+		return ""
+	}
+	if len(inputs) > 0 && !d.savedCalls(sl.ids) {
+		// A folded call whose answer is not on disk would be judged anew
+		// after a restart, and start a second run (design §29.7).
+		return ReasonLedgerError
+	}
 	late := now.Sub(sl.first)
 	f := Fire{Schedule: rb.Name, Kind: KindExternal, Scheduled: sl.first, At: now, Late: late, Outcome: OutcomeOnTime,
-		Calls: sl.ids, Source: sl.source}
+		Calls: sl.ids, Source: sl.source, Inputs: inputs}
 	if late > onTimeWithin {
 		f.Outcome = OutcomeLate
 	}
-	d.fire(f)
+	return d.fire(f)
 }
 
-// setCalls writes calls' state; one that reached an end state is no
-// longer followed. The outcomes of the judgment and the drops are
-// recorded as trigger.call.
-func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut func(*CallState)) {
+// savedCalls writes again the answers that could not be written, and
+// reports whether every one is on disk now.
+func (d *RunbookDispatcher) savedCalls(ids []string) bool {
+	for _, id := range ids {
+		if cs := d.calls[id]; cs != nil && cs.unsaved && d.saveCall(cs, false) != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// saveCall writes a call's state; sync waits for the disk.
+func (d *RunbookDispatcher) saveCall(cs *CallState, sync bool) error {
+	b, err := json.Marshal(cs)
+	if err == nil {
+		p := filepath.Join(CallsDir(d.Dir), cs.ID+".state")
+		if sync {
+			err = writeSynced(p, b, 0o600)
+		} else {
+			err = writeAtomic(p, b, 0o600)
+		}
+	}
+	cs.unsaved = err != nil
+	return err
+}
+
+// setCalls writes calls' state, and returns the first that could not be
+// written; one that reached an end state is no longer followed, and its
+// .taken, with whatever inputs it holds, goes as soon as that is on disk
+// (design §29.7). The outcomes of the judgment and the drops are recorded
+// as trigger.call.
+func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut func(*CallState)) error {
 	d.ensureCalls()
+	var first error
 	for _, id := range ids {
 		cs := d.calls[id]
 		if cs == nil {
@@ -503,8 +689,9 @@ func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut fu
 		if mut != nil {
 			mut(cs)
 		}
-		if b, err := json.Marshal(cs); err == nil {
-			_ = writeAtomic(filepath.Join(CallsDir(d.Dir), id+".state"), b, 0o600)
+		err := d.saveCall(cs, false)
+		if err != nil && first == nil {
+			first = err
 		}
 		switch status {
 		case CallFired, CallHeld, CallFolded, CallRefused, CallDropped:
@@ -514,13 +701,46 @@ func (d *RunbookDispatcher) setCalls(ids []string, status, reason string, mut fu
 		}
 		if cs.Terminal() {
 			delete(d.calls, id)
+			if err == nil {
+				_ = os.Remove(filepath.Join(CallsDir(d.Dir), id+".taken"))
+			}
 		}
 	}
+	return first
+}
+
+// startedCalls records calls as started by a run before its child is
+// launched, on the disk itself: a worker that dies in between then finds
+// a run it cannot vouch for, and never starts a second one (design
+// §29.7). When one cannot be written none is started.
+func (d *RunbookDispatcher) startedCalls(ids []string, runID string) error {
+	d.ensureCalls()
+	type was struct {
+		cs  *CallState
+		old CallState
+	}
+	var done []was
+	for _, id := range ids {
+		cs := d.calls[id]
+		if cs == nil {
+			continue // ended meanwhile
+		}
+		done = append(done, was{cs, *cs})
+		cs.Status, cs.Reason, cs.RunID, cs.Updated = CallStarted, "", runID, d.now().UTC()
+		if err := d.saveCall(cs, true); err != nil {
+			for _, w := range done {
+				*w.cs = w.old
+				_ = d.saveCall(w.cs, false)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func (d *RunbookDispatcher) endCalls(ids []string, status, reason string) {
 	if len(ids) > 0 {
-		d.setCalls(ids, status, reason, nil)
+		_ = d.setCalls(ids, status, reason, nil)
 	}
 }
 
@@ -562,19 +782,20 @@ func (d *RunbookDispatcher) followCalls(now time.Time) {
 		case e == nil:
 			if _, err := d.Ledger.Get(cs.EntryID); errors.Is(err, os.ErrNotExist) {
 				// Pruned, or never written: nothing more will come of it.
-				d.setCalls([]string{id}, CallDropped, CallLost, nil)
+				_ = d.setCalls([]string{id}, CallDropped, CallLost, nil)
 			}
 		case e.Terminal():
-			status := CallStopped
+			status, reason := CallStopped, e.LastReason
 			switch e.State {
 			case ledger.Done:
-				status = CallDone
+				// What an earlier try failed on is not why this one ended.
+				status, reason = CallDone, ""
 			case ledger.Failed:
 				status = CallFailed
 			}
-			d.setCalls([]string{id}, status, e.LastReason, func(s *CallState) { s.RunID = lastRun(*e) })
+			_ = d.setCalls([]string{id}, status, reason, func(s *CallState) { s.RunID = lastRun(*e) })
 		case e.State == ledger.Running && cs.Status != CallStarted:
-			d.setCalls([]string{id}, CallStarted, "", func(s *CallState) { s.RunID = lastRun(*e) })
+			_ = d.setCalls([]string{id}, CallStarted, "", func(s *CallState) { s.RunID = lastRun(*e) })
 		}
 	}
 }
@@ -586,57 +807,6 @@ func lastRun(e ledger.Entry) string {
 	return e.Runs[len(e.Runs)-1]
 }
 
-// settleCallsAtStart looks at every call the previous worker left
-// unsettled (design §27.5): a held call, a fired discovery that never
-// started and a call taken with no answer are dropped; a started
-// discovery is settled from its run; a task's call keeps following its
-// entry. It runs after Cleanup has settled the runs.
-func (d *RunbookDispatcher) settleCallsAtStart() {
-	d.ensureCalls()
-	dir := CallsDir(d.Dir)
-	names := callNames(d.Dir, ".state", ".taken")
-	have := map[string]bool{}
-	for _, name := range names {
-		if id, ok := strings.CutSuffix(name, ".state"); ok && ValidCallID(id) {
-			have[id] = true
-		}
-	}
-	for _, name := range names {
-		if id, ok := strings.CutSuffix(name, ".taken"); ok && ValidCallID(id) && !have[id] {
-			c, err := readCallFile(filepath.Join(dir, name))
-			if err != nil {
-				// Not a call (a directory, say, that could not be
-				// removed when it was taken): not answered (design
-				// §27.4).
-				_ = os.Remove(filepath.Join(dir, name))
-				continue
-			}
-			cs := &CallState{ID: id, Runbook: c.Runbook, Source: c.Source, At: c.At}
-			d.calls[id] = cs
-			d.setCalls([]string{id}, CallDropped, CallWorkerRestarted, nil)
-		}
-	}
-	for id := range have {
-		s, ok, err := ReadCallState(d.Dir, id)
-		if err != nil || !ok || s.Terminal() || s.ID != id {
-			continue
-		}
-		d.calls[id] = &s
-		switch {
-		case s.EntryID != "":
-			// Followed on the tick.
-		case s.Status == CallStarted && ledger.ValidID(s.RunID):
-			status := CallFailed
-			if res, ok, _ := ReadResult(filepath.Join(d.runsDir(), s.RunID)); ok && res.Status == StatusDone {
-				status = CallDone
-			}
-			d.setCalls([]string{id}, status, CallWorkerRestarted, nil)
-		default:
-			d.setCalls([]string{id}, CallDropped, CallWorkerRestarted, nil)
-		}
-	}
-}
-
 // pruneCalls removes the answers of calls that ended more than a day
 // ago or past the newest keepCallStates, and drops as lost a call that
 // has not ended after a day and that nothing follows any more (design
@@ -646,7 +816,7 @@ func (d *RunbookDispatcher) pruneCalls(now time.Time) {
 	followed := d.followedCalls()
 	for id, cs := range d.calls {
 		if !cs.At.IsZero() && now.Sub(cs.At) > lostAfter && !followed[id] {
-			d.setCalls([]string{id}, CallDropped, CallLost, nil)
+			_ = d.setCalls([]string{id}, CallDropped, CallLost, nil)
 		}
 	}
 	dir := CallsDir(d.Dir)
@@ -681,9 +851,11 @@ func (d *RunbookDispatcher) pruneCalls(now time.Time) {
 // but does not read follows nothing, and is cut off by its age).
 func (d *RunbookDispatcher) followedCalls() map[string]bool {
 	followed := map[string]bool{}
-	for _, sl := range d.slots {
-		for _, id := range sl.ids {
-			followed[id] = true
+	for _, q := range d.slots {
+		for _, sl := range q {
+			for _, id := range sl.ids {
+				followed[id] = true
+			}
 		}
 	}
 	for _, f := range d.waiting {
@@ -759,8 +931,11 @@ func (d *RunbookDispatcher) HeldCalls() []string {
 	sort.Strings(names)
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		sl := d.slots[name]
-		out = append(out, fmt.Sprintf("%s (%s, %d call(s))", name, sl.reason, len(sl.ids)))
+		q, n := d.slots[name], 0
+		for _, sl := range q {
+			n += len(sl.ids)
+		}
+		out = append(out, fmt.Sprintf("%s (%s, %d call(s))", name, q[0].reason, n))
 	}
 	return out
 }

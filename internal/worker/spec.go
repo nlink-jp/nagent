@@ -42,7 +42,10 @@ const (
 	MaxStdout      = 1 << 20
 	MaxStderr      = 256 << 10
 	MaxSummary     = 2 << 10
-	maxSpecBytes   = 256 << 10
+	maxRecordBytes = 256 << 10
+	// maxSpecBytes holds a runbook's body and the inputs however JSON
+	// escapes them (design §29.8).
+	maxSpecBytes   = 1 << 20
 	maxResultBytes = 8 << 10
 	maxTasksBytes  = 4 << 20
 	maxDescendants = 1000
@@ -91,6 +94,28 @@ type Spec struct {
 	// Intake is an evaluation child's (design §15.2): the perspectives,
 	// the task as taken in and the two runbooks.
 	Intake *IntakeSpec `json:"intake,omitempty"`
+	// Inputs are every input the runbook declares, with the value of each
+	// one the run was called with (design §29.8).
+	Inputs []SpecInput `json:"inputs,omitempty"`
+}
+
+// SpecInput is one declared input of a run: the name, type and
+// description are the runbook's, the value the caller's.
+type SpecInput struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+	Given       bool   `json:"given"`
+	Value       string `json:"value,omitempty"`
+}
+
+func specInputs(rb runbook.Runbook, given map[string]string) []SpecInput {
+	var out []SpecInput
+	for _, in := range rb.Head.Trigger.Input {
+		v, ok := given[in.Name]
+		out = append(out, SpecInput{Name: in.Name, Type: in.Type, Description: in.Description, Given: ok, Value: v})
+	}
+	return out
 }
 
 // Result is result.json, written by report_result (design §11.7).
@@ -355,7 +380,7 @@ func (d *Descendants) Watch(ctx context.Context, every time.Duration) {
 
 // ReadDescendants reads descendants.json.
 func ReadDescendants(runDir string) []proctree.Proc {
-	b, err := readNoFollow(filepath.Join(runDir, DescendantsFile), maxSpecBytes)
+	b, err := readNoFollow(filepath.Join(runDir, DescendantsFile), maxRecordBytes)
 	if err != nil {
 		return nil
 	}

@@ -504,7 +504,7 @@ func TestAFollowedCallIsNotLost(t *testing.T) {
 		h.take(false, false, false)
 		h.step(false, false)
 		h.d.mu.Lock()
-		h.d.setCalls([]string{id}, CallDropped, CallLost, nil)
+		_ = h.d.setCalls([]string{id}, CallDropped, CallLost, nil)
 		h.d.mu.Unlock()
 		f.end(t, h, StatusDone)
 		h.wantCall(id, CallDropped, CallLost)
