@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** |
+| Status | **Accepted**（入力のある呼びかけについて、決定 2・4 を [ADR-0008](0008-a-call-from-outside-can-carry-declared-inputs-as-data.ja.md) が改める案がある） |
 | Date | 2026-12-12 |
 | Binds | nagent |
 | Decision makers | nlink-jp maintainers |

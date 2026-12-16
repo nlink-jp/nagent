@@ -69,3 +69,4 @@
 - [`ADR-0005`](adr/0005-the-two-risk-judgments-start-together.ja.md) — リスク評価の 2 回の判定は同時に始め、結び方で合成する（**Accepted**）
 - [`ADR-0006`](adr/0006-a-session-title-is-outside-text.ja.md) — セッションの題は外から来た文として扱い、ウィンドウの題は空の題に続く復元で戻す（**Accepted**）
 - [`ADR-0007`](adr/0007-a-call-from-outside-is-a-signal-the-worker-judges.ja.md) — 外からの呼びかけは中身の無い合図で、受けるかは worker が決める。ADR-0002 を部分的に改める（**Accepted**）
+- [`ADR-0008`](adr/0008-a-call-from-outside-can-carry-declared-inputs-as-data.ja.md) — 外からの呼びかけは、宣言した入力をデータとして運べる。入力のある呼びかけについて ADR-0007 を改める（**Proposed**）
