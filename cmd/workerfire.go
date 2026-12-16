@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/nlink-jp/nagent/internal/bounded"
 	"github.com/nlink-jp/nagent/internal/runbook"
 	"github.com/nlink-jp/nagent/internal/worker"
 )
@@ -75,7 +76,25 @@ or the held call dropped (--wait), 6 no answer, or --timeout reached.`,
 	fire.Flags().StringArrayVar(&files, "input-file", nil, "`name=path` of a file holding a text input, - for standard input; may be given more than once")
 	fire.Flags().BoolVar(&wait, "wait", false, "wait until the run the call started ends, and exit with its outcome")
 	fire.Flags().DurationVar(&timeout, "timeout", 0, "with --wait, stop waiting after this long (1s to 24h); the run goes on")
+	fire.SetFlagErrorFunc(fireFlagError)
 	workerCmd.AddCommand(fire)
+}
+
+// fireFlagError says what is wrong with a flag without what was typed
+// after it, which the parser's own words repeat (design §29.5).
+func fireFlagError(_ *cobra.Command, err error) error {
+	var unknown *pflag.NotExistError
+	var missing *pflag.ValueRequiredError
+	var invalid *pflag.InvalidValueError
+	switch {
+	case errors.As(err, &unknown) && unknown.GetSpecifiedShortnames() == "":
+		return fmt.Errorf("there is no flag --%s", unknown.GetSpecifiedName())
+	case errors.As(err, &missing) && missing.GetSpecifiedShortnames() == "":
+		return fmt.Errorf("--%s needs a value", missing.GetSpecifiedName())
+	case errors.As(err, &invalid):
+		return fmt.Errorf("--%s: the value given is not one it takes", invalid.GetFlag().Name)
+	}
+	return errors.New("a flag cannot be read; each is written with two dashes, as in --input name=value")
 }
 
 type fireRequest struct {
@@ -94,9 +113,10 @@ type fireRequest struct {
 func workerFire(out io.Writer, req fireRequest) (int, error) {
 	switch {
 	case !runbook.ValidName(req.runbook):
-		return 1, fmt.Errorf("%q is not a runbook name", req.runbook)
+		// Not repeated: an input typed without its flag stands here.
+		return 1, errors.New("what is given is not a runbook's name; an input goes with --input name=value or --input-file name=path")
 	case req.source != "" && !worker.SourceRE.MatchString(req.source):
-		return 1, fmt.Errorf("--source %q: a tag is 1 to 32 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit", req.source)
+		return 1, errors.New("--source: a tag is 1 to 32 lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
 	case req.timeoutSet && !req.wait:
 		return 1, fmt.Errorf("--timeout goes with --wait")
 	case req.timeoutSet && (req.timeout < time.Second || req.timeout > worker.MaxFireTimeout):
@@ -274,11 +294,11 @@ func readTextInput(path string, stdin io.Reader, limit int) (text string, tooLar
 		defer func() { _ = f.Close() }()
 		r = f
 	}
-	b, err := io.ReadAll(io.LimitReader(r, int64(limit)+1))
+	b, more, err := bounded.ReadAll(r, limit)
 	if err != nil {
 		return "", false, fileFault(err)
 	}
-	return string(b), len(b) > limit, nil
+	return string(b), more, nil
 }
 
 // fileFault is why a file could not be read, without its path.

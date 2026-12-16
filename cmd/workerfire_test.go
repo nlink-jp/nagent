@@ -148,6 +148,15 @@ func TestWorkerFireInputs(t *testing.T) {
 		{[]string{"fix", "--input", "issue=1", "--input-file", "comment=" + proj}, -1, "cannot be read"},
 		{[]string{"fix", "--input", "issue=1", "--input-file", "comment="}, -1, "no path is given"},
 
+		// Nor does what the flags' parser says, or a value typed with no flag.
+		{[]string{"fix", "-input=comment=" + firePayload}, -1, "two dashes"},
+		{[]string{"fix", "--inptu=comment=" + firePayload}, -1, "there is no flag --inptu"},
+		{[]string{"fix", "--timeout=" + firePayload}, -1, "--timeout: the value given"},
+		{[]string{"fix", "--=" + firePayload}, -1, "cannot be read"},
+		{[]string{"fix", "--input"}, -1, "--input needs a value"},
+		{[]string{"comment=" + firePayload}, -1, "not a runbook's name"},
+		{[]string{"fix", "--source", "comment=" + firePayload}, -1, "--source: a tag is"},
+
 		{[]string{"fix"}, worker.FireRefused, "the input issue is required (input_missing); it declares issue, comment (optional), where (optional)"},
 		{[]string{"fix", "--input", "isue=" + firePayload}, worker.FireRefused, "does not declare the input isue (input_undeclared); it declares issue"},
 		{[]string{"plain", "--input", "issue=" + firePayload}, worker.FireRefused, "(input_undeclared); it takes no input"},
