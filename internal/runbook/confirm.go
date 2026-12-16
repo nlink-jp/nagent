@@ -53,9 +53,13 @@ type Elements struct {
 	// called from outside; empty when it cannot (design §27.3). A compact
 	// entry keeps it too, so the diff names it.
 	Call string `json:"call,omitempty"`
-	File string `json:"file"`
-	Head string `json:"head"` // the declaration's sha256
-	Body string `json:"body"`
+	// Inputs is, per input a call may hand over, its type, size and
+	// whether it is optional (design §29.10); kept in a compact entry
+	// too. Absent without inputs, so those entries do not change.
+	Inputs map[string]string `json:"inputs,omitempty"`
+	File   string            `json:"file"`
+	Head   string            `json:"head"` // the declaration's sha256
+	Body   string            `json:"body"`
 }
 
 // Confirmation is one runbook's entry in .confirmed.
@@ -76,6 +80,7 @@ func elementsOf(rb Runbook) Elements {
 		ShellLane: rb.ShellLane, File: RawHash(rb.Raw), Head: sha256Hex(head), Body: sha256Hex(rb.Body)}
 	if rb.External() {
 		e.Call = rb.Head.Trigger.MinInterval
+		e.Inputs = inputElements(rb.Head.Trigger.Input)
 	}
 	if len(rb.Dests) > 0 {
 		e.Dests = map[string]string{}
@@ -94,7 +99,7 @@ func elementsOf(rb Runbook) Elements {
 	}
 	e.Rest = restDigest(e)
 	if entryBytes(rb.Name, rb.Hash, e) > MaxConfirmationBytes {
-		e = Elements{FingerprintVersion: e.FingerprintVersion, Rest: e.Rest, Compact: true, File: e.File, Head: e.Head, Body: e.Body, Call: e.Call}
+		e = Elements{FingerprintVersion: e.FingerprintVersion, Rest: e.Rest, Compact: true, File: e.File, Head: e.Head, Body: e.Body, Call: e.Call, Inputs: e.Inputs}
 	}
 	return e
 }
@@ -151,8 +156,8 @@ func restDigest(e Elements) string {
 
 // Change is one element that differs between a confirmation and now.
 type Change struct {
-	What     string // fingerprint_version, model_set, dest, tools, shell_lane, mcp, intake, rest, call, head, body, file
-	Key      string // the use, the server or the perspective, for dest, mcp and intake
+	What     string // fingerprint_version, model_set, dest, tools, shell_lane, mcp, intake, rest, call, input, head, body, file
+	Key      string // the use, the server, the perspective or the input, for dest, mcp, intake and input
 	Was, Now string
 }
 
@@ -185,6 +190,9 @@ func Changes(was, now Elements) []Change {
 	// Being callable from outside is named, not only "the declaration"
 	// (design §27.3).
 	add("call", "", was.Call, now.Call)
+	for _, k := range unionKeys(was.Inputs, now.Inputs) {
+		add("input", k, was.Inputs[k], now.Inputs[k])
+	}
 	// The declaration is said whenever it differs: a project, a
 	// directory or a trigger moved alongside the body is not only "the
 	// body" (pre-release pass 2, #4).

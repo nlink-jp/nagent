@@ -104,7 +104,7 @@ func (d Draft) Bytes() []byte {
 		kv("max_tasks", strconv.Itoa(d.MaxTasks))
 	}
 	t := d.Trigger
-	if t.Cron != "" || t.Every != "" || t.CatchUp != nil || t.IdleAfter != "" || t.External || t.MinInterval != "" {
+	if t.Cron != "" || t.Every != "" || t.CatchUp != nil || t.IdleAfter != "" || t.External || t.MinInterval != "" || len(t.Input) > 0 {
 		b.WriteString("\n[trigger]\n")
 		if t.Cron != "" {
 			kv("cron", tomlString(t.Cron))
@@ -124,6 +124,7 @@ func (d Draft) Bytes() []byte {
 		if t.MinInterval != "" {
 			kv("min_interval", tomlString(t.MinInterval))
 		}
+		writeInputs(&b, t.Input)
 	}
 	b.WriteString("\n[limits]\n")
 	kv("max_awake", tomlString(d.Limits.MaxAwake))
@@ -157,11 +158,11 @@ func CheckDraft(d Draft, rb Runbook) error {
 	h := rb.Head
 	enabled := d.Enabled == nil || *d.Enabled
 	got := []any{h.Kind, h.Description, h.Project, h.ModelSet, h.AddDirs, h.ReadDirs, h.Can, h.Tools, h.Feeds, h.MaxTasks,
-		h.Trigger.Cron, h.Trigger.Every, h.Trigger.CatchUp, h.Trigger.IdleAfter, h.Trigger.External, h.Trigger.MinInterval, h.Limits, h.Budget, h.Done.Criteria, !rb.Disabled, rb.Body}
+		h.Trigger.Cron, h.Trigger.Every, h.Trigger.CatchUp, h.Trigger.IdleAfter, h.Trigger.External, h.Trigger.MinInterval, h.Trigger.Input, h.Limits, h.Budget, h.Done.Criteria, !rb.Disabled, rb.Body}
 	want := []any{d.Kind, d.Description, d.Project, d.ModelSet, d.AddDirs, d.ReadDirs, d.Can, d.Tools, d.Feeds, d.MaxTasks,
-		d.Trigger.Cron, d.Trigger.Every, d.Trigger.CatchUp, d.Trigger.IdleAfter, d.Trigger.External, d.Trigger.MinInterval, d.Limits, d.Budget, d.Criteria, enabled, strings.TrimSpace(d.Body)}
+		d.Trigger.Cron, d.Trigger.Every, d.Trigger.CatchUp, d.Trigger.IdleAfter, d.Trigger.External, d.Trigger.MinInterval, d.Trigger.Input, d.Limits, d.Budget, d.Criteria, enabled, strings.TrimSpace(d.Body)}
 	names := []string{"kind", "description", "project", "model_set", "add_dirs", "read_dirs", "can", "tools", "feeds", "max_tasks",
-		"trigger.cron", "trigger.every", "trigger.catch_up", "trigger.idle_after", "trigger.external", "trigger.min_interval", "limits", "budget", "criteria", "enabled", "body"}
+		"trigger.cron", "trigger.every", "trigger.catch_up", "trigger.idle_after", "trigger.external", "trigger.min_interval", "trigger.input", "limits", "budget", "criteria", "enabled", "body"}
 	for i := range got {
 		if !reflect.DeepEqual(emptyAsNil(got[i]), emptyAsNil(want[i])) {
 			return fmt.Errorf("%s does not survive being written and read back", names[i])
@@ -173,6 +174,16 @@ func CheckDraft(d Draft, rb Runbook) error {
 func emptyAsNil(v any) any {
 	if l, ok := v.([]string); ok && len(l) == 0 {
 		return []string(nil)
+	}
+	if l, ok := v.([]Input); ok {
+		out := []Input(nil)
+		for _, in := range l {
+			if len(in.Values) == 0 {
+				in.Values = nil
+			}
+			out = append(out, in)
+		}
+		return out
 	}
 	return v
 }

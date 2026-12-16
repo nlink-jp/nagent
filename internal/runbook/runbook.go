@@ -80,6 +80,9 @@ type Trigger struct {
 	// I, design §27.3); MinInterval is then required.
 	External    bool   `toml:"external"`
 	MinInterval string `toml:"min_interval"`
+	// Input is what a call may hand the child, as data (RFP addendum K,
+	// design §29.3); it needs External.
+	Input []Input `toml:"input"`
 }
 
 // Limits is [limits]: the stop conditions the runtime enforces.
@@ -969,6 +972,7 @@ func (c *checker) trigger(rb *Runbook) {
 			rb.MinInterval = d
 		}
 	}
+	c.inputs(rb)
 	switch rb.Head.Kind {
 	case KindDiscovery:
 		if !timed && !tr.External {
@@ -1069,9 +1073,9 @@ func (c *checker) limits(rb *Runbook, md toml.MetaData) {
 // crossCheck judges what one runbook cannot: feeds name task runbooks,
 // and the set's directory lies inside no runbook's writable roots.
 func (c *checker) crossCheck(set *Set) {
-	kinds := map[string]string{}
+	kinds, needs := map[string]string{}, map[string]bool{}
 	for _, r := range set.Runbooks {
-		kinds[r.Name] = r.Head.Kind
+		kinds[r.Name], needs[r.Name] = r.Head.Kind, r.NeedsInput()
 	}
 	for _, r := range set.Runbooks {
 		for _, f := range r.Head.Feeds {
@@ -1080,6 +1084,9 @@ func (c *checker) crossCheck(set *Set) {
 				c.bad("%s: feeds names %q, which the set does not have", r.Name, f)
 			case k != KindTask:
 				c.bad("%s: feeds names %q, which is a %s runbook, not a task", r.Name, f, k)
+			case needs[f]:
+				// A task a discovery found has no input (K-Q4).
+				c.bad("%s: feeds names %q, which has a required input and starts only on a call from outside: set required = false on its inputs, or feed another task", r.Name, f)
 			}
 		}
 		for _, w := range append([]string{r.Project}, r.AddDirs...) {
