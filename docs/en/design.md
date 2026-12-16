@@ -4751,7 +4751,7 @@ One independent verification of steps 1-6 (step 7): 13 findings (3 medium, 10 lo
 
 ## 29. The design of RFP addendum K: passing reference data with a call from outside (2026-12-16)
 
-> Status: awaiting approval. The 6 points for decision are in §29.15. What one independent verification changed is in §29.18
+> Status: approved (2026-12-16). The user approved all 6 points for decision, each in its recommended form (§29.15). What one independent verification changed is in §29.18
 > Subject: RFP addendum K (approved, 2026-12-16). Decisions K-Q1 to K-Q8
 > Version checked in the code: v0.16.0 (later commits touch only docs and `tools/work`)
 > Measurement: `docs/en/work/measurements-addendumK-2026-12-16.md` (injection; cited as "measurement 1"), `docs/en/work/measurements-addendumK-drafts-2026-12-16.md` (drafts; cited as "measurement 2")

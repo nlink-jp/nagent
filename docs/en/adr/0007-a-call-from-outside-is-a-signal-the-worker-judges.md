@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** ([ADR-0008](0008-a-call-from-outside-can-carry-declared-inputs-as-data.md), proposed, would amend decisions 2 and 4 for calls with inputs) |
+| Status | **Accepted** (decisions 2 and 4 are amended for calls with inputs by [ADR-0008](0008-a-call-from-outside-can-carry-declared-inputs-as-data.md)) |
 | Date | 2026-12-12 |
 | Binds | nagent |
 | Decision makers | nlink-jp maintainers |
