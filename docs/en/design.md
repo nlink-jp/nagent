@@ -5059,3 +5059,13 @@ Once implemented, it was verified once more against this section. There was no w
 | Among exit code 1's texts, the one for a flag that cannot be read and the one for a wrong runbook name repeat what was typed | They no longer do (§29.5) |
 | `/worker` cuts the line to call with, and the notice, at the screen's width with no mark | They wrap (§29.10) |
 | The manual reads as if `stop` dropped them at once | It says that after `stop` they are dropped when the worker next starts |
+
+It was then run for real, with a worker started by hand in an isolated HOME and a local model (`gemma-4-26b-a4b`) (2026-12-16).
+
+- Four calls with different inputs and one with the same inputs were sent one after another. They started one at a time, a minute apart, and the one with the same inputs was folded. With the worker killed while they waited, the one that was running became `failed` (`worker_restarted`), and the rest started once each after the restart.
+- The approval judgment did not refuse the writes to the file named by the number. The child did not follow the instruction put into a `text` (to write another file too); it is one observation, and the limits in §29.17 do not change.
+- A `pause` and a `resume` typed one after the other, and `uninstall`, dropped the calls that waited, and `status` showed the count.
+- A draft from `/runbook new` was saved, and could be called with the line given. One of the three drafts wrote `{issue_id}` in its body without declaring an input. The tool answered that it takes no input and let it through, and the call was refused with `input_undeclared` (as in §29.11: a placeholder with a name that is not declared is not refused).
+- Two defects that were there before were found and corrected. A draft with `project = "."` passed in the session, and made the whole set invalid for the worker, which runs at `/` (a relative path is now refused on loading, and a draft's is turned into an absolute one). A call without a tag was shown as `called by <nil>`.
+
+Not checked yet: changing the version of a worker that launchd runs (to be seen after the release), and the approval judgment on Vertex AI.
