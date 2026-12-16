@@ -1319,7 +1319,7 @@ The two judgments do not see each other's answers. The second's input does not c
 
 > Status: approved (2026-12-16). Decisions K-Q1 to K-Q8 were made by the user (K.5)
 > Origin: the user's proposal "a call from outside only names a runbook; nothing like a parameter can be passed, as a defence. That is a little too strict, and I want to be able to hand over reference data" (2026-12-16), followed by "with this form, the way of writing runbooks that we teach the model needs correcting too" (the same day)
-> Measurement: `work/measurements-addendumK-2026-12-16.md`
+> Measurement: `work/measurements-addendumK-2026-12-16.md`, `work/measurements-addendumK-drafts-2026-12-16.md`
 > Decisions it revises: addendum I's I-Q1 (a signal only), and nagent ADR-0007's decisions 2 (a signal with no content) and 4 (held calls live only in the worker)
 
 ### K.1 Problem Statement
@@ -1460,6 +1460,7 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
     - Counted in addition: whether the inputs are declared rightly, whether the types fit, whether the body refers to the inputs by name, whether it writes no placeholder, and whether work that needs no input is given none.
     - It is compared with the same ten requests measured with today's guide, which also shows whether drafts that came out right before got worse.
     - It needs a drafting tool that takes declared inputs, so, as in addendum J, a change made only for measuring goes into a working worktree.
+    - Result (2026-12-16): the first run fell short of the line; the guide, the descriptions and the refusals were revised and measured once more, as decided beforehand. The ten earlier requests came to 75% against today's 81%, within the margin set. Declarations and types were right in 10 of 12 runs. Only placeholders in the body, at 8, fell short of the line of 9, so the design has the machine refuse them. Refusals that do not say how to fix a draft were also found to send it round, and the design fixes that too.
 - **Done when**:
   - tests confirm:
     - declared inputs reach the child as data, and no value enters the side of the instructions (including the text the approval judgment reads).
