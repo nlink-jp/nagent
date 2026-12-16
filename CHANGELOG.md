@@ -47,6 +47,8 @@ All notable changes to this project are documented here. The format follows
   ends when it would have without them.
 - A call whose task failed once and then succeeded on its retry was
   reported `done` with the earlier failure's reason.
+- `nagent worker status` said `called by <nil>` of a run started by a call
+  without `--source`.
 - `propose_runbook` takes `daily_tokens` and `daily_runs` inside `budget`
   as well, where `set.toml` has them, and says what is wrong with
   `criteria` by that argument's name.

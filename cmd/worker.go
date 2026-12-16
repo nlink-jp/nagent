@@ -224,7 +224,11 @@ func summarizeWorkerEvent(line string) string {
 		return fmt.Sprintf("%s  %s → %s (%s)", t, a("from"), a("to"), a("reason"))
 	case "trigger.fired":
 		if _, ok := rec.Attributes["calls"]; ok {
-			return fmt.Sprintf("%s  fired %s (%s), called by %s ×%s", t, a("schedule"), a("outcome"), a("source"), a("calls"))
+			by := "called"
+			if _, ok := rec.Attributes["source"]; ok {
+				by += " by " + a("source")
+			}
+			return fmt.Sprintf("%s  fired %s (%s), %s ×%s", t, a("schedule"), a("outcome"), by, a("calls"))
 		}
 		return fmt.Sprintf("%s  fired %s (%s)", t, a("schedule"), a("outcome"))
 	case "trigger.call":

@@ -48,6 +48,9 @@ func TestRecentEventsCountCallsApart(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		lines = append(lines, fmt.Sprintf(`{"time":"2026-12-01T01:01:%02dZ","event":"trigger.call","attributes":{"call_id":"%016d","runbook":"find","source":"watcher","outcome":"held","reason":"min_interval"}}`, i, i))
 	}
+	if got := summarizeWorkerEvent(`{"time":"2026-12-01T01:00:00Z","event":"trigger.fired","attributes":{"schedule":"find","outcome":"late","calls":1}}`); !strings.HasSuffix(got, "fired find (late), called ×1") {
+		t.Errorf("with no tag: %q", got)
+	}
 	lines = append(lines, `{"time":"2026-12-01T01:02:00Z","event":"trigger.call","attributes":{"call_id":"1","runbook":"nope","outcome":"refused","reason":"no_runbook"}}`)
 	if err := os.WriteFile(filepath.Join(dir, today+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
