@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -94,6 +95,31 @@ func taskDraft(proj, body string) runbook.Draft {
 	return runbook.Draft{Name: "label", Kind: runbook.KindTask, Description: "label issues", Project: proj, ModelSet: "default",
 		Can: []string{"read_project"}, Limits: runbook.Limits{MaxAwake: "5m"}, Budget: runbook.Budget{TokensPerRun: 100},
 		Criteria: "labelled", Body: body}
+}
+
+// A directory given from the session's project is saved whole: the worker
+// reads the runbook from another directory.
+func TestProposeWritesDirectoriesWhole(t *testing.T) {
+	d, _, proj := deskFor(t)
+	if err := os.MkdirAll(filepath.Join(proj, "notes"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(proj)
+	here, err := currentProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr := taskDraft(".", "Label it.")
+	dr.ReadDirs = []string{"notes"}
+	if _, err := d.propose(dr, 1000, 5); err != nil {
+		t.Fatal(err)
+	}
+	one, _ := d.draft(1)
+	for _, want := range []string{fmt.Sprintf("project = %q\n", here), fmt.Sprintf("read_dirs = [%q]\n", filepath.Join(here, "notes"))} {
+		if !strings.Contains(string(one.Raw), want) {
+			t.Errorf("no %s in\n%s", want, one.Raw)
+		}
+	}
 }
 
 // A draft that fails the checks gets no number; one that passes is

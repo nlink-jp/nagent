@@ -732,7 +732,10 @@ Read the issue, choose the one label that fits it, and set it.
 | `[budget].tokens_per_run` | integer | required | — | Positive: one run's token cap |
 | `[done].criteria` | string | required for `task` | — | The completion criteria; optional for `idle`, not allowed for `discovery` |
 
-- `project`, `add_dirs` and `read_dirs` pass the same check as `--add-dir`:
+- `project`, `add_dirs` and `read_dirs` start with `/` or `~/`. A relative path is
+  refused: the worker does not run in your working directory, so it would mean
+  another place there. One a model puts into a draft is written out from the
+  session's project. They then pass the same check as `--add-dir`:
   `/`, the home directory and its ancestors, nagent's configuration and state
   directories (inside them or containing them) and the credential locations
   are refused; for a write root (`project`, `add_dirs`) also a place inside

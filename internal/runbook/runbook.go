@@ -801,24 +801,35 @@ func (c *checker) head(rb *Runbook, md toml.MetaData) {
 	}
 }
 
+// root is a directory the head declares, checked. One that is not absolute
+// would be another directory to each process that reads it: the session it
+// was written in, and the worker, which launchd starts at /.
+func (c *checker) root(dir string, write bool) (string, error) {
+	p := expandHome(dir, c.env.Home)
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("%q is not an absolute path; start it with / or ~/", dir)
+	}
+	return c.env.RefuseRoot(p, write)
+}
+
 func (c *checker) dirs(rb *Runbook) {
 	n := rb.Name
 	if strings.TrimSpace(rb.Head.Project) == "" {
 		c.bad("%s: project is required", n)
-	} else if real, err := c.env.RefuseRoot(expandHome(rb.Head.Project, c.env.Home), true); err != nil {
+	} else if real, err := c.root(rb.Head.Project, true); err != nil {
 		c.bad("%s: project: %v", n, err)
 	} else {
 		rb.Project = real
 	}
 	for _, d := range rb.Head.AddDirs {
-		if real, err := c.env.RefuseRoot(expandHome(d, c.env.Home), true); err != nil {
+		if real, err := c.root(d, true); err != nil {
 			c.bad("%s: add_dirs: %v", n, err)
 		} else {
 			rb.AddDirs = append(rb.AddDirs, real)
 		}
 	}
 	for _, d := range rb.Head.ReadDirs {
-		if real, err := c.env.RefuseRoot(expandHome(d, c.env.Home), false); err != nil {
+		if real, err := c.root(d, false); err != nil {
 			c.bad("%s: read_dirs: %v", n, err)
 		} else {
 			rb.ReadDirs = append(rb.ReadDirs, real)

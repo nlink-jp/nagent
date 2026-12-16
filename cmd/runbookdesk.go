@@ -228,6 +228,40 @@ func (d *runbookDesk) Drafts() []runbookDraft {
 	return append([]runbookDraft(nil), d.drafts...)
 }
 
+// absoluteDirs writes out the directories a model gave from the session's
+// project ("." most of all): the worker does not read the runbook there.
+func absoluteDirs(dr runbook.Draft) (runbook.Draft, error) {
+	project := ""
+	abs := func(p string) (string, error) {
+		if p == "" || p == "~" || strings.HasPrefix(p, "~/") || filepath.IsAbs(p) {
+			return p, nil
+		}
+		if project == "" {
+			var err error
+			if project, err = currentProject(); err != nil {
+				return "", fmt.Errorf("%q is not an absolute path, and the session's project cannot be resolved: %w", p, err)
+			}
+		}
+		return filepath.Join(project, p), nil
+	}
+	list := func(in []string) ([]string, error) {
+		var out []string
+		for _, p := range in {
+			a, err := abs(p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, a)
+		}
+		return out, nil
+	}
+	var errs [3]error
+	dr.Project, errs[0] = abs(dr.Project)
+	dr.AddDirs, errs[1] = list(dr.AddDirs)
+	dr.ReadDirs, errs[2] = list(dr.ReadDirs)
+	return dr, errors.Join(errs[:]...)
+}
+
 // propose checks a draft and numbers it (design §12.3): the bytes built
 // from it must load back to it, and the whole set after the change must
 // pass loading's checks. An error is for the model to fix.
@@ -236,6 +270,10 @@ func (d *runbookDesk) propose(dr runbook.Draft, dailyTokens int64, dailyRuns int
 		return "", fmt.Errorf("name %q may hold only lowercase letters, digits and '-'", dr.Name)
 	}
 	if err := draftCriteria(dr); err != nil {
+		return "", err
+	}
+	dr, err := absoluteDirs(dr)
+	if err != nil {
 		return "", err
 	}
 	raw := dr.Bytes()

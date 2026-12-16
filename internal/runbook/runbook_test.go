@@ -163,6 +163,8 @@ func TestLoadRefusesEachFault(t *testing.T) {
 		{"unknown kind", map[string]string{"t.md": strings.Replace(task(), `kind = "task"`, `kind = "chore"`, 1)}, `kind "chore"`},
 		{"no description", map[string]string{"label.md": strings.Replace(task(), `description = "label"`, `description = " "`, 1)}, "description is required"},
 		{"no project", map[string]string{"label.md": strings.Replace(task(), `project = "PROJ"`, ``, 1)}, "project is required"},
+		{"a relative project", map[string]string{"label.md": strings.Replace(task(), `project = "PROJ"`, `project = "."`, 1)}, `project: "." is not an absolute path`},
+		{"a relative directory", map[string]string{"label.md": strings.Replace(task(), `[limits]`, "read_dirs = [\"docs\"]\n[limits]", 1)}, `read_dirs: "docs" is not an absolute path`},
 		{"no tools", map[string]string{"label.md": strings.Replace(task(), `tools = ["read_file", "write_file", "mcp__gh__*"]`, `tools = []`, 1)}, "tools is required"},
 		{"misspelt builtin", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"write_files"`, 1)}, `"write_files" is not a built-in`},
 		{"waiting tool", map[string]string{"label.md": strings.Replace(task(), `"write_file"`, `"ask_user"`, 1)}, "cannot run in the worker's child"},

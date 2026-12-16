@@ -47,6 +47,11 @@ All notable changes to this project are documented here. The format follows
   ends when it would have without them.
 - A call whose task failed once and then succeeded on its retry was
   reported `done` with the earlier failure's reason.
+- A runbook with a relative `project`, `add_dirs` or `read_dirs` passed the
+  checks in a session and then made the worker, which launchd starts at
+  `/`, refuse the whole set; a model's draft with `project = "."` was saved
+  that way. Such a path is now refused wherever the set is read, and a
+  draft's is written out from the session's project.
 - `nagent worker status` said `called by <nil>` of a run started by a call
   without `--source`.
 - `propose_runbook` takes `daily_tokens` and `daily_runs` inside `budget`
