@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-16
+
 ### Added
 
 - **Inputs of a call from outside** (design §29, RFP addendum K, nagent
@@ -34,6 +36,9 @@ All notable changes to this project are documented here. The format follows
   runbook.
 - Telemetry: `trigger.call` has `inputs` and `input_bytes` for a call with
   inputs. Names and values are in none of the worker's events.
+- The manual says to add a risk rule for a runbook that changes an outside
+  service: a review model on Vertex AI refused a correct call that only
+  adds a label, and passed it with one line in `risk-rules.md`.
 
 ### Changed
 
