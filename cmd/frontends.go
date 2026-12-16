@@ -77,6 +77,9 @@ func runOneShot(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSettin
 			fmt.Fprintln(sess.stderr, line)
 		}
 	}
+	if w := fl.worker; w != nil {
+		w.attachInputs(sess.ag)
+	}
 	wrote := false
 	runErr := runTurnWith(sess.ctx, rs.ladder, func(turnCtx context.Context) error {
 		return sess.turn(turnCtx, fl.prompt, func(s string) {

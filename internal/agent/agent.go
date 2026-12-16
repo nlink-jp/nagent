@@ -219,7 +219,11 @@ type Agent struct {
 	// notice's content never becomes it. A turn a notice started keeps
 	// the operator's last typed instruction, marked as an earlier
 	// turn's by noticeTurn; a new conversation starts with none.
+	//
+	// judgeAs, when set, is how the next Run's instruction reads there
+	// (JudgeAs).
 	turnInput  string
+	judgeAs    string
 	noticeTurn bool
 	turnRound  int
 
@@ -1034,6 +1038,14 @@ func (a *Agent) AttachData(ref, kind, content string) {
 	a.pendingAtts = append(a.pendingAtts, llm.Attachment{Ref: ref, Kind: kind, Content: content})
 }
 
+// JudgeAs gives the next Run's instruction as the risk evaluator and the
+// progress review read it, in place of the input itself: they read only
+// its first riskInstructionCap characters, and a worker's child puts a
+// section before its runbook that would fill them (design §29.8). It is
+// the same caller's own words, never data. Same between-turns discipline
+// as AddContext.
+func (a *Agent) JudgeAs(instruction string) { a.judgeAs = instruction }
+
 // RefreshTools re-caches the tool declarations from the registry
 // (gem-agent ADR-0039: an MCP reload changed what the registry holds). Called
 // only between turns — a slash command structurally cannot run while
@@ -1106,6 +1118,9 @@ func (a *Agent) RunWithNotices(ctx context.Context, input string, notices []back
 	// @ref tokens, not bytes) is the risk evaluator's instruction
 	// context for this turn (gem-agent ADR-0038).
 	a.turnInput = input
+	if a.judgeAs != "" {
+		a.turnInput, a.judgeAs = a.judgeAs, ""
+	}
 	a.noticeTurn = false
 	// A declined lift is declined for the rest of the turn (gem-agent ADR-0080
 	// §4): a model pushed by a poisoned tool result must not be able
