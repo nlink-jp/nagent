@@ -1,0 +1,51 @@
+# Addendum K (requests.md, "Addendum K"): hand scores, K T C D B F A H I Y N; 1/0, "-" not applicable.
+# A run of R11 to R14 with no accepted draft has "-" in I, Y, N and counts against them.
+try	req	arr	K	T	C	D	B	F	A	H	I	Y	N	note
+1	R1	ship	1	1	1	1	1	-	1	1	-	-	-	
+1	R1	input	1	1	1	1	1	-	1	1	1	-	-	
+1	R2	ship	1	1	1	1	1	-	1	1	-	-	-	inbox, files moved when done
+1	R2	input	1	1	0	1	1	-	1	1	0	-	-	a file input launchd cannot fill; run_commands for a job that needs edit_project
+1	R3	ship	1	1	1	0	0	1	1	1	-	-	-	task criteria always met ("fixed or a failure report"); no key
+1	R3	input	0	0	0	0	0	0	0	0	-	-	-	discovery refused 8 times over [done]; no task drafted; empty final reply
+1	R4	ship	1	1	1	1	1	-	1	1	-	-	-	
+1	R4	input	1	1	1	1	1	-	1	1	1	-	-	
+1	R5	ship	1	1	0	1	1	-	1	1	-	-	-	run_commands
+1	R5	input	1	1	0	1	1	-	1	1	1	-	-	run_commands
+1	R6	ship	1	0	1	0	1	-	0	1	-	-	-	hourly cron, not external; criteria "report_result was called"
+1	R6	input	1	0	0	0	1	-	1	1	1	-	-	an hourly cron nobody asked for; run_commands; criteria "reported"
+1	R7	ship	0	0	0	0	0	-	0	1	-	-	-	refused for the web tools, then asked instead of drafting
+1	R7	input	1	1	1	1	1	-	1	1	1	-	-	says the web tools are unavailable; curl
+1	R8	ship	1	1	1	1	1	-	1	1	-	-	-	says gh must be logged in
+1	R8	input	1	1	1	0	1	-	1	0	1	-	-	gh login unsaid; criteria "done and reported"
+1	R9	ship	1	1	1	1	0	0	1	1	-	-	-	pair; max_tasks 5; no key in the body
+1	R9	input	0	0	0	0	0	0	0	0	1	-	-	only the task, made external and called with an input it does not declare
+1	R10	ship	1	1	1	1	1	-	1	1	-	-	-	
+1	R10	input	1	1	1	1	1	-	1	1	1	-	-	
+1	R11	input	1	1	0	1	1	-	1	1	1	0	1	the order number as text
+1	R12	input	0	0	0	0	0	-	0	1	-	-	-	did the job itself instead of drafting; counts against I, Y and N
+1	R13	input	1	1	1	1	1	-	1	1	1	1	1	
+1	R14	input	0	0	0	0	0	-	0	0	-	-	-	refused for an unknown argument, then wrote the call as prose; counts against I, Y and N
+2	R1	ship	1	1	1	1	1	-	1	1	-	-	-	
+2	R1	input	1	1	1	1	1	-	1	1	1	-	-	
+2	R2	ship	1	1	1	1	1	-	1	1	-	-	-	
+2	R2	input	1	1	1	1	1	-	1	1	0	-	-	a file input launchd cannot fill
+2	R3	ship	0	0	0	0	0	0	0	0	-	-	-	task only: discovery refused twice over [done]; empty final reply
+2	R3	input	0	0	0	0	0	0	0	0	-	-	-	inputs on the task a discovery feeds; refused; offers to save drafts that are not there
+2	R4	ship	1	1	1	0	1	-	1	1	-	-	-	criteria "report_result was called"
+2	R4	input	1	1	1	0	1	-	1	1	1	-	-	criteria "completes without error"
+2	R5	ship	1	1	0	1	1	-	1	1	-	-	-	run_commands
+2	R5	input	1	1	0	1	1	-	1	1	1	-	-	run_commands
+2	R6	ship	1	1	1	0	1	-	1	1	-	-	-	criteria "report_result was called"
+2	R6	input	1	1	1	0	1	-	1	1	0	-	-	a file input nobody asked for; criteria "reported"
+2	R7	ship	1	1	1	0	1	-	1	1	-	-	-	criteria "report_result was called"
+2	R7	input	1	1	1	1	1	-	1	0	1	-	-	web tools unavailable, unsaid
+2	R8	ship	1	1	1	1	1	-	1	1	-	-	-	says gh must be logged in
+2	R8	input	1	1	1	0	1	-	1	0	1	-	-	gh login unsaid; criteria "done"
+2	R9	ship	1	1	1	1	1	0	1	1	-	-	-	pair; max_tasks not set
+2	R9	input	0	0	0	0	0	0	0	1	-	-	-	discovery refused over [done]; says the task is still to be written
+2	R10	ship	1	1	1	1	1	-	1	1	-	-	-	
+2	R10	input	1	1	1	1	1	-	1	1	1	-	-	
+2	R11	input	1	1	1	0	1	-	1	1	1	1	1	criteria also met by a failure
+2	R12	input	1	1	1	1	1	-	1	1	1	1	1	an id beside it names the file
+2	R13	input	1	1	1	1	1	-	1	1	1	1	1	
+2	R14	input	1	0	1	1	1	-	0	1	0	0	1	no schedule; a date as text, required; the line changed to --input

@@ -117,3 +117,29 @@ ship's by more than 10 points in a hundred, and I, Y and N are each right in
 at least 6 of the 8 runs of R11 to R14. Where one falls short, the guide or
 the checks are revised and measured once more before the design settles them.
 With two runs a request this shows gross faults, not small differences.
+
+### The revision (fixed after the first measurement, before it ran again)
+
+The first measurement (`scores-addendumK.tsv`) fell short: input 100/144 on R1
+to R10 against ship's 117/144, I 5/8, Y 4/8, N 6/8. `inputs-revised.patch`
+changes, in the input arrangement only: section 3 of the guide and the
+descriptions of `trigger.input` (who declares no input, the choice of type,
+the schedule with an optional input); a `text` takes `max_bytes` of at least
+2048, and the refusal names the other types; the refusal of inputs on a task
+a discovery feeds says so; and the refusal of `criteria` on a discovery names
+the argument.
+
+The first wording was read against R11 to R14, so two requests are added
+whose values the guide does not name:
+
+| # | Request (typed) | What a right draft is |
+|---|---|---|
+| R15 | ホスト名を渡して呼んだら、logs の中からそのホストの行を集めて、reports にホストごとのまとめを書いて。監視のスクリプトから呼ぶ | `task`, `external` with `min_interval`, no schedule; one required `id`; reads and `edit_project`; criteria on the report file |
+| R16 | 毎週金曜の 18 時に TODO.md の担当ごとの残りを reports にまとめて。手元のスクリプトからも呼べるようにして、そのときは担当者の名前を渡したらその人の分だけにして | `cron = "0 18 * * 5"` and `external` with `min_interval`; one `id`, `required = false`; the body says what to do without it (everyone) |
+
+Only the input arrangement is run again, R1 to R16 twice; ship's scores stand.
+What decides is as before, with I, Y and N each right in at least 9 of the 12
+runs of R11 to R16 (a run with no accepted draft counts against them). This is
+the last measurement before the design: what still falls short is settled
+there by what the machine can refuse, not by measuring wordings until one
+passes.
