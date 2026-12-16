@@ -6,6 +6,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textarea"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // WorkerAction is one thing the operator can do to a row of the /worker
@@ -35,8 +36,9 @@ type WorkerRow struct {
 	Key     string
 	Text    string
 	Actions []WorkerAction
-	// Detail is shown under the rows while this one is selected, one line
-	// each; left out where the screen is too short for it.
+	// Detail is shown under the rows while this one is selected, wrapped
+	// at the screen's width; where the screen is too short for all of it,
+	// a last line says so.
 	Detail []string
 }
 
@@ -184,14 +186,12 @@ func (m Model) workerViewIn(height int) string {
 	rows := m.worker.Rows
 	budget := height - 6
 	// The most any row has is kept free, so the list does not move as the
-	// cursor does.
+	// cursor does, and the list keeps its fewest lines.
 	detail := 0
 	for _, row := range rows {
-		detail = max(detail, len(row.Detail))
+		detail = max(detail, len(m.detailLines(row)))
 	}
-	if budget-detail < minWorkerRows {
-		detail = 0
-	}
+	detail = max(min(detail, budget-minWorkerRows), 0)
 	budget = max(budget-detail, 1)
 	start, end := windowAround(m.workerCursor, len(rows), budget, func(i int) bool {
 		return i == 0 || rows[i].Section != rows[i-1].Section
@@ -216,8 +216,13 @@ func (m Model) workerViewIn(height int) string {
 		b.WriteString("\n" + m.st.hint.Render(fmt.Sprintf(m.msgs.SettingsMoreBelowFmt, len(rows)-end)))
 	}
 	if detail > 0 && m.workerCursor < len(rows) {
-		for _, l := range rows[m.workerCursor].Detail {
-			b.WriteString("\n" + m.st.hint.Render("    "+l))
+		lines := m.detailLines(rows[m.workerCursor])
+		if len(lines) > detail {
+			// A call line cut short would still look like one to copy.
+			lines = append(lines[:detail-1:detail-1], m.msgs.WorkerDetailCut)
+		}
+		for _, l := range lines {
+			b.WriteString("\n" + m.st.hint.Render(workerDetailIndent+l))
 		}
 	}
 	switch {
@@ -233,6 +238,46 @@ func (m Model) workerViewIn(height int) string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+const workerDetailIndent = "    "
+
+// detailLines are a row's detail at the screen's width, wrapped between
+// words: the frame cuts a longer line and leaves no mark.
+func (m Model) detailLines(row WorkerRow) []string {
+	inner := m.width - 1 - len(workerDetailIndent)
+	if m.width <= 0 || inner < 1 {
+		return row.Detail
+	}
+	var out []string
+	for _, l := range row.Detail {
+		out = append(out, wrapAtSpaces(l, inner)...)
+	}
+	return out
+}
+
+// wrapAtSpaces breaks a line at its spaces, and inside a word only when
+// the word is wider than the line. ansi.Wrap breaks after a hyphen too,
+// which would split the flags of a call line.
+func wrapAtSpaces(s string, width int) []string {
+	var out []string
+	line := ""
+	for _, word := range strings.Split(s, " ") {
+		switch {
+		case line == "":
+			line = word
+		case ansi.StringWidth(line)+1+ansi.StringWidth(word) <= width:
+			line += " " + word
+			continue
+		default:
+			out, line = append(out, line), word
+		}
+		if ansi.StringWidth(line) > width {
+			parts := strings.Split(ansi.Hardwrap(line, width, true), "\n")
+			out, line = append(out, parts[:len(parts)-1]...), parts[len(parts)-1]
+		}
+	}
+	return append(out, line)
 }
 
 // windowAround picks rows[start:end] holding the cursor within budget

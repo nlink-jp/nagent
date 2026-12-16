@@ -265,6 +265,7 @@ type Messages struct {
 	WorkerTokensFmt    string // %d used, %d limit
 	WorkerHeldFmt      string // %s the held calls, "; "-separated
 	WorkerUndoneFmt    string // %s the counts, "; "-separated
+	WorkerDetailCut    string // the last line of a detail the screen is too short for
 	WorkerBreakerFmt   string // %s runbook
 	WorkerSetDiffers   string
 	WorkerSetUnknown   string
@@ -904,6 +905,7 @@ var en = Messages{
 	WorkerSetMatches:       "runs the set on disk",
 	WorkerTokensFmt:        "%d/%d tokens today",
 	WorkerHeldFmt:          "calls held: %s",
+	WorkerDetailCut:        "… more in nagent worker runbooks and status",
 	WorkerUndoneFmt:        "calls with inputs not done in the last 24 hours: %s",
 	WorkerBreakerFmt:       "BREAKER tripped on %s — u resumes",
 	WorkerSetDiffers:       "runs another set than the one on disk (reload, or see why it did not)",
@@ -1418,6 +1420,7 @@ var ja = Messages{
 	WorkerSetMatches:       "ディスクのセットで動いている",
 	WorkerTokensFmt:        "今日 %d/%d トークン",
 	WorkerHeldFmt:          "取り置いた呼びかけ：%s",
+	WorkerDetailCut:        "… 続きは nagent worker runbooks と status",
 	WorkerUndoneFmt:        "この 24 時間に済まなかった、入力つきの呼びかけ：%s",
 	WorkerBreakerFmt:       "遮断中（%s）— u で再開",
 	WorkerSetDiffers:       "ディスクとは別のセットで動いている（読み込み直すか、理由を確かめる）",

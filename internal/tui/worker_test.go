@@ -157,23 +157,31 @@ func TestWorkerScreenFitsTheFrame(t *testing.T) {
 	}
 }
 
-// A selected row's detail is shown under the list within the frame, and
-// left out where the terminal is too short for it; the list does not move
-// as the cursor leaves it (design §29.10).
+// A selected row's detail is shown whole under the list, wrapped within
+// the frame; a terminal too short for it says so; and the list does not
+// move as the cursor leaves it (design §29.10).
 func TestWorkerScreenDetail(t *testing.T) {
-	for _, height := range []int{30, 9} {
+	callLine := "to call it: nagent worker fire label-issue --input issue=<integer> [--input-file comment=<path, or - for standard input>]"
+	for _, height := range []int{30, 12} {
 		m, _ := workerModel(t, 200)
 		next, _ := m.Update(tea.WindowSizeMsg{Width: 60, Height: height})
 		m = next.(Model)
+		m.resizing = false // the window has settled
 		next, cmd := m.openWorker()
 		m = next.(Model)
 		l, _ := loadedFrom(t, cmd)
-		l.Data.Rows[0].Detail = []string{"issue — integer\x1b[2J", "to call it: " + strings.Repeat("long ", 40)}
+		l.Data.Rows[0].Detail = []string{"issue — integer\x1b[2J", callLine, "呼び方：" + strings.Repeat("長", 60) + "終"}
 		next, _ = m.Update(l)
 		m = next.(Model)
 		view := m.View()
-		if strings.Contains(view, "issue — integer") != (height == 30) || strings.Contains(view, "\x1b[2J") {
+		if strings.Contains(view, "\x1b[2J") || strings.Contains(view, m.msgs.WorkerDetailCut) != (height != 30) {
 			t.Fatalf("height %d:\n%s", height, view)
+		}
+		if height == 30 {
+			flat := strings.Join(strings.Fields(view), " ")
+			if !strings.Contains(flat, callLine) || !strings.Contains(flat, "終") {
+				t.Fatalf("the detail is cut:\n%s", view)
+			}
 		}
 		if n := strings.Count(view, "\n") + 1; n > height {
 			t.Fatalf("%d lines in a %d-row terminal", n, height)
