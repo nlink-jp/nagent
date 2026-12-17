@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-18
+
 ### Fixed
 
 - A call denied in a one-shot run (`-p`) or a worker's run now tells the
@@ -15,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   nobody was there to approve, so its answer could blame the network for
   what the review had refused. The reviewer's own sentence still goes to the
   `[denied: …]` line and the transcript, never to the model.
+- A confidence just below the bar of 0.80 is cut to two places instead of
+  rounded: 0.795 read "confidence 0.80 below 0.80".
 
 ### Documentation
 
