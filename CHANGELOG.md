@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A call denied in a one-shot run (`-p`) or a worker's run now tells the
+  model why: the run was started without `--auto`, the risk review did not
+  approve it or was not sure enough (with the two numbers), the review
+  failed, or only the operator may approve it. The model was told only that
+  nobody was there to approve, so its answer could blame the network for
+  what the review had refused. The reviewer's own sentence still goes to the
+  `[denied: …]` line and the transcript, never to the model.
+
+### Documentation
+
+- The manual shows how to write a risk rule for skills that read from the
+  network, and says that `-p` needs `--auto` for the rules to be read.
+
 ## [0.18.0] - 2026-12-18
 
 ### Added

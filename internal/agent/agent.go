@@ -1856,17 +1856,48 @@ const deniedResult = "Tool execution denied by the user. Do not retry the same c
 // "the file tools" routed the model into a second denial; and under
 // --auto the model tier does approve, so "nothing needing approval can
 // run" was false there (independent review).
-const deniedUnattended = "Tool execution denied: this run is unattended (one-shot), so no one can approve this call. Do not retry it. Continue with what runs without approval — the read-only file tools, and shell_exec in the read lane — or finish and state what remains undone."
+//
+// %[1]s is why the call was not approved (unattendedCause). Without it
+// the model saw only that nobody was there, and its closing answer blamed
+// the network or the lane for what the risk review had refused: the
+// operator read the real cause nowhere but in a line on stderr. It stands
+// first and again in the closing: said once, in the middle, a local model
+// still answered "the approval was not given" (run on 2026-12-18).
+const deniedUnattended = "Tool execution denied: %[1]s. This run is unattended (one-shot), so no one else can approve this call. Do not retry it. Continue with what runs without approval — the read-only file tools, and shell_exec in the read lane — or finish and state what remains undone, and that the cause is this denial: %[1]s."
+
+// unattendedCause names why a call in an unattended run was not
+// approved. ladder is the auto-approve decision, nil when the ladder did
+// not run; operatorOnly is a call no flag and no model may approve.
+//
+// Fixed sentences and two numbers, never the reviewer's own reason: a
+// denial reaches the model unwrapped, as the runtime's word
+// (gem-agent ADR-0060 §3), and the reviewer's sentence is model text
+// written over the call's untrusted arguments. The reason itself goes to
+// the operator, on the [denied: …] line and in the transcript.
+func unattendedCause(ladder *AutoDecision, operatorOnly bool) string {
+	switch {
+	case ladder != nil && ladder.ModelConsulted && !ladder.ConfidenceKnown:
+		return "the automatic risk review could not judge it"
+	case ladder != nil && ladder.Unsure:
+		return fmt.Sprintf("the automatic risk review leaned towards approving it but was not sure enough (confidence %.2f, %.2f needed)", ladder.Confidence, minConfidence)
+	case ladder != nil && ladder.ModelConsulted:
+		return "the automatic risk review did not approve it"
+	case ladder != nil || operatorOnly:
+		return "only the operator may approve it"
+	}
+	return "it was started without --auto, the flag that lets the automatic risk review approve calls"
+}
 
 // unattendedRoute is the closing every unattended refusal shares: the
 // reasoned denial and the read-only ceiling append it in place of the
 // line that named an absent operator.
 const unattendedRoute = "This run is unattended (one-shot): continue with what runs without approval — the read-only file tools, and shell_exec in the read lane — or finish and state what remains undone."
 
-// deniedText picks the denial the run can act on.
-func (a *Agent) deniedText() string {
+// deniedText picks the denial the run can act on. The arguments are
+// unattendedCause's.
+func (a *Agent) deniedText(ladder *AutoDecision, operatorOnly bool) string {
 	if a.unattended {
-		return deniedUnattended
+		return fmt.Sprintf(deniedUnattended, unattendedCause(ladder, operatorOnly))
 	}
 	return deniedResult
 }
@@ -2120,6 +2151,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 	}
 	if a.gated(d, tc) {
 		approved, reason := false, ""
+		var ladder *AutoDecision // set when the auto-approve ladder judged the call
 		// The floor (gem-agent ADR-0021 §5): a Block-tier call, an OperatorOnly
 		// Review (gem-agent ADR-0072 §4.5), or a tool whose policy is "always",
 		// may not be answered by the gates' session allowlist. One
@@ -2151,6 +2183,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 		// both cost a request and risk answering it differently.
 		if a.AutoApprove() && a.callPolicy(tc) != policy.AlwaysAsk {
 			d := a.decideAuto(ctx, tc)
+			ladder = &d
 			if a.onAuto != nil {
 				a.onAuto(tc, d)
 			}
@@ -2267,7 +2300,7 @@ func (a *Agent) execCallInner(ctx context.Context, tc llm.ToolCall) (result stri
 				if denyReason != "" {
 					return a.deniedWithReason(denyReason), true, false, floorRan, nil
 				}
-				text := a.deniedText()
+				text := a.deniedText(ladder, d.Floor() || a.callPolicy(tc) == policy.AlwaysAsk || memoryWrite(tc.Name))
 				// A path outside every root that the operator declined:
 				// the route to ask for its directory (design B-agent-17,
 				// from lagent 8c9ad65 internal/agent/agent.go:1563).
@@ -2813,7 +2846,7 @@ func (a *Agent) credentialRetry(ctx context.Context, tool *tools.Tool, tc llm.To
 		if denyReason != "" {
 			return a.deniedWithReason(denyReason), floorRan, nil, true
 		}
-		return a.deniedText(), floorRan, nil, true
+		return a.deniedText(nil, true), floorRan, nil, true
 	}
 	out, state, err := a.runWithFloor(tools.WithDirectRead(tools.WithCallID(ctx, tc.ID)), tool, tc)
 	return out, state, err, false

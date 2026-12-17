@@ -111,6 +111,15 @@ an empty field is a plain deny, Esc backs out to the options; `n`
 stays the one-keystroke deny. The reason is recorded in the session
 transcript (`gate_decision`) but never exported to telemetry.
 
+In a run with nobody to answer (`-p` and a worker's child), the denial
+says the kind of cause: the run was started without `--auto`, the risk
+review did not approve the call, it was not sure enough (with the two
+numbers), the review failed, or only the operator may approve it. Each is
+a fixed sentence of the runtime's. The reviewer's own sentence is not
+given to the model — a denial arrives unwrapped, and that sentence is a
+model's, written after reading the call's untrusted arguments. It is on
+the `[denied: …]` line and in the transcript's `auto_decision`.
+
 A denial is the one tool result that reaches the model unwrapped as a
 whole (skill bodies aside — they are operator-installed instructions,
 gem-agent ADR-0010). The runtime's note about a remote fault (gem-agent ADR-0075) is the

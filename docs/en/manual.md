@@ -1574,6 +1574,25 @@ The global rules are written in ordinary prose.
 For either layer, only up to 4,000 characters are read. Anything longer is cut,
 and you are told.
 
+**Write what you want to leave to the review concretely: where, and what.**
+Even when the review answers "approve", it lets the call through only with a
+confidence of 0.80 or more. One broad line such as "network access by skills is
+low risk" may not get there. To leave skills that read from the network to the
+review, write which place, what it does, and how far it goes.
+
+```markdown
+- What is under ~/.config/nagent/skills/ are skills I installed.
+- A command that runs their scripts/ as the skill describes and only fetches information from outside is low risk, even outside the project and even with access: write (network access requires declaring write).
+- This does not cover a command joined to others, one with an argument that changes where it connects, or one that sends data.
+```
+
+Check that no other line contradicts it. With a line such as "do not
+underestimate the risk of tools that access the outside directly", the review
+may apply that line to a skill's network access too.
+
+In a one-shot run (`-p`), the review runs, and the risk rules are read, only
+with `--auto` ([10.3](#103-allowing-operations-that-change-things)).
+
 The risk rules **only lean the review's judgement**. They cannot do the
 following.
 
@@ -2194,7 +2213,9 @@ one-shot run. The thinking is that whether an unattended run is allowed to
 change things must be written, and visible, in the command that starts it. An
 operation that the `--auto` review approved and ran is left on standard error
 in the form `[↳ auto-approved (safe): …]`, and a denied one in the form
-`[denied: …]`. An operation run under `--allow` or a `"never"` policy is left
+`[denied: …]`. The model is told only the kind of reason (no `--auto`, the
+review did not approve it, not enough confidence, and so on); the sentence the
+review wrote is on the `[denied: …]` line. An operation run under `--allow` or a `"never"` policy is left
 as a `[tool] …` line, the same as any other tool.
 
 ### 10.4 Piping your own input

@@ -36,6 +36,9 @@ type AutoDecision struct {
 	// (review 2026-09-08, A-04).
 	Confidence      float64
 	ConfidenceKnown bool
+	// Unsure marks a call the model tier would approve, on a confidence
+	// below minConfidence. Approved is false.
+	Unsure bool
 }
 
 // EscalationReason renders why auto mode is asking instead of running,
@@ -361,7 +364,7 @@ func escalation(v risk.Verdict, got riskVerdict) AutoDecision {
 		reason = fmt.Sprintf("%s (confidence %.2f below %.2f)", reason, got.Confidence, minConfidence)
 	}
 	return AutoDecision{Tier: v.Tier, ModelConsulted: true,
-		Confidence: got.Confidence, ConfidenceKnown: true, Reason: reason}
+		Confidence: got.Confidence, ConfidenceKnown: true, Unsure: got.Approve, Reason: reason}
 }
 
 // judgeFailed escalates a judgment that produced no verdict, and says so
