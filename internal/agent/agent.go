@@ -1879,7 +1879,7 @@ func unattendedCause(ladder *AutoDecision, operatorOnly bool) string {
 	case ladder != nil && ladder.ModelConsulted && !ladder.ConfidenceKnown:
 		return "the automatic risk review could not judge it"
 	case ladder != nil && ladder.Unsure:
-		return fmt.Sprintf("the automatic risk review leaned towards approving it but was not sure enough (confidence %.2f, %.2f needed)", ladder.Confidence, minConfidence)
+		return fmt.Sprintf("the automatic risk review leaned towards approving it but was not sure enough (confidence %.2f, %.2f needed)", shownConfidence(ladder.Confidence), minConfidence)
 	case ladder != nil && ladder.ModelConsulted:
 		return "the automatic risk review did not approve it"
 	case ladder != nil || operatorOnly:

@@ -9,6 +9,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/policy"
+	"github.com/nlink-jp/nagent/internal/risk"
 )
 
 // gem-agent ADR-0084 §2: a denial in an unattended run names what still runs
@@ -88,6 +89,8 @@ func TestUnattendedDenialNamesTheCause(t *testing.T) {
 		{"no --auto", build, false, nil, "", nil, "started without --auto"},
 		{"not approved", build, true, nil, verdict(false, 0.9), nil, "risk review did not approve it"},
 		{"not sure enough", build, true, nil, verdict(true, 0.72), nil, "not sure enough (confidence 0.72, 0.80 needed)"},
+		// Cut, not rounded: 0.799 must not read as the bar it missed.
+		{"just below the bar", build, true, nil, verdict(true, 0.799), nil, "(confidence 0.79, 0.80 needed)"},
 		{"review failed", build, true, nil, "", errors.New(marker), "risk review could not judge it"},
 		{"review unreadable", build, true, nil, marker, nil, "risk review could not judge it"},
 		{"blocked by rule", sudo, true, nil, verdict(true, 1), nil, "only the operator may approve it"},
@@ -117,5 +120,16 @@ func TestUnattendedDenialNamesTheCause(t *testing.T) {
 				t.Errorf("the denial carries the reviewer's or an error's text: %q", got)
 			}
 		})
+	}
+}
+
+func TestShownConfidenceCutsToTwoPlaces(t *testing.T) {
+	for in, want := range map[float64]float64{0.799: 0.79, 0.795: 0.79, 0.29: 0.29, 0.72: 0.72, 0: 0, 0.7: 0.7} {
+		if got := shownConfidence(in); got != want {
+			t.Errorf("shownConfidence(%v) = %v, want %v", in, got, want)
+		}
+	}
+	if got := escalation(risk.Verdict{}, riskVerdict{Approve: true, Confidence: 0.799, Reason: "r"}).Reason; !strings.Contains(got, "confidence 0.79 below 0.80") {
+		t.Errorf("operator-side reason = %q", got)
 	}
 }

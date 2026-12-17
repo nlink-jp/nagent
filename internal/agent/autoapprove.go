@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/nlink-jp/nagent/internal/backend"
+	"math"
 	"strings"
 	"time"
 
@@ -353,6 +354,14 @@ func alignedOutcome(a *Agent, ctx context.Context, v risk.Verdict, verdict riskV
 	return escalation(v, verdict)
 }
 
+// shownConfidence is a confidence below minConfidence as it is written
+// for a reader: cut, not rounded, to two places. Rounded, 0.795 read
+// "confidence 0.80 below 0.80" (pre-release review). The small addition
+// keeps a value such as 0.29, which is 28.999… once multiplied, at 0.29.
+func shownConfidence(c float64) float64 {
+	return math.Floor(c*100+1e-9) / 100
+}
+
 // escalation renders the not-approved outcome of a model round, naming
 // the confidence when the round approved but was not sure enough.
 func escalation(v risk.Verdict, got riskVerdict) AutoDecision {
@@ -361,7 +370,7 @@ func escalation(v risk.Verdict, got riskVerdict) AutoDecision {
 		reason = v.Reason
 	}
 	if got.Approve {
-		reason = fmt.Sprintf("%s (confidence %.2f below %.2f)", reason, got.Confidence, minConfidence)
+		reason = fmt.Sprintf("%s (confidence %.2f below %.2f)", reason, shownConfidence(got.Confidence), minConfidence)
 	}
 	return AutoDecision{Tier: v.Tier, ModelConsulted: true,
 		Confidence: got.Confidence, ConfidenceKnown: true, Unsure: got.Approve, Reason: reason}
