@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -132,6 +133,19 @@ func TestRbRiskOpenAISaysWhatWasMeasured(t *testing.T) {
 	for lang, w := range want {
 		if got := For(lang).RbRiskOpenAI; got != w {
 			t.Errorf("%v: RbRiskOpenAI = %q\nwant %q", lang, got, w)
+		}
+	}
+}
+
+// The lines that hold a notice back name the setting that moves the
+// limit, in both languages (design §20.6).
+func TestNoticeLimitLinesNameTheSetting(t *testing.T) {
+	for _, lang := range []Lang{EN, JA} {
+		m := For(lang)
+		for _, line := range []string{m.NoticeBoundFmt, m.NoticeNeverStarts} {
+			if !strings.Contains(line, "[background].notice_turns") {
+				t.Errorf("%v: %q does not name [background].notice_turns", lang, line)
+			}
 		}
 	}
 }
