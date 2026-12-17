@@ -403,8 +403,9 @@ Set, list or cancel an alarm, for work that finishes after the turn — an
 MCP server's asynchronous job, say. `set` takes `after_sec` (10 to 86,400)
 and a `memo` (at most 200 characters) and answers with the id and a word
 to end the turn rather than wait; `list` gives the alarms not yet fired;
-`cancel` takes the `id`. At most 8 at once. Not mutating and never
-approval-gated: it changes nothing outside nagent. When an alarm fires, a
+`cancel` takes the `id`. At most `[background].max_alarms` (default 32) at
+once. Not mutating and never approval-gated: it changes nothing outside
+nagent. When an alarm fires, a
 notice reaches the model ([interface](interface.md#notices-design-20-nagent-adr-0004)).
 Registered only in the TUI: `-p`, the plain REPL and the worker's runs do
 not have it.

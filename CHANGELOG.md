@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   your messages, defaults to 200 instead of 20: with an alarm every minute, a
   wait of about 3 hours 20 minutes. With a paid model the most it is called
   while you are away grows tenfold as well; set the key to keep the old limit.
+  A `config.toml` copied from an earlier `config.example.toml` has
+  `notice_turns = 20` written in it and stays at 20 until you change it.
 - The line shown when that limit is reached names the setting.
 
 ## [0.17.0] - 2026-12-16
