@@ -360,7 +360,9 @@ auto_title = true
 # a turn by itself once you are idle. This bounds how many turns notices
 # may start between two of your own messages; at the bound the notice
 # waits for your next input. 0: a notice never starts a turn. The TUI only.
-notice_turns = 20
+notice_turns = 200
+# Alarms the model may have set at once, at least 1. Read at start.
+max_alarms = 32
 # Background jobs (shell_exec with background: true) running at once.
 # 0: shell_exec has no background form. Read at start.
 max_jobs = 4

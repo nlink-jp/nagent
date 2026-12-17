@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `[background].max_alarms` (default 32, at least 1) sets how many alarms
+  the model may have set at once. It was fixed at 8. `/settings` shows it.
+
+### Changed
+
+- `[background].notice_turns`, the turns notices may start between two of
+  your messages, defaults to 200 instead of 20: with an alarm every minute, a
+  wait of about 3 hours 20 minutes. With a paid model the most it is called
+  while you are away grows tenfold as well; set the key to keep the old limit.
+- The line shown when that limit is reached names the setting.
+
 ## [0.17.0] - 2026-12-16
 
 ### Added

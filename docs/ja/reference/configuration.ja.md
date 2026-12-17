@@ -148,7 +148,8 @@ window_title = false       # セッションの題をウィンドウの題にも
 # bold_font_name = "Font-Bold"
 
 [background]               # アラームと裏の仕事（マニュアル 19、詳細設計 §20）。TUI だけ
-notice_turns = 20          # あなたの入力と次の入力のあいだに知らせが始めてよいターンの数。0 は始めない
+notice_turns = 200         # あなたの入力と次の入力のあいだに知らせが始めてよいターンの数。0 は始めない
+max_alarms = 32            # 同時に置けるアラームの数。1 以上
 max_jobs = 4               # 同時に動く裏の仕事の数。0 は使わせない（shell_exec に background 引数がない）
 job_timeout_sec = 3600     # 仕事の時間の上限。Mac が起きているあいだで数える
 

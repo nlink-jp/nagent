@@ -3426,12 +3426,13 @@ own words, and the model drafts a runbook. nagent prints it plainly and saves it
 
 | Key | Default | What it is |
 |---|---|---|
-| `notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one. The TUI only ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `notice_turns` | `200` | The turns notices may start between two of your messages. `0` never starts one. The TUI only ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `max_alarms` | `32` | The alarms set at once. At least `1` ([19.1](#191-alarms)) |
 | `max_jobs` | `4` | The background jobs that run at once. `0` offers none: `shell_exec` has no `background` argument ([19.2](#192-background-jobs)) |
 | `job_timeout_sec` | `3600` | A background job's time limit, counted while the Mac is awake. The model can ask for less ([19.2](#192-background-jobs)) |
 
-`/settings` shows `notice_turns` and `job_timeout_sec`; they cannot be
-changed there.
+`/settings` shows `notice_turns`, `max_alarms` and `job_timeout_sec`; they
+cannot be changed there.
 
 ### 15.17 An OpenAI-compatible destination that is not on your Mac
 
@@ -4473,8 +4474,9 @@ nothing outside nagent, and it works in read-only mode too.
 | `list` | List the alarms that have not fired |
 | `cancel` | Cancel one by its id (`a1`, `a2`, …) |
 
-At most 8 alarms can be set at once. After setting one, the model is told to
-end its turn rather than call tools to wait.
+At most 32 alarms can be set at once (`[background].max_alarms`). After
+setting one, the model is told to end its turn rather than call tools to
+wait.
 
 ### 19.2 Background jobs
 
@@ -4583,10 +4585,12 @@ dialog the turn opens waits for you, with deny selected
 
 A turn a notice started may set another alarm or start another job, and that
 one's notice starts another turn. `[background].notice_turns` bounds how many
-turns notices may start between two of your own messages. The default is 20.
-At the bound, notices are held and the screen says so; your next message
-carries them and starts the count again. With `0`, a notice never starts a
-turn: every notice waits for your next message.
+turns notices may start between two of your own messages. The default is 200:
+with an alarm every minute, a wait of about 3 hours 20 minutes. Each of those
+turns calls the model, so with a paid model lower it if you leave sessions
+unattended. At the bound, notices are held and the screen says so, naming the
+setting; your next message carries them and starts the count again. With `0`,
+a notice never starts a turn: every notice waits for your next message.
 
 ### 19.5 Approvals in a turn a notice started
 
@@ -4676,12 +4680,13 @@ follows.
 
 | Key | Default | What it is |
 |---|---|---|
-| `[background].notice_turns` | `20` | The turns notices may start between two of your messages. `0` never starts one ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `[background].notice_turns` | `200` | The turns notices may start between two of your messages. `0` never starts one ([19.4](#194-the-bound-on-turns-notices-start)) |
+| `[background].max_alarms` | `32` | The alarms set at once. At least `1`. Read when the session starts ([19.1](#191-alarms)) |
 | `[background].max_jobs` | `4` | The background jobs that run at once. `0` offers none: `shell_exec` has no `background` argument. Read when the session starts |
 | `[background].job_timeout_sec` | `3600` | A job's time limit, counted while the Mac is awake. The model can ask for less |
 
-The alarm range (10 seconds to 24 hours), the number of alarms (8), the
-memo's length (200 characters) and the ended jobs kept (20) are fixed.
+The alarm range (10 seconds to 24 hours), the memo's length (200
+characters) and the ended jobs kept (20) are fixed.
 
 The session record has a `background` record each time an alarm is set,
 fires or is cancelled and each time a job starts, ends, is stopped, times

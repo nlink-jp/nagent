@@ -2,6 +2,7 @@ package background
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -239,13 +240,37 @@ func TestBounds(t *testing.T) {
 	if _, err := m.SetAlarm(time.Minute, strings.Repeat("あ", MaxMemoRunes+1)); err == nil {
 		t.Error("an over-long memo was accepted")
 	}
-	for i := 1; i < MaxAlarms; i++ {
-		if _, err := m.SetAlarm(time.Minute, ""); err != nil {
-			t.Fatalf("alarm %d of %d refused: %v", i+1, MaxAlarms, err)
+}
+
+// The count is the session's setting (design §20.7, §20.14): the
+// default when none is given, and a cancelled or fired alarm makes room.
+func TestMaxAlarms(t *testing.T) {
+	for _, tc := range []struct{ option, want int }{{0, 32}, {2, 2}, {40, 40}} {
+		c := &fakeClock{now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.Local)}
+		m := New(Options{Now: c.Now, Tick: time.Hour, MaxAlarms: tc.option})
+		t.Cleanup(m.Close)
+		var last string
+		for i := range tc.want {
+			info, err := m.SetAlarm(time.Minute, "")
+			if err != nil {
+				t.Fatalf("MaxAlarms %d: alarm %d of %d refused: %v", tc.option, i+1, tc.want, err)
+			}
+			last = info.ID
 		}
-	}
-	if _, err := m.SetAlarm(time.Minute, ""); err == nil || !strings.Contains(err.Error(), "cancel") {
-		t.Fatalf("alarm %d: err = %v", MaxAlarms+1, err)
+		_, err := m.SetAlarm(time.Minute, "")
+		if err == nil || !strings.Contains(err.Error(), "cancel") || !strings.Contains(err.Error(), fmt.Sprintf("%d alarms", tc.want)) {
+			t.Fatalf("MaxAlarms %d: alarm %d: err = %v", tc.option, tc.want+1, err)
+		}
+		if err := m.CancelAlarm(last, ByModel); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.SetAlarm(time.Hour, ""); err != nil {
+			t.Fatalf("MaxAlarms %d: refused after a cancel: %v", tc.option, err)
+		}
+		m.Tick(c.Now().Add(time.Minute))
+		if _, err := m.SetAlarm(time.Minute, ""); err != nil {
+			t.Fatalf("MaxAlarms %d: refused after the others fired: %v", tc.option, err)
+		}
 	}
 }
 

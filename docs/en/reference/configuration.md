@@ -155,7 +155,8 @@ window_title = false       # the session's title in the window title too, given 
 # bold_font_name = "Font-Bold"
 
 [background]               # alarms and background jobs (manual 19, design §20); the TUI only
-notice_turns = 20          # turns notices may start between two of your messages; 0 never starts one
+notice_turns = 200         # turns notices may start between two of your messages; 0 never starts one
+max_alarms = 32            # alarms set at once; at least 1
 max_jobs = 4               # background jobs at once; 0 offers none (shell_exec has no background argument)
 job_timeout_sec = 3600     # a job's time limit, counted while the Mac is awake
 

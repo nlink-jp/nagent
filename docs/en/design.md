@@ -2755,9 +2755,9 @@ The TUI's Model decides when something happens and when a turn ends.
 - **Where it is counted**: in the TUI's Model. Only the front end knows whether the user typed.
 - **What it counts**: turns started by notices.
 - **When it resets**: when the user starts a model turn (typed text, a `/skill` expansion). Slash commands and `!` shell commands do not reset it, because they do not advance the conversation with the model.
-- **The bound**: `[background].notice_turns` (default 20). 0 means notices never start a turn (they are shown and held only).
-  - The default of 20 leaves room for a use such as waiting ten minutes for an image with an alarm every minute (about 10).
-- **At the bound**: one line on screen ("turns started by notices reached the bound (20); the held notices go with your next input"). The held notices go with the user's next input.
+- **The bound**: `[background].notice_turns` (default 200). 0 means notices never start a turn (they are shown and held only).
+  - The default was 20 at first, leaving room for a use such as waiting ten minutes for an image with an alarm every minute (about 10). The user raised it to 200 (2026-12-18): an alarm every minute can wait about 3 hours 20 minutes. The most a paid model is called while the user is away grows tenfold too; the setting lowers it.
+- **At the bound**: one line on screen ("notices have started 200 turns since your last message, the limit (`[background].notice_turns`); held ones go with your next message"). It names the setting so that the user sees there and then that the bound can be changed (2026-12-18). The held notices go with the user's next input.
 - **Outside the bound**: the rounds inside one notice turn fall under today's round limit.
 
 ### 20.7 Alarms
@@ -2768,7 +2768,7 @@ The TUI's Model decides when something happens and when a turn ends.
   - `cancel`: cancels one by `id`.
   - The tool count stays small (as §19 measured, declarations ride every request's prefix), so the three alarm operations share one tool.
 - **Approval**: not needed (`Mutating = false`). It changes no file and nothing outside. The power to keep going is held by the bound on chains.
-- **Count**: at most 8 alarms not yet fired at once. A `set` beyond that is refused, pointing at `list` and `cancel`.
+- **Count**: at most `[background].max_alarms` (default 32) alarms not yet fired at once. A `set` beyond that is refused, pointing at `list` and `cancel`. It was fixed at 8 at first; the user had it raised and made configurable (2026-12-18). The tool's declaration does not state it.
 - **Clock** (the same reasoning as ADR-0002):
   - The time an alarm fires is held on the wall clock. Go's monotonic clock does not advance during sleep (ADR-0002, S1), so waiting on a long timer would be late by the time asleep.
   - The Manager compares the wall clock with firing times on a 1-second tick. Before comparing, `Round(0)` strips the monotonic reading (comparing `time.Now()` values uses the monotonic clock, which stops during sleep; as the worker's scheduler does, `worker/scheduler.go`). The tick runs only while there are alarms or background work.
@@ -2903,13 +2903,14 @@ A new section `[background]`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `[background].notice_turns` | 20 | Turns notices can start between user inputs. 0 never starts one |
+| `[background].notice_turns` | 200 | Turns notices can start between user inputs. 0 never starts one |
+| `[background].max_alarms` | 32 | Alarms set at once. At least 1 |
 | `[background].max_jobs` | 4 | Background jobs running at once. 0 disables background work (the argument is not declared) |
 | `[background].job_timeout_sec` | 3600 | Background work's time limit (time awake) |
 
-- The alarm range (10 to 86400 seconds) and count (8), the memo length (200 characters) and the ended jobs kept (20) are fixed values. There is no reason yet to configure them.
-- They are added to the configuration key list (the key table in `config.go`) and `config.example.toml`. Checks: `notice_turns` and `max_jobs` at least 0, `job_timeout_sec` at least 1.
-- `/settings` carries only `notice_turns` and `job_timeout_sec`. `max_jobs` is read at start and decides the declaration (whether the `background` argument is in it); changing it midway would change the declaration or contradict it (addendum C).
+- The alarm range (10 to 86400 seconds), the memo length (200 characters) and the ended jobs kept (20) are fixed values. There is no reason yet to configure them.
+- They are added to the configuration key list (the key table in `config.go`) and `config.example.toml`. Checks: `notice_turns` and `max_jobs` at least 0, `max_alarms` and `job_timeout_sec` at least 1. The TUI always offers the alarm tool, so `max_alarms` has no 0 that would mean "offer none".
+- `/settings` carries only `notice_turns`, `max_alarms` and `job_timeout_sec`. `max_jobs` is read at start and decides the declaration (whether the `background` argument is in it); changing it midway would change the declaration or contradict it (addendum C).
 
 ### 20.15 Records and telemetry
 
@@ -2929,7 +2930,7 @@ A new section `[background]`.
 
 - **Manager** (fake clock, fake process starter):
   - An alarm fires at its wall-clock time. Jumping the clock (in place of sleep) fires it at once and records the delay.
-  - The edges: 8 alarms, 10 to 86400 seconds, 200 characters.
+  - The edges: `max_alarms`, 10 to 86400 seconds, 200 characters.
   - Background work's time limit counts time awake (jumping only the wall clock does not cut it off).
   - The edge of `max_jobs`.
   - A panic in a watching goroutine stops the job and becomes a failure notice.

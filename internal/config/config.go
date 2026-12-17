@@ -348,6 +348,9 @@ type BackgroundConfig struct {
 	// the operator's own turns (design §20.6). 0: a notice never starts
 	// a turn; it waits for the operator's next input.
 	NoticeTurns int `toml:"notice_turns"`
+	// MaxAlarms is how many alarms may be set at once (design §20.7).
+	// At least 1: the alarm tool is always offered in the TUI.
+	MaxAlarms int `toml:"max_alarms"`
 	// MaxJobs is how many background jobs may run at once (design
 	// §20.8). 0: shell_exec has no background form. Read at start: it
 	// decides the declaration, which does not change in a session.
@@ -722,7 +725,7 @@ func defaults() Config {
 		MCP:        MCPConfig{Enabled: true, CallTimeoutSec: 60, StartupTimeoutSec: 30, Advertise: "all"},
 		TUI:        TUIConfig{Theme: "auto", Language: "auto", ShowThoughts: true, Images: "auto", Notify: "bell"},
 		Session:    SessionConfig{AutoTitle: true},
-		Background: BackgroundConfig{NoticeTurns: 20, MaxJobs: 4, JobTimeoutSec: 3600},
+		Background: BackgroundConfig{NoticeTurns: 200, MaxAlarms: 32, MaxJobs: 4, JobTimeoutSec: 3600},
 		Telemetry: TelemetryConfig{
 			Local: LocalTelemetry{Enabled: true, MaxFileBytes: 16 << 20, RetainDays: 30},
 			OTLP:  OTLPTelemetry{Protocol: "grpc", Endpoint: "localhost:4317"},
@@ -1012,7 +1015,7 @@ var trackedKeys = []string{
 	"mcp.enabled", "mcp.call_timeout_sec", "mcp.startup_timeout_sec", "mcp.advertise", "mcp.preload",
 	"tui.theme", "tui.language", "tui.show_thoughts", "tui.notify", "tui.window_title",
 	"session.auto_title",
-	"background.notice_turns", "background.max_jobs", "background.job_timeout_sec",
+	"background.notice_turns", "background.max_alarms", "background.max_jobs", "background.job_timeout_sec",
 	"tui.diagram.font", "tui.diagram.font_name", "tui.diagram.bold_font", "tui.diagram.bold_font_name",
 	"telemetry.local.enabled", "telemetry.local.max_file_bytes", "telemetry.local.retain_days",
 	"telemetry.otlp.enabled", "telemetry.otlp.protocol", "telemetry.otlp.endpoint",
@@ -1079,6 +1082,9 @@ func (c *Config) validate() error {
 	}
 	if c.Background.NoticeTurns < 0 {
 		return fmt.Errorf("[background].notice_turns must be 0 or more")
+	}
+	if c.Background.MaxAlarms <= 0 {
+		return fmt.Errorf("[background].max_alarms must be 1 or more")
 	}
 	if c.Background.MaxJobs < 0 {
 		return fmt.Errorf("[background].max_jobs must be 0 or more")

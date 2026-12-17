@@ -27,7 +27,6 @@ import (
 const (
 	MinAlarm     = 10 * time.Second
 	MaxAlarm     = 24 * time.Hour
-	MaxAlarms    = 8
 	MaxMemoRunes = 200
 	// DefaultTick is how often the wall clock is compared with what is
 	// due. An alarm fires at most about one tick late.
@@ -36,6 +35,10 @@ const (
 	// ordinary, a sleep's worth is news. The record keeps it either way.
 	lateWorth = 5 * time.Second
 )
+
+// DefaultMaxAlarms is how many alarms may be set at once when Options
+// gives no number (design §20.7): the default of [background].max_alarms.
+const DefaultMaxAlarms = 32
 
 // NoticePrefix opens every runtime notice in the conversation, the same
 // words the late return of an abandoned call uses (gem-agent ADR-0065
@@ -133,6 +136,9 @@ type Options struct {
 	// Observe receives every event, for records and telemetry. It is
 	// called without the Manager's lock held.
 	Observe func(Event)
+	// MaxAlarms is how many alarms may be set at once; DefaultMaxAlarms
+	// when zero.
+	MaxAlarms int
 	// MaxJobs is how many jobs may run at once; DefaultMaxJobs when
 	// zero (a session offering none never calls StartJob).
 	MaxJobs int
@@ -184,6 +190,9 @@ func New(opts Options) *Manager {
 	if opts.Tick <= 0 {
 		opts.Tick = DefaultTick
 	}
+	if opts.MaxAlarms <= 0 {
+		opts.MaxAlarms = DefaultMaxAlarms
+	}
 	if opts.MaxJobs <= 0 {
 		opts.MaxJobs = DefaultMaxJobs
 	}
@@ -227,9 +236,9 @@ func (m *Manager) SetAlarm(d time.Duration, memo string) (AlarmInfo, error) {
 		m.mu.Unlock()
 		return AlarmInfo{}, ErrClosed
 	}
-	if len(m.alarms) >= MaxAlarms {
+	if len(m.alarms) >= m.opts.MaxAlarms {
 		m.mu.Unlock()
-		return AlarmInfo{}, fmt.Errorf("%d alarms are already set, the most at once; list them, and cancel one that is no longer needed", MaxAlarms)
+		return AlarmInfo{}, fmt.Errorf("%d alarms are already set, the most at once; list them, and cancel one that is no longer needed", m.opts.MaxAlarms)
 	}
 	m.next++
 	a := &alarm{id: "a" + strconv.Itoa(m.next), memo: memo, set: now, at: now.Add(d)}

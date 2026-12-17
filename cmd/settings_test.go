@@ -414,6 +414,14 @@ func TestSettingsAnswersWhatTheImageProbeFound(t *testing.T) {
 
 // The notice setting is on the panel with its value (gem-agent ADR-0104): it is
 // read at start, so the row is read-only and says what is in force.
+func TestSettingsPanelShowsMaxAlarms(t *testing.T) {
+	s := newStore(t)
+	s.cfg.Background.MaxAlarms = 12
+	if row, ok := rowFor(s.data(), "background.max_alarms"); !ok || row.Value != "12" {
+		t.Errorf("background.max_alarms row = %+v, listed %v", row, ok)
+	}
+}
+
 func TestSettingsPanelShowsNotify(t *testing.T) {
 	for _, v := range []string{"bell", "osc9", "off"} {
 		s := newStore(t)

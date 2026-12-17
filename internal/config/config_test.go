@@ -55,8 +55,11 @@ name = "example-model"
 	if !cfg.MCP.Enabled || cfg.MCP.CallTimeoutSec != 60 {
 		t.Errorf("mcp defaults = %+v", cfg.MCP)
 	}
-	if cfg.Background.NoticeTurns != 20 {
-		t.Errorf("background.notice_turns default = %d, want 20", cfg.Background.NoticeTurns)
+	if cfg.Background.NoticeTurns != 200 {
+		t.Errorf("background.notice_turns default = %d, want 200", cfg.Background.NoticeTurns)
+	}
+	if cfg.Background.MaxAlarms != 32 {
+		t.Errorf("background.max_alarms default = %d, want 32", cfg.Background.MaxAlarms)
 	}
 	if cfg.TUI.Theme != "auto" {
 		t.Errorf("tui theme default = %q, want auto", cfg.TUI.Theme)
@@ -676,6 +679,40 @@ func TestBackgroundNoticeTurns(t *testing.T) {
 			t.Errorf("%q: notice_turns = %d, want %d", tc.body, cfg.Background.NoticeTurns, tc.want)
 		}
 		if got := cfg.Source("background.notice_turns"); got != FromFile {
+			t.Errorf("%q: source = %q", tc.body, got)
+		}
+	}
+}
+
+// [background].max_alarms: at least 1; the alarm tool is always offered,
+// so there is no 0 (design §20.14).
+func TestBackgroundMaxAlarms(t *testing.T) {
+	for _, tc := range []struct {
+		body    string
+		want    int
+		wantErr bool
+	}{
+		{"[background]\nmax_alarms = 1\n", 1, false},
+		{"[background]\nmax_alarms = 100\n", 100, false},
+		{"[background]\nmax_alarms = 0\n", 0, true},
+		{"[background]\nmax_alarms = -1\n", 0, true},
+	} {
+		path := writeConfig(t, cfgBase+tc.body)
+		cfg, err := LoadWithOverrides(path, Overrides{})
+		if tc.wantErr {
+			if err == nil || !strings.Contains(err.Error(), "max_alarms") {
+				t.Errorf("%q: err = %v", tc.body, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%q: %v", tc.body, err)
+			continue
+		}
+		if cfg.Background.MaxAlarms != tc.want {
+			t.Errorf("%q: max_alarms = %d, want %d", tc.body, cfg.Background.MaxAlarms, tc.want)
+		}
+		if got := cfg.Source("background.max_alarms"); got != FromFile {
 			t.Errorf("%q: source = %q", tc.body, got)
 		}
 	}

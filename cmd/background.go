@@ -46,6 +46,7 @@ func wireBackground(sess *liveSession) error {
 	opts := background.Options{
 		Deliver:    q.push,
 		Observe:    sess.observeBackground,
+		MaxAlarms:  sess.cfg.Background.MaxAlarms,
 		MaxJobs:    sess.cfg.Background.MaxJobs,
 		JobTimeout: time.Duration(sess.cfg.Background.JobTimeoutSec) * time.Second,
 	}

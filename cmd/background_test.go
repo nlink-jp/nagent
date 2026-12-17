@@ -386,7 +386,7 @@ func TestBackgroundAllowed(t *testing.T) {
 }
 
 // max_jobs decides the declaration and the background_job tool (design
-// §20.14); both keys reach the Manager.
+// §20.14); every key but notice_turns reaches the Manager.
 func TestWireBackgroundOffersJobsByMaxJobs(t *testing.T) {
 	t.Setenv(statedir.EnvRoot, t.TempDir())
 	for _, maxJobs := range []int{0, 1} {
@@ -396,7 +396,7 @@ func TestWireBackgroundOffersJobsByMaxJobs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg := &config.Config{Background: config.BackgroundConfig{NoticeTurns: 20, MaxJobs: maxJobs, JobTimeoutSec: 7}}
+		cfg := &config.Config{Background: config.BackgroundConfig{NoticeTurns: 20, MaxAlarms: 1, MaxJobs: maxJobs, JobTimeoutSec: 7}}
 		sess := &liveSession{cfg: cfg, registry: reg, surf: &surface{}, msgs: uitext.For(uitext.EN)}
 		if err := wireBackground(sess); err != nil {
 			t.Fatal(err)
@@ -408,6 +408,12 @@ func TestWireBackgroundOffersJobsByMaxJobs(t *testing.T) {
 		_, alarmTool := reg.Get(background.AlarmToolName)
 		if declared != (maxJobs > 0) || jobTool != (maxJobs > 0) || !alarmTool {
 			t.Fatalf("max_jobs %d: background declared %v, background_job %v, alarm %v", maxJobs, declared, jobTool, alarmTool)
+		}
+		if _, err := sess.bg.SetAlarm(time.Minute, ""); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sess.bg.SetAlarm(time.Minute, ""); err == nil {
+			t.Fatal("max_alarms did not reach the Manager: a second alarm was set")
 		}
 		if maxJobs == 0 {
 			continue

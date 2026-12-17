@@ -71,7 +71,7 @@ func TestExampleConfigLoads(t *testing.T) {
 		cfg.MCP.CallTimeoutSec != def.MCP.CallTimeoutSec ||
 		cfg.TUI.Theme != def.TUI.Theme ||
 		cfg.TUI.Notify != def.TUI.Notify ||
-		cfg.Background.NoticeTurns != def.Background.NoticeTurns {
+		cfg.Background != def.Background {
 		t.Errorf("template values drifted from the built-in defaults:\ntemplate %+v\ndefaults %+v", cfg, def)
 	}
 	// The other model settings file loads beside it, by its name.

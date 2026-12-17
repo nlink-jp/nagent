@@ -225,6 +225,11 @@ func TestNoticeChainBound(t *testing.T) {
 	if n := strings.Count(r.c.all(), "the limit"); n != 1 {
 		t.Errorf("bound line shown %d times: %q", n, r.c.all())
 	}
+	// The line names the setting that moves the limit, wherever the
+	// width wraps it.
+	if !strings.Contains(strings.ReplaceAll(r.c.all(), "\n", ""), "[background].notice_turns") {
+		t.Errorf("the bound line does not name its setting: %q", r.c.all())
+	}
 	if r.records[len(r.records)-1] != NoticeTurnHeldAtBound {
 		t.Errorf("records = %v", r.records)
 	}
