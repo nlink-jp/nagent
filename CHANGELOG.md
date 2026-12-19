@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- The manual (§12.6, §8.8) says how results whose provider's terms restrict
+  storing them — brave-search's, under the Brave Search API terms §3(b) —
+  are kept: the saved copies and the session record keep them like any other
+  result, until you delete them. What stays on your side: not reusing them
+  in other work, not publishing them, not training on them, and deleting the
+  work directories and records that hold them when the agreement ends.
+
 ## [0.19.0] - 2026-12-19
 
 ### Added

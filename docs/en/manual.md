@@ -1937,6 +1937,8 @@ needs the same handling as that file.
   `~/.local/state/nagent/sessions/projects/`.
 - Check once whether `~/.local/state/nagent/` is included in what you back
   up or sync.
+- For MCP results whose provider's terms restrict storing them (web search
+  results, for example), see 12.6.
 
 ### 8.9 Session titles
 
@@ -2775,6 +2777,38 @@ The model uses the copy feature of `write_file` to copy the saved file without
 changing a single byte. If you have the model retype a result, values can
 change. With a copy, you can check afterwards against the digest in the record
 that it is exactly what the server returned.
+
+**Results whose storage the terms restrict.** The saved copies of results and
+the session record (8.1) keep every server's results alike. They go away only
+when you delete them (8.7, 8.8). For some servers, the terms of whoever
+provides the results restrict how they may be stored or used. For example, the
+terms of the Brave Search API that brave-search uses (§3(b)) forbid storing,
+caching or making a database of search results, other than the transient
+storage needed for operation. They also forbid redistributing them and using
+them to train or evaluate AI.
+
+nagent treats the saved copies and the session record as the record that keeps
+a session running, and keeps such results with the rest. On top of that, keep
+to the following on your side.
+
+- Do not hold on to those results to reuse them in other work. Do not have
+  the model copy them into the project as evidence, write them into memory,
+  or gather and organize them.
+- Do not put those results in a public repository or a shared place.
+- Do not make those results data for training or evaluating a model.
+- When you end your agreement with the provider, delete the work directories
+  and session records that hold those results. Brave's terms require that
+  every copy of the search results be deleted when the agreement ends.
+  - The saved copies in a work directory have names that begin with the
+    server's name as you gave it in `mcp.json` (`brave-search-` for
+    brave-search).
+  - In a session record they are mixed in with the rest of the conversation.
+    Delete the whole session. You can find which records hold them by the
+    names of the saved files.
+
+```sh
+grep -rl 'brave-search-' ~/.local/state/nagent/sessions/
+```
 
 ### 12.7 When something is wrong
 
