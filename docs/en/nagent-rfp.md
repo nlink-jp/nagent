@@ -1502,6 +1502,131 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 
 **Dependencies (other repositories' decisions; not steps of this plan)**: none.
 
+## Addendum L: carrying a conversation on with another model (2026-12-19)
+
+> Status: draft. Open decisions L-Q1 to L-Q7 (L.5)
+> Origin: the user's remark "not being able to change the model during a session, or when resuming one, may be a little inconvenient" (2026-12-19)
+> Measurement: `work/measurements-model-switch-2026-12-19.md`
+> Decisions it revises: addendum F's F.3 out-of-scope item "switching the model settings file in the middle of a session", and the model item of gem-agent ADR-0005's binding rules (partly revised by a nagent ADR)
+
+### L.1 Problem Statement
+
+- Today there is no way to carry a conversation over to another model.
+  - There is no command to change the model during a session. The only dial that turns mid-session is the thinking level (`/thinking`) (F-Q3).
+  - A resume (`--resume`, `-c`) is refused when main's model name differs from the one recorded (`resolveResume` in `cmd/sessions.go`). Switching with `--config` to a `config.toml` that names another model settings file is refused the same way.
+  - To go on with another model, the only way is a new session. The conversation so far, the files read and the tool results do not come along.
+- The refusal rests on gem-agent ADR-0005's binding rules: a Gemini 3 thought signature is a value bound to its model, there is no basis for sending it to another model, and doing so would fail the first request after the resume with 400. ADR-0005 itself says this is the honest position "until cross-model replay is measured".
+- It was measured on 2026-12-19 (the measurement record).
+  - Vertex AI's documentation says a request carrying another model's signatures still succeeds: incompatible thoughts are dropped, visible text and tool calls are kept. A 400 comes only when a required signature is missing on a tool call of the current turn.
+  - Fifteen runs through nagent's clients, by way of the transcript's JSON: Gemini to Gemini (including a different family), local to Gemini, Gemini to local, and a turn cut off after its tool result, resumed. All passed, and the model switched to stated the earlier model's tool results.
+  - In nagent the model changes where the operator sends a new message, so a switch is always followed by a new turn.
+- With the technical reason gone, changing the model name is still not all a switch involves.
+  - **Destination**: the whole conversation (including the contents of files read and tool results) goes to the destination switched to. A conversation handled only by a local model so far goes out to an outside destination too.
+  - **The other uses**: a model settings file holds four uses (F.3). Risk evaluation, summary and librarian switch too.
+  - **Context length**: where compaction starts follows main's context length (`internal/agent/compact.go`). If the model switched to is shorter, the conversation so far may not fit.
+  - **The tool list**: `web_search` and `web_fetch` are available only when their use is on Vertex (`webClients` in `cmd/web.go`). A switch can add or remove tools.
+  - **Thinking-level words**: some level words do not exist on Gemini (`OpenAIOnlyThinking`). A level turned with `/thinking` may not be usable on the model switched to.
+  - **Records**: the transcript header holds only the model it started with, and the resume marker (`resumed`) holds no model. `nagent sessions` lists the header's model.
+  - **Cache**: the first call after a switch misses the provider's cache.
+  - **Continuity of thought**: since incompatible thoughts are dropped, the turn right after a switch does not carry the earlier model's reasoning on. The visible conversation carries over.
+
+### L.2 Functional Specification
+
+- **Resume**:
+  - A resume is not refused when the model differs from the one recorded. It goes on with the model settings file this start's configuration names.
+  - The rule refusing a session from another project does not change.
+- **Switching during a session** (L-Q1):
+  - Add `/model` to interactive sessions (the TUI and the plain REPL). `/model <name>` picks a model settings file by name, with the same place and naming rules as when `config.toml` names it (F-Q4). `/model` with no argument shows the current model settings file and the names in its place.
+  - A switch is possible only between turns; it is refused while a turn runs.
+  - Only the operator's input switches. It is not a tool the model can call. The model still cannot write where the model settings files live (F.2).
+  - A switch holds for that session only and does not rewrite `config.toml`. The next start begins, as now, with the model settings file `config.toml` names.
+- **What switches** (L-Q2): the whole model settings file — the four uses together.
+- **Confirming the destination** (L-Q3):
+  - When a switch (resume included) would send this conversation to a destination it has not been sent to, ask the operator. Destinations are seen as the runbook fingerprint sees them (design §14.5: project and location for Vertex, scheme, host and port for OpenAI-compatible).
+  - The prompt lists the new destinations and their uses, with "do not switch" first (the default), in the form used when asking to save a runbook (design §12, G2). Declining stops a resume, and leaves a mid-session switch on the old model.
+  - "Destinations already sent to" are read from the transcript's records (the header's uses, the switch records).
+  - When only the model changes within the same destination (another Gemini in the same project, say), do not ask.
+- **Runs that cannot ask** (L-Q4): `-p` and `nagent -c -p` refuse a switch to a destination not yet sent to. The message says that resuming interactively lets the operator confirm.
+- **Context length** (L-Q5): after a switch, before the first main call, run the current compaction check against the switched-to model's context length. If the conversation does not fit, compact it on the switched-to file's summary use. With automatic compaction turned off and the conversation not fitting, say so and refuse the switch.
+- **Thinking level** (L-Q6): a level set by `--thinking` or `/thinking` returns to the switched-to model settings file's value on a switch, with a notice saying so.
+- **Tools**: rebuild the tool list from the switched-to configuration. Tools that drop out are named with the same notice as at start. Calls to tools no longer available stay in the history as they are.
+- **Records** (L-Q7):
+  - Each time the model changes (a mid-session switch, a resume on another model), write a new kind of record to the transcript: the model settings file's name, each use's profile, kind and model, and what caused it (mid-session or resume). A resume on the same model writes none.
+  - The header is not rewritten; it stays as the start's.
+  - `nagent sessions` lists the latest model.
+  - Telemetry gets the same event; its fields are for the design.
+- **Docs**: the manual (revise "a session is resumed on the model it was recorded with" in the resume section, add `/model`), the slash-command list, CHANGELOG, the nagent ADR.
+
+### L.3 Design Decisions
+
+- **Revise only the model item of ADR-0005's binding**: the project item stays. A resume in another directory still replays a history describing files that are not there. The reason for the revision is L.1's measurement and the documentation. The nagent ADR is written before implementation.
+- **The destination decides whether to ask, not the model name**: what the operator cares about is where the conversation goes. Changing the model within the same destination does not change where the data goes.
+- **No exception for switching to a local model**: an address cannot reliably tell a server on this machine from one on another machine of the LAN or an outside destination behind a tunnel (the note on `RiskOnOpenAINote` in `internal/backend/backend.go`). The same rule applies to every destination.
+- **A switch is session state, not configuration**: since `config.toml` is not rewritten, "the file alone decides the model" (F.3) still holds at start. A mid-session switch stays in the transcript as a record of what the operator chose in that session.
+- **A switch is whole** (L-Q2's recommendation): F.3's "a switch is always whole" applies to mid-session switches too. Reading one file tells every destination of the data at that point.
+- **Earlier decisions this revises**:
+  - F.3's out-of-scope item "switching the model settings file in the middle of a session".
+  - The model item of gem-agent ADR-0005's binding rules. ADR-0005 is gem-agent's, so a nagent ADR revises it for nagent (gem-agent itself does not change; ADR-025).
+- **Out of scope**:
+  - A start flag picking a model settings file for that run only (F-Q1's option not chosen). Resume has `--config`, and mid-session has `/model`.
+  - Changing only some uses of a model settings file.
+  - Handing the earlier model's reasoning (thoughts) to the model switched to. Providers have no way to do it.
+  - The worker's children. A child is a new process for each task and does not resume an earlier session (design §11).
+
+### L.4 Development Plan
+
+- Write the nagent ADR (partly revising ADR-0005) and the design (concept, detail, plan), pass one independent verification, and get approval before implementation (ADR-029). One independent verification before release.
+- What was refused now goes through: not a breaking change. Bump the 0.x minor.
+- **Done when**:
+  - Tests show:
+    - A resume on another model is not refused and goes on with the current configuration's model settings file. A session from another project is still refused.
+    - `/model <name>` switches only between turns and only on the operator's input. An unknown name or an unreadable file is an error and leaves the session as it was. `config.toml` is not rewritten.
+    - The operator is asked only for destinations not yet sent to, with "do not switch" as the default. Declining leaves the session as it was (mid-session) or stops (resume).
+    - A run that cannot ask refuses a switch to a destination not yet sent to.
+    - A conversation that does not fit the switched-to model is compacted on the switched-to summary use; with automatic compaction off, the switch is refused.
+    - The thinking level returns to the switched-to value.
+    - The tool list is rebuilt.
+    - The switch record is written, and on resume its destinations count as already sent to. The listing shows the latest model.
+  - Checked on the real thing:
+    - In the TUI, Gemini to Gemini, local to Gemini and Gemini to local, both mid-session and on resume, answering from the earlier tool results. What the measurement left unchecked — signatures on text and thought parts, conversations after compaction — is looked at here too.
+    - Checks on paid models are run only after their cost has been stated and agreed.
+
+### L.5 Open decisions
+
+The recommended option comes first.
+
+- **L-Q1 Where a switch is possible**:
+  - Recommended: both on resume and during a session. A change mid-session then needs no ending the session and resuming it on another configuration. The confirmation rules are the same both ways, so protection does not change.
+  - Option: on resume only. To change mid-session, end the session and `-c` with a `config.toml` naming another model settings file (the operator's alias).
+  - Option: mid-session only. A resume keeps refusing a different model.
+- **L-Q2 What switches**:
+  - Recommended: the whole model settings file (the four uses together). It matches F.3, and one file tells the destinations.
+  - Option: main only. Risk evaluation, summary and librarian stay. Destinations mix within one conversation, and F.3 would be revised.
+- **L-Q3 Confirming the destination**:
+  - Recommended: ask only for destinations this conversation has not been sent to, with "do not switch" as the default.
+  - Option: ask at every model change. Asking also within the same destination tends to make confirming a formality.
+  - Option: never ask; follow the configuration the operator chose. A conversation handled only locally then goes out on one mistaken `--config`.
+  - Option: do not ask for a switch to a local model. Not taken, since an address cannot reliably tell local (L.3).
+- **L-Q4 Runs that cannot ask**:
+  - Recommended: refuse a switch to a destination not yet sent to.
+  - Option: allow it and only keep a record.
+  - Option: add a flag that allows it.
+- **L-Q5 When the conversation does not fit the model switched to**:
+  - Recommended: after the switch, compact on the switched-to summary use (refuse when automatic compaction is off). It uses the current automatic compaction path and behaves the same on resume and mid-session. The summary goes to the switched-to destination, which L-Q3's confirmation covers.
+  - Option: compact on the old model settings file before switching. The data shrinks before it leaves for a new destination, but on resume the old model settings file may not be at hand, so this works only mid-session.
+  - Option: refuse when it does not fit.
+- **L-Q6 A thinking level that was turned**:
+  - Recommended: return to the switched-to model settings file's value, with a notice. Level words differ by model kind, and carrying one over may leave a word that cannot be used.
+  - Option: carry it over, and make it an error when the model switched to cannot use the word.
+- **L-Q7 Records and the listing**:
+  - Recommended: write a new kind of record at each switch, and have `nagent sessions` show the latest model.
+  - Option: only add the model to the resume marker (`resumed`). A mid-session switch then has nowhere to be recorded.
+  - Option: keep listing the model the session started with.
+
+**Dependencies (other repositories' decisions; not steps of this plan)**:
+
+- Whether gem-usage-lens and agent-report read the switch record added to the transcript is for each of them to decide. Usage records already carry the model of each call, so the way costs are counted does not change.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1558,3 +1683,4 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 47. **Approval of the design (2026-12-12)**: design §28 was written, and one independent verification's 12 findings applied (§28.16). The user approved the three points for decision (refusing at drafting time a built-in tool the model set cannot offer; adding "say what cannot be reached" to `/runbook new`'s preface; the guide bounded at 12 KiB), each with the recommended option. Following the first, J.2's "tools that cannot be used" and J.4's test item were rewritten. Next comes the implementation.
 48. **Passing reference data (addendum K, 2026-12-16)**: the user said that naming only a runbook in a call from outside is too strict, and asked to look into handing over reference data. Looking, I-Q1's "no new entrance for untrusted text" does not hold today when a `task` runbook reads a file with its own tools, and going through a file only makes mix-ups easier. I told passing a request apart from passing reference data, and recommended delivering only the inputs a runbook declares, as wrapped data. The user pointed out that this form also needs the way of writing runbooks taught to the model corrected: the guide spends a section on saying data cannot be passed. Seen from the guide's side, the form was revised: the declaration is a list of items, the types are fixed at five, a runbook with a required input is for calls from outside only, and nagent writes the line to call with. The user asked for the addendum to be drafted. K-Q1 to K-Q8 are decided at approval.
 49. **Approval (2026-12-16)**: the user approved K-Q1 to K-Q8, each with the recommended option. Next come K.4's measurements (how easily an injection gets through, and the quality of drafts) and the design.
+50. **Carrying a conversation on with another model (addendum L, 2026-12-19)**: the user remarked that not being able to change the model during a session or when resuming may be inconvenient. Looking, the refusal to resume came from gem-agent ADR-0005's binding rules, which rested on an unmeasured premise: sending signatures to another model fails with 400. Vertex AI's documentation today contradicts it. I put forward the small option of only dropping the resume refusal, and asked whether to measure first or begin with an RFP addendum. The user chose to measure. All fifteen switches passed (`work/measurements-model-switch-2026-12-19.md`). At the user's instruction I wrote addendum L.
