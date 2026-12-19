@@ -58,6 +58,9 @@ type Config struct {
 	Uses    backend.Assignment       `toml:"-"`
 	SetName string                   `toml:"-"`
 	SetPath string                   `toml:"-"`
+	// setSource is model.set's source as loaded, kept for /model to put
+	// back when it returns to that file; "" until the first choice.
+	setSource string
 
 	// path is the configuration file as it was named; the model settings
 	// files are in models/ beside it. missing says no file is there.
@@ -79,6 +82,9 @@ const (
 	FromFlag    = "flag"
 	FromFile    = "config.toml"
 	FromDefault = "default"
+	// FromModelCommand is model.set's source after /model chose another
+	// model settings file mid-session (design §30.6).
+	FromModelCommand = "/model"
 )
 
 func (c *Config) note(key, source string) {

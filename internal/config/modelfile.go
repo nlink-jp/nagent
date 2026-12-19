@@ -531,6 +531,58 @@ func (c *Config) UseModelSet(name string) error {
 	return nil
 }
 
+// ModelChoice is a model settings file read for /model (design §30.5):
+// read fresh, not through the names a configuration has read, since the
+// operator may have edited it since. UseModelChoice puts it in use.
+type ModelChoice struct{ set *modelSet }
+
+// Name and Path are the file's; Uses its resolved assignment, as written.
+func (m *ModelChoice) Name() string             { return m.set.name }
+func (m *ModelChoice) Path() string             { return m.set.path }
+func (m *ModelChoice) Uses() backend.Assignment { return m.set.uses }
+
+// ReadModelChoice reads the model settings file name names, as written
+// — no flag — without asking the files this configuration has read
+// (design §30.5, step 1). "default" is the one [model].set names. A name
+// with no file is a *NoModelSetError; nothing changes either way.
+func (c *Config) ReadModelChoice(name string) (*ModelChoice, error) {
+	if name == DefaultModelSet {
+		name = c.Model.Set
+	}
+	if !modelSetName.MatchString(name) || name == DefaultModelSet {
+		return nil, fmt.Errorf("%q cannot name a model settings file: a name takes lowercase letters, digits and -, at most 32, and %q is reserved", name, DefaultModelSet)
+	}
+	mf, err := readModelFile(c.path, name)
+	if err != nil {
+		return nil, err
+	}
+	s := mf.settle()
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &ModelChoice{set: s}, nil
+}
+
+// UseModelChoice puts m in use (design §30.6): the assignment and the
+// profiles are replaced as UseModelSet replaces them, the name now reads
+// as m for anyone who asks, and model.set says /model chose it — or, back
+// on the file config.toml names, the source it was loaded with.
+func (c *Config) UseModelChoice(m *ModelChoice) {
+	if c.setSource == "" {
+		c.setSource = c.Source("model.set")
+	}
+	if c.sets == nil {
+		c.sets = &setCache{m: map[string]*modelSet{}}
+	}
+	c.sets.put(m.set.name, m.set)
+	c.use(m.set)
+	if m.set.name == c.Model.Set {
+		c.note("model.set", c.setSource)
+	} else {
+		c.note("model.set", FromModelCommand)
+	}
+}
+
 // use makes s the model settings in use.
 func (c *Config) use(s *modelSet) {
 	for k := range c.Sources {
