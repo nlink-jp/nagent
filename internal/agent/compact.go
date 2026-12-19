@@ -121,7 +121,11 @@ func (a *Agent) Compact(ctx context.Context) (CompactResult, error) {
 // the retained tail bounded by size as well as count, then the head
 // fitted to half the window. The automatic path judges the cut it
 // returns before paying for the call.
+//
+// The window is taken in estimate units (estWindow, design §30.19): the
+// sizes compared with it are estimates.
 func (a *Agent) planCompaction(window int) (int, string, error) {
+	window = a.estWindow(window)
 	cut := compactCutBounded(a.history, keepRecent, a.tailBound(window))
 	if cut < minCompacted {
 		return 0, "", ErrNothingToCompact
@@ -443,6 +447,43 @@ func (a *Agent) estimateFixed() int {
 	return n
 }
 
+// calibration is the ratio the estimates are corrected by, in
+// thousandths (design §30.19): 1000 until a main request is measured;
+// one measured on an earlier model gets a tenth of margin, up to 1000.
+func (a *Agent) calibration() int {
+	c := a.calib
+	if c <= 0 {
+		return 1000
+	}
+	if a.calibForeign && c < 1000 {
+		c = min(c+100, 1000)
+	}
+	return c
+}
+
+// calibrated is an estimate in tokens as the server would count them.
+func (a *Agent) calibrated(n int) int { return n * a.calibration() / 1000 }
+
+// estWindow is window in estimate units: an estimate fits window when it
+// is at most window ÷ r (design §30.19). 0 stays 0.
+func (a *Agent) estWindow(window int) int {
+	if window <= 0 {
+		return window
+	}
+	return window * 1000 / a.calibration()
+}
+
+// noteCalibration takes the ratio of a main request's prompt tokens to
+// its estimate (design §30.19): not a count under half the estimate —
+// the uncached share some servers report — and held within 0.5 to 2.
+func (a *Agent) noteCalibration(prompt, estimate int) {
+	if estimate <= 0 || prompt*2 < estimate {
+		return
+	}
+	a.calib = min(max(prompt*1000/estimate, 500), 2000)
+	a.calibForeign = false
+}
+
 // estimateRequest sizes the whole request the next round would send.
 func (a *Agent) estimateRequest() int {
 	return a.estimateFixed() + sizeTokens(a.history)
@@ -566,10 +607,10 @@ func (a *Agent) maybeAutoCompact(ctx context.Context) {
 		// and so is the retained tail. It is declined, once, naming the
 		// share that stays — judged on the cut the summariser would read
 		// up to (design B-agent-28, from lagent 8c9ad65).
-		if after := a.estimateFixed() + sizeTokens(a.history[cut:]) + summaryAllowance; after*100 >= a.compactAtPct*window {
+		if after := a.estimateFixed() + sizeTokens(a.history[cut:]) + summaryAllowance; after*100 >= a.compactAtPct*a.estWindow(window) {
 			if !a.warnedNoRoom {
 				a.warnedNoRoom = true
-				a.notify(fmt.Sprintf(a.msgs.CompactNoRoomFmt, pct, a.estimateFixed()*100/window))
+				a.notify(fmt.Sprintf(a.msgs.CompactNoRoomFmt, pct, a.calibrated(a.estimateFixed())*100/window))
 			}
 			return
 		}

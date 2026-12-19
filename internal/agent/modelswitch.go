@@ -77,7 +77,8 @@ type Fit struct {
 // the web tools, so the judgment is an estimate, as every size here is.
 // Called between turns only.
 func (a *Agent) FitWindow(window int) Fit {
-	f := Fit{Request: a.estimateRequest(), Fixed: a.estimateFixed()}
+	// In tokens as the server would count them (design §30.19).
+	f := Fit{Request: a.calibrated(a.estimateRequest()), Fixed: a.calibrated(a.estimateFixed())}
 	switch {
 	case window <= 0:
 		f.Verdict = FitUnknown
@@ -102,7 +103,7 @@ func (a *Agent) compactionFits(window int) bool {
 		return false
 	}
 	after := a.estimateFixed() + sizeTokens(a.history[cut:]) + summaryAllowance
-	return after*100 < a.compactAtPct*window
+	return after*100 < a.compactAtPct*a.estWindow(window)
 }
 
 // SetModel replaces the model fields together (design §30.6). Called
@@ -128,7 +129,10 @@ func (a *Agent) SetModel(spec ModelSpec) int {
 	a.mediaUpload = spec.MediaUpload
 
 	a.compactedAt = 0
-	a.lastPrompt = a.estimateRequest()
+	// The calibration is kept, marked as the earlier model's, until the
+	// new one measures (design §30.19).
+	a.calibForeign = true
+	a.lastPrompt = a.calibrated(a.estimateRequest())
 	a.measuredPrompt, a.estAtMeasure = 0, 0
 	a.warnedNoCut, a.warnedNoRoom = false, false
 	a.track.forget(CauseModelSwitch)

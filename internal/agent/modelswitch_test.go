@@ -159,3 +159,78 @@ func TestAnAttachmentTheModelWillNotReceiveIsNotAnnounced(t *testing.T) {
 		}
 	}
 }
+
+// The calibration ratio (design §30.19): 1 until measured, a measured
+// ratio held within 0.5 to 2, a count under half its estimate not taken,
+// and a tenth of margin while it is an earlier model's.
+func TestTheCalibrationRatio(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 100_000, 5, nil)
+	if c := a.calibration(); c != 1000 {
+		t.Fatalf("unmeasured: %d", c)
+	}
+	a.noteCalibration(740, 1000)
+	if c := a.calibration(); c != 740 {
+		t.Errorf("measured: %d", c)
+	}
+	a.noteCalibration(400, 1000) // the uncached share, not the request
+	if c := a.calibration(); c != 740 {
+		t.Errorf("a count under half its estimate was taken: %d", c)
+	}
+	a.noteCalibration(3000, 1000)
+	if c := a.calibration(); c != 2000 {
+		t.Errorf("above the range: %d", c)
+	}
+	a.noteCalibration(950, 1000)
+	a.calibForeign = true
+	if c := a.calibration(); c != 1000 {
+		t.Errorf("the margin goes up to 1, no further: %d", c)
+	}
+	a.noteCalibration(740, 1000)
+	a.calibForeign = true
+	if c := a.calibration(); c != 840 {
+		t.Errorf("an earlier model's ratio: %d", c)
+	}
+	a.noteCalibration(1200, 1000)
+	if a.calibForeign || a.calibration() != 1200 {
+		t.Errorf("the new model's measurement replaces it: %d, foreign %v", a.calibration(), a.calibForeign)
+	}
+}
+
+// The live example (realcheck-addendumL-2026-12-19): the fixed part
+// estimated at three quarters of a 65536 window is refused by the raw
+// estimate; with the ratio measured on the earlier model, compaction
+// makes it fit.
+func TestTheCalibratedFitTakesTheMeasurement(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 1_000_000, 5, nil)
+	a.system = strings.Repeat("s", 3*50_000)
+	fill(a, 20, 4000)
+	if f := a.FitWindow(65_536); f.Verdict != FitCannot {
+		t.Fatalf("raw: %v (fixed %d)", f.Verdict, f.Fixed)
+	}
+	a.noteCalibration(740, 1000)
+	a.calibForeign = true
+	f := a.FitWindow(65_536)
+	if f.Verdict != FitCompact {
+		t.Errorf("calibrated: %v (fixed %d, request %d)", f.Verdict, f.Fixed, f.Request)
+	}
+	if want := 50_000 * 840 / 1000; f.Fixed < want-50 || f.Fixed > want+50 {
+		t.Errorf("the fixed part is reported calibrated: %d, want about %d", f.Fixed, want)
+	}
+}
+
+// A main round's counted prompt sets the ratio; the measurement the
+// trigger reads stays the server's count (design §30.19).
+func TestARoundTakesTheCalibration(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{{Content: "hi", PromptTokens: 5000, OutputTokens: 5}}}
+	a := compactingAgent(t, mb, 1_000_000, 5, nil)
+	a.system = strings.Repeat("s", 300)
+	if _, err := a.Run(context.Background(), "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	if a.calib == 0 || a.calibForeign {
+		t.Errorf("no calibration after a counted round: %d", a.calib)
+	}
+	if a.lastPrompt != 5000 {
+		t.Errorf("the trigger's measurement changed: %d", a.lastPrompt)
+	}
+}

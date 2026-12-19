@@ -184,7 +184,13 @@ type Agent struct {
 	// the base a predicting profile projects the next request from.
 	measuredPrompt int
 	estAtMeasure   int
-	warnedNoRoom   bool // "summarising cannot get under the threshold" is said once
+	// calib is the measured ratio of a main request's prompt tokens to
+	// its estimate, in thousandths (0: not measured yet), and
+	// calibForeign says it was measured on an earlier model (design
+	// §30.19).
+	calib        int
+	calibForeign bool
+	warnedNoRoom bool // "summarising cannot get under the threshold" is said once
 
 	// Compaction state (gem-agent ADR-0006). Touched only from the agent goroutine.
 	autoCompact     bool
@@ -1304,10 +1310,9 @@ func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int
 		// caching can hit. Reuse is sound because guard.Wrap refuses
 		// content containing the tag name — a leaked tag cannot escape
 		// the wrapper, only get its carrier withheld.
-		sentEst := 0
-		if a.predictCompaction {
-			sentEst = a.estimateRequest()
-		}
+		// The estimate of this request: the base of a predicting
+		// profile's projection, and of the calibration (design §30.19).
+		sentEst := a.estimateRequest()
 		msgs := wrapToolMessagesFor(a.history, a.tag, a.instructionTools, a.imagesOnly)
 		sys := a.tag.Expand(a.system)
 		// What this call sends, compared with the previous main call's
@@ -1363,6 +1368,7 @@ func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int
 			if a.predictCompaction {
 				a.noteMeasured(resp.PromptTokens, sentEst)
 			}
+			a.noteCalibration(resp.PromptTokens, sentEst)
 		}
 		if resp.PromptTokens > 0 || resp.OutputTokens > 0 {
 			a.mu.Lock()
