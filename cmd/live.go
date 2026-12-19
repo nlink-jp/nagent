@@ -779,6 +779,15 @@ func (sess *liveSession) turnWith(ctx context.Context, input string, notices []b
 	if sess.granter.promptStale.Swap(false) {
 		sess.recompose(agent.CauseGrant)
 	}
+	// A resume onto another model says, before its first round, when the
+	// conversation may not go on there (design §30.7): it is not refused,
+	// since nothing has been sent yet and /model can go back.
+	if rsw := sess.resumeSwitch; rsw != nil && rsw.switched && !rsw.fitTold {
+		rsw.fitTold = true
+		if n := resumeFitNotice(sess.ag, rsw.now, sess.msgs); n != "" {
+			sess.surf.notice(n)
+		}
+	}
 	_, err := sess.ag.RunWithNotices(ctx, input, notices, out)
 	return err
 }

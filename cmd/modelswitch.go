@@ -99,6 +99,21 @@ type resumeSwitch struct {
 	switched     bool // a model_switch record was written
 	assignmentOf backend.Assignment
 	set          string
+	// fitTold: the first turn said whether the conversation fits.
+	fitTold bool
+}
+
+// resumeFitNotice is the notice for a resumed conversation that may not go
+// on at the new model's length (design §30.7): over it with automatic
+// compaction off, or over it with compaction unable to bring it under.
+// "" when it fits, or when the length is not known yet.
+func resumeFitNotice(ag *agent.Agent, model string, msgs *uitext.Messages) string {
+	window := ag.Usage().Window
+	switch f := ag.FitWindow(window); f.Verdict {
+	case agent.FitCompactOff, agent.FitCannot:
+		return fmt.Sprintf(msgs.ResumeNoRoomFmt, f.Request, model, window)
+	}
+	return ""
 }
 
 // confirmResume runs under the lock Reopen took, before the resume
