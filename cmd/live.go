@@ -776,9 +776,6 @@ func (sess *liveSession) noticeTurn(ctx context.Context, notices []background.No
 // turnWith is turn with held notices put before the operator's message.
 func (sess *liveSession) turnWith(ctx context.Context, input string, notices []background.Notice, out func(string)) error {
 	sess.operatorMessages.Add(1)
-	if sess.granter.promptStale.Swap(false) {
-		sess.recompose(agent.CauseGrant)
-	}
 	// A resume onto another model says, before its first round, when the
 	// conversation may not go on there (design §30.7): it is not refused,
 	// since nothing has been sent yet and /model can go back.
@@ -787,6 +784,9 @@ func (sess *liveSession) turnWith(ctx context.Context, input string, notices []b
 		if n := resumeFitNotice(sess.ag, rsw.now, sess.msgs); n != "" {
 			sess.surf.notice(n)
 		}
+	}
+	if sess.granter.promptStale.Swap(false) {
+		sess.recompose(agent.CauseGrant)
 	}
 	_, err := sess.ag.RunWithNotices(ctx, input, notices, out)
 	return err
