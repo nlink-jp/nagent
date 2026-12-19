@@ -165,15 +165,16 @@ type Agent struct {
 	preToolHook   func(ctx context.Context, name string, args map[string]any) (bool, string)
 	promptHook    PromptHook
 
-	mu   sync.Mutex // guards auto and window (both set from the UI goroutine)
+	mu   sync.Mutex // guards auto, window, windowGate and modelGen (set from the UI goroutine)
 	auto bool
 	// window is the model's input token limit, 0 while unknown. Set
 	// asynchronously: the footer's lookup feeds it (gem-agent ADR-0006).
 	window int
-	// windowSet is closed once the window lookup has answered (or when
-	// none is coming); windowOnce closes it once (awaitWindow).
-	windowSet  chan struct{}
-	windowOnce sync.Once
+	// windowGate is released once the window lookup has answered (or when
+	// none is coming): awaitWindow waits on it. SetModel puts in a new
+	// one, and modelGen counts the models (design §30.6).
+	windowGate *windowGate
+	modelGen   int
 	// predictCompaction, emptyReasks: the profile's properties (design
 	// B-agent-27, B-agent-19), set from Options.
 	predictCompaction bool
@@ -565,7 +566,7 @@ func New(opts Options) *Agent {
 		onRoundLimit:      opts.OnRoundLimit,
 		noMentions:        opts.NoMentions,
 		imagesOnly:        opts.ImagesOnly,
-		windowSet:         newWindowSet(opts.WindowLookup),
+		windowGate:        newWindowGate(opts.WindowLookup),
 		predictCompaction: opts.PredictCompaction,
 		emptyReasks:       opts.EmptyReasks,
 		onToolDone:        opts.OnToolDone,
@@ -737,14 +738,9 @@ func estimateTokens(history []llm.Message) int {
 func (a *Agent) SetContextWindow(tokens int) {
 	a.mu.Lock()
 	a.window = tokens
+	gate := a.windowGate
 	a.mu.Unlock()
-	a.windowOnce.Do(func() {
-		select {
-		case <-a.windowSet: // no lookup was coming: already closed
-		default:
-			close(a.windowSet)
-		}
-	})
+	gate.release()
 }
 
 func (a *Agent) contextWindow() int {

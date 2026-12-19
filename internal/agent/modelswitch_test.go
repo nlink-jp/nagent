@@ -1,0 +1,122 @@
+package agent
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nlink-jp/nagent/internal/llm"
+)
+
+// fill gives a a history of n exchanges of about size bytes each.
+func fill(a *Agent, n, size int) {
+	body := strings.Repeat("x", size)
+	for range n {
+		a.history = append(a.history, user(body), assistant(body))
+	}
+}
+
+// SetModel replaces the model fields and decides the measured counts
+// again (design §30.6, §30.7): compactedAt 0, lastPrompt the request's
+// estimate, no measurement, the prefix tracking forgotten.
+func TestSetModelReplacesTheModelAndForgetsTheMeasurements(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 100_000, 5, nil)
+	fill(a, 4, 400)
+	a.compactedAt, a.lastPrompt, a.measuredPrompt, a.estAtMeasure = len(a.history), 99, 50, 40
+	a.track.on = true
+	nb := &mockBackend{}
+	gen := a.SetModel(ModelSpec{Backend: nb, Model: "inkling", ImagesOnly: true, PredictCompaction: true, EmptyReasks: 2, ContextWindow: 8000})
+	if gen != 1 || a.ModelGeneration() != 1 {
+		t.Errorf("generation = %d", gen)
+	}
+	if a.backend != nb || a.Model() != "inkling" || !a.imagesOnly || !a.predictCompaction || a.emptyReasks != 2 {
+		t.Errorf("model fields not replaced: %+v", a)
+	}
+	if a.compactedAt != 0 || a.lastPrompt != a.estimateRequest() || a.measuredPrompt != 0 || a.estAtMeasure != 0 {
+		t.Errorf("counts: compactedAt %d lastPrompt %d measured %d/%d", a.compactedAt, a.lastPrompt, a.measuredPrompt, a.estAtMeasure)
+	}
+	if a.contextWindow() != 8000 {
+		t.Errorf("window = %d", a.contextWindow())
+	}
+	if a.track.histCause != CauseModelSwitch {
+		t.Errorf("history cause = %q", a.track.histCause)
+	}
+}
+
+// A lookup started for the earlier model is dropped (design §30.6).
+func TestALookupForTheEarlierModelIsDropped(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 0, 5, nil)
+	before := a.ModelGeneration()
+	gen := a.SetModel(ModelSpec{Backend: &mockBackend{}, Model: "m2", WindowLookup: true})
+	if a.SetContextWindowAt(before, 1_000_000) {
+		t.Error("the earlier model's window was taken")
+	}
+	if a.contextWindow() != 0 {
+		t.Errorf("window = %d after a stale lookup", a.contextWindow())
+	}
+	if !a.SetContextWindowAt(gen, 32_000) || a.contextWindow() != 32_000 {
+		t.Errorf("the new model's window was not taken: %d", a.contextWindow())
+	}
+}
+
+// The window gate opens again for a new lookup: the first round after a
+// switch waits for the new model's window.
+func TestTheFirstRoundAfterASwitchWaitsForTheNewWindow(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 100_000, 5, nil)
+	gen := a.SetModel(ModelSpec{Backend: &mockBackend{}, Model: "m2", WindowLookup: true})
+	got := make(chan int, 1)
+	go func() { got <- a.awaitWindow(context.Background()) }()
+	select {
+	case w := <-got:
+		t.Fatalf("awaitWindow returned %d before the lookup", w)
+	case <-time.After(30 * time.Millisecond):
+	}
+	a.SetContextWindowAt(gen, 4096)
+	if w := <-got; w != 4096 {
+		t.Errorf("awaitWindow = %d", w)
+	}
+}
+
+// FitWindow's four answers (design §30.7).
+func TestFitWindow(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 100_000, 5, nil)
+	fill(a, 20, 4000) // about 40k tokens
+	if f := a.FitWindow(0); f.Verdict != FitUnknown {
+		t.Errorf("unknown window: %v", f.Verdict)
+	}
+	if f := a.FitWindow(200_000); f.Verdict != FitOK {
+		t.Errorf("a large window: %v (%d)", f.Verdict, f.Request)
+	}
+	if f := a.FitWindow(30_000); f.Verdict != FitCompact {
+		t.Errorf("a smaller window that compaction reaches: %v (%d)", f.Verdict, f.Request)
+	}
+	a.system = strings.Repeat("s", 4*40_000) // the fixed part alone over the window
+	if f := a.FitWindow(30_000); f.Verdict != FitCannot || f.Fixed < 30_000 {
+		t.Errorf("fixed part over the window: %v (fixed %d)", f.Verdict, f.Fixed)
+	}
+	a.system = "s"
+	a.SetAutoCompact(false)
+	if f := a.FitWindow(30_000); f.Verdict != FitCompactOff {
+		t.Errorf("automatic compaction off: %v", f.Verdict)
+	}
+}
+
+// Right after a compaction, a switch to a shorter window still compacts
+// before the first round — compactedAt is not left to say "already
+// compacted at this size" (design §30.7; independent verification V2).
+func TestASwitchRightAfterACompactionCompactsAgain(t *testing.T) {
+	mb := &mockBackend{responses: []*llm.Response{{Content: "SUMMARY"}}}
+	a := compactingAgent(t, mb, 1_000_000, 5, nil)
+	fill(a, 20, 4000)
+	a.compactedAt = len(a.history)
+	a.SetModel(ModelSpec{Backend: mb, Model: "small", ContextWindow: 30_000})
+	if f := a.FitWindow(30_000); f.Verdict != FitCompact {
+		t.Fatalf("fit = %v", f.Verdict)
+	}
+	before := len(a.history)
+	a.maybeAutoCompact(context.Background())
+	if len(a.history) >= before || len(a.history[0].Attachments) != 1 || a.history[0].Attachments[0].Content != "SUMMARY" {
+		t.Errorf("no compaction: %d → %d messages", before, len(a.history))
+	}
+}

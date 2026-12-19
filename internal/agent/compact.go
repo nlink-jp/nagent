@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
@@ -479,11 +480,14 @@ func (a *Agent) noteMeasured(prompt, estimate int) {
 // a first request judged against an unknown window is not judged at all.
 // Without Options.WindowLookup the channel is closed from the start.
 func (a *Agent) awaitWindow(ctx context.Context) int {
+	a.mu.Lock()
+	gate := a.windowGate
+	a.mu.Unlock()
 	select {
-	case <-a.windowSet:
+	case <-gate.ch:
 	case <-ctx.Done():
 	case <-time.After(windowWait):
-		a.windowOnce.Do(func() { close(a.windowSet) })
+		gate.release()
 	}
 	return a.contextWindow()
 }
@@ -491,15 +495,23 @@ func (a *Agent) awaitWindow(ctx context.Context) int {
 // windowWait bounds awaitWindow: the lookup's own timeout.
 var windowWait = 15 * time.Second
 
-// newWindowSet is the channel awaitWindow waits on: open until the
-// lookup answers when one is coming, closed from the start when none is.
-func newWindowSet(lookup bool) chan struct{} {
-	ch := make(chan struct{})
-	if !lookup {
-		close(ch)
-	}
-	return ch
+// windowGate is what awaitWindow waits on: open until the lookup
+// answers when one is coming, released from the start when none is.
+type windowGate struct {
+	ch   chan struct{}
+	once sync.Once
 }
+
+func newWindowGate(lookup bool) *windowGate {
+	g := &windowGate{ch: make(chan struct{})}
+	if !lookup {
+		g.release()
+	}
+	return g
+}
+
+// release lets every waiter through; later calls do nothing.
+func (g *windowGate) release() { g.once.Do(func() { close(g.ch) }) }
 
 // maybeAutoCompact compacts between rounds when the conversation is
 // close to filling the window. Every failure path leaves history intact

@@ -52,11 +52,12 @@ const (
 	CauseSkillsReload = "skills_reload"
 	CauseGrant        = "grant"
 	CauseMCPLoad      = "mcp_load"
+	// CauseModelSwitch is in modelswitch.go.
 )
 
 // CauseWords is the cause set, for the tests that hold records to it.
 var CauseWords = []string{CauseStart, CauseResume, CauseClear, CauseMCPReload,
-	CauseMCPSettings, CauseSkillsReload, CauseGrant, CauseMCPLoad}
+	CauseMCPSettings, CauseSkillsReload, CauseGrant, CauseMCPLoad, CauseModelSwitch}
 
 // How the sent prefix differs from the previous main call's (design §19.4).
 const (

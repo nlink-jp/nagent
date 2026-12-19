@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -264,8 +263,7 @@ func TestTheFirstRequestWaitsForTheWindow(t *testing.T) {
 	windowWait = 20 * time.Millisecond
 	t.Cleanup(func() { windowWait = old })
 	b := compactingAgent(t, &mockBackend{}, 0, 5, predicting)
-	b.windowSet = make(chan struct{})
-	b.windowOnce = sync.Once{}
+	b.windowGate = newWindowGate(true)
 	start := time.Now()
 	for range 3 {
 		b.maybeAutoCompact(context.Background())
