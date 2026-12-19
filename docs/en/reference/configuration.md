@@ -690,7 +690,11 @@ setting, to what, by whom), `turn.end` (with `started_by`: `operator`, or
 `origin_session_id`; never the command or output), `notice.turn`
 (`outcome` — `started`, `held_at_bound` — `notices`, `chain`), `model.usage` (with the `purpose`,
 `backend` and `backend_kind` it was spent on), `compaction`,
-`media.upload`, `integration.reload` (an in-session `/mcp reload` or
+`media.upload`, `model.switch` (`/model` or a resume moved the conversation
+to another model settings file: `cause` — `switch`, `resume` — `outcome` —
+`switched`, `declined` — `set`, `new_destinations` and each use as in
+`session.start`; never a project or an address — design §30.11),
+`integration.reload` (an in-session `/mcp reload` or
 `/skills reload` changed the tool surface — gem-agent ADR-0039),
 `telemetry.dropped`, `import.done` (what `nagent import` did, as counts
 per kind of item), and the worker's `worker.state` (from, to, reason,

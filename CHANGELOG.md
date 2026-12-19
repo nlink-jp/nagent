@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A conversation can move to another model settings file. `/model` shows
+  the file in use and the files there are; `/model <name>` moves the
+  conversation to that file — every use together, with its thinking levels
+  and the tools its profiles offer — and `/model default` goes back to the
+  one `config.toml` names. Before the conversation goes to a Vertex AI
+  project, an attachment bucket or an OpenAI-compatible server it has not
+  been sent to, nagent asks, with "do not switch" first. The conversation
+  is checked against the new model's context length: automatic compaction
+  shortens it before the next round, and a switch that could not be made to
+  fit is refused (nagent ADR-0009, design §30).
+- A transcript records where each use sends the conversation (`dest` in the
+  header), the model settings file's name (`set`), and each switch
+  (`model_switch`). Vertex usage records carry their `location`.
+- `model.switch` telemetry event: the cause, the outcome, the file's name,
+  how many destinations were asked about, and each use; never a project or
+  an address.
+
+### Changed
+
+- A session recorded on another model is resumed instead of refused. The
+  destinations it has not been sent to are asked about at the terminal
+  first (`[y/N]`, default no); a resume in `-p` or with standard input that
+  is not a terminal is refused while there are any. Before the first round,
+  a resumed conversation that may not fit the new model's length is told.
+- `nagent sessions` shows the latest main model, marked `*` after a switch.
+- `/usage` counts each tool per model, and the main line names every main
+  model the process used.
+- In an OpenAI-compatible request, a document or bucket object in an
+  earlier message — read on Vertex before a switch — is replaced by a note
+  instead of failing the request.
+
 ## [0.18.1] - 2026-12-18
 
 ### Fixed

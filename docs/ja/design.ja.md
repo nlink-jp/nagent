@@ -2404,6 +2404,7 @@ transcript に足すものは 2 つである。どれも数と決まった語だ
 | `skills_reload` | スキルの読み直し（`reloadSkills`） |
 | `grant` | ディレクトリの許可の後の組み立て直し（`turn` の `promptStale`） |
 | `mcp_load` | 運用者の `/mcp load`（on-request のとき。live.go の `loadMCP` の `RefreshTools`） |
+| `model_switch` | `/model` が会話を別のモデル設定ファイルへ移した（modelswitch.go の `switchModel` の `RefreshTools` と `recompose`。§30.6） |
 
   - `/clear` は `reconnectMCP` も呼ぶので、`clear` と `mcp_reload` の 2 語になる。
   - モデルの `mcp_load` と `find_tools` は組み立て直さない。エージェントの中の `RefreshTools`（道具の後、`AfterTool` が真のとき）は、今の配線では呼ばれない（`"all"` では `afterToolHook` が nil、on-request では `AfterTool` がいつも偽を返す）。そこにも `mcp_load` を渡しておく。
@@ -5369,3 +5370,17 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 | ナレッジの「別のモデルへ持ち越さず断る」が覆る（V12、低） | 依存に書いた（§30.14） |
 
 検証は、点 5 の理由が `/clear` を見落としていること、点 6 にナレッジの項目が当たることも指摘した。どちらも点の文を直した。
+
+### 30.18 実装で決めたこと（2026-12-19）
+
+設計のとおりに作り、次の点は、作りながら決めた（どれも設計の意図を変えない）。
+
+- **フッター**（§30.6）：フッターのモデルの名前と止まりの知らせは、呼んだときに読む関数ではなく、TUI への知らせ（`tui.ModelChanged`）で替える。TUI の状態は TUI の goroutine だけが触る、という今の決まりに合わせた。
+- **`agent_info`**（§30.6）：登録し直さない。答えるときに、セッションの今の割り当てと束を読むようにした。登録し直すのは、クライアントを閉じ込める `summarize_file`・`web_search`・`web_fetch`・`find_tools`・`agentic_file_search` である。
+- **長さの問い合わせの世代**（§30.6）：世代の番号はエージェントが持つ（`ModelGeneration`・`SetContextWindowAt`）。比べと書き込みはエージェントの錠の下で 1 回に行い、フッターへの表示との順は、セッションの `windowMu` で切り替えと揃える。
+- **測った数の決め直し**（§30.7）：`lastPrompt` には履歴だけの見積もり（`estimateTokens`）ではなく、要求全体の見積もり（`estimateRequest`。system prompt と道具の宣言を含む）を入れる。収まるかの確かめ（`FitWindow`）が要求全体で判定するので、両者が食い違うと、確かめが「要約すれば収まる」と言ったのに、最初のラウンドの判定が要約しないことがある。
+- **収まるかの確かめの宣言**（§30.7）：確かめは、切り替える前の system prompt と道具の宣言で見積もる。切り替えで Web の道具が出入りするので、見積もりである。
+- **用途の無い見出し**（§30.3）：§6.3 より前の見出し（`uses` が無い）は、main のモデルの名前で「同じ用途か」を判定する。見出しに `location` が無く main が Vertex のときは、同じ場所と見なさず尋ねる（記録に無いものを信頼の根拠にしない）。
+- **再開の長さの知らせ**（§30.7）：最初の操作者のターンの頭で一度だけ判定する。そのときに長さがまだ分からなければ（問い合わせの最中）、知らせない。
+- **`/usage`**（§30.9）：道具ごとの数は、道具とモデルの組で分ける。最初のモデルの数は、道具の名前だけを鍵にしたまま残す。main の行は、このプロセスで使った main のモデルを `→` でつないで出す。
+- **試験の仕掛け**：特性記録の仕掛け（`runCharacterize`）は、簡易の REPL の問い（`plainAsk` の「(empty = decline): 」）の後にも次の行を流すようにした。`/model` の通しの試験が、問いに答えるためである。

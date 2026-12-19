@@ -1756,11 +1756,10 @@ about resuming:
 
 - **It can be resumed only in the directory where it was recorded.** If you
   specify a session from another directory, it tells you so and stops.
-- **It resumes with the same model it was recorded with.** To resume an
-  earlier session after changing the model in the configuration, put the
-  original model back in `[model.main].name` of the model settings file, or
-  use `--config` with a configuration file whose model settings file names
-  it. To continue with a different model, start a new session.
+- **It can resume on another model.** With a configuration whose model
+  settings file differs from the one the session was on, it resumes on the
+  new one — after asking, if the conversation would go where it has not been
+  sent ([8.10](#810-moving-the-conversation-to-another-model)).
 - **Modes are not carried over.** Auto-approve and read-only are decided by
   the configuration and flags at the time you resume. Even if they were ON
   last time, they are OFF unless this start turns them on.
@@ -1992,6 +1991,69 @@ and gives the window its title back when the session ends.
 - After `/clear`, until the new session gets a title, the window has its
   earlier title back (iTerm2, tmux) or its default title (Terminal.app).
 - The plain REPL and `-p` never write the window title.
+
+### 8.10 Moving the conversation to another model
+
+A session can go on with another model settings file — another file in
+`models/` beside the configuration file ([2.4](#24-create-the-configuration-file)).
+There are two ways:
+
+- **In a session**: `/model` shows the file in use, what each use runs on,
+  and the files there are. `/model <name>` moves the conversation to
+  `models/<name>.toml`, and `/model default` back to the one `config.toml`
+  names. `config.toml` is not changed: the next start is on the file it
+  names. The file is read afresh, so an edit since the start counts.
+- **When resuming**: `-c` or `--resume` with a configuration whose model
+  settings file differs from the one the session was on resumes it on the
+  new one.
+
+Before the conversation goes where it has not been sent, nagent asks. A
+destination is a Vertex AI project and location, main's attachment bucket,
+or an OpenAI-compatible server's address (its scheme, host and port; no user
+name or path is shown):
+
+```
+⚠ This conversation would go to destinations it has not been sent to (model settings local):
+  main, risk, summary, librarian: OpenAI-compatible server http://localhost:1234
+resume anyway? [y/N]:
+```
+
+Only `y` goes on; anything else, or Enter, stops with nothing sent. `/model`
+asks the same in a dialog, with "Do not switch" first. A resume in a
+one-shot run (`-p`), or with standard input that is not a terminal, is
+refused instead of asked: resume it interactively once. A destination you
+confirmed is remembered in the session's record, so going back and forth
+asks only the first time.
+
+What changes and what does not:
+
+- **The whole file moves.** All four uses — main, risk, summary and
+  librarian — take the new file's assignment together.
+- **Thinking levels are the new file's.** A level you turned with
+  `/thinking` or `/settings` is not carried over; nagent says which it put
+  back.
+- **The tools follow the new profiles.** `web_search` and `web_fetch` exist
+  only on a `vertex` profile; nagent says which tools left and which came.
+- **The conversation must fit.** Before switching, nagent estimates the
+  conversation against the new model's context length. If it is over,
+  automatic compaction shortens it on the new main model before the next
+  round ([8.4](#84-long-conversations-and-compaction)). With automatic
+  compaction off, or when even compacting could not bring it under — the
+  system prompt and the tool declarations alone are too large for the new
+  length — `/model` refuses and says why. A resume is not refused: it tells
+  you before the first round, and `/model` takes you back.
+- **Documents read on Vertex stay behind.** An OpenAI-compatible server
+  takes text and images only. A PDF, audio or video in an earlier message,
+  or one kept in the bucket, is replaced in what is sent by a note saying it
+  was given to an earlier model only. Images go as they are. The record is
+  not changed: back on Vertex, the attachments are sent again.
+- **What the earlier model thought is not carried.** The new model drops
+  the earlier one's thoughts; the conversation, the tool calls and their
+  results are carried.
+- **The record says so.** The transcript gets a `model_switch` record,
+  `nagent sessions` shows the latest main model with `*` after a switch,
+  and `/usage` counts each model apart.
+- **Not while a turn runs**, and not in `-p`, which has no slash commands.
 
 ## 9. Working in directories outside the project
 
@@ -4790,6 +4852,7 @@ script where the variable can be empty, leave the whole option out
 | `/readonly [on\|off]` | Read-only mode. Shows the current state with no argument |
 | `/readonly auto [on\|off]` | The read-only watcher |
 | `/thinking [value]` | The thinking depth (`none` and `max` too on an `openai` profile). Shows the current value with no argument |
+| `/model [<name>\|default]` | The model settings file in use; with a name, move the conversation to another ([8.10](#810-moving-the-conversation-to-another-model)) |
 | `/add-dir <path>` | Add a writable directory |
 | `/read-dir <path>` | Add a read-only directory |
 | `/dirs` | List the project, the work directory and the added directories |
@@ -5063,7 +5126,7 @@ passed on.
 
 | Symptom | Cause and what to do |
 |---|---|
-| It cannot be resumed | Check that you are starting in the same directory and with the same model as it was recorded with. If it says "in use", the same session is open in another terminal. `-c` passes over `-p` and worker sessions; open one with `--resume <id>`. If it says there are more session files than it can list, name the session with `--resume <id>`; the listing is cut too, so the one you want may not be in it — its file is in `sessions/projects/<per-project name>/` under the state directory, named by its id. Remove old records you no longer need there: the one-shot runs, and the worker's runs from before v0.3.3, whose first request begins "You are running unattended as nagent's worker" |
+| It cannot be resumed | Check that you are starting in the same directory as it was recorded in. If it says it would go to destinations it has not been sent to, resume it interactively once and answer `y` ([8.10](#810-moving-the-conversation-to-another-model)). If it says "in use", the same session is open in another terminal. `-c` passes over `-p` and worker sessions; open one with `--resume <id>`. If it says there are more session files than it can list, name the session with `--resume <id>`; the listing is cut too, so the one you want may not be in it — its file is in `sessions/projects/<per-project name>/` under the state directory, named by its id. Remove old records you no longer need there: the one-shot runs, and the worker's runs from before v0.3.3, whose first request begins "You are running unattended as nagent's worker" |
 | A one-shot run stops after printing `[stdin: waiting for piped input to end …]` | It is waiting for the input to close. Add `< /dev/null` ([10.2](#102-pipe-data-in)). With standard error thrown away (under cron, say), even that line is not seen |
 | It said "session transcript write failed" | Check the free disk space and whether `~/.local/state/nagent/` can be written to. A session whose recording stopped cannot be resumed in full. Restart nagent |
 | A session with audio or video attached gives an error later | The file placed in the bucket has been deleted. Start over with `/clear`, or summarise everything before that attachment with `/compact` |

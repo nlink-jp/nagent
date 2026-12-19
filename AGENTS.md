@@ -78,6 +78,10 @@ cmd/autotitle.go   automatic titling from the first exchange, one summary-use ca
 cmd/windowtitle.go [tui].window_title: OSC 0 with a save before the first and an empty
                    title + restore after the last (nagent ADR-0006)
 cmd/modelclient.go modelClient + newModelClient, the seam the characterization tests replace
+cmd/modelbundle.go the model bundle (design §30.6): every client of an assignment, built by
+                   buildModelBundle at startup and at /model; the tools that hold a client
+cmd/modelswitch.go moving the conversation to another model (design §30, nagent ADR-0009): the
+                   resume confirmation under the transcript's lock, /model, the destination lines
 internal/config/   strict-decode TOML + flag precedence, in two parts (design §23.3):
                    config.toml (LoadSystemWithOverrides), then the one model settings
                    file [model] set names (modelfile.go: models/<name>.toml beside the
@@ -318,6 +322,22 @@ a new hook) is an architecture change and takes the same rows as a
 ## Gotchas
 
 ### nagent
+
+- **Never keep a copy of the model bundle** (design §30.6): read
+  `sess.models`, `sess.backend` and `sess.cfg.Uses` when needed. `/model`
+  replaces them between turns, and a closure that captured one at startup
+  keeps calling the earlier model. A tool that takes a client is in
+  `modelToolNames` and registered from the bundle (`registerModelTools`,
+  `registerFindTools`, `registerSessionAgenticSearch`).
+- **A destination is trusted only by a record** (design §30.3): the
+  header's `dest` or a `model_switch` record. One unreadable line makes the
+  switch records count for nothing, and a header without `location` is not
+  "the same place". The resume confirmation runs under `Reopen`'s lock and
+  before the `resumed` marker: a stopped resume appends nothing.
+- **A context length found for an earlier model is dropped**:
+  `resolveWindow` copies the generation, the use and the client as it
+  starts, and writes through `SetContextWindowAt` under `windowMu`. Never
+  call `SetContextWindow` from a lookup that can outlive a switch.
 
 - **The runbook guide writes no number by hand** (design §28.3, J-Q3):
   ranges, can words, the tools a child cannot use and `fire`'s exit codes

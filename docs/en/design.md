@@ -2433,6 +2433,7 @@ The system prompt is split into parts with fixed words, in the order they appear
 | `skills_reload` | Skills reloaded (`reloadSkills`) |
 | `grant` | The recomposition after a directory grant (`promptStale` in `turn`) |
 | `mcp_load` | The operator's `/mcp load` (under on-request; `RefreshTools` in `loadMCP`, live.go) |
+| `model_switch` | `/model` moved the conversation to another model settings file (`RefreshTools` and `recompose` in `switchModel`, modelswitch.go; §30.6) |
 
   - `/clear` also calls `reconnectMCP`, so it gives the two words `clear` and `mcp_reload`.
   - The model's `mcp_load` and `find_tools` recompose nothing. The agent's own `RefreshTools` (after a tool, when `AfterTool` returns true) is never reached in today's wiring (`afterToolHook` is nil under `"all"`, and under on-request `AfterTool` always returns false). It is given `mcp_load` too.
@@ -5398,3 +5399,17 @@ The design was verified once against RFP addendum L and the code (12 findings, n
 | The knowledge entry "refuse to carry a session to another model" is overturned (V12, low) | Written in the dependencies (§30.14) |
 
 The verification also pointed out that point 5's reason missed `/clear`, and that a knowledge entry applies to point 6. Both points' texts were corrected.
+
+### 30.18 What implementation settled (2026-12-19)
+
+Built as designed; the points below were settled while building it (none changes the design's intent).
+
+- **The footer** (§30.6): the footer's model name and stall warning change by a message to the TUI (`tui.ModelChanged`), not by functions read when called — to keep the existing rule that only the TUI's goroutine touches its state.
+- **`agent_info`** (§30.6): not registered again. It reads the session's current assignment and bundle when it answers. What is registered again is what holds a client: `summarize_file`, `web_search`, `web_fetch`, `find_tools` and `agentic_file_search`.
+- **The length lookup's generation** (§30.6): the agent holds the generation number (`ModelGeneration`, `SetContextWindowAt`). Comparing and writing happen once under the agent's lock, and the order against the footer's display is kept with a switch by the session's `windowMu`.
+- **Deciding the measured counts again** (§30.7): `lastPrompt` gets the estimate of the whole request (`estimateRequest`, the system prompt and tool declarations included), not the history-only estimate (`estimateTokens`). The fit check (`FitWindow`) judges the whole request, and if the two disagreed, the check could say "compaction will fit it" while the first round's check did not compact.
+- **What the fit check estimates with** (§30.7): the system prompt and tool declarations from before the switch. A switch moves the web tools in or out, so it is an estimate.
+- **A header without uses** (§30.3): a header from before §6.3 (no `uses`) is judged "the same uses" by main's model name. With main on Vertex and no `location` in the header, it is not taken as the same place, and asks (what the record lacks is no ground for trust).
+- **The resume fit notice** (§30.7): judged once, at the head of the first operator turn. If the length is still unknown then (the lookup is in flight), nothing is said.
+- **`/usage`** (§30.9): each tool's counts are kept per tool and model. The first model's stay under the tool's bare name. The main line joins the main models this process used with `→`.
+- **The test harness**: the characterization harness (`runCharacterize`) also feeds the next line after a plain REPL question (`plainAsk`'s "(empty = decline): "), so `/model`'s end-to-end tests can answer it.

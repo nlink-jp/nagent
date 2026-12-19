@@ -15,10 +15,13 @@ nagent --resume 2acb328c            # a full id, or any unambiguous prefix
 
 A resumed session continues its own transcript — one file is one
 conversation however many processes it took — and comes back exactly as
-it was, tool results included. Two refusals are deliberate: a session
+it was, tool results included. One refusal is deliberate: a session
 resumes only in the directory it was recorded in — however its path is
-spelled this time, gem-agent ADR-0101 — and only under the model that produced it (the replayed reasoning tokens are model-bound).
-Each message names what to do instead. A session that was compacted
+spelled this time, gem-agent ADR-0101 — and the message names what to do
+instead. A session may resume on another model settings file (nagent
+ADR-0009): the destinations it has not been sent to are asked about at the
+terminal first, and refused where nobody can be asked (see "Model switches
+in the transcript" below). A session that was compacted
 resumes compacted, rather than re-inflating to the size it was shrunk
 from. The `compaction` record says how many messages it replaced and how
 many there were (`before`); resume is refused, rather than replaying the
@@ -188,7 +191,10 @@ profile from the session's assignment, so the two cannot disagree.
 `riskbook_learn` and `session_title` on summary. Records written before nagent have none of
 the three. The session header records the region alongside the model,
 because prices are resolved per SKU per region, and `uses`: each use's
-`purpose`, `backend`, `backend_kind` and `model` as the session started.
+`purpose`, `backend`, `backend_kind`, `model` and `dest` as the session
+started, with `set`, the model settings file's name. A Vertex call's record
+carries its own `location` too (design §30.9): a switch can move a session
+to another region, and a record without one is priced at the header's.
 
 Three facts the arithmetic depends on: thinking tokens are a
 **separate bucket** from output (and bill as output), `cached` is a
@@ -331,6 +337,31 @@ model. Builds before v0.102.0 wrote none, so in a transcript from one of
 them an absence means "not recorded", not "no retries". A resumed session
 keeps the header of the build that started it; the build that wrote what
 follows a `resumed` record is the `version` in that record.
+
+## Model switches in the transcript (design §30, nagent ADR-0009)
+
+The header's uses and every switch record say where each use sends the
+conversation:
+
+    "dest":{"kind":"vertex","project":"…","location":"global","bucket":"…"}
+    "dest":{"kind":"openai","origin":"http://localhost:1234"}
+
+`bucket` is main's only; `origin` is scheme, host and port, never a user
+name, path or query. When the assignment changes — `/model`, or a resume on
+another model or destination — a `model_switch` record is written:
+
+    {"kind":"model_switch","data":{"cause":"switch","set":"local",
+     "uses":[{"purpose":"main","backend":"local","backend_kind":"openai",
+     "model":"…","dest":{…}}, …],"version":"…"}}
+
+`cause` is `switch` or `resume`. A destination the header or a switch
+record names counts as one the conversation has been sent to; nothing else
+does — a line that cannot be read makes the switch records count for
+nothing, so a damaged file asks again. A header from v0.18.1 or earlier
+has no `dest`: a resume with the same uses (and, with main on Vertex, the
+same location) asks nothing, as those versions did. Load skips the record:
+the conversation rebuilt is the same with or without it. `nagent sessions`
+shows the latest switch's main model, marked `*`.
 
 ## Added directories in the transcript (gem-agent ADR-0099)
 

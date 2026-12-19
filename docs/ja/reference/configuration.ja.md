@@ -642,7 +642,10 @@ nagent の場所に写します（詳細設計 §4）。一覧は標準出力に
 `job_failed`・`swept` — と `by`・`lane`・`exit_status`・`duration_ms`・
 `origin_session_id`。コマンドも出力も書かない）・`notice.turn`
 （`outcome` — `started`・`held_at_bound` — と `notices`・`chain`）・`model.usage`（使った `purpose`・`backend`・
-`backend_kind` を持つ）・`compaction`・`media.upload`・
+`backend_kind` を持つ）・`compaction`・`media.upload`・`model.switch`（`/model`
+か再開が会話を別のモデル設定ファイルへ移した。`cause` — `switch`・`resume` —・
+`outcome` — `switched`・`declined` —・`set`・`new_destinations` と、`session.start`
+と同じ形の用途ごとの値。プロジェクトやアドレスは載せない — 詳細設計 §30.11）・
 `integration.reload`（セッション中の `/mcp reload` / `/skills reload`
 がツール面を変えた — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`
 （`nagent import` がしたことを、項目の種類ごとの数で）・worker の `worker.state`
