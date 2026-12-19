@@ -5090,7 +5090,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 
 ## 30. The design of RFP addendum L: carrying a conversation on with another model (2026-12-19)
 
-> Status: draft. The points for the operator's judgment are in §30.14
+> Status: draft. The points for the operator's judgment are in §30.14. What one independent verification changed is in §30.17
 > Covers: RFP addendum L (approved 2026-12-19), decisions L-Q1 to L-Q7
 > Code checked at: v0.18.1 (later commits touch only the test `internal/llm/modelswitch_live_test.go` and docs)
 > Measurement: `docs/en/work/measurements-model-switch-2026-12-19.md`
@@ -5136,7 +5136,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 - **The rule between turns**: only the turn's goroutine reads the agent's fields, and `mu` does not guard them. The front ends keep replacing them between turns safe. The TUI refuses a `/` line while a turn runs (`QueueRefused`; `/jobs` is the exception). The plain REPL turns in one serial loop. `RefreshTools` and `SetSystemParts` replace things under the same rule.
 - **What may still run after a switch**: the title call (it holds its own copy of the client), abandoned tool calls (they hold the client they were registered with), background jobs and alarms, and startup's `resolveWindow`.
 - **The model compaction uses**: `a.backend`, that is, main (`summarize` in `internal/agent/compact.go`; usage source `compact`). The summary use (`[model.summary]`) is used by `summarize_file` and `web_fetch`. RFP L-Q5's "compact on the switched-to file's summary use" does not match today's code on this point (§30.14, point 1).
-- **The compaction check**: `maybeAutoCompact` runs before each round of a turn. The size is, on Vertex, the input tokens measured on the last call (`lastPrompt`), and on OpenAI-compatible, an estimate of the request about to be sent (`projectedPrompt`). A measured count is in the earlier model's way of counting, and cannot be relied on after a switch.
+- **The compaction check**: `maybeAutoCompact` runs before each round of a turn. The size is, on Vertex, the input tokens measured on the last call (`lastPrompt`), and on OpenAI-compatible, an estimate of the request about to be sent (`projectedPrompt`). On a resume, `SetHistory` puts an estimate of the history's size in `lastPrompt`, sets `compactedAt` to 0 and clears the measured counts, so the check works from the first round (gem-agent ADR-0021). A measured count is in the earlier model's way of counting, and cannot be relied on after a switch. Compaction does not run when compacting cannot make the request fit (the fixed part and the retained tail alone reach the threshold, or no head fits half the window), and gives up after two failures (`maybeAutoCompact`, `fitHead`).
 - **Attachments sent to OpenAI-compatible** (`internal/llm/openai.go`): a user-role message holding a data attachment that is not an image (PDF, audio, video) makes the whole request an error. An attachment with no data (`gs://`, uploaded to the Vertex bucket) is skipped without a word, as is a non-image attachment on a tool result. An OpenAI-compatible session narrows new input to images (`ImagesOnly`), so today this never happens. Moving a conversation that read attachments on Vertex to OpenAI-compatible **makes every later request fail**.
 - **The listing** (`nagent sessions`): the model column is the header's `Model`. To find titles it already reads each transcript whole, once (`sessionTitles`, §26.6).
 
@@ -5146,7 +5146,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
   - A Vertex endpoint: project and location.
   - The bucket attachments are uploaded to: project and bucket (only when main's bucket is not empty).
   - An OpenAI-compatible endpoint: `Origin` (scheme, host and port).
-- **The header**: `session.UseRef` gets a `dest` field (`omitempty`) holding each use's destination: `kind`, `project`, `location`, `bucket` and `origin`, as in `Dest`. A URL's user name, path and query do not go into `Origin` (`backend.Origin`).
+- **The header**: `session.UseRef` gets a `dest` field (`omitempty`) holding each use's destination: `kind`, `project`, `location`, `bucket` and `origin`, as in `Dest`. A URL's user name, path and query do not go into `Origin` (`backend.Origin`). The header also gets a field `set` (`omitempty`), the model settings file's name.
 - **The switch record** (new kind `model_switch`):
 
   | Field | Content |
@@ -5156,9 +5156,9 @@ Not checked yet: changing the version under launchd while calls wait, with the r
   | `uses` | each use's `UseRef` (with `dest`) |
   | `version` | nagent's version |
 
-  It is written when the assignment (each use's profile, kind, model and destination) or the model settings file's name differs from before. A resume where all of them are the same writes none (RFP L.2).
+  It is written when any use's profile, kind, model or destination differs from "before" — the last `model_switch`, or the header when there is none. It is written also when the model is the same and only a destination differs (so that a confirmed destination is remembered; wider than RFP L-Q7's "at each model change"; §30.14, point 7). When only the model settings file's name differs and the assignment is the same, none is written. A resume where all are the same writes none (RFP L.2). Compared with a header that has no `dest`, destinations are not compared — only profile, kind and model.
 - **Destinations already sent to**: the header's `dest`s and every `model_switch`'s `dest`s, collected in the units above.
-  - **A header with no `dest`** (transcripts begun by v0.18.1 or earlier): if the header's uses (purpose, profile name, kind and model) are all the same as now, the current destinations count as already sent to — the same as today's version resuming such a transcript without asking. If any differs, nothing counts as sent to (the asking side; §30.14, point 6).
+  - **A header with no `dest`** (transcripts begun by v0.18.1 or earlier): if the header's uses (purpose, profile name, kind and model) are all the same as now, and, when main is on Vertex, the header's `location` is too, the current destinations count as already sent to — the same as today's version resuming such a transcript without asking. If any differs, nothing counts as sent to (the asking side; §30.14, point 6).
   - Recorded destinations are used only to compare and are not shown. What is shown is the destinations about to be sent to.
 - **In the session**: the session keeps the destinations already sent to in memory. At start it is the current destinations for a new session, or those read from the transcript plus the current ones for a resume. Each switch adds to it. When `/clear` opens a new transcript, it becomes the destinations at that point only.
 - **Reading**: `internal/session` gets a function that reads a transcript once and returns the destinations already sent to, the latest assignment and the title. Only lines holding the marker of the header, of `model_switch` or of a title are decoded as JSON (the same shape as `lastTitle`). Today's `LastTitle` goes through this function. If any line cannot be read (a torn write), only the header's destinations count as sent to (the unreadable line may have been a switch record, so it leans to asking).
@@ -5199,7 +5199,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 - **When it cannot switch**: while a turn runs (today's `QueueRefused` in the TUI refuses). A `-p` run has no `/model`.
 - **Steps**:
   1. **Read**: read the file again, bypassing the cache (`Config` gets a way to read without remembering). If it cannot be read or does not resolve, say so and change nothing.
-  2. **Same means nothing**: if the assignment read and the name are the same as now, say "already in use" and end. The same name whose file was edited into a different assignment counts as a switch.
+  2. **Same means nothing**: if the assignment read (each use's profile, kind, model, destination, thinking level and context length) is the same as now, say "already the same assignment" and end, whatever the name. The same name whose file was edited into a different assignment counts as a switch.
   3. **Confirm destinations**: with a destination not yet sent to, ask (`surf.ask`). The choices are "do not switch" first (the default) and "switch" second. The question carries the same content as §30.4. On "do not switch", end with nothing changed.
   4. **Build the bundle**: build the whole model bundle (§30.6) from the new assignment, the risk check (`checkRiskModel`) included. If anything fails, drop what was built, change nothing, and say what failed.
   5. **Check the length**: §30.7. On refusing, drop the bundle built and change nothing.
@@ -5215,26 +5215,28 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 - **The session points at the bundle**: `md models` is no longer passed by value into closures; the session points at the current bundle (`sess.models`). `Slash`, `/clear`, the title, `agent_info`, `/usage`, the `/riskbook learn` runner and the `/settings` dial read the bundle current when called.
 - **What the replacement does** (step 6 of §30.5):
   - `sess.cfg`'s assignment, `sess.backend`, `sess.models`.
-  - The agent: a new method `SetModel` replaces the model fields together. It is called only between turns (the rule of `RefreshTools`). The context length goes back to the new value or to "being looked up", and the lookup channel is made again. Measured counts (`lastPrompt` and the like) are cleared (§30.7).
+  - The agent: a new method `SetModel` replaces the model fields together. It is called only between turns (the rule of `RefreshTools`). The context length goes back to the new value or to "being looked up", and the lookup channel is made again. The length fields (`window`, the channel) are touched under `mu` (and `SetContextWindow` does the same). The measured counts are decided again in the shape of `SetHistory` (§30.7). The prefix and history tracking (§19.4) is `forget(CauseModelSwitch)`ed, so that the cache miss of the call right after a switch is not mistaken for a prefix change or a history rewrite.
   - Tools: `summarize_file`, `web_search`, `web_fetch`, `find_tools`, `agentic_file_search` and `agent_info` are taken out with `Registry.Remove`, registered again on the new bundle, and `RefreshTools` is called. Only the web tools the new assignment can use are registered (the startup judgment).
   - The system prompt: `recompose` with a new cause, `model_switch` (added to `agent.CauseWords`).
   - The record: `Logger.SetUses` with the new uses.
   - The TUI: the footer's model name and the stall notice change from values in `tui.Options` to functions read when called (the shape of `Title`).
+  - `/settings`: the `model.set` row's source says "chosen by `/model` in this session" (today it would say `config.toml`). The model rows' "edit and restart" explanation gets that `/model` can switch.
   - The context length is decided again (§30.7).
-- **Racing startup's `resolveWindow`**: if startup's lookup comes back, within its 15 seconds, after a switch, it would overwrite with the earlier model's length. The lookup carries the bundle's generation number, and is dropped before `SetContextWindow` when it is older than the current one.
+- **Racing startup's `resolveWindow`**: if startup's lookup comes back, within its 15 seconds, after a switch, it would overwrite with the earlier model's length. The lookup copies, as it starts, the bundle's generation number, main's use and the client (it does not read `sess.cfg` or `sess.backend` later). When it comes back, it compares the generation with the current one under the session's lock, and only when they match does `SetContextWindow` and the footer's display (`surf.contextWindow`). When older, both are dropped.
 - **The earlier bundle**: dropped. Abandoned tool calls and a title call in flight finish on the earlier clients. Both destinations have already been sent to.
 - **The telemetry resource**: unchanged; it stays the startup profile. The switch is told in the event (§30.11; §30.14, point 5).
 
 ### 30.7 Context length and compaction
 
 - **Deciding the length again**: the new main's `context_window`. Without one, ask the server (up to 15 seconds as at startup; in the TUI it waits inside the switch's turn). If unknown, give the startup notice and treat the length as unknown. When unknown on Vertex, use the startup estimate (1,048,576).
-- **Clearing measured counts**: tokens counted by the earlier model differ from the new model's count. `SetModel` clears the measured input count and the estimate taken at that time. The first check after a switch, whatever the kind, uses the estimate of the request about to be sent (`projectedPrompt`). After one call on the new model, measuring goes back to its usual way.
-- **Does it fit** (step 5 of §30.5): does the estimate of the conversation exceed the new length?
-  - With automatic compaction on, switch. The check before the first round (`maybeAutoCompact`) compacts against the new length.
-  - With automatic compaction off and the estimate over, refuse the switch. The text gives the estimate and the new length, and says that compacting with `/compact` first allows the switch.
+- **Deciding the measured counts again**: tokens counted by the earlier model differ from the new model's count. Like `SetHistory`, `SetModel` sets `compactedAt` to 0, clears the measured counts and the estimate taken with them, and puts an estimate of the history's size (`estimateTokens`) in `lastPrompt`. Keeping `compactedAt` would make the first compaction at the new length be skipped by "do not compact twice at the same size" after a `/compact` right before the switch. After one call on the new model, measuring goes back to its usual way.
+- **Does it fit** (step 5 of §30.5): the estimate of the request now (counted as `projectedPrompt` counts) is compared with the new length. The compaction plan is tried too, without calling the summariser (the agent gets a function that runs `planCompaction` and `maybeAutoCompact`'s "cannot fit even compacted" judgment at the new length).
+  - If the estimate fits the new length, switch. If it is over the threshold with automatic compaction on, the check before the first round (`maybeAutoCompact`) compacts against the new length.
+  - If the estimate exceeds the new length with automatic compaction off, refuse. The text gives the estimate and the new length, and says that compacting with `/compact` first allows the switch.
+  - If the estimate exceeds the new length and compacting cannot make it fit (the fixed part and the retained tail alone exceed it, or no head fits), refuse, with or without automatic compaction. The text says what share of the new length the fixed part (the system prompt and the tool declarations) takes. Switching would make every later request fail.
   - With the length unknown, switch without checking, and say so.
 - **The model compaction uses**: main (the switched-to main), as with all compaction (§30.2; §30.14, point 1).
-- **Resume**: the first turn after a resume is judged the same way, on the estimate. (Today a Vertex resume has a measured count of 0, so the compaction check does nothing until the first call; this aligns it, model change or not, on the estimate.) A resume over the length with automatic compaction off is not refused but noted: a resume only reads the conversation and has sent nothing yet. If the provider refuses the first turn as too long, it is today's error.
+- **Resume**: unchanged. `SetHistory` puts in the estimate, so the check works at the new length from the first round. The fit check is not run on resume, since it would bring the compaction plan into the start stage. A resume over the length with automatic compaction off, or one that cannot fit even compacted, is not refused but noted before the first round (a resume only reads the conversation and has sent nothing yet; the operator can go back with `/model`).
 
 ### 30.8 The thinking level
 
@@ -5245,7 +5247,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 ### 30.9 Records and the listing
 
 - The switch record is §30.3. The header of a new transcript `/clear` opens holds the assignment at that point (after the switch). It is written from `sess.cfg.Uses` today, so the replacement makes it right as it is. `dest` is written as §30.3 says.
-- **Usage records**: `Logger.SetUses` is called at each switch, so a record's profile and kind come from the use at the time of the call. The model name comes from the agent's `model` (replaced by `SetModel`).
+- **Usage records**: `Logger.SetUses` is called at each switch, so a record's profile and kind come from the use at the time of the call. The model name comes from the agent's `model` (replaced by `SetModel`). Prices are set per location (gem-agent ADR-0057), and today only the header's `location` holds one. A switch that changes the location would count later calls at the earlier location's prices. Usage records get a `location` field (`omitempty`, Vertex uses only), filled from the uses given to `SetUses`.
 - **`/usage`**: the per-tool counts (`usageTally`) are today counted under the first model name seen. They change to count separately per model name. The main line lists the main models used in the session.
 - **`nagent sessions`**: the model column shows main's model in the latest assignment, picked up in the same single read as the title (§30.3). A transcript with a switch gets `*` after the model (§30.14, point 3).
 
@@ -5266,6 +5268,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 
 - A new event `model.switch`: `cause` (`switch`, `resume`), `set`, each use's `backend`, `backend_kind`, `model` and `thinking` (the shape of `session.start`), and `new_destinations` (how many destinations were asked about). The destinations themselves (projects, addresses) are not in it (metadata only, gem-agent ADR-0035).
 - When the operator answers "do not switch", and when it refuses for lack of anyone to ask, `model.switch` is emitted with `outcome = declined` or `refused`. A switch emits `outcome = switched`.
+- **On resume**: the resume confirmation is in `openTranscript`, before the telemetry sink (built in `buildModels`). A resume stopped or refused emits no event (what remains is the terminal text and the exit code). A resume that goes on emits `model.switch` (`switched`) after the sink is built, right after `session.start`.
 - The system prompt's rebuild stays in today's `prompt_composition` record, with cause `model_switch`.
 
 ### 30.12 nagent ADR-0009
@@ -5279,6 +5282,8 @@ Not checked yet: changing the version under launchd while calls wait, with the r
   - With a header with no `dest`, the current destinations count as known when the uses are the same, and the known set is empty when any differs.
   - With an unreadable line, the known set is the header's only.
   - The old reader (`Load`) skips `model_switch` and `dest` and returns the same history.
+  - `model_switch` is written only when the model or a destination differs from "before". An assignment differing only in name, and a resume with the same uses as a header with no `dest`, write none.
+  - Usage records get the `location` of the use at the time of the call.
 - **Resume** (`cmd`):
   - A resume on another model is not refused. Another project is still refused.
   - With a destination not yet sent to, only `y` goes on; an empty answer, `n` and anything else stop. On stopping nothing is written to the record (no `resumed` either), and it exits non-zero.
@@ -5290,13 +5295,16 @@ Not checked yet: changing the version under launchd while calls wait, with the r
   - When building the bundle fails (a failed risk check included), nothing changes.
   - After a switch, the agent's calls, compaction, `summarize_file`, risk evaluation, `find_tools`, `agentic_file_search`, the title and `/riskbook learn` reach the new clients (a missed replacement is checked use by use with fake clients).
   - The web tools drop out going from Vertex to OpenAI-compatible and come in going the other way. `RefreshTools` is called.
+  - A resume that goes on emits `model.switch` after `session.start`. A stopped resume emits nothing.
   - The system prompt has the new kind's text, with cause `model_switch`.
   - The TUI's footer shows the new model name.
-  - The new length stays even when startup's length lookup comes back after the switch.
+  - The new length and the footer's display stay even when startup's length lookup comes back after the switch (under `-race`).
+  - `/settings`'s `model.set` row says it was chosen by `/model`.
   - `config.toml` is not rewritten. The header after `/clear` holds the new assignment.
 - **Length and compaction** (`internal/agent`, `cmd`):
-  - The first check after `SetModel` uses the estimate. Over the new length, it compacts on the new main before the first round.
+  - After `SetModel`, `compactedAt` is 0, `lastPrompt` is the history's estimate, and the prefix tracking is forgotten. Even right after a compaction, over the new length it compacts on the new main before the first round.
   - A switch over the length with automatic compaction off is refused, with nothing changed.
+  - A switch that cannot fit even compacted (the fixed part alone over) is refused, with or without automatic compaction.
 - **Thinking level**: a turned level goes back to the new file's value, with a notice.
 - **Attachments** (`internal/llm`): PDF and `gs://` attachments before the last user message become notes; a PDF in the last message stays an error. A non-image attachment on a tool result becomes a note.
 - **Listing**: the latest model and `*` are shown, in the same single read as the title.
@@ -5311,7 +5319,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 2. `internal/agent`: `SetModel`, clearing measured counts, making the length channel again, cause `model_switch`.
 3. `internal/llm`: the notes for OpenAI-compatible attachments (§30.10).
 4. `internal/config`: a way to read without remembering.
-5. `cmd`: the bundle (startup through the bundle), the resume confirmation, `/model` (TUI and REPL), registering tools again, re-reading for the footer, `/settings`, the title, `/usage` and `/riskbook learn`, and telemetry.
+5. `cmd`: the bundle (startup through the bundle), the resume confirmation, `/model` (TUI and REPL), registering tools again, re-reading for the footer, `/settings` (the row's source and the explanation texts included), the title, `/usage` and `/riskbook learn`, the generation of the length lookup, `location` on usage records, and telemetry.
 6. Docs: the manual (the resume section, `/model`, appendix B), README, CHANGELOG, AGENTS.md.
 7. One independent verification before release. Checks on the real thing (§30.15).
 
@@ -5331,17 +5339,31 @@ Not checked yet: changing the version under launchd while calls wait, with the r
    - Recommended: accept it as going back to the model settings file `config.toml` names, the meaning of a runbook's `model_set = "default"`.
    - Option: refuse it and have a name given.
 5. **The telemetry resource**:
-   - Recommended: keep the startup profile and tell the switch in `model.switch`. One session's events stay under one resource.
-   - Option: make the resource again on a switch (two resources under the same session id).
+   - Recommended: keep the startup profile and tell the switch in `model.switch`. The same after `/clear`: `Sink.Restart` rebuilds with the startup resource, and the new session's `session.start` tells the assignment at that point. The resource's profile reads as "the one this nagent was started with"; the current assignment is read from the events.
+   - Option: make the resource again on a switch and on `/clear` (two resources under the same session id).
 6. **Resuming an old header with no `dest`** (§30.3):
-   - Recommended: with the same uses, ask nothing (today's behaviour). With different uses, ask.
-   - Option: always ask once for an old transcript.
+   - Recommended: with the same uses and the same header `location`, ask nothing (today's behaviour). Otherwise, ask.
+   - Option: always ask for an old transcript. Since a resume on the same model writes no record (point 7), an old transcript would then be asked about at every resume.
+   - The knowledge entry "open a trust window for a recorded act, not for missing state" (security) applies to the recommended option. Counting who gains anything new by it: whoever can delete `dest` from the record (an MCP server outside the sandbox) can also write destinations into it (§30.16). The recommended option gives that party no new power. `dest` is missing because an older version did not write it.
+
+7. **When the switch record is written** (§30.3):
+   - Recommended: when the model or a destination differs from before — including when the model is the same and only a destination differs (the same model in another project). Without it, a confirmed destination is not remembered and the next resume asks the same thing.
+   - Option: as RFP L-Q7's text says, only when the model changes.
+8. **The form of the resume question** (§30.4): RFP L.2 asks for a question screen with "do not switch" first as the default (G2). The resume confirmation comes before the TUI starts, so there is no screen.
+   - Recommended: one `[y/N]` line, as the confirmations of the start stage. The default is still "stop".
+   - Option: start the TUI and ask on a screen. That means starting the screen while holding the lock for reading the record, and starting MCP servers and more before it.
+
+**Dependencies (other repositories' decisions; not steps of this plan)**:
+
+- The knowledge base's (`nlink-jp/knowledge`) llm-integration entry "refuse to carry a session to a different model" is overturned by this design and ADR-0009. Whether it is corrected in the release's feedback (CONVENTIONS' consult-and-feed) is for the knowledge base to decide.
+- Whether gem-usage-lens reads `location` on usage records, and whether agent-report adds `model_switch` to the kinds it knows, are for each of them to decide.
 
 ### 30.15 Checks on the real thing
 
 - In the TUI, Gemini to Gemini, local to Gemini and Gemini to local, both mid-session and on resume, answering from the earlier tool results. The destination prompt, and nothing changing on "do not switch".
 - Going on with a local model after a conversation that read a PDF on Vertex (§30.10).
-- Switching a long conversation to a model with a shorter context length, and its compaction before the first turn.
+- Switching a long conversation to a model with a shorter context length, and its compaction before the first turn. A combination where the fixed part alone exceeds the new length (a session with many MCP declarations and a local model with a short length) refuses the switch.
+- Switching a conversation with `gs://` attachments to Vertex in another project (§30.16).
 - What the measurement left unchecked: signatures on text and thought parts (a higher thinking level and a question that makes it think long).
 - Checks on paid models are run only after their cost has been stated and agreed.
 
@@ -5353,3 +5375,26 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 - Abandoned tool calls finish on the earlier clients (their destinations have already been sent to).
 - The first compaction check after a switch is an estimate and can differ from the real count. If it goes over and the provider refuses, it is today's error.
 - An attachment replaced by a note cannot be read by the model switched to. If its content is needed, the model reads it again or the operator attaches it again.
+- Switching to Vertex in another project, the new project's service agent may not be able to read the conversation's `gs://` attachments (a read grant on another project's bucket has not been measured). If it cannot, the request fails. Checked in §30.15.
+- Images go to an OpenAI-compatible model as they are (as in today's OpenAI-compatible sessions). A model that takes no images gives the provider's error.
+
+### 30.17 What one independent verification changed (2026-12-19)
+
+The design was verified once against RFP addendum L and the code (12 findings, none high). All were taken.
+
+| Finding | What changed |
+|---|---|
+| A switch that cannot fit the new length even compacted goes through, and every later request fails (V1, medium) | The compaction plan is tried at the new length; without a fit, refuse, with or without automatic compaction (§30.7) |
+| Keeping `compactedAt` skips the first compaction after a `/compact` right before the switch; setting `lastPrompt` to 0 disables the check on Vertex (V2, medium) | Decided again in the shape of `SetHistory` (§30.6, §30.7) |
+| The resume confirmation comes before the telemetry sink, so a stopped resume cannot emit an event (V3, medium) | A stopped resume emits nothing; one that goes on emits after the sink (§30.11) |
+| The header has no model settings file name, so "before" for writing is undefined; the cases written are wider than L-Q7 (V4, low to medium) | `set` added to the header, "before" defined, the comparison limited to the uses; the widening is point 7 (§30.3) |
+| "A Vertex resume has a measured count of 0" is wrong; `SetHistory` puts in an estimate (V5, low) | The premise corrected; the resume check left as it is (§30.2, §30.7) |
+| `gs://` in another project, and images to a model that takes none (V6, medium, unconfirmed) | Added to remaining holes and to the checks on the real thing (§30.15, §30.16) |
+| The source and explanation texts of `/settings`'s `model.set` (V7, low) | Added to what is fixed (§30.6) |
+| The pricing location is only in the header, so a switch skews the counting (V8, low, unconfirmed) | `location` added to usage records (§30.9); the readers are in the dependencies |
+| Without forgetting the prefix tracking, the cause of a cache miss is mistaken (V9, low) | `forget(CauseModelSwitch)` (§30.6) |
+| The generation comparison of the length lookup is outside a lock, and the footer is overwritten too (V10, low, unconfirmed) | Copied at start, compared under a lock, the footer dropped too (§30.6) |
+| The resume question is not in the G2 form (V11, low) | Asked as point 8 |
+| The knowledge entry "refuse to carry a session to another model" is overturned (V12, low) | Written in the dependencies (§30.14) |
+
+The verification also pointed out that point 5's reason missed `/clear`, and that a knowledge entry applies to point 6. Both points' texts were corrected.
