@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -404,7 +405,8 @@ func buildMessages(system string, messages []Message) ([]wireMessage, error) {
 	}
 	var pendingIDs []string // ids of the last assistant turn's calls, consumed in order
 	synth := 0
-	for _, m := range messages {
+	last := lastUserIndex(messages)
+	for i, m := range messages {
 		switch m.Role {
 		case RoleAssistant:
 			pendingIDs = nil
@@ -439,16 +441,21 @@ func buildMessages(system string, messages []Message) ([]wireMessage, error) {
 			if len(pendingIDs) > 0 {
 				pendingIDs = pendingIDs[1:]
 			}
-			out = append(out, wireMessage{Role: "tool", ToolCallID: id, Content: m.Content})
 			// The wire has no image slot on a tool message. An image a
 			// tool returned (an MCP screenshot) follows as a user
-			// message that says where it came from.
+			// message that says where it came from. Any other attachment
+			// — a document read on Vertex before a switch (design
+			// §30.10) — becomes a note after the result, outside its wrap.
 			var parts []wirePart
+			content := m.Content
 			for _, att := range m.Attachments {
 				if p, ok := imagePart(att); ok {
 					parts = append(parts, p)
+				} else if len(att.Data) > 0 || att.URI != "" {
+					content += "\n" + toolAttachmentNote(att)
 				}
 			}
+			out = append(out, wireMessage{Role: "tool", ToolCallID: id, Content: content})
 			if len(parts) > 0 {
 				label := fmt.Sprintf("[image returned by tool %s]", m.ToolName)
 				out = append(out, wireMessage{Role: "user", Parts: append([]wirePart{{Type: "text", Text: label}}, parts...)})
@@ -456,18 +463,30 @@ func buildMessages(system string, messages []Message) ([]wireMessage, error) {
 		default: // RoleUser
 			pendingIDs = nil
 			var parts []wirePart
-			if m.Content != "" {
-				parts = append(parts, wirePart{Type: "text", Text: m.Content})
-			}
+			text := m.Content
 			for _, att := range m.Attachments {
-				if len(att.Data) == 0 {
-					continue // text attachments are flattened into Content by the agent
+				if p, ok := imagePart(att); ok {
+					parts = append(parts, p)
+					continue
 				}
-				p, ok := imagePart(att)
-				if !ok {
+				// An earlier message's document or bucket object was
+				// given to a model before a switch: it is named in a note
+				// instead, so the conversation can go on here (design
+				// §30.10). In the newest message it is a fault — the new
+				// input is narrowed to images before it gets here.
+				switch {
+				case i < last && (len(att.Data) > 0 || att.URI != ""):
+					text = joinNote(text, userAttachmentNote(att))
+				case len(att.Data) == 0:
+					// text attachments are flattened into Content by the
+					// agent; a bucket object in the newest message cannot
+					// be sent and is left out, as it always was
+				default:
 					return nil, fmt.Errorf("llm: attachment %s (%s) is not an image; this backend sends images only", att.Ref, att.MIME)
 				}
-				parts = append(parts, p)
+			}
+			if text != "" {
+				parts = append([]wirePart{{Type: "text", Text: text}}, parts...)
 			}
 			if len(parts) == 0 {
 				continue
@@ -480,6 +499,59 @@ func buildMessages(system string, messages []Message) ([]wireMessage, error) {
 		}
 	}
 	return out, nil
+}
+
+// lastUserIndex is the index of the newest user message, -1 if none.
+func lastUserIndex(messages []Message) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == RoleUser {
+			return i
+		}
+	}
+	return -1
+}
+
+// userAttachmentNote names an attachment the operator gave with @ to a
+// model before a switch (design §30.10): the name and the type are the
+// operator's own.
+func userAttachmentNote(att Attachment) string {
+	what := fmt.Sprintf("%q", att.Ref)
+	if m := noteMIME(att.MIME); m != "" {
+		what += " (" + m + ")"
+	}
+	return "[attachment " + what + " was given to an earlier model only; it cannot be sent to this one]"
+}
+
+// toolAttachmentNote is the note for a tool result's attachment. Its name
+// and type are the server's, so the name is left out and the type is
+// given only in the type/subtype shape.
+func toolAttachmentNote(att Attachment) string {
+	what := "an attachment"
+	if m := noteMIME(att.MIME); m != "" {
+		what = "an attachment (" + m + ")"
+	}
+	return "[this result carried " + what + " that was given to an earlier model only; it cannot be sent to this one]"
+}
+
+// mimeShape is a media type's type/subtype, without parameters.
+var mimeShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,63}$`)
+
+// noteMIME is a MIME type as a note may carry it: the type/subtype shape,
+// or "" (a parameter or anything else is left out).
+func noteMIME(m string) string {
+	m, _, _ = strings.Cut(m, ";")
+	m = strings.TrimSpace(m)
+	if !mimeShape.MatchString(m) {
+		return ""
+	}
+	return m
+}
+
+func joinNote(text, note string) string {
+	if text == "" {
+		return note
+	}
+	return text + "\n\n" + note
 }
 
 func imagePart(att Attachment) (wirePart, bool) {
