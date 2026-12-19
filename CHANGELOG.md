@@ -46,6 +46,12 @@ All notable changes to this project are documented here. The format follows
   have fitted. A refusal now says whether the fixed part or the latest
   turns are in the way.
 
+### Security
+
+- `github.com/go-jose/go-jose/v4`, which the Cloud Storage client pulls in,
+  goes from v4.1.4 to v4.1.6 (GO-2026-6810 to GO-2026-6813). nagent calls
+  none of the affected functions; the package was linked in.
+
 ## [0.18.1] - 2026-12-18
 
 ### Fixed
