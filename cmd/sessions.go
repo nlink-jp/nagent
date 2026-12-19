@@ -150,11 +150,12 @@ func originMark(origin string) string {
 // resolveResume finds the session --continue / --resume names and loads
 // it, refusing rather than warning when it does not belong here.
 //
-// Both refusals are deliberate (gem-agent ADR-0005): a transcript replayed in the
-// wrong tree describes files that are not there, and thought signatures
-// are model-bound opaque tokens with no basis for cross-model replay.
-// Each message names what to do instead.
-func resolveResume(dir, projectDir, model, id string) (session.Meta, error) {
+// The refusal is deliberate (gem-agent ADR-0005): a transcript replayed in
+// the wrong tree describes files that are not there. A session recorded on
+// another model is not refused (nagent ADR-0009): the destinations it has
+// not been sent to are confirmed under the transcript's lock
+// (confirmResume). The message names what to do instead.
+func resolveResume(dir, projectDir, id string) (session.Meta, error) {
 	var meta session.Meta
 	if id == "" {
 		latest, ok, more, others, err := session.Latest(dir, projectDir)
@@ -189,12 +190,6 @@ func resolveResume(dir, projectDir, model, id string) (session.Meta, error) {
 		return meta, fmt.Errorf("session %s belongs to %s, not %s — cd there and run nagent --resume %s",
 			meta.ID, meta.Header.Project, projectDir, meta.ID)
 	}
-	if meta.Header.Model != "" && meta.Header.Model != model {
-		// The model comes from the model settings file alone (design
-		// §23.5), so that is where the remedy is.
-		return meta, fmt.Errorf("session %s was recorded with %s; this run uses %s — a session is resumed on the model it was recorded with: write name = %q in [model.main] of the model settings file in use, or start on a config.toml (--config) whose model settings file names it. To go on with %s, start a new session",
-			meta.ID, meta.Header.Model, model, meta.Header.Model, model)
-	}
 
 	// The history itself is NOT loaded here: loading before Reopen's
 	// flock left a window where another process's final appends landed
@@ -224,6 +219,34 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 	return history, notes, nil
 }
 
+// reopenSessionLog reopens the transcript being resumed. confirm, when
+// set, runs under the lock Reopen took, before anything is written
+// (design §30.4): an error from it closes the file with nothing appended.
+func reopenSessionLog(dir, projectDir, id, version, origin string, uses []session.UseRef, onUsage func(session.UsageRecord), confirm func(lg *session.Logger) error) (*session.Logger, error) {
+	lg, err := session.Reopen(dir, projectDir, id)
+	if err != nil {
+		return nil, err
+	}
+	if confirm != nil {
+		if err := confirm(lg); err != nil {
+			_ = lg.Close()
+			return nil, err
+		}
+	}
+	lg.SetUses(uses)
+	lg.SetUsageHook(onUsage)
+	// Best-effort marker: a transcript that shows where a resume
+	// happened is far easier to read back than one that does not.
+	// The header keeps the origin of the run that began it; the
+	// marker names the resuming run's (design §13.2).
+	resumedBy := origin
+	if resumedBy == "" {
+		resumedBy = "interactive"
+	}
+	_ = lg.Log(session.KindResumed, map[string]string{"version": version, "origin": resumedBy})
+	return lg, nil
+}
+
 // openSessionLog starts a new transcript, or reopens the one being
 // resumed. A resumed session appends to its own file: one file is one
 // conversation, however many processes it took (gem-agent ADR-0005).
@@ -235,22 +258,7 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 // onUsage, when set, sees every usage record the logger writes.
 func openSessionLog(dir, resumeID, projectDir, model, location, version, origin, set string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
 	if resumeID != "" {
-		lg, err := session.Reopen(dir, projectDir, resumeID)
-		if err != nil {
-			return nil, err
-		}
-		lg.SetUses(uses)
-		lg.SetUsageHook(onUsage)
-		// Best-effort marker: a transcript that shows where a resume
-		// happened is far easier to read back than one that does not.
-		// The header keeps the origin of the run that began it; the
-		// marker names the resuming run's (design §13.2).
-		resumedBy := origin
-		if resumedBy == "" {
-			resumedBy = "interactive"
-		}
-		_ = lg.Log(session.KindResumed, map[string]string{"version": version, "origin": resumedBy})
-		return lg, nil
+		return reopenSessionLog(dir, projectDir, resumeID, version, origin, uses, onUsage, nil)
 	}
 	open := session.Open
 	if origin == session.OriginWorker {

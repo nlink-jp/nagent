@@ -271,10 +271,16 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 			})
 		},
 		SlashTurn: tui.SlashTurn{
-			Match: runbookSlashTurn,
+			// /model runs as a turn too: it may ask, and may wait for the
+			// server's context length (design §30.5).
+			Match: func(input string) bool { return runbookSlashTurn(input) || modelSlashTurn(input) },
 			Run: func(slashCtx context.Context, input string) {
 				runners.Go(func() {
-					sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
+					if modelSlashTurn(input) {
+						sess.surf.output(sess.modelCommand(slashCtx, input))
+					} else {
+						sess.runbookCommands(rs.cfgPath).run(slashCtx, input)
+					}
 					prog.Send(tui.TurnDone{Err: interruptedErr(slashCtx)})
 				})
 			},
@@ -416,6 +422,16 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 		// reaches it through the shared context.
 		if input == "/riskbook learn" {
 			as.rbRunner.Learn(sess.ctx)
+			continue
+		}
+		// /model: inline, its question reads the same stdin (design §30.5).
+		if modelSlashTurn(input) {
+			_ = runTurnWith(sess.ctx, rs.ladder, func(slashCtx context.Context) error {
+				for _, l := range sess.modelCommand(slashCtx, input) {
+					fmt.Fprintln(sess.stderr, l)
+				}
+				return nil
+			})
 			continue
 		}
 		// The /runbook family: inline, as /riskbook learn — its questions

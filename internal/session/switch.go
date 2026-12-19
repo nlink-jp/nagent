@@ -180,7 +180,7 @@ func (t Trail) SentTo(current []UseRef) map[string]bool {
 	}
 	if hasDests(t.Header.Uses) {
 		add(t.Header.Uses)
-	} else if t.HasHeader && !AssignmentDiffers(t.Header.Uses, stripDests(current)) && t.legacyLocationMatches(current) {
+	} else if t.HasHeader && t.legacySame(current) && t.legacyLocationMatches(current) {
 		add(current)
 	}
 	if t.Unreadable == 0 {
@@ -189,6 +189,31 @@ func (t Trail) SentTo(current []UseRef) map[string]bool {
 		}
 	}
 	return out
+}
+
+// legacySame reports whether a header without destinations names the
+// current uses: by its uses, or — a header from before design §6.3, which
+// records none — by main's model.
+func (t Trail) legacySame(current []UseRef) bool {
+	if len(t.Header.Uses) == 0 {
+		for _, u := range current {
+			if u.Purpose == "main" {
+				return t.Header.Model != "" && t.Header.Model == u.Model
+			}
+		}
+		return false
+	}
+	return !AssignmentDiffers(t.Header.Uses, stripDests(current))
+}
+
+// Changed reports whether current is a change from the transcript's
+// latest assignment, for the switch record a resume writes (design
+// §30.3). A header from before design §6.3 is compared by main's model.
+func (t Trail) Changed(current []UseRef) bool {
+	if len(t.Switches) == 0 && len(t.Header.Uses) == 0 {
+		return !t.legacySame(current)
+	}
+	return AssignmentDiffers(t.Latest(), current)
 }
 
 // legacyLocationMatches: with main on Vertex, the header's location (the

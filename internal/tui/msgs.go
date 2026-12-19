@@ -122,6 +122,14 @@ type ContextWindow struct {
 	Assumed bool
 }
 
+// ModelChanged is a switch to another model mid-session (nagent design
+// §30.6): the footer's model name and whether a stall is warned of follow
+// it. The context window comes in its own ContextWindow.
+type ModelChanged struct {
+	Name         string
+	StallWarning bool
+}
+
 // Compacted reports a /compact that replaced history: the footer's
 // context gauge mirrors the last round's count, which now describes a
 // conversation that is gone — it is cleared as /clear clears it, until

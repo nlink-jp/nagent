@@ -446,6 +446,36 @@ func (s *Sink) SessionStart(model string, sandbox, autoApprove bool, mcpServers,
 	s.emit("session.start", attrs...)
 }
 
+// The outcomes of a model switch (nagent design §30.11).
+const (
+	SwitchSwitched = "switched"
+	SwitchDeclined = "declined"
+	SwitchRefused  = "refused"
+)
+
+// ModelSwitch is a move of the conversation to another model settings
+// file (nagent design §30.11): cause is switch (/model) or resume, set the
+// file's name, uses the new assignment in session.start's shape, and
+// newDests the count of destinations asked about. The destinations
+// themselves — projects, addresses — are not carried: metadata only
+// (gem-agent ADR-0035).
+func (s *Sink) ModelSwitch(cause, outcome, set string, newDests int, uses []Use) {
+	attrs := []attribute.KeyValue{
+		attribute.String("cause", cause),
+		attribute.String("outcome", outcome),
+		attribute.String("set", set),
+		attribute.Int("new_destinations", newDests),
+	}
+	for _, u := range uses {
+		attrs = append(attrs,
+			attribute.String(u.Purpose+".backend", u.Backend),
+			attribute.String(u.Purpose+".backend_kind", u.BackendKind),
+			attribute.String(u.Purpose+".model", u.Model),
+			attribute.String(u.Purpose+".thinking", u.Thinking))
+	}
+	s.emit("model.switch", attrs...)
+}
+
 // SessionEnd closes the session's events. With a local log, the count it
 // dropped in this session comes first, once (design §6.3).
 func (s *Sink) SessionEnd() {

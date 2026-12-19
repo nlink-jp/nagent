@@ -8,6 +8,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -134,6 +135,22 @@ type liveSession struct {
 	movedOutputs map[string]string
 	// atTerminal: standard input and output are both a terminal (G8).
 	atTerminal bool
+	// startPrompt is where the start stage asks (design §30.4);
+	// resumeSwitch what the resume found about the model, told once the
+	// telemetry sink exists (§30.11).
+	startPrompt  startPrompt
+	resumeSwitch *resumeSwitch
+	// modelMu guards the assignment, backend and models against the
+	// readers off the session's goroutine (design §30.6); windowMu orders
+	// a window lookup's answer against a switch. mainModels are the main
+	// models this process used, for /usage; librarianLang find_tools'
+	// language; rbRunner the /riskbook runner, whose model /model
+	// replaces.
+	modelMu       sync.RWMutex
+	windowMu      sync.Mutex
+	mainModels    []string
+	librarianLang string
+	rbRunner      *riskbookRunner
 	*transcript
 	*workArea
 	*grantHolder
@@ -500,15 +517,20 @@ func (sess *liveSession) reloadSkills() string {
 // stays unknown, compaction stays off, and the operator is told the key
 // that settles it (lagent's behaviour).
 func (sess *liveSession) resolveWindow() {
-	tokens, assumed := sess.cfg.Uses.Main.ContextWindow, false
+	// What it asks about is copied as it starts: a /model during the
+	// lookup's 15 seconds replaces all three (design §30.6).
+	sess.modelMu.RLock()
+	gen, main, client := sess.ag.ModelGeneration(), sess.cfg.Uses.Main, sess.backend
+	sess.modelMu.RUnlock()
+	tokens, assumed := main.ContextWindow, false
 	if tokens <= 0 {
 		mctx, cancel := context.WithTimeout(sess.ctx, 15*time.Second)
 		defer cancel()
-		w, err := sess.backend.ContextWindow(mctx)
+		w, err := client.ContextWindow(mctx)
 		switch {
 		case err == nil && w > 0:
 			tokens = w
-		case sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI:
+		case main.Profile.Kind == backend.OpenAI:
 			if err == nil {
 				err = errors.New("the server reported none")
 			}
@@ -523,8 +545,13 @@ func (sess *liveSession) resolveWindow() {
 			tokens, assumed = 1_048_576, true
 		}
 	}
-	sess.ag.SetContextWindow(tokens)
-	sess.surf.contextWindow(tokens, assumed)
+	// An answer for a model /model has since replaced is dropped, the
+	// footer's too.
+	sess.windowMu.Lock()
+	defer sess.windowMu.Unlock()
+	if sess.ag.SetContextWindowAt(gen, tokens) {
+		sess.surf.contextWindow(tokens, assumed)
+	}
 }
 
 // --- session-start hooks (gem-agent ADR-0069): startup / resume, and /clear ---
@@ -775,7 +802,7 @@ func (sess *liveSession) slash(input string, ld loaded, as assembled) (output st
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,
 		as.reloads,
 		func() string {
-			return usageReport(sess.ag, sess.models.tally, sess.cfg.Uses.Main.Model, sess.models.riskModel, sess.sink.LocalDropped())
+			return usageReport(sess.ag, sess.models.tally, strings.Join(sess.mainModels, " → "), sess.models.riskModel, sess.sink.LocalDropped())
 		},
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)

@@ -136,3 +136,27 @@ func TestExitSummaryNamesAbandonedCalls(t *testing.T) {
 		t.Error("receipt mentions abandoned calls when there are none")
 	}
 }
+
+// A tool's calls on another model are counted apart (design §30.9).
+func TestTheTallyCountsEachModelApart(t *testing.T) {
+	tally := newUsageTally()
+	tally.add("summarize_file", "neon", 10, 1, 0)
+	tally.add("summarize_file", "inkling", 20, 2, 0)
+	tally.add("summarize_file", "neon", 10, 1, 0)
+	if e := tally.entries["summarize_file"]; e.calls != 2 || e.model != "neon" {
+		t.Errorf("first model's entry = %+v", e)
+	}
+	reg, err := tools.New(t.TempDir(), func(ctx context.Context, c string) *exec.Cmd {
+		return exec.CommandContext(ctx, "/bin/bash", "-c", c)
+	}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ag := agent.New(agent.Options{Registry: reg, System: "s", MaxTurns: 5})
+	out := usageReport(ag, tally, "neon → inkling", "j", 0)
+	for _, want := range []string{"main loop (neon → inkling)", "summarize_file (neon): 2 calls", "summarize_file (inkling): 1 calls"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+}

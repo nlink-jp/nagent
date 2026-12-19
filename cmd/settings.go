@@ -151,13 +151,13 @@ func (s *settingsStore) data() tui.SettingsData {
 		})
 	}
 
-	const needsRestart = "changing this needs a new backend client — edit the model settings file and restart"
+	const needsRestart = "changing this needs a new backend client — edit the model settings file and switch to it with /model, or restart"
 	// The model settings file in use (design §23.8): its name as
 	// config.toml gives it, and where it is. The rows below it are that
 	// file's, and say so in their source.
 	if s.cfg.SetName != "" {
 		ro("backend", "model.set", s.cfg.SetName, "model.set",
-			"names the model settings file — edit [model] set in config.toml and restart, or start on another config.toml with --config")
+			"names the model settings file — /model <name> moves this session to another; edit [model] set in config.toml for the next start")
 		d.Rows = append(d.Rows, tui.SettingRow{
 			Section: "backend", Label: "model settings file", Value: abbreviateHome(s.cfg.SetPath),
 			Source: s.cfg.Source("model.set"), Detail: "the [backend.<name>] and [model.<use>] rows below are read from this file",

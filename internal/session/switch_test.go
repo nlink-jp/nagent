@@ -214,3 +214,20 @@ func readUsage(t *testing.T, path string) []UsageRecord {
 	}
 	return out
 }
+
+// A header from before design §6.3 records no uses: main's model is the
+// record (design §30.3).
+func TestAHeaderWithNoUsesIsJudgedByMainsModel(t *testing.T) {
+	old := Trail{HasHeader: true, Header: Header{Model: "neon", Location: "global"}}
+	if got := old.NotSentTo(geminiUses("p", "global", "")); len(got) != 0 {
+		t.Errorf("the same model asked: %q", got)
+	}
+	if old.Changed(geminiUses("p", "global", "")) {
+		t.Error("the same model counts as a change")
+	}
+	other := geminiUses("p", "global", "")
+	other[0].Model = "helium"
+	if got := old.NotSentTo(other); len(got) == 0 || !old.Changed(other) {
+		t.Errorf("another model: not sent %q, changed %v", got, old.Changed(other))
+	}
+}

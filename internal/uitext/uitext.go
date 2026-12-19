@@ -546,6 +546,35 @@ type Messages struct {
 	BroadRootRefusedFmt string // non-interactive refusal: %s dir, %s reason
 	BroadRootAbortFmt   string // declined: %s dir
 
+	// --- moving a conversation to another model (nagent design §30) ---
+	SwitchNewDestsFmt        string // %s model settings file
+	SwitchDestLineFmt        string // %s uses, %s destination
+	SwitchDestVertexFmt      string // %s project, %s location
+	SwitchDestBucketFmt      string // %s bucket, %s project
+	SwitchDestOpenAIFmt      string // %s origin
+	ResumeSwitchPrompt       string
+	ResumeSwitchAbortFmt     string // %s session, %s the model settings file it was on
+	ResumeSwitchAbortBareFmt string // %s session
+	ResumeSwitchRefusedFmt   string // %s session, %s destinations
+	ResumeModelChangedFmt    string // %s session, %s now, %s before
+	ResumeNoRoomFmt          string // %d estimate, %s model, %d window
+	ModelShowFmt             string // %s name, %s path
+	ModelAvailableFmt        string // %s names
+	ModelUsage               string
+	ModelSameFmt             string // %s name
+	ModelSwitchQuestion      string
+	ModelSwitchNo            string
+	ModelSwitchYes           string
+	ModelSwitchDeclinedFmt   string // %s model settings file in use
+	ModelRefusedOffFmt       string // %d estimate, %s model, %d window
+	ModelRefusedCannotFmt    string // %s model, %d window, %d percent
+	ModelSwitchedFmt         string // %s name
+	ModelWindowUnknownFmt    string // %s model
+	ModelToolsGoneFmt        string // %s names
+	ModelToolsAddedFmt       string // %s names
+	ModelThinkingResetFmt    string // %s use, %s before, %s now
+	ModelSwitchFailedFmt     string // %v error
+
 	// --- runbooks (nagent design §12.5) ---
 	RbHeadFmt            string // %s name, %s kind, %s description
 	RbKindDiscovery      string
@@ -941,6 +970,7 @@ var en = Messages{
   /auto      auto-approve: on|off, or bare to toggle (shift+tab too)
   /readonly  read-only: on|off · auto on|off arms the watcher · bare shows both
   /thinking  thinking level for this session: minimal|low|medium|high|xhigh|default · bare shows it
+  /model     the model settings file in use · /model <name> moves the conversation to another
   /add-dir <path>   add a directory outside the project, written like the project (this process only)
   /read-dir <path>  add a directory outside the project, read only (this process only)
   /dirs      list the project, the work directory and the added directories
@@ -1083,6 +1113,33 @@ keys:
 	BroadRootPromptFmt:          "\n⚠ %s is %s.\nFile tools and sandboxed shell writes would span this ENTIRE tree.\nstart anyway? [y/N]: ",
 	BroadRootRefusedFmt:         "refusing to start in %s (%s): file tools and shell writes would span this entire tree; run interactively to confirm, or start in a project directory",
 	BroadRootAbortFmt:           "not starting in %s — cd into a project directory first",
+	SwitchNewDestsFmt:           "\n⚠ This conversation would go to destinations it has not been sent to (model settings %s):\n",
+	SwitchDestLineFmt:           "  %s: %s\n",
+	SwitchDestVertexFmt:         "Vertex AI (project %s, location %s)",
+	SwitchDestBucketFmt:         "attachment bucket %s (project %s)",
+	SwitchDestOpenAIFmt:         "OpenAI-compatible server %s",
+	ResumeSwitchPrompt:          "resume anyway? [y/N]: ",
+	ResumeSwitchAbortFmt:        "not resumed, and nothing was sent: session %s is as it was — a config.toml (--config) whose model settings file is %s resumes it without asking",
+	ResumeSwitchAbortBareFmt:    "not resumed, and nothing was sent: session %s is as it was",
+	ResumeSwitchRefusedFmt:      "refusing to resume session %s: it would go to destinations it has not been sent to (%s) — resume it interactively to confirm",
+	ResumeModelChangedFmt:       "session %s goes on with %s (it was on %s)",
+	ResumeNoRoomFmt:             "the conversation is about %d tokens and %s takes %d: it may not go on there — compact it with /compact, or go back with /model",
+	ModelShowFmt:                "model settings %s (%s)",
+	ModelAvailableFmt:           "model settings files: %s — /model <name> switches, /model default goes back to the one config.toml names",
+	ModelUsage:                  "usage: /model [<name> | default]",
+	ModelSameFmt:                "already on this assignment (model settings %s)",
+	ModelSwitchQuestion:         "Switch to it?",
+	ModelSwitchNo:               "Do not switch",
+	ModelSwitchYes:              "Switch",
+	ModelSwitchDeclinedFmt:      "not switched: the conversation stays on model settings %s",
+	ModelRefusedOffFmt:          "not switched: the conversation is about %d tokens and %s takes %d — compact it with /compact first, or turn automatic compaction on",
+	ModelRefusedCannotFmt:       "not switched: %s takes %d tokens, and the system prompt and the tool declarations alone take %d%% of it — the conversation could not go on there",
+	ModelSwitchedFmt:            "switched to model settings %s:",
+	ModelWindowUnknownFmt:       "the context length of %s is not known: the conversation was not checked against it",
+	ModelToolsGoneFmt:           "tools left out now: %s",
+	ModelToolsAddedFmt:          "tools added now: %s",
+	ModelThinkingResetFmt:       "thinking of %s: %s → %s (the model settings file's value)",
+	ModelSwitchFailedFmt:        "not switched: %v",
 	RbHeadFmt:                   "%s (%s) — %s",
 	RbKindDiscovery:             "a discovery: finds work and puts it in the ledger",
 	RbKindTask:                  "a task: does one task from the ledger",
@@ -1456,6 +1513,7 @@ var ja = Messages{
   /auto      auto-approve: on|off、引数なしで切替（shift+tab でも可）
   /readonly  読み取り専用: on|off・auto on|off で自動切り替え・引数なしで両方表示
   /thinking  このセッションの思考レベル: minimal|low|medium|high|xhigh|default・引数なしで表示
+  /model     使っているモデル設定ファイル・/model <名前> で会話を別のモデル設定へ移す
   /add-dir <path>   プロジェクト外のディレクトリを、プロジェクトと同じく書ける形で足す（このプロセスの間だけ）
   /read-dir <path>  プロジェクト外のディレクトリを、読むだけの形で足す（このプロセスの間だけ）
   /dirs      プロジェクト・作業ディレクトリ・追加ディレクトリの一覧
@@ -1598,6 +1656,33 @@ var ja = Messages{
 	BroadRootPromptFmt:          "\n⚠ %s は %s です。\nファイルツールとサンドボックス内シェルの書き込みが、このツリー全体に及びます。\nこのまま起動しますか？ [y/N]: ",
 	BroadRootRefusedFmt:         "%s（%s）では起動を拒否します: ファイルツールとシェル書き込みがツリー全体に及びます。対話モードで確認するか、プロジェクトディレクトリで起動してください",
 	BroadRootAbortFmt:           "%s では起動しません — まずプロジェクトディレクトリに cd してください",
+	SwitchNewDestsFmt:           "\n⚠ この会話を、まだ送ったことのない送り先へ送ることになります（モデル設定 %s）：\n",
+	SwitchDestLineFmt:           "  %s: %s\n",
+	SwitchDestVertexFmt:         "Vertex AI（プロジェクト %s、場所 %s）",
+	SwitchDestBucketFmt:         "添付のバケット %s（プロジェクト %s）",
+	SwitchDestOpenAIFmt:         "OpenAI 互換のサーバー %s",
+	ResumeSwitchPrompt:          "このまま再開しますか？ [y/N]: ",
+	ResumeSwitchAbortFmt:        "再開せず、何も送っていません。セッション %s は元のままです — モデル設定 %s を指す config.toml（--config）で再開すれば、尋ねません",
+	ResumeSwitchAbortBareFmt:    "再開せず、何も送っていません。セッション %s は元のままです",
+	ResumeSwitchRefusedFmt:      "セッション %s の再開を断ります: まだ送ったことのない送り先（%s）へ送ることになります — 対話で再開すれば確かめられます",
+	ResumeModelChangedFmt:       "セッション %s を %s で続けます（前は %s）",
+	ResumeNoRoomFmt:             "会話はおよそ %d トークンで、%s の扱える長さは %d です。続けられないことがあります — /compact で縮めるか、/model で戻してください",
+	ModelShowFmt:                "モデル設定 %s（%s）",
+	ModelAvailableFmt:           "モデル設定ファイル: %s — /model <名前> で切り替え、/model default で config.toml が指すものに戻ります",
+	ModelUsage:                  "使い方: /model [<名前> | default]",
+	ModelSameFmt:                "すでに同じ割り当てです（モデル設定 %s）",
+	ModelSwitchQuestion:         "切り替えますか？",
+	ModelSwitchNo:               "切り替えない",
+	ModelSwitchYes:              "切り替える",
+	ModelSwitchDeclinedFmt:      "切り替えていません。会話はモデル設定 %s のままです",
+	ModelRefusedOffFmt:          "切り替えていません: 会話はおよそ %d トークンで、%s の扱える長さは %d です — 先に /compact で縮めるか、自動の要約を有効にしてください",
+	ModelRefusedCannotFmt:       "切り替えていません: %s の扱える長さは %d トークンで、system prompt と道具の宣言だけでその %d%% を占めます — そこでは会話を続けられません",
+	ModelSwitchedFmt:            "モデル設定 %s へ切り替えました：",
+	ModelWindowUnknownFmt:       "%s の扱える長さが分かりません。会話が収まるかは確かめていません",
+	ModelToolsGoneFmt:           "外れた道具: %s",
+	ModelToolsAddedFmt:          "増えた道具: %s",
+	ModelThinkingResetFmt:       "%s の考える深さ: %s → %s（モデル設定ファイルの値）",
+	ModelSwitchFailedFmt:        "切り替えていません: %v",
 	RbHeadFmt:                   "%s（%s）— %s",
 	RbKindDiscovery:             "発見：仕事を見つけて台帳に入れる",
 	RbKindTask:                  "タスク：台帳のタスクを 1 件ずつ行う",

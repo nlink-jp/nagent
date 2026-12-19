@@ -531,3 +531,25 @@ func TestBackgroundJobEvent(t *testing.T) {
 		t.Errorf("%v", b)
 	}
 }
+
+// model.switch carries the cause, the outcome, the file's name, the count
+// of destinations asked about and the uses — no project or address
+// (nagent design §30.11).
+func TestModelSwitchCarriesNoDestination(t *testing.T) {
+	s, rec := recordingSink(t)
+	s.ModelSwitch("switch", SwitchSwitched, "local", 1, []Use{
+		{Purpose: "main", Backend: "local", BackendKind: "openai", Model: "inkling", Thinking: ""},
+	})
+	if len(rec.recs) != 1 || rec.recs[0].EventName() != "model.switch" {
+		t.Fatalf("records = %d", len(rec.recs))
+	}
+	a := attrsOf(rec.recs[0])
+	for k, v := range map[string]string{"cause": "switch", "outcome": "switched", "set": "local", "new_destinations": "1", "main.backend": "local", "main.model": "inkling"} {
+		if a[k] != v {
+			t.Errorf("%s = %q, want %q", k, a[k], v)
+		}
+	}
+	if len(a) != 8 {
+		t.Errorf("attributes = %v", a)
+	}
+}

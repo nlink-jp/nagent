@@ -103,6 +103,7 @@ func TestRecomposeCausesAreWired(t *testing.T) {
 		"turnWith":        {"CauseGrant"},
 		"noticeTurn":      {"CauseGrant"},
 		"syncAdvertised":  {"cause", "cause"},
+		"switchModel":     {"CauseModelSwitch", "CauseModelSwitch"},
 	}
 	fset := token.NewFileSet()
 	got := map[string][]string{}

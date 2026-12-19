@@ -190,6 +190,8 @@ func admitProject(sess *liveSession, cmd *cobra.Command, fl runFlags, rs runSett
 	// takes over. One-shot mode counts as non-interactive even on a TTY:
 	// a scripted -p must behave deterministically.
 	interactive := !rs.oneShot && term.IsTerminal(int(os.Stdin.Fd()))
+	// The resume confirmation asks the same way (design §30.4).
+	sess.startPrompt = defaultStartPrompt(interactive, cmd.ErrOrStderr())
 	home, _ := os.UserHomeDir()
 	if reason := broadRoot(sess.projectDir, home); reason != "" {
 		if err := confirmBroadRoot(reason, sess.projectDir, interactive, os.Stdin, cmd.ErrOrStderr(), sess.msgs); err != nil {
@@ -357,7 +359,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 		if sess.sessionDirErr != nil {
 			return opened{}, fmt.Errorf("cannot resume: %w", sess.sessionDirErr)
 		}
-		meta, err := resolveResume(sess.sessionDir, sess.projectDir, sess.cfg.Uses.Main.Model, fl.resume)
+		meta, err := resolveResume(sess.sessionDir, sess.projectDir, fl.resume)
 		if err != nil {
 			return opened{}, err
 		}
@@ -383,8 +385,22 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 	if sess.sessionDirErr != nil {
 		fmt.Fprintf(sess.stderr, "warning: session log disabled: %v\n", sess.sessionDirErr)
 	} else {
-		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionOrigin(fl), sess.cfg.SetName, sessionUses(sess.cfg.Uses), sess.usageEvent)
+		var lg *session.Logger
+		var err, confirmErr error
+		if resumedID != "" {
+			// The destinations the conversation has not been sent to are
+			// confirmed under the lock, before the resume marker (design
+			// §30.4): a stopped resume leaves the file as it was.
+			lg, err = reopenSessionLog(sess.sessionDir, sess.projectDir, resumedID, sess.version, sessionOrigin(fl), sessionUses(sess.cfg.Uses), sess.usageEvent, func(lg *session.Logger) error {
+				sess.resumeSwitch, confirmErr = confirmResume(lg, resumedID, sess.cfg.SetName, sess.cfg.Uses, sess.version, sess.startPrompt, sess.msgs)
+				return confirmErr
+			})
+		} else {
+			lg, err = openSessionLog(sess.sessionDir, "", sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionOrigin(fl), sess.cfg.SetName, sessionUses(sess.cfg.Uses), sess.usageEvent)
+		}
 		switch {
+		case confirmErr != nil:
+			return opened{}, confirmErr
 		case err != nil && resumedID != "":
 			return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)
 		case err != nil:
@@ -413,6 +429,9 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 					fmt.Fprintf(sess.stderr, "warning: %s\n", n)
 				}
 				restored = history
+				if rs := sess.resumeSwitch; rs != nil && rs.before != "" && rs.before != rs.now {
+					fmt.Fprintf(sess.stderr, "note: "+sess.msgs.ResumeModelChangedFmt+"\n", session.Short(resumedID), rs.now, rs.before)
+				}
 				// The title too, under the same flock (design §26.6).
 				title, err := session.LastTitle(lg.Path())
 				if err != nil {
@@ -717,6 +736,12 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// disarms auto-approve, and an audit event claiming it was armed in
 	// a run where it never could be is a false record (gem-agent ADR-0053 §4).
 	sess.sink.SessionStart(sess.cfg.Uses.Main.Model, sess.sandboxOn, rs.autoOn, len(sess.mcpClients), sess.preloadedForms(), telemetryUses(sess.cfg.Uses))
+	// A resume that moved the conversation is told now: the confirmation
+	// came before the sink existed (design §30.11). A stopped resume
+	// never reaches here.
+	if rsw := sess.resumeSwitch; rsw != nil && rsw.switched {
+		sess.sink.ModelSwitch(session.ResumeCause, telemetry.SwitchSwitched, rsw.set, rsw.newDests, telemetryUses(rsw.assignmentOf))
+	}
 	cl.push("end the telemetry session", sess.sink.SessionEnd) // last-first: runs before Shutdown's flush
 
 	// --- LLM backend ---
@@ -738,6 +763,8 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 		return nil, err
 	}
 	sess.backend, sess.models = md.main, md
+	sess.mainModels = []string{uses.Main.Model}
+	sess.librarianLang = librarianLanguage(rs.uiLang)
 	if err := registerModelTools(sess, md); err != nil {
 		return nil, err
 	}
@@ -757,7 +784,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 			return nil, err
 		}
 	}
-	if err := registerFindTools(sess, md, librarianLanguage(rs.uiLang)); err != nil {
+	if err := registerFindTools(sess, md, sess.librarianLang); err != nil {
 		return nil, err
 	}
 	return md, nil
@@ -1201,6 +1228,7 @@ func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs run
 		tally:  md.tally,
 		now:    time.Now,
 	}
+	sess.rbRunner = rbRunner
 
 	// showImage is the one door to the operator's screen (gem-agent ADR-0091). Both
 	// routes use it — show_image, which the model calls, and /show, which

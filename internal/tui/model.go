@@ -884,6 +884,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.windowAssumed = msg.Assumed
 		return m, nil
 
+	case ModelChanged:
+		m.modelName = inertLine(msg.Name)
+		m.stallWarning = msg.StallWarning
+		return m, nil
+
 	case TitleChanged:
 		return m, nil // the footer reads the title as it draws
 

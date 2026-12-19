@@ -21,6 +21,7 @@ sandbox: DISABLED — shell commands run unconfined; restart with the sandbox en
   /auto      auto-approve: on|off, or bare to toggle (shift+tab too)
   /readonly  read-only: on|off · auto on|off arms the watcher · bare shows both
   /thinking  thinking level for this session: minimal|low|medium|high|xhigh|default · bare shows it
+  /model     the model settings file in use · /model <name> moves the conversation to another
   /add-dir <path>   add a directory outside the project, written like the project (this process only)
   /read-dir <path>  add a directory outside the project, read only (this process only)
   /dirs      list the project, the work directory and the added directories

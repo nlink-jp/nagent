@@ -128,7 +128,7 @@ func TestContinueSkipsOneShotAndWorkerSessions(t *testing.T) {
 	inter, _ := seedOrigin(t, dir, "/proj", "", now.Add(-3*time.Hour))
 	seedOrigin(t, dir, "/proj", session.OriginOneShot, now.Add(-2*time.Hour))
 	seedOrigin(t, dir, "/proj", session.OriginWorker, now.Add(-time.Hour))
-	meta, err := resolveResume(dir, "/proj", "m", "")
+	meta, err := resolveResume(dir, "/proj", "")
 	if err != nil || meta.ID != inter {
 		t.Errorf("--continue resolved %s (%v), want the interactive %s", meta.ID, err, inter)
 	}
@@ -139,7 +139,7 @@ func TestContinueWithOnlyUnattendedSessionsNamesResume(t *testing.T) {
 	for _, origin := range []string{session.OriginOneShot, session.OriginWorker} {
 		dir := sessionsDir(t)
 		seedOrigin(t, dir, "/proj", origin, time.Now())
-		_, err := resolveResume(dir, "/proj", "m", "")
+		_, err := resolveResume(dir, "/proj", "")
 		if err == nil || !strings.Contains(err.Error(), "--resume <id>") || !strings.Contains(err.Error(), "nagent sessions") {
 			t.Errorf("%s only: %v, want the way to them named", origin, err)
 		}
@@ -159,7 +159,7 @@ func TestContinueReportsACutListingFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := resolveResume(dir, "/proj", "m", "")
+	_, err := resolveResume(dir, "/proj", "")
 	if err == nil || !strings.Contains(err.Error(), "more than") {
 		t.Errorf("--continue over a cut listing: %v, want the cut named", err)
 	}

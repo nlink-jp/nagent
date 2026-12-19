@@ -618,6 +618,9 @@ func runCharacterize(t *testing.T, e charEnv, turns []scriptTurn, stdin []string
 }
 
 // promptWriter collects the child's stderr and signals each REPL prompt.
+// askPrompt ends a question the plain REPL asks (plainAsk).
+const askPrompt = "(empty = decline): "
+
 type promptWriter struct {
 	mu      sync.Mutex
 	buf     bytes.Buffer
@@ -633,14 +636,22 @@ func (w *promptWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	before := w.buf.Len()
 	n, err := w.buf.Write(p)
-	from := max(before-2, 0)
-	for range strings.Count(string(w.buf.Bytes()[from:]), "\n> ") {
+	// The REPL's prompt, and a question's (plainAsk): /model asks there
+	// (design §30.5). A marker counts once, when the write that ends it
+	// arrives.
+	for range endsIn(w.buf.Bytes(), before, "\n> ") + endsIn(w.buf.Bytes(), before, askPrompt) {
 		select {
 		case w.prompts <- struct{}{}:
 		default:
 		}
 	}
 	return n, err
+}
+
+// endsIn counts the markers in buf that end after byte before.
+func endsIn(buf []byte, before int, marker string) int {
+	from := max(before-len(marker)+1, 0)
+	return strings.Count(string(buf[from:]), marker)
 }
 
 func (w *promptWriter) String() string {

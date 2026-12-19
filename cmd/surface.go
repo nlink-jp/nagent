@@ -320,6 +320,17 @@ func (s *surface) titleChanged() {
 	}
 }
 
+// modelChanged tells the footer the model /model switched to (design
+// §30.6).
+func (s *surface) modelChanged(name string, stallWarning bool) {
+	if s.ended.Load() {
+		return
+	}
+	if p := s.prog.Load(); p != nil {
+		p.Send(tui.ModelChanged{Name: name, StallWarning: stallWarning})
+	}
+}
+
 func (s *surface) contextWindow(tokens int, assumed bool) {
 	if s.ended.Load() {
 		return

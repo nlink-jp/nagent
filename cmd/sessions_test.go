@@ -11,6 +11,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/statedir"
+	"github.com/nlink-jp/nagent/internal/uitext"
 )
 
 // seed writes a complete session transcript and returns its id.
@@ -68,28 +69,90 @@ func TestResolveResumeRefusesAnotherProject(t *testing.T) {
 	}
 }
 
-// Thought signatures are model-bound opaque tokens; replaying one
-// model's into another has no basis, and the failure would land after
-// the operator thought they were back at work (gem-agent ADR-0005).
-func TestResolveResumeRefusesADifferentModel(t *testing.T) {
+// A session recorded on another model is no longer refused (nagent
+// ADR-0009): its new destinations are confirmed at the terminal, and a run
+// nobody can be asked in refuses with nothing appended (design §30.4).
+func TestResumeOnAnotherModelRefusesWhereNobodyCanBeAsked(t *testing.T) {
 	dir := sessionsDir(t)
 	id := seed(t, dir, "/proj", "gemini-recorded", llm.Message{Role: llm.RoleUser, Content: "hi"})
+	path := sessionPath(t, dir, id)
+	before := fileBytes(t, path)
 
 	_, _, _, err := resolveAndLoad(t, dir, "/proj", "gemini-other", id)
 	if err == nil {
-		t.Fatal("resumed a session recorded with a different model")
+		t.Fatal("resumed on another model without confirming its destinations")
 	}
-	// The way forward is where the model is written — the model settings
-	// file — and not the flag that is gone (design §23.5).
-	msg := err.Error()
-	for _, want := range []string{"recorded with gemini-recorded", "this run uses gemini-other", `name = "gemini-recorded" in [model.main] of the model settings file`, "start a new session"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("the error lacks %q: %s", want, msg)
+	for _, want := range []string{"refusing to resume session", "not been sent to", "interactively"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error lacks %q: %s", want, err)
 		}
 	}
-	if strings.Contains(msg, "--model") {
-		t.Errorf("the error names a flag that is gone: %s", msg)
+	if after := fileBytes(t, path); after != before {
+		t.Errorf("a refused resume wrote to the transcript:\n%s", strings.TrimPrefix(after, before))
 	}
+}
+
+// At the terminal the operator is asked; "y" resumes and records the
+// switch, anything else stops with nothing appended (design §30.4).
+func TestResumeOnAnotherModelAsksAtTheTerminal(t *testing.T) {
+	dir := sessionsDir(t)
+	id := seed(t, dir, "/proj", "gemini-recorded", llm.Message{Role: llm.RoleUser, Content: "hi"})
+	path := sessionPath(t, dir, id)
+	before := fileBytes(t, path)
+
+	var out strings.Builder
+	_, _, _, err := resolveAndLoadAsking(t, dir, "/proj", "gemini-other", id, startPrompt{interactive: true, in: strings.NewReader("\n"), out: &out})
+	if err == nil || !strings.Contains(err.Error(), "nothing was sent") {
+		t.Fatalf("declined resume: %v", err)
+	}
+	if !strings.Contains(out.String(), "[y/N]") || !strings.Contains(out.String(), "Vertex AI (project") {
+		t.Errorf("the question:\n%s", out.String())
+	}
+	if after := fileBytes(t, path); after != before {
+		t.Errorf("a declined resume wrote to the transcript")
+	}
+
+	out.Reset()
+	_, history, _, err := resolveAndLoadAsking(t, dir, "/proj", "gemini-other", id, startPrompt{interactive: true, in: strings.NewReader("y\n"), out: &out})
+	if err != nil || len(history) != 1 {
+		t.Fatalf("confirmed resume: %d messages, %v", len(history), err)
+	}
+	tr, err := session.ReadTrail(path)
+	if err != nil || len(tr.Switches) != 1 || tr.Switches[0].Cause != session.ResumeCause || tr.LatestModel() != "gemini-other" {
+		t.Fatalf("switch record: %+v, %v", tr.Switches, err)
+	}
+	// Now sent there: the next resume on the same model asks nothing.
+	_, _, _, err = resolveAndLoadAsking(t, dir, "/proj", "gemini-other", id, startPrompt{})
+	if err != nil {
+		t.Fatalf("second resume on the confirmed destination: %v", err)
+	}
+	if tr, _ := session.ReadTrail(path); len(tr.Switches) != 1 {
+		t.Errorf("a resume with the same assignment wrote another switch record: %d", len(tr.Switches))
+	}
+}
+
+func sessionPath(t *testing.T, dir, id string) string {
+	t.Helper()
+	metas, _, err := session.List(dir, "/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range metas {
+		if m.ID == id {
+			return m.Path
+		}
+	}
+	t.Fatalf("no session %s", id)
+	return ""
+}
+
+func fileBytes(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func TestResolveResumeRejectsPathsAndUnknownIDs(t *testing.T) {
@@ -200,6 +263,12 @@ func TestContinueSkipsConversationlessSessions(t *testing.T) {
 // dir must be the sessions directory of the state root sessionsDir set.
 func resolveAndLoad(t *testing.T, dir, projectDir, model, id string) (session.Meta, []llm.Message, []string, error) {
 	t.Helper()
+	return resolveAndLoadAsking(t, dir, projectDir, model, id, startPrompt{})
+}
+
+// resolveAndLoadAsking is resolveAndLoad with the start stage's terminal.
+func resolveAndLoadAsking(t *testing.T, dir, projectDir, model, id string, sp startPrompt) (session.Meta, []llm.Message, []string, error) {
+	t.Helper()
 	if want, err := session.DefaultDir(); err != nil || want != dir {
 		t.Fatalf("sessions directory %q is not the state root's %q (%v): seed under sessionsDir", dir, want, err)
 	}
@@ -213,6 +282,8 @@ func resolveAndLoad(t *testing.T, dir, projectDir, model, id string) (session.Me
 	sess.cfg = &config.Config{}
 	sess.cfg.Uses.Main = backend.Use{Purpose: backend.Main, Model: model, Own: true,
 		Profile: backend.Profile{Name: "gemini", Kind: backend.Vertex, Location: "global"}}
+	sess.startPrompt = sp
+	sess.msgs = uitext.For(uitext.EN)
 	cl := &cleanups{}
 	defer cl.run()
 	op, err := openTranscript(sess, cl, runFlags{continueLast: id == "", resume: id})
@@ -255,7 +326,7 @@ func TestResumeAcceptsTheProjectUnderAnotherSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = lg.Log(session.KindHeader, session.Header{Schema: session.SchemaVersion, Model: "m", Project: project})
+	_ = lg.Log(session.KindHeader, session.Header{Schema: session.SchemaVersion, Model: "m", Location: "global", Project: project})
 	_ = lg.Log(session.KindMessage, llm.Message{Role: llm.RoleUser, Content: "hello"})
 	id := lg.ID()
 	_ = lg.Close()
@@ -266,7 +337,7 @@ func TestResumeAcceptsTheProjectUnderAnotherSpelling(t *testing.T) {
 	if err := os.Mkdir(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveResume(dir, other, "m", id); err == nil {
+	if _, err := resolveResume(dir, other, id); err == nil {
 		t.Error("a session resumed in a different directory")
 	}
 }

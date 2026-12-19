@@ -25,7 +25,7 @@ type usageTally struct {
 }
 
 type tallyEntry struct {
-	model                 string
+	tool, model           string
 	calls, prompt, output int
 	// toolPrompt is the built-in tool results fed back as input
 	// (gem-agent ADR-0066) — on a web_fetch it is most of the call, so a line
@@ -41,11 +41,18 @@ func newUsageTally() *usageTally {
 func (u *usageTally) add(tool, model string, prompt, output, toolPrompt int) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	e, ok := u.entries[tool]
+	// One entry per tool and model (design §30.9): a tool's calls on the
+	// model /model switched to are counted apart. The first model's entry
+	// keeps the tool's bare name.
+	key := tool
+	if e, ok := u.entries[tool]; ok && e.model != model {
+		key = tool + "\x00" + model
+	}
+	e, ok := u.entries[key]
 	if !ok {
-		e = &tallyEntry{model: model}
-		u.entries[tool] = e
-		u.order = append(u.order, tool)
+		e = &tallyEntry{tool: tool, model: model}
+		u.entries[key] = e
+		u.order = append(u.order, key)
 	}
 	e.calls++
 	e.prompt += prompt
@@ -138,10 +145,10 @@ func usageReport(ag *agent.Agent, tally *usageTally, mainModel, riskModel string
 	}
 
 	tally.mu.Lock()
-	for _, tool := range tally.order {
-		e := tally.entries[tool]
+	for _, key := range tally.order {
+		e := tally.entries[key]
 		fmt.Fprintf(&b, "%s (%s): %d calls · prompt %s · output %s",
-			tool, e.model, e.calls, humanTok(e.prompt), humanTok(e.output))
+			e.tool, e.model, e.calls, humanTok(e.prompt), humanTok(e.output))
 		if e.toolPrompt > 0 {
 			fmt.Fprintf(&b, " · tool results %s", humanTok(e.toolPrompt))
 		}
