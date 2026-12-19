@@ -50,6 +50,14 @@ func TestResumeFitNotice(t *testing.T) {
 	if n := resumeFitNotice(on, "tiny", msgs); !strings.Contains(n, "cannot go on there") || strings.Contains(n, "/compact") {
 		t.Errorf("notice = %q", n)
 	}
+	// A small fixed part, and a conversation whose latest turns alone are
+	// over: the notice names the turns, not the fixed part.
+	recent := agent.New(agent.Options{Registry: reg, System: "s", MaxTurns: 5, AutoCompact: true, CompactAtPct: 80})
+	recent.SetHistory([]llm.Message{{Role: llm.RoleUser, Content: strings.Repeat("x", 300_000)}, {Role: llm.RoleAssistant, Content: "ok"}})
+	recent.SetContextWindow(100_000)
+	if n := resumeFitNotice(recent, "mid", msgs); !strings.Contains(n, "keeps the latest turns") || strings.Contains(n, "system prompt") {
+		t.Errorf("notice = %q", n)
+	}
 }
 
 // The destination lines group the uses by unit and show an

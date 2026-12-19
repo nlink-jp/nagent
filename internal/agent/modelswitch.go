@@ -61,6 +61,12 @@ type Fit struct {
 	Verdict FitVerdict
 	Request int
 	Fixed   int
+	// FixedOver: under FitCannot, the fixed part with the summary's
+	// allowance is over the threshold by itself — no conversation could
+	// go on there. Otherwise it is the conversation: the latest turns a
+	// compaction keeps verbatim leave no room, or too little lies before
+	// them to summarise.
+	FixedOver bool
 }
 
 // FitWindow judges whether the conversation would go on at window without
@@ -81,6 +87,7 @@ func (a *Agent) FitWindow(window int) Fit {
 		f.Verdict = FitCompactOff
 	case !a.compactionFits(window):
 		f.Verdict = FitCannot
+		f.FixedOver = (f.Fixed+summaryAllowance)*100 >= a.compactAtPct*window
 	default:
 		f.Verdict = FitCompact
 	}

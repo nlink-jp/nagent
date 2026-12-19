@@ -93,10 +93,17 @@ func TestFitWindow(t *testing.T) {
 		t.Errorf("a smaller window that compaction reaches: %v (%d)", f.Verdict, f.Request)
 	}
 	a.system = strings.Repeat("s", 4*40_000) // the fixed part alone over the window
-	if f := a.FitWindow(30_000); f.Verdict != FitCannot || f.Fixed < 30_000 {
-		t.Errorf("fixed part over the window: %v (fixed %d)", f.Verdict, f.Fixed)
+	if f := a.FitWindow(30_000); f.Verdict != FitCannot || f.Fixed < 30_000 || !f.FixedOver {
+		t.Errorf("fixed part over the window: %v (fixed %d, over %v)", f.Verdict, f.Fixed, f.FixedOver)
 	}
 	a.system = "s"
+	// A small fixed part, and too few turns before the latest to
+	// summarise: the conversation is in the way, not the fixed part.
+	b := compactingAgent(t, &mockBackend{}, 100_000, 5, nil)
+	fill(b, 2, 40_000)
+	if f := b.FitWindow(30_000); f.Verdict != FitCannot || f.FixedOver {
+		t.Errorf("too little to compact: %v (over %v)", f.Verdict, f.FixedOver)
+	}
 	a.SetAutoCompact(false)
 	if f := a.FitWindow(30_000); f.Verdict != FitCompactOff {
 		t.Errorf("automatic compaction off: %v", f.Verdict)

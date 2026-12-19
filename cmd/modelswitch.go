@@ -116,8 +116,11 @@ func resumeFitNotice(ag *agent.Agent, model string, msgs *uitext.Messages) strin
 	case agent.FitCompactOff:
 		return fmt.Sprintf(msgs.ResumeNoRoomFmt, f.Request, model, window)
 	case agent.FitCannot:
-		// Compacting cannot help: the fixed part alone is over.
-		return fmt.Sprintf(msgs.ResumeCannotFitFmt, model, window, f.Fixed*100/window)
+		// Compacting cannot help: say which part is in the way.
+		if f.FixedOver {
+			return fmt.Sprintf(msgs.ResumeCannotFitFmt, model, window, f.Fixed*100/window)
+		}
+		return fmt.Sprintf(msgs.ResumeRecentFmt, f.Request, model, window)
 	}
 	return ""
 }
@@ -295,6 +298,9 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	case agent.FitCompactOff:
 		return []string{fmt.Sprintf(msgs.ModelRefusedOffFmt, fit.Request, next.Main.Model, window)}
 	case agent.FitCannot:
+		if !fit.FixedOver {
+			return []string{fmt.Sprintf(msgs.ModelRefusedRecentFmt, fit.Request, next.Main.Model, window)}
+		}
 		return []string{fmt.Sprintf(msgs.ModelRefusedCannotFmt, next.Main.Model, window, fit.Fixed*100/window)}
 	case agent.FitUnknown:
 		notes = append(notes, fmt.Sprintf(msgs.ModelWindowUnknownFmt, next.Main.Model))

@@ -281,6 +281,20 @@ func TestModelSwitchRefusedOverTheLengthChangesNothing(t *testing.T) {
 	}
 }
 
+// A conversation whose latest turn alone is over the new length is
+// refused for that reason, not for the fixed part (design §30.7).
+func TestModelSwitchRefusedForTheLatestTurnsSaysSo(t *testing.T) {
+	e := newSwitchEnv(t)
+	long := strings.Repeat("word ", 40_000)
+	r := runCharacterize(t, e, []scriptTurn{{Text: "Long."}}, []string{long, "/model local", "2"}, "--no-sandbox")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "compaction keeps the latest turns as they are") || strings.Contains(r.stderr, "tool declarations alone take") {
+		t.Errorf("stderr:\n%s", r.stderr)
+	}
+}
+
 // /model's agent waits for no length lookup: the lookup ran already, and
 // an unknown length must not hold the first round (design §30.6).
 func TestSwitchModelSpecWaitsForNoLookup(t *testing.T) {

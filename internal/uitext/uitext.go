@@ -570,6 +570,8 @@ type Messages struct {
 	ModelSwitchDeclinedFmt    string // %s model settings file in use
 	ModelRefusedOffFmt        string // %d estimate, %s model, %d window
 	ModelRefusedCannotFmt     string // %s model, %d window, %d percent
+	ModelRefusedRecentFmt     string // %d estimate, %s model, %d window
+	ResumeRecentFmt           string // %d estimate, %s model, %d window
 	ModelSwitchedFmt          string // %s name
 	ModelWindowUnknownFmt     string // %s model
 	ModelToolsGoneFmt         string // %s names
@@ -1138,6 +1140,8 @@ keys:
 	ModelSwitchDeclinedFmt:      "not switched: the conversation stays on model settings %s",
 	ModelRefusedOffFmt:          "not switched: the conversation is about %d tokens and %s takes %d — compact it with /compact first, or turn automatic compaction on",
 	ModelRefusedCannotFmt:       "not switched: %s takes %d tokens, and the system prompt and the tool declarations alone take %d%% of it — the conversation could not go on there",
+	ModelRefusedRecentFmt:       "not switched: the conversation is about %d tokens and %s takes %d — compaction keeps the latest turns as they are, and too little before them could be summarised to make room",
+	ResumeRecentFmt:             "the conversation is about %d tokens and %s takes %d: compaction keeps the latest turns as they are and cannot make room — go back with /model",
 	ModelSwitchedFmt:            "switched to model settings %s:",
 	ModelWindowUnknownFmt:       "the context length of %s is not known: the conversation was not checked against it",
 	ModelToolsGoneFmt:           "tools left out now: %s",
@@ -1683,6 +1687,8 @@ var ja = Messages{
 	ModelSwitchDeclinedFmt:      "切り替えていません。会話はモデル設定 %s のままです",
 	ModelRefusedOffFmt:          "切り替えていません: 会話はおよそ %d トークンで、%s の扱える長さは %d です — 先に /compact で縮めるか、自動の要約を有効にしてください",
 	ModelRefusedCannotFmt:       "切り替えていません: %s の扱える長さは %d トークンで、system prompt と道具の宣言だけでその %d%% を占めます — そこでは会話を続けられません",
+	ModelRefusedRecentFmt:       "切り替えていません: 会話はおよそ %d トークンで、%s の扱える長さは %d です — 圧縮は直近のターンをそのまま残し、その前を縮めても場所が空きません",
+	ResumeRecentFmt:             "会話はおよそ %d トークンで、%s の扱える長さは %d です。圧縮は直近のターンをそのまま残すので、場所を空けられません — /model で戻してください",
 	ModelSwitchedFmt:            "モデル設定 %s へ切り替えました：",
 	ModelWindowUnknownFmt:       "%s の扱える長さが分かりません。会話が収まるかは確かめていません",
 	ModelToolsGoneFmt:           "外れた道具: %s",
