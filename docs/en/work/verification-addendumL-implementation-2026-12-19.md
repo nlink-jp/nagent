@@ -33,3 +33,17 @@ What the verifier checked and found right:
 ## Notes
 
 - In the test for finding 3, the harness's stand-in model started without its use's thinking level. It now starts at the use's level, as the production client does.
+
+## Verification of the calibration (§30.19) (2026-12-19)
+
+> Subject: a771457 (`Fit.FixedOver`) and 5838b2e (the calibration). Checked against: design §30.19 and the last bullet of §30.18. Method as above (the verifier wrote probe tests in its own copy)
+
+Two medium, one low. All three were taken.
+
+| # | Severity | Finding | Handling |
+|---|---|---|---|
+| 1 | medium | `FitWindow`, which decides whether to switch, gets no 0.1 margin: the mark is set in `SetModel`, so the judgment before it uses the earlier model's ratio as it is | Taken. `FitWindow` always applies the margin, as a judgment for the next model |
+| 2 | medium | After a switch to a predicting profile, automatic compaction in the first round starts on the raw estimate (`SetModel` drops the measurement, and `projectedPrompt` returns the raw estimate) | Taken. Without a measurement, `projectedPrompt` returns the calibrated estimate too |
+| 3 | low | `FixedOver` adds the summary allowance in other units than `compactionFits`, and names the wrong reason near the line | Taken. It is decided in the same units |
+
+What the verifier checked and found right: how the ratio is taken, division by zero and overflow, no double correction, the gem-agent-style trigger staying on the measurement, the requests the ratio comes from (the empty-answer nudge, retries, the `agentic_file_search` child), how the ratio survives `/clear`, a resume and `SetModel`, data races.
