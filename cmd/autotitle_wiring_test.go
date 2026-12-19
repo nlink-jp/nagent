@@ -323,7 +323,7 @@ func TestListingReadsEveryOriginsTitle(t *testing.T) {
 	for _, origin := range []string{"", session.OriginOneShot, session.OriginWorker} {
 		id, _ := seedOrigin(t, dir, "/proj", origin, time.Now())
 		// Resumed interactively and titled, as --resume <id> --title does.
-		lg, err := openSessionLog(dir, id, "/proj", "m", "global", "v0.0.0-test", "", nil, nil)
+		lg, err := openSessionLog(dir, id, "/proj", "m", "global", "v0.0.0-test", "", "", nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,10 +344,10 @@ func TestListingReadsEveryOriginsTitle(t *testing.T) {
 		t.Fatalf("listed %d sessions, want 3", len(metas))
 	}
 	var errOut strings.Builder
-	titles := sessionTitles(metas, &errOut)
+	titles := sessionTrails(metas, &errOut)
 	for _, m := range metas {
-		if titles[m.Path] != "titled-"+m.Header.Origin {
-			t.Errorf("origin %q: title %q", m.Header.Origin, titles[m.Path])
+		if titles[m.Path].Title != "titled-"+m.Header.Origin {
+			t.Errorf("origin %q: title %q", m.Header.Origin, titles[m.Path].Title)
 		}
 	}
 }

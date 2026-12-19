@@ -38,7 +38,7 @@ func TestSessionOrigin(t *testing.T) {
 // origin, last written at at.
 func seedOrigin(t *testing.T, dir, project, origin string, at time.Time) (id, path string) {
 	t.Helper()
-	lg, err := openSessionLog(dir, "", project, "m", "global", "v0.0.0-test", origin, nil, nil)
+	lg, err := openSessionLog(dir, "", project, "m", "global", "v0.0.0-test", origin, "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestOpenSessionLogRecordsTheOrigin(t *testing.T) {
 func TestResumeKeepsTheOriginAndNamesTheResumingRun(t *testing.T) {
 	dir := t.TempDir()
 	id, path := seedOrigin(t, dir, "/proj", session.OriginWorker, time.Now())
-	lg, err := openSessionLog(dir, id, "/proj", "m", "global", "v0.0.0-test", "", nil, nil)
+	lg, err := openSessionLog(dir, id, "/proj", "m", "global", "v0.0.0-test", "", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

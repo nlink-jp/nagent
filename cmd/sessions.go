@@ -74,44 +74,53 @@ func runSessions(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "no sessions recorded for %s\n(nagent sessions --all lists every project)\n", projectDir)
 		return nil
 	}
-	writeSessions(out, metas, sessionTitles(metas, cmd.ErrOrStderr()), flagSessionsAll)
+	writeSessions(out, metas, sessionTrails(metas, cmd.ErrOrStderr()), flagSessionsAll)
 	return nil
 }
 
-// sessionTitles reads the title of each session listed (design §26.6),
-// by path. Only the listing reads them: a title can be anywhere in a
-// transcript, so finding it reads the whole file, and --continue and
-// --resume do not need it. A -p run and a worker's child are read too:
-// --resume opens them interactively, where they can be titled
+// sessionTrails reads, for each session listed, what one read of its
+// transcript tells (design §26.6, §30.9): its title and its latest
+// model. Only the listing reads them: a title or a switch can be anywhere
+// in a transcript, so finding them reads the whole file, and --continue
+// and --resume do not need it. A -p run and a worker's child are read
+// too: --resume opens them interactively, where they can be titled
 // (independent verification, F3).
-func sessionTitles(metas []session.Meta, errOut io.Writer) map[string]string {
-	titles := map[string]string{}
+func sessionTrails(metas []session.Meta, errOut io.Writer) map[string]session.Trail {
+	trails := map[string]session.Trail{}
 	for _, m := range metas {
-		title, err := session.LastTitle(m.Path)
+		tr, err := session.ReadTrail(m.Path)
 		if err != nil {
 			fmt.Fprintf(errOut, "warning: cannot read the title of session %s: %v\n", session.Short(m.ID), err)
 			continue
 		}
-		if title != "" {
-			titles[m.Path] = title
-		}
+		trails[m.Path] = tr
 	}
-	return titles
+	return trails
 }
 
 // writeSessions renders the listing. Separate from runSessions so the
 // formatting is testable without a home directory or a cwd.
 // A session with a title shows it where the first message's clip goes.
-func writeSessions(out io.Writer, metas []session.Meta, titles map[string]string, showProject bool) {
+// The model column is the latest assignment's main model, marked "*" when
+// the session switched models on the way (design §30.9).
+func writeSessions(out io.Writer, metas []session.Meta, trails map[string]session.Trail, showProject bool) {
 	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, m := range metas {
 		// The id no longer carries the start time (gem-agent ADR-0071 §1): the
 		// listing shows both, the id shortened to what resume accepts.
-		row := []string{session.Short(m.ID) + originMark(m.Header.Origin), m.Started.Local().Format("2006-01-02 15:04"), ago(m.LastActive), humanBytes(m.Size), m.Header.Model}
+		tr := trails[m.Path]
+		model := m.Header.Model
+		if tr.HasHeader {
+			model = tr.LatestModel()
+			if len(tr.Switches) > 0 {
+				model += "*"
+			}
+		}
+		row := []string{session.Short(m.ID) + originMark(m.Header.Origin), m.Started.Local().Format("2006-01-02 15:04"), ago(m.LastActive), humanBytes(m.Size), model}
 		if showProject {
 			row = append(row, abbreviateHome(m.Header.Project))
 		}
-		if title := titles[m.Path]; title != "" {
+		if title := tr.Title; title != "" {
 			row = append(row, title)
 		} else {
 			row = append(row, m.Preview)
@@ -221,9 +230,10 @@ func loadResumedHistory(lg *session.Logger, id string) ([]llm.Message, []string,
 //
 // uses is the session's assignment: the header records it, and the logger
 // adds each use's profile to the usage records that name it (design §6.3).
+// set is the model settings file the session starts on (design §30.3).
 //
 // onUsage, when set, sees every usage record the logger writes.
-func openSessionLog(dir, resumeID, projectDir, model, location, version, origin string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
+func openSessionLog(dir, resumeID, projectDir, model, location, version, origin, set string, uses []session.UseRef, onUsage func(session.UsageRecord)) (*session.Logger, error) {
 	if resumeID != "" {
 		lg, err := session.Reopen(dir, projectDir, resumeID)
 		if err != nil {
@@ -260,6 +270,7 @@ func openSessionLog(dir, resumeID, projectDir, model, location, version, origin 
 		Location: location,
 		Uses:     uses,
 		Origin:   origin,
+		Set:      set,
 	}); err != nil {
 		_ = lg.Close()
 		return nil, err

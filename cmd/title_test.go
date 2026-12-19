@@ -274,7 +274,7 @@ func TestTitleFlagGivenEmptyIsRefused(t *testing.T) {
 // --title on resume renames it.
 func TestResumeReadsTheTitle(t *testing.T) {
 	dir := sessionsDir(t)
-	lg, err := openSessionLog(dir, "", "/proj", "m", "global", "v0.0.0-test", "", nil, nil)
+	lg, err := openSessionLog(dir, "", "/proj", "m", "global", "v0.0.0-test", "", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func TestListingShowsTheTitle(t *testing.T) {
 		}
 	}
 	var errOut strings.Builder
-	titles := sessionTitles(metas, &errOut)
+	titles := sessionTrails(metas, &errOut)
 	var b strings.Builder
 	writeSessions(&b, metas, titles, false)
 	out := b.String()

@@ -1,9 +1,6 @@
 package session
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -126,27 +123,6 @@ func LastTitle(path string) (string, error) {
 }
 
 func lastTitle(rd io.Reader) (string, error) {
-	r := bufio.NewReader(rd)
-	title := ""
-	for {
-		line, readErr := r.ReadBytes('\n')
-		if bytes.Contains(line, titleMarker) {
-			var rec struct {
-				Kind string      `json:"kind"`
-				Data TitleRecord `json:"data"`
-			}
-			if json.Unmarshal(bytes.TrimSpace(line), &rec) == nil && rec.Kind == KindTitle {
-				title = NormalizeTitle(rec.Data.Title)
-				if r := []rune(title); len(r) > MaxTitleRunes {
-					title = string(r[:MaxTitleRunes])
-				}
-			}
-		}
-		if readErr != nil {
-			if errors.Is(readErr, io.EOF) {
-				return title, nil
-			}
-			return title, readErr
-		}
-	}
+	t, err := readTrail(rd)
+	return t.Title, err
 }

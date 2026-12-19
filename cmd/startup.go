@@ -398,7 +398,7 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 	if sess.sessionDirErr != nil {
 		fmt.Fprintf(sess.stderr, "warning: session log disabled: %v\n", sess.sessionDirErr)
 	} else {
-		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionOrigin(fl), sessionUses(sess.cfg.Uses), sess.usageEvent)
+		lg, err := openSessionLog(sess.sessionDir, resumedID, sess.projectDir, sess.cfg.Uses.Main.Model, sess.cfg.Uses.Main.Profile.Location, sess.version, sessionOrigin(fl), sess.cfg.SetName, sessionUses(sess.cfg.Uses), sess.usageEvent)
 		switch {
 		case err != nil && resumedID != "":
 			return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)

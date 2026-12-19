@@ -16,7 +16,7 @@ import (
 // seed writes a complete session transcript and returns its id.
 func seed(t *testing.T, dir, project, model string, msgs ...llm.Message) string {
 	t.Helper()
-	lg, err := openSessionLog(dir, "", project, model, "global", "v0.0.0-test", "", nil, nil)
+	lg, err := openSessionLog(dir, "", project, model, "global", "v0.0.0-test", "", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestOpenSessionLogWritesAHeaderAndResumeAppends(t *testing.T) {
 	dir := t.TempDir()
 	id := seed(t, dir, "/proj", "gemini-x", llm.Message{Role: llm.RoleUser, Content: "one"})
 
-	lg, err := openSessionLog(dir, id, "/proj", "gemini-x", "global", "v0.0.0-test", "", nil, nil)
+	lg, err := openSessionLog(dir, id, "/proj", "gemini-x", "global", "v0.0.0-test", "", "", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,5 +268,41 @@ func TestResumeAcceptsTheProjectUnderAnotherSpelling(t *testing.T) {
 	}
 	if _, err := resolveResume(dir, other, "m", id); err == nil {
 		t.Error("a session resumed in a different directory")
+	}
+}
+
+// The model column is the latest assignment's main model, marked when
+// the session switched (design §30.9).
+func TestWriteSessionsShowsTheLatestModel(t *testing.T) {
+	dir := t.TempDir()
+	plain := seed(t, dir, "/proj", "gemini-x", llm.Message{Role: llm.RoleUser, Content: "stayed"})
+	switched := seed(t, dir, "/proj", "gemini-x", llm.Message{Role: llm.RoleUser, Content: "moved"})
+	lg, err := session.Reopen(dir, "/proj", switched)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = lg.Log(session.KindModelSwitch, session.ModelSwitch{Cause: session.SwitchCause, Set: "local",
+		Uses: []session.UseRef{{Purpose: "main", Backend: "local", BackendKind: "openai", Model: "inkling"}}})
+	_ = lg.Close()
+	metas, _, err := session.List(dir, "/proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut, b strings.Builder
+	writeSessions(&b, metas, sessionTrails(metas, &errOut), false)
+	for _, line := range strings.Split(b.String(), "\n") {
+		switch {
+		case strings.Contains(line, session.Short(plain)):
+			if !strings.Contains(line, "gemini-x") || strings.Contains(line, "*") {
+				t.Errorf("unswitched row: %q", line)
+			}
+		case strings.Contains(line, session.Short(switched)):
+			if !strings.Contains(line, "inkling*") || strings.Contains(line, "gemini-x") {
+				t.Errorf("switched row: %q", line)
+			}
+		}
+	}
+	if errOut.Len() != 0 {
+		t.Errorf("warnings: %s", errOut.String())
 	}
 }

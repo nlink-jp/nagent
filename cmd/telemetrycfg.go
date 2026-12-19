@@ -38,10 +38,16 @@ func telemetryDir(stateRoot string) string { return filepath.Join(stateRoot, "te
 func sessionUses(a backend.Assignment) []session.UseRef {
 	var out []session.UseRef
 	for _, u := range a.Uses() {
+		d := backend.DestOf(u, u.Purpose == backend.Main)
 		out = append(out, session.UseRef{Purpose: string(u.Purpose), Backend: u.Profile.Name,
-			BackendKind: string(u.Profile.Kind), Model: u.Model})
+			BackendKind: string(u.Profile.Kind), Model: u.Model, Dest: sessionDest(d)})
 	}
 	return out
+}
+
+// sessionDest is d as a transcript records it (design §30.3).
+func sessionDest(d backend.Dest) *session.Dest {
+	return &session.Dest{Kind: string(d.Kind), Project: d.Project, Location: d.Location, Bucket: d.Bucket, Origin: d.Origin}
 }
 
 // telemetryUses is the assignment as session.start names it (design §6.3).

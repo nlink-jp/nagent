@@ -142,14 +142,19 @@ type UsageRecord struct {
 	Purpose     string `json:"purpose,omitempty"`
 	Backend     string `json:"backend,omitempty"`
 	BackendKind string `json:"backend_kind,omitempty"`
-	Model       string `json:"model"`
-	Prompt      int    `json:"prompt"`
-	Output      int    `json:"output"`
-	Thoughts    int    `json:"thoughts"`
-	Cached      int    `json:"cached"`
-	CacheWrite  int    `json:"cache_write"`
-	ToolPrompt  int    `json:"tool_prompt"`
-	Total       int    `json:"total"`
+	// Location is the Vertex location the call billed against (design
+	// §30.9): prices are set per location (gem-agent ADR-0057 §4), and a
+	// switch can change it within one transcript. Filled by the Logger
+	// like Backend; absent for other kinds and in older records.
+	Location   string `json:"location,omitempty"`
+	Model      string `json:"model"`
+	Prompt     int    `json:"prompt"`
+	Output     int    `json:"output"`
+	Thoughts   int    `json:"thoughts"`
+	Cached     int    `json:"cached"`
+	CacheWrite int    `json:"cache_write"`
+	ToolPrompt int    `json:"tool_prompt"`
+	Total      int    `json:"total"`
 	// The call's times in milliseconds, rounded up, so a measured value
 	// is at least 1 and 0 means not measured (design §19.5): the whole
 	// call with its retries, the last attempt, and the last attempt's
@@ -273,6 +278,9 @@ type Header struct {
 	// worker started. It belongs to the run that began the transcript;
 	// a resume does not change it.
 	Origin string `json:"origin,omitempty"`
+	// Set is the model settings file the session started on (design
+	// §30.3); absent in headers written by v0.18.1 or earlier.
+	Set string `json:"set,omitempty"`
 }
 
 // The origins a header may name (design §13.2).
@@ -292,6 +300,9 @@ type UseRef struct {
 	Backend     string `json:"backend"`
 	BackendKind string `json:"backend_kind"`
 	Model       string `json:"model,omitempty"`
+	// Dest is where the use sends the conversation (design §30.3);
+	// absent in records written by v0.18.1 or earlier.
+	Dest *Dest `json:"dest,omitempty"`
 }
 
 // Compaction is the record written when history is compacted (gem-agent ADR-0006).
@@ -592,6 +603,9 @@ func (l *Logger) Log(kind string, data any) error {
 		if u.Purpose != "" && u.Backend == "" {
 			if ref, ok := l.uses[u.Purpose]; ok {
 				u.Backend, u.BackendKind = ref.Backend, ref.BackendKind
+				if ref.Dest != nil && ref.Dest.Kind == "vertex" && u.Location == "" {
+					u.Location = ref.Dest.Location
+				}
 				data = u
 			}
 		}
