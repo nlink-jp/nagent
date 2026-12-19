@@ -1543,15 +1543,15 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 - **What switches** (L-Q2): the whole model settings file — the four uses together.
 - **Confirming the destination** (L-Q3):
   - When a switch (resume included) would send this conversation to a destination it has not been sent to, ask the operator. Destinations are seen as the runbook fingerprint sees them (design §14.5: project and location for Vertex, scheme, host and port for OpenAI-compatible).
-  - The prompt lists the new destinations and their uses, with "do not switch" first (the default), in the form used when asking to save a runbook (design §12, G2). Declining stops a resume, and leaves a mid-session switch on the old model.
+  - The prompt lists the new destinations and their uses, with "do not switch" first (the default), in the form used when asking to save a runbook (design §12, G2). A resume asks before the TUI starts, so it is one `[y/N]` line, as the confirmations of the start stage (the default is still "stop"; revised by design §30.14, point 8). Declining stops a resume, and leaves a mid-session switch on the old model.
   - "Destinations already sent to" are read from the transcript's records (the header's uses, the switch records).
   - When only the model changes within the same destination (another Gemini in the same project, say), do not ask.
 - **Runs that cannot ask** (L-Q4): `-p` and `nagent -c -p` refuse a switch to a destination not yet sent to. The message says that resuming interactively lets the operator confirm.
-- **Context length** (L-Q5): after a switch, before the first main call, run the current compaction check against the switched-to model's context length. If the conversation does not fit, compact it on the switched-to file's summary use. With automatic compaction turned off and the conversation not fitting, say so and refuse the switch.
+- **Context length** (L-Q5): after a switch, before the first main call, run the current compaction check against the switched-to model's context length. If the conversation does not fit, compact it on the switched-to main (as all compaction does; revised by design §30.14, point 1). With automatic compaction turned off and the conversation not fitting, or when it cannot fit even compacted, say so and refuse the switch.
 - **Thinking level** (L-Q6): a level set by `--thinking` or `/thinking` returns to the switched-to model settings file's value on a switch, with a notice saying so.
 - **Tools**: rebuild the tool list from the switched-to configuration. Tools that drop out are named with the same notice as at start. Calls to tools no longer available stay in the history as they are.
 - **Records** (L-Q7):
-  - Each time the model changes (a mid-session switch, a resume on another model), write a new kind of record to the transcript: the model settings file's name, each use's profile, kind and model, and what caused it (mid-session or resume). A resume on the same model writes none.
+  - Each time the model or a destination changes (a mid-session switch, a resume on another model or destination), write a new kind of record to the transcript: the model settings file's name, each use's profile, kind, model and destination, and what caused it (mid-session or resume). A resume with the same model and destinations writes none (destinations added by design §30.14, point 7).
   - The header is not rewritten; it stays as the start's.
   - `nagent sessions` lists the latest model.
   - Telemetry gets the same event; its fields are for the design.
@@ -1612,7 +1612,13 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 
 **Dependencies (other repositories' decisions; not steps of this plan)**:
 
-- Whether gem-usage-lens and agent-report read the switch record added to the transcript is for each of them to decide. Usage records already carry the model of each call, so the way costs are counted does not change.
+- Whether gem-usage-lens and agent-report read the switch record added to the transcript is for each of them to decide. Usage records already carry the model of each call. The pricing location is only in the header, so usage records get `location` (design §30.9); whether gem-usage-lens reads it is for that side to decide too.
+
+**Revised in the design (2026-12-19; approved by the user as points of design §30.14)**:
+
+- L-Q5: compaction runs on the switched-to main, not on the switched-to summary use, since today's compaction runs on main (point 1). A switch that cannot fit even compacted is refused too (V1 of the design's independent verification).
+- L-Q7: a switch record is written also when the model is the same and only a destination differs, so that a confirmed destination is remembered (point 7).
+- L-Q3: the resume question is one `[y/N]` line; the default is still "stop" (point 8).
 
 ## Discussion Log
 
@@ -1672,3 +1678,4 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 49. **Approval (2026-12-16)**: the user approved K-Q1 to K-Q8, each with the recommended option. Next come K.4's measurements (how easily an injection gets through, and the quality of drafts) and the design.
 50. **Carrying a conversation on with another model (addendum L, 2026-12-19)**: the user remarked that not being able to change the model during a session or when resuming may be inconvenient. Looking, the refusal to resume came from gem-agent ADR-0005's binding rules, which rested on an unmeasured premise: sending signatures to another model fails with 400. Vertex AI's documentation today contradicts it. I put forward the small option of only dropping the resume refusal, and asked whether to measure first or begin with an RFP addendum. The user chose to measure. All fifteen switches passed (`work/measurements-model-switch-2026-12-19.md`). At the user's instruction I wrote addendum L.
 51. **Approval (2026-12-19)**: the user approved L-Q1 to L-Q7, each with the recommended option. Next come the nagent ADR partly revising ADR-0005, and the design.
+52. **Design approval (2026-12-19)**: design §30 passed one independent verification (12 findings, none high). That compaction runs on main, and that PDF and similar attachments read on Vertex make OpenAI-compatible requests fail, came to light only in the design. The user approved all 8 points for judgment in their recommended form; three of them revise the text of L-Q5, L-Q7 and L-Q3 (L.5). ADR-0009 became Accepted. Implementation comes next.

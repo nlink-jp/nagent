@@ -5090,7 +5090,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 
 ## 30. The design of RFP addendum L: carrying a conversation on with another model (2026-12-19)
 
-> Status: draft. The points for the operator's judgment are in §30.14. What one independent verification changed is in §30.17
+> Status: approved (2026-12-19). The user approved all 8 points for judgment, each in its recommended form (§30.14). What one independent verification changed is in §30.17
 > Covers: RFP addendum L (approved 2026-12-19), decisions L-Q1 to L-Q7
 > Code checked at: v0.18.1 (later commits touch only the test `internal/llm/modelswitch_live_test.go` and docs)
 > Measurement: `docs/en/work/measurements-model-switch-2026-12-19.md`
@@ -5273,7 +5273,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 
 ### 30.12 nagent ADR-0009
 
-- Written at `docs/{ja,en}/adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed` (Proposed; it becomes Accepted on this design's approval). It revises, for nagent, the model item of gem-agent ADR-0005's binding rules.
+- Written at `docs/{ja,en}/adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed` (made Accepted on this design's approval, 2026-12-19). It revises, for nagent, the model item of gem-agent ADR-0005's binding rules.
 
 ### 30.13 Test design
 
@@ -5323,7 +5323,7 @@ Not checked yet: changing the version under launchd while calls wait, with the r
 6. Docs: the manual (the resume section, `/model`, appendix B), README, CHANGELOG, AGENTS.md.
 7. One independent verification before release. Checks on the real thing (§30.15).
 
-**Points for judgment** (the recommendation first):
+**Points for judgment** (the recommendation first; approved by the user on 2026-12-19, each with the recommended option; points 1, 7 and 8 revise the text of RFP L-Q5, L-Q7 and L-Q3):
 
 1. **The model compaction uses**: RFP L-Q5 says "compact on the switched-to file's summary use". Today's compaction runs on main.
    - Recommended: compact on the switched-to main. It is today's compaction path as it is, with today's summary quality. The RFP's text is corrected to match.

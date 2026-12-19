@@ -5061,7 +5061,7 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 
 ## 30. RFP 追補 L の設計：会話を、別のモデルで続けられるようにする（2026-12-19）
 
-> 状態: 下書き。判断を仰ぐ点は §30.14。独立した検証 1 回で改めたことは §30.17
+> 状態: 承認済み（2026-12-19）。判断を仰いだ 8 点は、利用者がすべて推奨の形で承認した（§30.14）。独立した検証 1 回で改めたことは §30.17
 > 対象: RFP 追補 L（承認済み、2026-12-19）。決定 L-Q1〜L-Q7
 > コードで確かめた版: v0.18.1（その後のコミットは、試験 `internal/llm/modelswitch_live_test.go` と文書だけ）
 > 測定: `docs/ja/work/measurements-model-switch-2026-12-19.ja.md`
@@ -5244,7 +5244,7 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 
 ### 30.12 nagent ADR-0009
 
-- `docs/{ja,en}/adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed` に書いた（Proposed。この設計の承認で Accepted にする）。gem-agent ADR-0005 の束縛規則のうち、モデルの項を nagent について改める。
+- `docs/{ja,en}/adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed` に書いた（この設計の承認で Accepted にした、2026-12-19）。gem-agent ADR-0005 の束縛規則のうち、モデルの項を nagent について改める。
 
 ### 30.13 試験の設計
 
@@ -5294,7 +5294,7 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 6. 文書：説明書（再開の節、`/model`、付録 B）、README、CHANGELOG、AGENTS.md。
 7. リリースの前の独立した検証 1 回。実機の確かめ（§30.15）。
 
-**判断を仰ぐ点**（推奨を先に書く）：
+**判断を仰ぐ点**（推奨を先に書く。2026-12-19、利用者がすべて推奨の案で承認した。点 1・7・8 で RFP L-Q5・L-Q7・L-Q3 の文を改めた）：
 
 1. **要約に使うモデル**：RFP L-Q5 は「切り替え先の要約の用途で要約する」と書いた。今の要約（compaction）は main で走る。
    - 推奨：切り替え先の main で要約する。今の要約の道そのままで、要約の質も今と同じである。RFP の文をこれに合わせて直す。
