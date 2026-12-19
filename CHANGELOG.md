@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-19
+
 ### Added
 
 - A conversation can move to another model settings file. `/model` shows
