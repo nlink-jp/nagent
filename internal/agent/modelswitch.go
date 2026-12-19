@@ -76,7 +76,13 @@ type Fit struct {
 // system prompt and the tool declarations are today's: a switch changes
 // the web tools, so the judgment is an estimate, as every size here is.
 // Called between turns only.
+//
+// It judges for the next model: the calibration is taken as an earlier
+// model's, with its margin, whatever model measured it (design §30.19).
 func (a *Agent) FitWindow(window int) Fit {
+	saved := a.calibForeign
+	a.calibForeign = true
+	defer func() { a.calibForeign = saved }()
 	// In tokens as the server would count them (design §30.19).
 	f := Fit{Request: a.calibrated(a.estimateRequest()), Fixed: a.calibrated(a.estimateFixed())}
 	switch {
@@ -88,7 +94,9 @@ func (a *Agent) FitWindow(window int) Fit {
 		f.Verdict = FitCompactOff
 	case !a.compactionFits(window):
 		f.Verdict = FitCannot
-		f.FixedOver = (f.Fixed+summaryAllowance)*100 >= a.compactAtPct*window
+		// In compactionFits's units: estimates against the window
+		// in estimate units.
+		f.FixedOver = (a.estimateFixed()+summaryAllowance)*100 >= a.compactAtPct*a.estWindow(window)
 	default:
 		f.Verdict = FitCompact
 	}

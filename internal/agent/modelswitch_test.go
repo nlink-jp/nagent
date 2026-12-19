@@ -207,9 +207,13 @@ func TestTheCalibratedFitTakesTheMeasurement(t *testing.T) {
 	if f := a.FitWindow(65_536); f.Verdict != FitCannot {
 		t.Fatalf("raw: %v (fixed %d)", f.Verdict, f.Fixed)
 	}
+	// Measured on the model in use: FitWindow judges for the next one,
+	// so the margin applies without the switch having happened.
 	a.noteCalibration(740, 1000)
-	a.calibForeign = true
 	f := a.FitWindow(65_536)
+	if a.calibForeign {
+		t.Error("FitWindow left the calibration marked as an earlier model's")
+	}
 	if f.Verdict != FitCompact {
 		t.Errorf("calibrated: %v (fixed %d, request %d)", f.Verdict, f.Fixed, f.Request)
 	}
@@ -232,5 +236,33 @@ func TestARoundTakesTheCalibration(t *testing.T) {
 	}
 	if a.lastPrompt != 5000 {
 		t.Errorf("the trigger's measurement changed: %d", a.lastPrompt)
+	}
+}
+
+// On a predicting profile, the first round after a switch is judged on
+// the calibrated estimate, as lastPrompt is on the others (design §30.19;
+// verification of §30.19, finding 2).
+func TestAPredictingProfileProjectsTheCalibratedEstimate(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 1_000_000, 5, predicting)
+	fill(a, 4, 3000)
+	raw := a.estimateRequest()
+	a.noteCalibration(700, 1000)
+	a.SetModel(ModelSpec{Backend: &mockBackend{}, Model: "m", ContextWindow: 65_536, PredictCompaction: true})
+	if got, want := a.projectedPrompt(), raw*800/1000; got != want {
+		t.Errorf("projected %d, want the calibrated %d (raw %d)", got, want, raw)
+	}
+}
+
+// FixedOver is decided in compactionFits's units: an estimated fixed part
+// just under the line in estimate units is not reported as over by
+// itself (verification of §30.19, finding 3).
+func TestFixedOverIsJudgedInEstimateUnits(t *testing.T) {
+	a := compactingAgent(t, &mockBackend{}, 1_000_000, 5, nil)
+	a.system = strings.Repeat("s", 3*60_300)
+	fill(a, 12, 4000)
+	a.noteCalibration(740, 1000) // 840 with the margin
+	f := a.FitWindow(65_536)
+	if f.Verdict != FitCannot || f.FixedOver {
+		t.Errorf("%v, fixed over %v (fixed %d)", f.Verdict, f.FixedOver, f.Fixed)
 	}
 }

@@ -492,11 +492,12 @@ func (a *Agent) estimateRequest() int {
 // projectedPrompt is the size of the request about to be sent
 // (lagent ADR-0033 §2): the server's count for the last measured request plus
 // the estimated change since. Without a measurement it is the estimate
-// alone.
+// alone, calibrated (design §30.19): after a switch, the first round of a
+// predicting profile is judged as a gem-agent one is on lastPrompt.
 func (a *Agent) projectedPrompt() int {
 	now := a.estimateRequest()
 	if a.measuredPrompt <= 0 {
-		return now
+		return a.calibrated(now)
 	}
 	return max(a.measuredPrompt+now-a.estAtMeasure, 0)
 }
