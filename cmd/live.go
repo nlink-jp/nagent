@@ -169,14 +169,14 @@ type liveSession struct {
 	backend      modelClient
 	// models is the bundle in use (design §30.6): replaced whole by
 	// /model, between turns; read when needed, never kept.
-	models *models
-	sink         *telemetry.Sink
-	surf         *surface
-	hookRunner   *hooks.Runner
-	hookSession  hooks.Session
-	dates        sessionDates
-	ag           *agent.Agent
-	settings     *settingsStore
+	models      *models
+	sink        *telemetry.Sink
+	surf        *surface
+	hookRunner  *hooks.Runner
+	hookSession hooks.Session
+	dates       sessionDates
+	ag          *agent.Agent
+	settings    *settingsStore
 }
 
 func newLiveSession() *liveSession {
