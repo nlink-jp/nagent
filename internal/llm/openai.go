@@ -554,8 +554,15 @@ func joinNote(text, note string) string {
 	return text + "\n\n" + note
 }
 
+// SentAsImage reports whether an OpenAI-compatible request carries att
+// itself: inline image bytes. Any other attachment is replaced by a note
+// (design §30.10).
+func SentAsImage(att Attachment) bool {
+	return len(att.Data) > 0 && strings.HasPrefix(att.MIME, "image/")
+}
+
 func imagePart(att Attachment) (wirePart, bool) {
-	if len(att.Data) == 0 || !strings.HasPrefix(att.MIME, "image/") {
+	if !SentAsImage(att) {
 		return wirePart{}, false
 	}
 	return wirePart{Type: "image_url", ImageURL: &wireImageURL{

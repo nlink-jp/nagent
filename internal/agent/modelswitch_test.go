@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/llm"
+	"github.com/nlink-jp/nlk/guard"
 )
 
 // fill gives a a history of n exchanges of about size bytes each.
@@ -118,5 +119,36 @@ func TestASwitchRightAfterACompactionCompactsAgain(t *testing.T) {
 	a.maybeAutoCompact(context.Background())
 	if len(a.history) >= before || len(a.history[0].Attachments) != 1 || a.history[0].Attachments[0].Content != "SUMMARY" {
 		t.Errorf("no compaction: %d → %d messages", before, len(a.history))
+	}
+}
+
+// On a model that takes images only, a document read before a switch is
+// not announced as following: the LLM layer's note replaces it (design
+// §30.10). An image is announced as before, and Vertex announces both.
+func TestAnAttachmentTheModelWillNotReceiveIsNotAnnounced(t *testing.T) {
+	doc := llm.Attachment{Kind: "document", Ref: "report.pdf", MIME: "application/pdf", Data: []byte("%PDF")}
+	img := llm.Attachment{Kind: "image", Ref: "shot.png", MIME: "image/png", Data: []byte("png")}
+	history := []llm.Message{
+		{Role: llm.RoleUser, Content: "read these", Attachments: []llm.Attachment{doc, img}},
+		{Role: llm.RoleTool, ToolName: "read_document", Content: "ok", Attachments: []llm.Attachment{doc}},
+	}
+	tag := guard.NewTag()
+	for _, tc := range []struct {
+		imagesOnly bool
+		docSaid    bool
+	}{{false, true}, {true, false}} {
+		out := wrapToolMessagesFor(history, tag, nil, tc.imagesOnly)
+		if got := strings.Contains(out[0].Content, "report.pdf) follows"); got != tc.docSaid {
+			t.Errorf("imagesOnly=%v: user document announced %v:\n%s", tc.imagesOnly, got, out[0].Content)
+		}
+		if got := strings.Contains(out[1].Content, "report.pdf) follows"); got != tc.docSaid {
+			t.Errorf("imagesOnly=%v: tool document announced %v:\n%s", tc.imagesOnly, got, out[1].Content)
+		}
+		if !strings.Contains(out[0].Content, "shot.png) follows as image input") {
+			t.Errorf("imagesOnly=%v: the image is not announced:\n%s", tc.imagesOnly, out[0].Content)
+		}
+		if len(out[0].Attachments) != 2 {
+			t.Errorf("imagesOnly=%v: an attachment was dropped before the LLM layer", tc.imagesOnly)
+		}
 	}
 }
