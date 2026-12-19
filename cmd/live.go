@@ -167,6 +167,9 @@ type liveSession struct {
 	formsShown   int
 	formsOmitted []string
 	backend      modelClient
+	// models is the bundle in use (design §30.6): replaced whole by
+	// /model, between turns; read when needed, never kept.
+	models *models
 	sink         *telemetry.Sink
 	surf         *surface
 	hookRunner   *hooks.Runner
@@ -757,7 +760,7 @@ func (sess *liveSession) turnWith(ctx context.Context, input string, notices []b
 // plain REPL called slashOutput with the same twelve arguments, most of
 // them session state. slashOutput keeps its parameters — its tests hand
 // each command exactly the parts it needs.
-func (sess *liveSession) slash(input string, ld loaded, md models, as assembled) (output string, isErr bool, quit bool) {
+func (sess *liveSession) slash(input string, ld loaded, as assembled) (output string, isErr bool, quit bool) {
 	// /jobs is answered here, ahead of slashOutput: the TUI runs it in the
 	// middle of a turn too (design §20.10).
 	if f := strings.Fields(input); len(f) > 0 && f[0] == "/jobs" {
@@ -772,7 +775,7 @@ func (sess *liveSession) slash(input string, ld loaded, md models, as assembled)
 	return slashOutput(input, sess.ag, sess.registry, sess.mcpSummary, sess.skillsList,
 		as.reloads,
 		func() string {
-			return usageReport(sess.ag, md.tally, sess.cfg.Uses.Main.Model, md.riskModel, sess.sink.LocalDropped())
+			return usageReport(sess.ag, sess.models.tally, sess.cfg.Uses.Main.Model, sess.models.riskModel, sess.sink.LocalDropped())
 		},
 		func() string { return memoryListing(ld.memBase, sess.projectDir) },
 		as.rbRunner.Command, appVersion, sess.msgs, sess.clear)

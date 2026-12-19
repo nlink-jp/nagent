@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"github.com/nlink-jp/nagent/internal/backend"
 	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,7 +19,6 @@ import (
 	"github.com/nlink-jp/nagent/internal/importer"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mcpfilter"
-	"github.com/nlink-jp/nagent/internal/mediastore"
 	"github.com/nlink-jp/nagent/internal/memory"
 	"github.com/nlink-jp/nagent/internal/mention"
 	"github.com/nlink-jp/nagent/internal/policy"
@@ -90,18 +87,6 @@ type loaded struct {
 	memBase  string
 	memories []memory.Memory
 	screen   *tui.Screen
-}
-
-// models is the model tier: the slots derived from the session's client,
-// the usage tally and the media route.
-type models struct {
-	riskBackend    llm.Backend
-	riskModel      string
-	sideLog        liveLog
-	summaryModel   string
-	summaryBackend modelClient
-	tally          *usageTally
-	mediaUpload    func(callCtx context.Context, f *os.File, name, mime string) (string, error)
 }
 
 // frontEnd is the session's face: TUI or not, and what goes with it.
@@ -696,8 +681,7 @@ func loadProject(sess *liveSession, cmd *cobra.Command, cl *cleanups, fl runFlag
 	return loaded{memBase: memBase, memories: memories, screen: screen}, nil
 }
 
-func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSettings) (models, error) {
-	var err error
+func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSettings) (*models, error) {
 	// --- telemetry: audit events (gem-agent ADR-0035, design §6) ---
 	// The local log is on by default; the outside destinations are off.
 	// Failures never hurt the session: creation errors warn and fall
@@ -743,139 +727,40 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	if n := backend.RiskOnOpenAINote(uses); n != "" {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
-	sess.backend, err = newMeteredClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)
-	if err != nil {
-		return models{}, err
-	}
-	// Retries reach the transcript in use, whichever /clear made it
-	// (gem-agent ADR-0071 §2), from the main loop and from every slot below.
-	recordRetries(sess.backend, liveLog{get: func() agent.SessionLog { return sess.sessionLog }})
-	// A slot on another profile is a client of its own: its retries are
-	// recorded the same way.
-	recordSlot := func(c modelClient) {
-		recordRetries(c, liveLog{get: func() agent.SessionLog { return sess.sessionLog }})
-	}
-
-	// Per-category token accounting for /usage (gem-agent ADR-0019).
-	tally := newUsageTally()
-
-	// Media uploads (gem-agent ADR-0027): with main's profile's bucket set, audio/video
-	// attachments route through the operator's bucket as gs:// URIs.
-	// The client is created lazily on first use — most sessions attach
-	// no media.
-	var mediaUpload func(callCtx context.Context, f *os.File, name, mime string) (string, error)
-	if uses.Main.Profile.Bucket != "" {
-		// Lazy, but retryable: sync.Once pinned the FIRST construction
-		// error (a transient DNS/ADC hiccup) for the whole session
-		// (review round 2). Only success is cached. The client rides
-		// the session context; each upload rides the TURN context so
-		// Ctrl+C reaches it.
-		var (
-			upMu sync.Mutex
-			up   *mediastore.Uploader
-		)
-		mediaUpload = func(callCtx context.Context, f *os.File, name, mime string) (string, error) {
-			upMu.Lock()
-			if up == nil {
-				u, err := mediastore.New(sess.ctx, uses.Main.Profile.Project, uses.Main.Profile.Bucket)
-				if err != nil {
-					upMu.Unlock()
-					return "", err
-				}
-				up = u
-			}
-			u := up
-			upMu.Unlock()
-			uri, err := u.UploadFile(callCtx, f, filepath.Ext(name), mime)
-			if err == nil {
-				var size int64
-				if fi, statErr := f.Stat(); statErr == nil {
-					size = fi.Size()
-				}
-				sess.sink.MediaUpload(size, uri)
-			}
-			return uri, err
-		}
-	}
-
-	// --- summarize_file: the summary model rides main's client until
-	// [model.summary] names a slot (gem-agent ADR-0014; design §2.2) ---
-	summaryModel := uses.Summary.Model
-	summaryBackend := sess.backend
-	if uses.Summary.Own {
-		if summaryBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Summary, "[model.summary].thinking", recordSlot); err != nil {
-			return models{}, err
-		}
-	}
-	// --- the model tier: risk evaluation, progress review, and the
-	// read-only watcher run on their own slot once [model.risk] names one
-	// (gem-agent ADR-0082). A nil backend means "ride the main backend",
-	// which is what the agent does with it.
-	riskModel := uses.Risk.Model
-	var riskBackend llm.Backend
-	if uses.Risk.Own {
-		rb, err := slotClient(sess.ctx, sess.backend, uses.Main, uses.Risk, "[model.risk].thinking", recordSlot)
-		if err != nil {
-			return models{}, err
-		}
-		if err := checkRiskModel(sess.ctx, rb, uses.Risk); err != nil {
-			return models{}, err
-		}
-		riskBackend = rb
-	}
-	// sideLog forwards to the transcript in use: /clear swaps it
-	// (gem-agent ADR-0071 §2), and a tool that captured the value at startup wrote
-	// its usage records to the closed file (review round 4).
+	// Per-category token accounting for /usage (gem-agent ADR-0019), and
+	// the transcript in use: /clear swaps it (gem-agent ADR-0071 §2), and a
+	// tool that captured the value at startup wrote its usage records to
+	// the closed file (review round 4). Both are the session's: /model
+	// builds a bundle with the same ones.
 	sideLog := liveLog{get: func() agent.SessionLog { return sess.sessionLog }}
-	if err := registerSummarizeTool(sess.registry, summaryBackend, summaryModel, sideLog, tally); err != nil {
-		return models{}, err
-	}
-	// Web access (gem-agent ADR-0017): grounded search on the main model, digested
-	// fetch on the lightweight one. Both egress-gated by default. Each is
-	// registered only when its use runs on a kind=vertex profile (design
-	// §3.3), and startup says which was left out and what stands in.
-	// The MCP servers connected before this (loadProject), so whether a
-	// stand-in is there is known here.
-	searcher, fetcher, webNotes, err := webClients(uses, sess.backend, summaryBackend, sess.msgs, func(server string) bool {
-		_, ok := sess.mcpInv.Offered[server]
-		return ok
-	})
+	md, err := buildModelBundle(sess, uses, sideLog, newUsageTally())
 	if err != nil {
-		return models{}, err
+		return nil, err
 	}
-	for _, n := range webNotes {
+	sess.backend, sess.models = md.main, md
+	if err := registerModelTools(sess, md); err != nil {
+		return nil, err
+	}
+	// The MCP servers connected before this (loadProject), so whether a
+	// web tool's stand-in is there is known here.
+	for _, n := range md.webNotes {
 		fmt.Fprintf(sess.stderr, "note: %s\n", n)
 	}
-	if err := registerWebTools(sess.registry, searcher, fetcher, uses.Main.Model, summaryModel, sideLog, tally); err != nil {
-		return models{}, err
-	}
 	// --- on-request MCP (gem-agent ADR-0083): the two loading tools, and the
-	// librarian's slot — its own when named, otherwise the backend the
-	// model tier resolves to (§2). Registered only under on-request, so
-	// an operator who did not opt in has today's tool list exactly.
-	librarianModel, librarianBackend := riskModel, riskBackend
-	if librarianBackend == nil {
-		librarianBackend = sess.backend
-	}
-	if uses.Librarian.Own {
-		librarianModel = uses.Librarian.Model
-		if librarianBackend, err = slotClient(sess.ctx, sess.backend, uses.Main, uses.Librarian, "[model.librarian].thinking", recordSlot); err != nil {
-			return models{}, err
-		}
-	}
+	// librarian's slot. Registered only under on-request, so an operator
+	// who did not opt in has today's tool list exactly.
 	if sess.cfg.MCP.OnRequest() {
 		if err := registerMCPLoadTool(sess.registry, sess.adv); err != nil {
-			return models{}, err
+			return nil, err
 		}
 		if err := registerMCPCallTool(sess.registry); err != nil {
-			return models{}, err
-		}
-		if err := registerFindToolsTool(sess.registry, sess.adv, librarianBackend, librarianModel, sideLog, tally, librarianLanguage(rs.uiLang)); err != nil {
-			return models{}, err
+			return nil, err
 		}
 	}
-
-	return models{riskBackend: riskBackend, riskModel: riskModel, sideLog: sideLog, summaryModel: summaryModel, summaryBackend: summaryBackend, tally: tally, mediaUpload: mediaUpload}, nil
+	if err := registerFindTools(sess, md, librarianLanguage(rs.uiLang)); err != nil {
+		return nil, err
+	}
+	return md, nil
 }
 
 func chooseFrontEnd(sess *liveSession, cmd *cobra.Command, rs runSettings) frontEnd {
@@ -931,7 +816,7 @@ func chooseFrontEnd(sess *liveSession, cmd *cobra.Command, rs runSettings) front
 	return frontEnd{useTUI: useTUI, images: images, gate: gate, tuiGate: tuiGate, reader: reader}
 }
 
-func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf confinement, ld loaded, md models) (toolsRegistered, error) {
+func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf confinement, ld loaded) (toolsRegistered, error) {
 	// --- ask_user: a structured mid-turn choice (gem-agent ADR-0036) ---
 	// Registered before agent.New (declarations are cached there). The
 	// asker picks its mode at call time: one-shot has nobody to ask,
@@ -1023,10 +908,10 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 			OSVersion:         macOSVersion(),
 			Model:             sess.cfg.Uses.Main.Model,
 			Thinking:          sess.backend.Thinking(),
-			SummaryModel:      md.summaryModel,
+			SummaryModel:      sess.models.summaryModel,
 			SummaryThinking:   sess.cfg.Uses.Summary.Thinking,
 			SummarySlot:       sess.cfg.Uses.Summary.Own,
-			RiskModel:         md.riskModel,
+			RiskModel:         sess.models.riskModel,
 			RiskThinking:      sess.cfg.Uses.Risk.Thinking,
 			RiskSlot:          sess.cfg.Uses.Risk.Own,
 			LibrarianModel:    sess.cfg.Uses.Librarian.Model,
@@ -1057,25 +942,8 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 	}
 
 	// --- agentic_file_search: delegated project search (gem-agent ADR-0037) ---
-	// Registered before agent.New (which caches the declarations), and
-	// after summarize_file (the child's tool subset includes it). The
-	// child explores in its own context; only its report enters this
-	// conversation. Its tool calls render as "↳ tool" so the operator
-	// watches the delegation happen instead of a silent pause.
-	if err := registerAgenticSearch(sess.registry, agenticSearchOptions{
-		backend:     sess.backend,
-		imagesOnly:  sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI,
-		emptyReasks: openaiEmptyReasks(sess.cfg.Uses.Main.Profile.Kind),
-		modelName:   sess.cfg.Uses.Main.Model,
-		mainUse:     sess.cfg.Uses.Main,
-		riskBackend: md.riskBackend,
-		riskModel:   md.riskModel,
-		log:         md.sideLog,
-		tally:       md.tally,
-		sink:        sess.sink,
-		onToolCall:  func(tc llm.ToolCall) { sess.surf.childToolCall(tc.Name, agent.CallDetail(tc)) },
-		onToolDone:  func(tc llm.ToolCall) { sess.surf.childToolDone(tc.Name) },
-	}); err != nil {
+	// Registered before agent.New (which caches the declarations).
+	if err := registerSessionAgenticSearch(sess, sess.models); err != nil {
 		return toolsRegistered{}, err
 	}
 
@@ -1122,7 +990,7 @@ func assembleHooks(sess *liveSession) (preToolHook func(ctx context.Context, nam
 
 // assembleAgent builds the agent over everything startup assembled, and
 // gives it the history a resume restores.
-func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, md models, fe frontEnd, rg toolsRegistered, preToolHook func(ctx context.Context, name string, args map[string]any) (bool, string), promptHook agent.PromptHook) {
+func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, fe frontEnd, rg toolsRegistered, preToolHook func(ctx context.Context, name string, args map[string]any) (bool, string), promptHook agent.PromptHook) {
 	// The system prompt is composed in ONE place so a skills reload
 	// rebuilds exactly what startup built (gem-agent ADR-0039). It says nothing
 	// about diagrams on any surface (gem-agent ADR-0063): fence rendering is a
@@ -1157,8 +1025,8 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		WindowLookup:      sess.cfg.Uses.Main.Profile.Kind == backend.OpenAI && sess.cfg.Uses.Main.ContextWindow <= 0,
 		EmptyReasks:       openaiEmptyReasks(sess.cfg.Uses.Main.Profile.Kind),
 		// The model tier's slot (gem-agent ADR-0082); nil rides Backend.
-		RiskBackend: md.riskBackend,
-		RiskModel:   md.riskModel,
+		RiskBackend: sess.models.riskBackend,
+		RiskModel:   sess.models.riskModel,
 		RiskInOrder: riskInOrder(sess.cfg.Uses),
 		// Registered is not advertised under on-request (gem-agent ADR-0083);
 		// nil for both keeps today's behaviour.
@@ -1181,7 +1049,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 		Telemetry:        sess.sink,
 		OnDenied:         sess.onDenied,
 		ClipboardImage:   clipboardImage,
-		MediaUpload:      md.mediaUpload,
+		MediaUpload:      sess.models.mediaUpload,
 		BeforeOperatorWrite: func(tc llm.ToolCall) {
 			if name := pinNameForWrite(sess.projectDir, tc); name != "" {
 				writes.begin(tc, name, repinnable(sess.policyFile, sess.policyPath, sess.projectDir, name, sess.grant.excluded))
@@ -1292,9 +1160,10 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 	}
 }
 
-func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSettings, adm admission, op opened, ld loaded, md models, fe frontEnd, rg toolsRegistered) assembled {
+func assembleSession(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSettings, adm admission, op opened, ld loaded, fe frontEnd, rg toolsRegistered) assembled {
+	md := sess.models
 	preToolHook, promptHook := assembleHooks(sess)
-	assembleAgent(sess, rs, adm, op, md, fe, rg, preToolHook, promptHook)
+	assembleAgent(sess, rs, adm, op, fe, rg, preToolHook, promptHook)
 
 	// --- risk rulebook (gem-agent ADR-0050): read both layers into the judge.
 	// A standing influence is never silent (the gem-agent ADR-0049 lesson):

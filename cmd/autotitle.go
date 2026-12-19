@@ -148,7 +148,8 @@ func headRunes(s string, n int) string {
 
 // titleRunFor is the call's parts in a session: the summary use, on a
 // client derived when the turn ends, so it takes the dial as it is then.
-func titleRunFor(sess *liveSession, md models) titleRun {
+func titleRunFor(sess *liveSession) titleRun {
+	md := sess.models
 	return titleRun{backend: titleClient(sess.backend, md.summaryBackend, sess.cfg.Uses.Summary), model: md.summaryModel, tally: md.tally, title: sess.title}
 }
 

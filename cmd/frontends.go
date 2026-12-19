@@ -141,7 +141,7 @@ func buildBanner(sess *liveSession, cmd *cobra.Command, adm admission, op opened
 }
 
 // runTUI runs the interactive TUI until the operator leaves.
-func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings, adm admission, ld loaded, md models, fe frontEnd, as assembled, bannerLines []string, picture diagram.Picture) error {
+func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings, adm admission, ld loaded, fe frontEnd, as assembled, bannerLines []string, picture diagram.Picture) error {
 	// --- interactive TUI (gem-agent ADR-0002/0003) ---
 	// prog is assigned before the TUI runs; the agent only executes
 	// inside prog.Run, so the callbacks below never see it half-set.
@@ -174,7 +174,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 	// session. Called before TurnDone: the next turn starts only after
 	// it, so the history is read with nothing running (design §26.5).
 	afterTurn := func(err error) {
-		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { runners.Go(f) }, titleRunFor(sess, md))
+		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { runners.Go(f) }, titleRunFor(sess))
 	}
 	// The banner goes through the TUI (not stderr): bottom pinning
 	// counts every printed line, and the startup clear would wipe a
@@ -280,11 +280,11 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 			},
 		},
 		Notices: tuiNotices(sess, &runners, func(m tea.Msg) { prog.Send(m) }, func() string {
-			out, _, _ := sess.slash("/clear", ld, md, as)
+			out, _, _ := sess.slash("/clear", ld, as)
 			return out
 		}, afterTurn),
 		Worker: sess.workerScreenFor(rs.cfgPath),
-		Slash:  func(in string) (string, bool, bool) { return sess.slash(in, ld, md, as) },
+		Slash:  func(in string) (string, bool, bool) { return sess.slash(in, ld, as) },
 	})
 	prog = tea.NewProgram(model, tea.WithOutput(sweep))
 	sess.surf.setProgram(prog)
@@ -329,7 +329,7 @@ func runTUI(sess *liveSession, cl *cleanups, notes *startupNotes, rs runSettings
 
 // runPlain is the plain line REPL, the fallback when stdin or stdout is
 // not a terminal.
-func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs runSettings, adm admission, ld loaded, md models, fe frontEnd, as assembled, bannerLines []string) error {
+func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs runSettings, adm admission, ld loaded, fe frontEnd, as assembled, bannerLines []string) error {
 	// Plain REPL / one-shot: the banner is printed, the tee is done.
 	notes.freeze()
 	for _, line := range bannerLines {
@@ -348,7 +348,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 	defer func() { stopTitle(); waitRunners(&titles, runnerGrace) }()
 	sess.title.bind(titleCtx, nil)
 	afterTurn := func(err error) {
-		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { titles.Go(f) }, titleRunFor(sess, md))
+		afterOperatorTurn(err, sess.cfg.Session.AutoTitle, sess.title, sess.ag, func(f func()) { titles.Go(f) }, titleRunFor(sess))
 	}
 
 	// --- plain REPL loop (non-TTY fallback) ---
@@ -447,7 +447,7 @@ func runPlain(sess *liveSession, cmd *cobra.Command, notes *startupNotes, rs run
 			continue
 		}
 		if strings.HasPrefix(input, "/") {
-			out, _, quit := sess.slash(input, ld, md, as)
+			out, _, quit := sess.slash(input, ld, as)
 			fmt.Fprint(sess.stderr, out)
 			if quit {
 				return nil

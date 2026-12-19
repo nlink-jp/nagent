@@ -218,12 +218,11 @@ func runSession(cmd *cobra.Command, args []string, fl runFlags) error {
 	if err != nil {
 		return err
 	}
-	md, err := buildModels(sess, cmd, cl, rs)
-	if err != nil {
+	if _, err := buildModels(sess, cmd, cl, rs); err != nil {
 		return err
 	}
 	fe := chooseFrontEnd(sess, cmd, rs)
-	rg, err := registerTools(sess, cmd, rs, cf, ld, md)
+	rg, err := registerTools(sess, cmd, rs, cf, ld)
 	if err != nil {
 		return err
 	}
@@ -232,16 +231,16 @@ func runSession(cmd *cobra.Command, args []string, fl runFlags) error {
 			return err
 		}
 	}
-	as := assembleSession(sess, cmd, cl, rs, adm, op, ld, md, fe, rg)
+	as := assembleSession(sess, cmd, cl, rs, adm, op, ld, fe, rg)
 
 	if rs.oneShot {
 		return runOneShot(sess, cmd, fl, rs, adm)
 	}
 	bannerLines, picture := buildBanner(sess, cmd, adm, op, ld, fe)
 	if fe.useTUI {
-		return runTUI(sess, cl, notes, rs, adm, ld, md, fe, as, bannerLines, picture)
+		return runTUI(sess, cl, notes, rs, adm, ld, fe, as, bannerLines, picture)
 	}
-	return runPlain(sess, cmd, notes, rs, adm, ld, md, fe, as, bannerLines)
+	return runPlain(sess, cmd, notes, rs, adm, ld, fe, as, bannerLines)
 }
 
 var errInterrupted = errors.New("interrupted")

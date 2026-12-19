@@ -101,10 +101,11 @@ func TestRetryRecorderIsWired(t *testing.T) {
 			}
 			if fn, ok := call.Fun.(*ast.Ident); ok && fn.Name == "recordRetries" && len(call.Args) == 2 {
 				// The session's backend: a local before gem-agent ADR-0124, a field
-				// of the live session after.
+				// of the live session after, the model bundle's main client
+				// since /model (design §30.6).
 				switch arg := call.Args[0].(type) {
 				case *ast.Ident:
-					found = found || arg.Name == "backend"
+					found = found || arg.Name == "backend" || arg.Name == "main"
 				case *ast.SelectorExpr:
 					found = found || arg.Sel.Name == "backend"
 				}

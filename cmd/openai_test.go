@@ -231,9 +231,11 @@ func TestASlotOnAnotherProfileRecordsItsRetries(t *testing.T) {
 	if called != 1 {
 		t.Errorf("a slot on another profile: onNew called %d times, want 1", called)
 	}
-	src := cmdSource(t)["startup.go"]
+	// The slots are built in the model bundle, at startup and at /model
+	// (design §30.6).
+	src := cmdSource(t)["modelbundle.go"]
 	if n := strings.Count(src, `"[model.summary].thinking", recordSlot)`) + strings.Count(src, `"[model.risk].thinking", recordSlot)`) + strings.Count(src, `"[model.librarian].thinking", recordSlot)`); n != 3 {
-		t.Errorf("startup passes the recorder to %d of the three slots", n)
+		t.Errorf("the model bundle passes the recorder to %d of the three slots", n)
 	}
 }
 
