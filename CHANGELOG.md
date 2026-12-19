@@ -38,6 +38,13 @@ All notable changes to this project are documented here. The format follows
 - In an OpenAI-compatible request, a document or bucket object in an
   earlier message — read on Vertex before a switch — is replaced by a note
   instead of failing the request.
+- The size estimates that decide whether a conversation fits a window —
+  and whether compaction can get it under the threshold, and how much of
+  the latest turns it keeps — are corrected by the ratio of the last
+  request's counted prompt tokens to its estimate. The estimate ran about
+  1.4 times the count, and refused switches and compactions that would
+  have fitted. A refusal now says whether the fixed part or the latest
+  turns are in the way.
 
 ## [0.18.1] - 2026-12-18
 

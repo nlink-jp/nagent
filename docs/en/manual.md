@@ -2040,8 +2040,12 @@ What changes and what does not:
   round ([8.4](#84-long-conversations-and-compaction)). With automatic
   compaction off, or when even compacting could not bring it under — the
   system prompt and the tool declarations alone are too large for the new
-  length — `/model` refuses and says why. A resume is not refused: it tells
-  you before the first round, and `/model` takes you back.
+  length, or the latest turns, which compaction keeps as they are, leave no
+  room — `/model` refuses and says why. A resume is not refused: it tells
+  you before the first round, and `/model` takes you back. The estimate is
+  corrected by what the server counted for the last request, so it is
+  closer after a turn has run: a switch refused at the very start of a
+  session may go through after one turn.
 - **Documents read on Vertex stay behind.** An OpenAI-compatible server
   takes text and images only. A PDF, audio or video in an earlier message,
   or one kept in the bucket, is replaced in what is sent by a note saying it

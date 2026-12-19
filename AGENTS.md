@@ -334,6 +334,11 @@ a new hook) is an architecture change and takes the same rows as a
   switch records count for nothing, and a header without `location` is not
   "the same place". The resume confirmation runs under `Reopen`'s lock and
   before the `resumed` marker: a stopped resume appends nothing.
+- **An estimate compared with a window goes through the calibration**
+  (design §30.19): compare `a.calibrated(estimate)` with the window, or an
+  estimate with `a.estWindow(window)` — never a raw `estimateFixed` or
+  `sizeTokens` with the window itself. The trigger compares the server's
+  count (`lastPrompt`, `projectedPrompt`) with the real window.
 - **A context length found for an earlier model is dropped**:
   `resolveWindow` copies the generation, the use and the client as it
   starts, and writes through `SetContextWindowAt` under `windowMu`. Never

@@ -5432,3 +5432,5 @@ Built as designed; the points below were settled while building it (none changes
 **Weakness**: when the new model's tokenizer counts more than a tenth above the earlier one's, the first request of a switch judged to fit can go over the length. The server then refuses it, and the operator can go back with `/model` or shorten with `/compact`. In this measurement, Gemini and LM Studio's gemma counted almost the same (32.4k both).
 
 **Tests**: how the ratio is taken (not under half, held within its range, 1 until measured). The calibrated `FitWindow` does not refuse the live 65536 example (the fixed part estimated at 43.9k, measured at 32.4k). The margin across a switch. The trigger stays on the measurement.
+
+**On the real machine (2026-12-19, 5838b2e after a771457, no cost)**: a session with many MCP declarations started on LM Studio's gemma (65536) and moved to a model settings file that gives the length as 40000. Before any measurement the raw estimate refused it as "the fixed part alone takes 108%"; after one turn (counted at 32.2k) the same switch went through, and so did the next turn.
