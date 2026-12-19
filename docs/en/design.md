@@ -5087,3 +5087,269 @@ The manual's section on writing runbooks (§18.3) now says to add a risk rule fo
 After the release, the version change of a worker that launchd runs was seen (2026-12-16, with Homebrew, from v0.16.0 to v0.17.0). At almost the moment the upgrade ended, the worker ended by itself (`exited (upgrade)`), and launchd started it on the new version about a second later. `status` showed the new pid and v0.17.0. This worker had no runbooks, and no calls were waiting.
 
 Not checked yet: changing the version under launchd while calls wait, with the rest then starting once each. Across a forced kill it has been checked with a worker started by hand (the first point above).
+
+## 30. The design of RFP addendum L: carrying a conversation on with another model (2026-12-19)
+
+> Status: draft. The points for the operator's judgment are in §30.14
+> Covers: RFP addendum L (approved 2026-12-19), decisions L-Q1 to L-Q7
+> Code checked at: v0.18.1 (later commits touch only the test `internal/llm/modelswitch_live_test.go` and docs)
+> Measurement: `docs/en/work/measurements-model-switch-2026-12-19.md`
+
+### 30.1 What is built, what is not, what does not change
+
+- **Built**:
+  - Not refusing a resume on another model (§30.4).
+  - `/model` in interactive sessions (§30.5).
+  - Recording destinations, and confirming a destination not yet sent to (§30.3 to §30.5).
+  - What a switch brings with it: rebuilding the model bundle (§30.6), context length and compaction (§30.7), the thinking level (§30.8), and attachments when moving to OpenAI-compatible (§30.10).
+  - The switch record, and the latest model in `nagent sessions` (§30.9).
+  - One telemetry event (§30.11) and nagent ADR-0009 (§30.12).
+- **Not built**: what RFP addendum L.3 puts out of scope.
+- **Unchanged**:
+  - Refusing a session from another project (the project check in `resolveResume`).
+  - How the model settings file used at start is decided (`[model].set` in `config.toml`; §23).
+  - The worker's children (a new process per task, never resuming; §11). A worker child's transcript opened interactively with `--resume` follows the same rules as an interactive resume.
+  - The record format version (`SchemaVersion`). What is added is one header field and one record kind, both skipped by old readers (`session.Load` reads no unknown kind; the same reason as §13).
+  - MCP. Nothing in it depends on the model kind. Only the web tools' notes change with whether the MCP servers standing in for them (`brave-search`, `web-fetch`) are connected (§30.6).
+
+### 30.2 What is there now (checked in the code)
+
+- **The resume refusal**: `resolveResume` (`cmd/sessions.go`) refuses when the header's `Model` differs from main's current model name. The resume marker (`resumed`) is written by `openSessionLog` right after `Reopen`.
+- **A way to replace the assignment**: `config.(*Config).UseModelSet(name)` exists. It replaces `Backend`, `Uses`, `SetName` and `SetPath`, and clears the sources of `model.*` and `backend.*`. Only the worker's children use it, before startup (`cmd/workerexec.go`). The file read is remembered inside `Config` (`setCache`), so asking for the same name a second time does not read the file again. A `--thinking` override is lost by the replacement.
+- **What is built once at startup**, and so must be rebuilt at each switch (the result of the survey; lines as of v0.18.1):
+
+  | What | Where | Used later by |
+  |---|---|---|
+  | main's client (`sess.backend`), given the retry recorder and the TUI's stream watcher (`SetObserver`) | `buildModels`, `chooseFrontEnd` | the agent, each use's derived clients, web search, `/thinking`, the title, the context length |
+  | The summary, risk and librarian clients and model names; the risk check (`checkRiskModel`) | `buildModels` | `summarize_file`, risk evaluation, `find_tools`, `/riskbook learn`, the title, `agent_info`, `/usage` |
+  | The attachment bucket upload (`mediaUpload`), closing over main's project and bucket | `buildModels` | the agent's `MediaUpload` |
+  | Tools: `summarize_file`, `web_search`, `web_fetch`, `find_tools`, `agentic_file_search`, `agent_info` | `buildModels`, `registerTools` | tool calls; each closes over the client it was registered with |
+  | The agent's fields: `Model`, `Backend`, `ImagesOnly`, `PredictCompaction`, `WindowLookup`, `EmptyReasks`, `RiskBackend`, `RiskModel`, `RiskInOrder`, `MediaUpload` | `assembleAgent` | read only inside a turn; no way to replace them. `WindowLookup` is a channel closed once, and cannot be made again |
+  | The system prompt's "runs on Gemini on Vertex AI / on an OpenAI-compatible server" | `composeParts` (`systemPromptPartsOn`) | can be rebuilt by `recompose` |
+  | The context length | `resolveWindow`; at startup in its own goroutine, waiting up to 15 seconds | `SetContextWindow` can be called any number of times |
+  | The model name in the TUI's footer, and the stall notice (for OpenAI-compatible) | `tui.Options` in `frontends.go` | fixed at startup |
+  | The thinking dial of `/settings` (`settingsStore.thinking`), the `/riskbook learn` runner | `assembleSession` | keep pointing at the startup client |
+  | `md models` | passed by value into the closures of `Slash`, `/clear`, the title and `registerTools` | the startup values |
+  | The telemetry resource (profile and kind) | `telemetry.New` | on every send; `Sink.Restart` changes only the session id |
+  | The profile and kind on usage records | `Logger.SetUses` | can be called any number of times |
+
+- **The rule between turns**: only the turn's goroutine reads the agent's fields, and `mu` does not guard them. The front ends keep replacing them between turns safe. The TUI refuses a `/` line while a turn runs (`QueueRefused`; `/jobs` is the exception). The plain REPL turns in one serial loop. `RefreshTools` and `SetSystemParts` replace things under the same rule.
+- **What may still run after a switch**: the title call (it holds its own copy of the client), abandoned tool calls (they hold the client they were registered with), background jobs and alarms, and startup's `resolveWindow`.
+- **The model compaction uses**: `a.backend`, that is, main (`summarize` in `internal/agent/compact.go`; usage source `compact`). The summary use (`[model.summary]`) is used by `summarize_file` and `web_fetch`. RFP L-Q5's "compact on the switched-to file's summary use" does not match today's code on this point (§30.14, point 1).
+- **The compaction check**: `maybeAutoCompact` runs before each round of a turn. The size is, on Vertex, the input tokens measured on the last call (`lastPrompt`), and on OpenAI-compatible, an estimate of the request about to be sent (`projectedPrompt`). A measured count is in the earlier model's way of counting, and cannot be relied on after a switch.
+- **Attachments sent to OpenAI-compatible** (`internal/llm/openai.go`): a user-role message holding a data attachment that is not an image (PDF, audio, video) makes the whole request an error. An attachment with no data (`gs://`, uploaded to the Vertex bucket) is skipped without a word, as is a non-image attachment on a tool result. An OpenAI-compatible session narrows new input to images (`ImagesOnly`), so today this never happens. Moving a conversation that read attachments on Vertex to OpenAI-compatible **makes every later request fail**.
+- **The listing** (`nagent sessions`): the model column is the header's `Model`. To find titles it already reads each transcript whole, once (`sessionTitles`, §26.6).
+
+### 30.3 Recording destinations
+
+- **The units compared**: `backend.DestOf`'s `Dest` is compared in three units. Comparing `Dest.Key()` as it is would give main and summary different keys on the same Vertex project, since only main's line carries the bucket.
+  - A Vertex endpoint: project and location.
+  - The bucket attachments are uploaded to: project and bucket (only when main's bucket is not empty).
+  - An OpenAI-compatible endpoint: `Origin` (scheme, host and port).
+- **The header**: `session.UseRef` gets a `dest` field (`omitempty`) holding each use's destination: `kind`, `project`, `location`, `bucket` and `origin`, as in `Dest`. A URL's user name, path and query do not go into `Origin` (`backend.Origin`).
+- **The switch record** (new kind `model_switch`):
+
+  | Field | Content |
+  |---|---|
+  | `cause` | `switch` (a mid-session `/model`) or `resume` (a resume on another model) |
+  | `set` | the model settings file's name |
+  | `uses` | each use's `UseRef` (with `dest`) |
+  | `version` | nagent's version |
+
+  It is written when the assignment (each use's profile, kind, model and destination) or the model settings file's name differs from before. A resume where all of them are the same writes none (RFP L.2).
+- **Destinations already sent to**: the header's `dest`s and every `model_switch`'s `dest`s, collected in the units above.
+  - **A header with no `dest`** (transcripts begun by v0.18.1 or earlier): if the header's uses (purpose, profile name, kind and model) are all the same as now, the current destinations count as already sent to — the same as today's version resuming such a transcript without asking. If any differs, nothing counts as sent to (the asking side; §30.14, point 6).
+  - Recorded destinations are used only to compare and are not shown. What is shown is the destinations about to be sent to.
+- **In the session**: the session keeps the destinations already sent to in memory. At start it is the current destinations for a new session, or those read from the transcript plus the current ones for a resume. Each switch adds to it. When `/clear` opens a new transcript, it becomes the destinations at that point only.
+- **Reading**: `internal/session` gets a function that reads a transcript once and returns the destinations already sent to, the latest assignment and the title. Only lines holding the marker of the header, of `model_switch` or of a title are decoded as JSON (the same shape as `lastTitle`). Today's `LastTitle` goes through this function. If any line cannot be read (a torn write), only the header's destinations count as sent to (the unreadable line may have been a switch record, so it leans to asking).
+
+### 30.4 Resume
+
+- **`resolveResume`**: the model-name check and the `model` argument go. The project check and the not-found message stay.
+- **Where the confirmation happens**: in `openTranscript`, after `session.Reopen` holds the lock, under the same lock as `loadResumedHistory`. Reading before the lock would miss records another process appended just before closing (the same reason as §13).
+- **Order**:
+  1. `Reopen` takes the lock (the `resumed` marker is not written yet).
+  2. Read the records for the destinations already sent to and the latest assignment (§30.3).
+  3. List the current start's destinations not yet sent to.
+  4. If there are none, go to 6.
+  5. If there are, ask. A run that cannot ask refuses (below).
+  6. Write the resume marker (`resumed`). If the latest assignment differs from the current one, write `model_switch` (`cause = resume`). Then read the history. On declining, write nothing and release the lock.
+- **How it asks**: in the form of the confirmations at the start stage (`confirmBroadRoot`): one line read without a buffer (`readLineUnbuffered`) before the TUI or the REPL takes standard input.
+  - The text names the model settings file and lists the destinations about to be sent to by use, ending in `[y/N]`. Only `y` and `yes` (any case) go on; anything else stops.
+  - Example (English):
+
+    ```text
+    This session will be sent to destinations it has not been sent to (model settings gemini).
+      main, risk: Vertex AI (project P, location global)
+      attachments: bucket B
+    Resume anyway? [y/N]
+    ```
+
+  - An OpenAI-compatible destination is shown as `backend.ShownURL` shows it (no user name, no query).
+  - On stopping, it exits non-zero. The text says nothing was sent, and that resuming on a configuration naming the earlier model settings file asks nothing.
+- **Runs that cannot ask** (L-Q4): `-p`, or standard input that is not a terminal (the same judgment as `interactive` in `admitProject`). With a destination not yet sent to, it writes nothing and refuses. The text says that resuming interactively lets the operator confirm.
+- **Notice**: when it goes on with a different model, one line joins the startup notes (earlier model → current model).
+
+### 30.5 Switching mid-session (`/model`)
+
+- **Forms**:
+  - `/model`: shows the current model settings file's name and path, each use's assignment (`backend.GroupLines`, the same lines as the startup banner), and the names in the place.
+  - `/model <name>`: switches to that model settings file. The naming rules are those of `[model].set` in `config.toml` (§23). `default` names the model settings file `config.toml` names (§30.14, point 4).
+- **How it runs**: since it may ask, and may ask a server for the context length, it runs as a turn in the TUI (added to `SlashTurn`'s `Match`, the path today's `/runbook` takes; G7 of §12.4). In the plain REPL it is handled in the loop before `sess.slash`. While it runs as a turn, the TUI starts no other `/` line and no notice turn.
+- **When it cannot switch**: while a turn runs (today's `QueueRefused` in the TUI refuses). A `-p` run has no `/model`.
+- **Steps**:
+  1. **Read**: read the file again, bypassing the cache (`Config` gets a way to read without remembering). If it cannot be read or does not resolve, say so and change nothing.
+  2. **Same means nothing**: if the assignment read and the name are the same as now, say "already in use" and end. The same name whose file was edited into a different assignment counts as a switch.
+  3. **Confirm destinations**: with a destination not yet sent to, ask (`surf.ask`). The choices are "do not switch" first (the default) and "switch" second. The question carries the same content as §30.4. On "do not switch", end with nothing changed.
+  4. **Build the bundle**: build the whole model bundle (§30.6) from the new assignment, the risk check (`checkRiskModel`) included. If anything fails, drop what was built, change nothing, and say what failed.
+  5. **Check the length**: §30.7. On refusing, drop the bundle built and change nothing.
+  6. **Replace** (§30.6). From here on, only steps that cannot fail.
+  7. **Record**: write `model_switch` (`cause = switch`) to the transcript and emit the telemetry event (§30.11).
+  8. **Say**: that it switched, each use's new assignment, the tools that dropped out and that came in, that the thinking level was reset (§30.8), and the note for risk evaluation on OpenAI-compatible (`backend.RiskOnOpenAINote`, the startup text).
+- **`config.toml`**: not rewritten. Only `sess.cfg`'s assignment is replaced (the replacement `UseModelSet` makes).
+
+### 30.6 Rebuilding the model bundle
+
+- **The bundle**: what §30.2's table builds from the assignment becomes one value (`modelBundle`): the main, summary, risk and librarian clients and model names, `mediaUpload`, the web searcher and fetcher, the web notes, and the model fields handed to the agent. Startup's `buildModels` goes through the function that builds it too, so startup and a switch do not build it two ways.
+  - The new main client is given the retry recorder and the TUI's stream watcher as it is built. The Vertex client accepts the watcher only once (`internal/llm/vertex.go`); since it is given before the replacement, this is not touched.
+- **The session points at the bundle**: `md models` is no longer passed by value into closures; the session points at the current bundle (`sess.models`). `Slash`, `/clear`, the title, `agent_info`, `/usage`, the `/riskbook learn` runner and the `/settings` dial read the bundle current when called.
+- **What the replacement does** (step 6 of §30.5):
+  - `sess.cfg`'s assignment, `sess.backend`, `sess.models`.
+  - The agent: a new method `SetModel` replaces the model fields together. It is called only between turns (the rule of `RefreshTools`). The context length goes back to the new value or to "being looked up", and the lookup channel is made again. Measured counts (`lastPrompt` and the like) are cleared (§30.7).
+  - Tools: `summarize_file`, `web_search`, `web_fetch`, `find_tools`, `agentic_file_search` and `agent_info` are taken out with `Registry.Remove`, registered again on the new bundle, and `RefreshTools` is called. Only the web tools the new assignment can use are registered (the startup judgment).
+  - The system prompt: `recompose` with a new cause, `model_switch` (added to `agent.CauseWords`).
+  - The record: `Logger.SetUses` with the new uses.
+  - The TUI: the footer's model name and the stall notice change from values in `tui.Options` to functions read when called (the shape of `Title`).
+  - The context length is decided again (§30.7).
+- **Racing startup's `resolveWindow`**: if startup's lookup comes back, within its 15 seconds, after a switch, it would overwrite with the earlier model's length. The lookup carries the bundle's generation number, and is dropped before `SetContextWindow` when it is older than the current one.
+- **The earlier bundle**: dropped. Abandoned tool calls and a title call in flight finish on the earlier clients. Both destinations have already been sent to.
+- **The telemetry resource**: unchanged; it stays the startup profile. The switch is told in the event (§30.11; §30.14, point 5).
+
+### 30.7 Context length and compaction
+
+- **Deciding the length again**: the new main's `context_window`. Without one, ask the server (up to 15 seconds as at startup; in the TUI it waits inside the switch's turn). If unknown, give the startup notice and treat the length as unknown. When unknown on Vertex, use the startup estimate (1,048,576).
+- **Clearing measured counts**: tokens counted by the earlier model differ from the new model's count. `SetModel` clears the measured input count and the estimate taken at that time. The first check after a switch, whatever the kind, uses the estimate of the request about to be sent (`projectedPrompt`). After one call on the new model, measuring goes back to its usual way.
+- **Does it fit** (step 5 of §30.5): does the estimate of the conversation exceed the new length?
+  - With automatic compaction on, switch. The check before the first round (`maybeAutoCompact`) compacts against the new length.
+  - With automatic compaction off and the estimate over, refuse the switch. The text gives the estimate and the new length, and says that compacting with `/compact` first allows the switch.
+  - With the length unknown, switch without checking, and say so.
+- **The model compaction uses**: main (the switched-to main), as with all compaction (§30.2; §30.14, point 1).
+- **Resume**: the first turn after a resume is judged the same way, on the estimate. (Today a Vertex resume has a measured count of 0, so the compaction check does nothing until the first call; this aligns it, model change or not, on the estimate.) A resume over the length with automatic compaction off is not refused but noted: a resume only reads the conversation and has sent nothing yet. If the provider refuses the first turn as too long, it is today's error.
+
+### 30.8 The thinking level
+
+- After a switch, each use's thinking level is the value written in the new model settings file. Levels turned with `--thinking`, `/thinking` or `/settings` are not carried over (RFP L-Q6). The new clients are built with the new file's values (`UseModelSet` reads the file as written).
+- If a level had been turned, a notice says it was reset (earlier level → new level).
+- `/thinking`'s "where the value comes from" is compared with the new file. Today's `thinkingSource` reads `sess.cfg`, so the replacement makes it right as it is.
+
+### 30.9 Records and the listing
+
+- The switch record is §30.3. The header of a new transcript `/clear` opens holds the assignment at that point (after the switch). It is written from `sess.cfg.Uses` today, so the replacement makes it right as it is. `dest` is written as §30.3 says.
+- **Usage records**: `Logger.SetUses` is called at each switch, so a record's profile and kind come from the use at the time of the call. The model name comes from the agent's `model` (replaced by `SetModel`).
+- **`/usage`**: the per-tool counts (`usageTally`) are today counted under the first model name seen. They change to count separately per model name. The main line lists the main models used in the session.
+- **`nagent sessions`**: the model column shows main's model in the latest assignment, picked up in the same single read as the title (§30.3). A transcript with a switch gets `*` after the model (§30.14, point 3).
+
+### 30.10 Attachments when moving to OpenAI-compatible
+
+- **The problem**: as §30.2 says, a PDF, audio or video attachment read on Vertex and still in the conversation makes every OpenAI-compatible request fail. A `gs://` attachment drops without a word.
+- **The fix** (§30.14, point 2): when building an OpenAI-compatible request, non-image attachments and attachments with no data **before the last user message** are replaced by a note added after that message's text. The note is nagent's text and holds none of the attachment's content. A user message's attachments are what the operator named with `@`, so the note gives that name and the MIME type.
+
+  ```text
+  [attachment report.pdf (application/pdf) was given to the earlier model only; it cannot be sent to this model]
+  ```
+
+- A non-image attachment in the last user message stays an error. New input is narrowed by `ImagesOnly` first, so reaching this is a construction error.
+- A non-image attachment on a tool result, skipped silently until now, is replaced by a note too. A tool result's attachment name and MIME type are the server's, so the note gives no name, and gives the MIME type only when it fits the `type/subtype` shape. The note goes outside the wrap (the random tag), after the tool result (the treatment of `RuntimeNote`).
+- The record is not touched; only the request sent is. Back on Vertex, the attachments are sent as they are.
+
+### 30.11 Telemetry
+
+- A new event `model.switch`: `cause` (`switch`, `resume`), `set`, each use's `backend`, `backend_kind`, `model` and `thinking` (the shape of `session.start`), and `new_destinations` (how many destinations were asked about). The destinations themselves (projects, addresses) are not in it (metadata only, gem-agent ADR-0035).
+- When the operator answers "do not switch", and when it refuses for lack of anyone to ask, `model.switch` is emitted with `outcome = declined` or `refused`. A switch emits `outcome = switched`.
+- The system prompt's rebuild stays in today's `prompt_composition` record, with cause `model_switch`.
+
+### 30.12 nagent ADR-0009
+
+- Written at `docs/{ja,en}/adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed` (Proposed; it becomes Accepted on this design's approval). It revises, for nagent, the model item of gem-agent ADR-0005's binding rules.
+
+### 30.13 Test design
+
+- **Records** (`internal/session`):
+  - Writing the header's `dest` and `model_switch` and reading them back collects the destinations already sent to in the three units. With a bucket on main only, the same Vertex project still counts as the same.
+  - With a header with no `dest`, the current destinations count as known when the uses are the same, and the known set is empty when any differs.
+  - With an unreadable line, the known set is the header's only.
+  - The old reader (`Load`) skips `model_switch` and `dest` and returns the same history.
+- **Resume** (`cmd`):
+  - A resume on another model is not refused. Another project is still refused.
+  - With a destination not yet sent to, only `y` goes on; an empty answer, `n` and anything else stop. On stopping nothing is written to the record (no `resumed` either), and it exits non-zero.
+  - With `-p` and with input that is not a terminal, a destination not yet sent to is refused, and the same destinations go on without asking.
+  - A resume on another model writes `model_switch` (`resume`); a resume on the same writes none.
+- **Mid-session switch** (`cmd`):
+  - `/model`'s display. `/model <name>` changes nothing for an unknown name, an unreadable file or a file that does not resolve. The same assignment does nothing. The same name with an edited file switches. `default` is what `config.toml` names.
+  - A destination not yet sent to is asked about, with "do not switch" as the default. Within the same destination nothing is asked.
+  - When building the bundle fails (a failed risk check included), nothing changes.
+  - After a switch, the agent's calls, compaction, `summarize_file`, risk evaluation, `find_tools`, `agentic_file_search`, the title and `/riskbook learn` reach the new clients (a missed replacement is checked use by use with fake clients).
+  - The web tools drop out going from Vertex to OpenAI-compatible and come in going the other way. `RefreshTools` is called.
+  - The system prompt has the new kind's text, with cause `model_switch`.
+  - The TUI's footer shows the new model name.
+  - The new length stays even when startup's length lookup comes back after the switch.
+  - `config.toml` is not rewritten. The header after `/clear` holds the new assignment.
+- **Length and compaction** (`internal/agent`, `cmd`):
+  - The first check after `SetModel` uses the estimate. Over the new length, it compacts on the new main before the first round.
+  - A switch over the length with automatic compaction off is refused, with nothing changed.
+- **Thinking level**: a turned level goes back to the new file's value, with a notice.
+- **Attachments** (`internal/llm`): PDF and `gs://` attachments before the last user message become notes; a PDF in the last message stays an error. A non-image attachment on a tool result becomes a note.
+- **Listing**: the latest model and `*` are shown, in the same single read as the title.
+- **Telemetry**: the three outcomes and the fields of `model.switch`. No destination content in it.
+- **Live** (`-tags live`): `modelswitch_live_test.go` gets a case that goes on with OpenAI-compatible after a conversation that read a PDF on Vertex.
+
+### 30.14 Plan and points for judgment
+
+**Order of work** (each step goes on only after its tests pass):
+
+1. `internal/session`: `dest`, `model_switch`, the single read, the listing.
+2. `internal/agent`: `SetModel`, clearing measured counts, making the length channel again, cause `model_switch`.
+3. `internal/llm`: the notes for OpenAI-compatible attachments (§30.10).
+4. `internal/config`: a way to read without remembering.
+5. `cmd`: the bundle (startup through the bundle), the resume confirmation, `/model` (TUI and REPL), registering tools again, re-reading for the footer, `/settings`, the title, `/usage` and `/riskbook learn`, and telemetry.
+6. Docs: the manual (the resume section, `/model`, appendix B), README, CHANGELOG, AGENTS.md.
+7. One independent verification before release. Checks on the real thing (§30.15).
+
+**Points for judgment** (the recommendation first):
+
+1. **The model compaction uses**: RFP L-Q5 says "compact on the switched-to file's summary use". Today's compaction runs on main.
+   - Recommended: compact on the switched-to main. It is today's compaction path as it is, with today's summary quality. The RFP's text is corrected to match.
+   - Option: compact on the summary use only right after a switch. Compaction gets two paths.
+2. **Non-image attachments when moving to OpenAI-compatible** (§30.10):
+   - Recommended: replace those before the last user message with notes and send. The model knows something was read, without its content.
+   - Option: refuse the switch while such an attachment is in the conversation, and say to compact with `/compact` first.
+   - Option: leave it as now (every request fails after the switch). Not taken.
+3. **The listing mark**:
+   - Recommended: show the latest model, with `*` on transcripts that had a switch.
+   - Option: join the first and the latest model with `→`. The column gets longer.
+4. **`/model default`**:
+   - Recommended: accept it as going back to the model settings file `config.toml` names, the meaning of a runbook's `model_set = "default"`.
+   - Option: refuse it and have a name given.
+5. **The telemetry resource**:
+   - Recommended: keep the startup profile and tell the switch in `model.switch`. One session's events stay under one resource.
+   - Option: make the resource again on a switch (two resources under the same session id).
+6. **Resuming an old header with no `dest`** (§30.3):
+   - Recommended: with the same uses, ask nothing (today's behaviour). With different uses, ask.
+   - Option: always ask once for an old transcript.
+
+### 30.15 Checks on the real thing
+
+- In the TUI, Gemini to Gemini, local to Gemini and Gemini to local, both mid-session and on resume, answering from the earlier tool results. The destination prompt, and nothing changing on "do not switch".
+- Going on with a local model after a conversation that read a PDF on Vertex (§30.10).
+- Switching a long conversation to a model with a shorter context length, and its compaction before the first turn.
+- What the measurement left unchecked: signatures on text and thought parts (a higher thinking level and a question that makes it think long).
+- Checks on paid models are run only after their cost has been stated and agreed.
+
+### 30.16 Remaining holes and limits
+
+- The destinations already sent to rely on the transcript's records. MCP servers running outside the sandbox can write in the state location (§12.7's remaining hole). With destinations written into the records, a switch can go through without asking.
+- The turn right after a switch does not carry the earlier model's reasoning on; the provider drops incompatible thoughts.
+- The first call after a switch misses the cache.
+- Abandoned tool calls finish on the earlier clients (their destinations have already been sent to).
+- The first compaction check after a switch is an estimate and can differ from the real count. If it goes over and the provider refuses, it is today's error.
+- An attachment replaced by a note cannot be read by the model switched to. If its content is needed, the model reads it again or the operator attaches it again.
