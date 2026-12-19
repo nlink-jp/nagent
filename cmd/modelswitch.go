@@ -11,6 +11,7 @@ import (
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/backend"
+	"github.com/nlink-jp/nagent/internal/config"
 	"github.com/nlink-jp/nagent/internal/session"
 	"github.com/nlink-jp/nagent/internal/telemetry"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -99,6 +100,8 @@ type resumeSwitch struct {
 	switched     bool // a model_switch record was written
 	assignmentOf backend.Assignment
 	set          string
+	// pending is the switch record to write after the resume marker.
+	pending *session.ModelSwitch
 	// fitTold: the first turn said whether the conversation fits.
 	fitTold bool
 }
@@ -110,17 +113,34 @@ type resumeSwitch struct {
 func resumeFitNotice(ag *agent.Agent, model string, msgs *uitext.Messages) string {
 	window := ag.Usage().Window
 	switch f := ag.FitWindow(window); f.Verdict {
-	case agent.FitCompactOff, agent.FitCannot:
+	case agent.FitCompactOff:
 		return fmt.Sprintf(msgs.ResumeNoRoomFmt, f.Request, model, window)
+	case agent.FitCannot:
+		// Compacting cannot help: the fixed part alone is over.
+		return fmt.Sprintf(msgs.ResumeCannotFitFmt, model, window, f.Fixed*100/window)
 	}
 	return ""
+}
+
+// record writes the switch the confirmation found, after the resume
+// marker (design §30.4, step 6). Nothing to write is no error.
+func (rs *resumeSwitch) record(lg *session.Logger) error {
+	if rs == nil || rs.pending == nil {
+		return nil
+	}
+	if err := lg.Log(session.KindModelSwitch, *rs.pending); err != nil {
+		return err
+	}
+	rs.pending, rs.switched = nil, true
+	return nil
 }
 
 // confirmResume runs under the lock Reopen took, before the resume
 // marker (design §30.4): it reads the transcript once, lists the current
 // destinations the conversation has not been sent to, and asks for them
 // at the terminal — or refuses, where nobody can be asked. With the
-// assignment changed, it writes the switch record.
+// assignment changed, or a destination confirmed, it leaves the switch
+// record for record to write.
 func confirmResume(lg *session.Logger, id string, cfgSet string, a backend.Assignment, version string, sp startPrompt, msgs *uitext.Messages) (*resumeSwitch, error) {
 	tr, err := session.ReadTrail(lg.Path())
 	if err != nil {
@@ -144,11 +164,11 @@ func confirmResume(lg *session.Logger, id string, cfgSet string, a backend.Assig
 		}
 	}
 	rs := &resumeSwitch{before: tr.LatestModel(), now: a.Main.Model, newDests: len(notSent), assignmentOf: a, set: cfgSet}
-	if tr.HasHeader && tr.Changed(cur) {
-		if err := lg.Log(session.KindModelSwitch, session.ModelSwitch{Cause: session.ResumeCause, Set: cfgSet, Uses: cur, Version: version}); err != nil {
-			return nil, fmt.Errorf("cannot append to session %s: %w", id, err)
-		}
-		rs.switched = true
+	// A destination the operator confirmed is recorded even when the uses
+	// are those of the header — an old header without dest, or a damaged
+	// file — or the next resume would ask again (design §30.3).
+	if tr.HasHeader && (tr.Changed(cur) || len(notSent) > 0) {
+		rs.pending = &session.ModelSwitch{Cause: session.ResumeCause, Set: cfgSet, Uses: cur, Version: version}
 	}
 	return rs, nil
 }
@@ -247,8 +267,16 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	}
 
 	// --- build everything, change nothing (step 4) ---
-	b, err := buildModelBundle(sess, next, sess.models.sideLog, sess.models.tally)
+	b, err := buildModelBundle(ctx, sess, next, sess.models.sideLog, sess.models.tally)
+	if ctx.Err() != nil {
+		return []string{fmt.Sprintf(msgs.ModelSwitchInterruptedFmt, sess.cfg.SetName)}
+	}
 	if err != nil {
+		return []string{fmt.Sprintf(msgs.ModelSwitchFailedFmt, err)}
+	}
+	// The tools are registered once on a trial copy, so a failure refuses
+	// here rather than after the earlier ones are removed.
+	if err := sess.trialRegister(b, next.Main); err != nil {
 		return []string{fmt.Sprintf(msgs.ModelSwitchFailedFmt, err)}
 	}
 
@@ -256,6 +284,11 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	window, assumed := next.Main.ContextWindow, false
 	if window <= 0 {
 		window, assumed = lookUpWindow(ctx, b.main, next.Main)
+	}
+	// Ctrl+C during the lookup stops the switch: an assumed or unknown
+	// length is no ground to switch on (design §30.5).
+	if ctx.Err() != nil {
+		return []string{fmt.Sprintf(msgs.ModelSwitchInterruptedFmt, sess.cfg.SetName)}
 	}
 	var notes []string
 	switch fit := sess.ag.FitWindow(window); fit.Verdict {
@@ -268,7 +301,10 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	}
 
 	// --- replace (step 6): nothing below refuses ---
-	liveThinking, fileThinking := sess.liveAssignment().Main.Thinking, sess.cfg.Uses.Main.Thinking
+	// A level the operator turned — with /thinking or /settings, or with
+	// --thinking at the start — is not carried over (design §30.8).
+	liveThinking := sess.liveAssignment().Main.Thinking
+	turned := liveThinking != sess.cfg.Uses.Main.Thinking || sess.cfg.Source("model.main.thinking") == config.FromFlag
 	toolsBefore := sess.toolNames()
 	sess.modelMu.Lock()
 	sess.cfg.UseModelChoice(ch)
@@ -276,19 +312,15 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	sess.modelMu.Unlock()
 	b.main.SetObserver(sess.surf.stream)
 	sess.registry.Remove(modelToolNames...)
-	for _, reg := range []func() error{
-		func() error { return registerModelTools(sess, b) },
-		func() error { return registerFindTools(sess, b, sess.librarianLang) },
-		func() error { return registerSessionAgenticSearch(sess, b) },
-	} {
-		if err := reg(); err != nil {
-			notes = append(notes, fmt.Sprintf(msgs.ModelSwitchFailedFmt, err))
-		}
+	if err := registerBundleTools(sess.registry, sess, b, next.Main); err != nil {
+		// The trial passed; only another registration between the two
+		// could make this fail, and the switch has already happened.
+		notes = append(notes, fmt.Sprintf(msgs.ModelSwitchFailedFmt, err))
 	}
 	sess.ag.RefreshTools(agent.CauseModelSwitch)
 	sess.recompose(agent.CauseModelSwitch)
 	sess.windowMu.Lock()
-	sess.ag.SetModel(agentModelSpec(next, b, window))
+	sess.ag.SetModel(switchModelSpec(next, b, window))
 	sess.surf.contextWindow(window, assumed)
 	sess.windowMu.Unlock()
 	sess.surf.modelChanged(next.Main.Model, next.Main.Profile.Kind == backend.OpenAI)
@@ -319,8 +351,7 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 	if len(added) > 0 {
 		out = append(out, fmt.Sprintf(msgs.ModelToolsAddedFmt, strings.Join(added, ", ")))
 	}
-	// A level the operator turned is not carried over (design §30.8).
-	if liveThinking != fileThinking {
+	if turned && liveThinking != next.Main.Thinking {
 		out = append(out, fmt.Sprintf(msgs.ModelThinkingResetFmt, "main", levelWord(liveThinking), levelWord(next.Main.Thinking)))
 	}
 	if n := backend.RiskOnOpenAINote(next); n != "" {
@@ -330,6 +361,31 @@ func (sess *liveSession) switchModel(ctx context.Context, name string) []string 
 		out = append(out, "note: "+n)
 	}
 	return append(out, notes...)
+}
+
+// switchModelSpec is agentModelSpec for /model: the length was looked up
+// already, so the agent waits for no lookup — an unknown length stays
+// unknown rather than holding the first round for the lookup's time.
+func switchModelSpec(uses backend.Assignment, b *models, window int) agent.ModelSpec {
+	spec := agentModelSpec(uses, b, window)
+	spec.WindowLookup = false
+	return spec
+}
+
+// trialRegister registers b's tools on a copy of the session's registry
+// without them, leaving the session's untouched.
+func (sess *liveSession) trialRegister(b *models, main backend.Use) error {
+	var keep []string
+	for _, n := range sess.toolNames() {
+		if !contains(modelToolNames, n) {
+			keep = append(keep, n)
+		}
+	}
+	trial, err := sess.registry.Subset(keep...)
+	if err != nil {
+		return err
+	}
+	return registerBundleTools(trial, sess, b, main)
 }
 
 // sentTrail is what the conversation has been sent to (design §30.3):

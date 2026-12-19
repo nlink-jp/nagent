@@ -10,6 +10,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/mediastore"
+	"github.com/nlink-jp/nagent/internal/tools"
 )
 
 // models is what the session builds from its assignment (design §30.6):
@@ -45,7 +46,11 @@ var modelToolNames = []string{"summarize_file", "web_search", "web_fetch", FindT
 // buildModelBundle builds every client the assignment uses. Nothing is
 // registered and nothing of the session changes: a failure leaves the
 // session as it was (design §30.5, step 4).
-func buildModelBundle(sess *liveSession, uses backend.Assignment, sideLog liveLog, tally *usageTally) (*models, error) {
+//
+// ctx bounds the checks that ask a server (the risk model's listing): the
+// turn's at /model, so Ctrl+C reaches them; the clients themselves live on
+// the session's.
+func buildModelBundle(ctx context.Context, sess *liveSession, uses backend.Assignment, sideLog liveLog, tally *usageTally) (*models, error) {
 	main, err := newMeteredClient(sess.ctx, uses.Main, sess.cfg.TUI.ShowThoughts)
 	if err != nil {
 		return nil, err
@@ -82,7 +87,7 @@ func buildModelBundle(sess *liveSession, uses backend.Assignment, sideLog liveLo
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRiskModel(sess.ctx, rb, uses.Risk); err != nil {
+		if err := checkRiskModel(ctx, rb, uses.Risk); err != nil {
 			return nil, err
 		}
 		b.riskBackend = rb
@@ -148,20 +153,20 @@ func mediaUploader(sess *liveSession, p backend.Profile) func(callCtx context.Co
 
 // registerModelTools registers summarize_file and the web tools on b
 // (design §30.6). The caller has removed the earlier ones, at /model.
-func registerModelTools(sess *liveSession, b *models) error {
-	if err := registerSummarizeTool(sess.registry, b.summaryBackend, b.summaryModel, b.sideLog, b.tally); err != nil {
+func registerModelTools(reg *tools.Registry, b *models, main backend.Use) error {
+	if err := registerSummarizeTool(reg, b.summaryBackend, b.summaryModel, b.sideLog, b.tally); err != nil {
 		return err
 	}
-	return registerWebTools(sess.registry, b.searcher, b.fetcher, sess.cfg.Uses.Main.Model, b.summaryModel, b.sideLog, b.tally)
+	return registerWebTools(reg, b.searcher, b.fetcher, main.Model, b.summaryModel, b.sideLog, b.tally)
 }
 
 // registerFindTools registers find_tools on b's librarian, under
 // on-request only (gem-agent ADR-0083).
-func registerFindTools(sess *liveSession, b *models, librarianLang string) error {
+func registerFindTools(reg *tools.Registry, sess *liveSession, b *models, librarianLang string) error {
 	if !sess.cfg.MCP.OnRequest() {
 		return nil
 	}
-	return registerFindToolsTool(sess.registry, sess.adv, b.librarianBackend, b.librarianModel, b.sideLog, b.tally, librarianLang)
+	return registerFindToolsTool(reg, sess.adv, b.librarianBackend, b.librarianModel, b.sideLog, b.tally, librarianLang)
 }
 
 // registerSessionAgenticSearch registers agentic_file_search on b
@@ -169,9 +174,8 @@ func registerFindTools(sess *liveSession, b *models, librarianLang string) error
 // report enters this conversation. Its tool calls render as "↳ tool" so
 // the operator watches the delegation happen instead of a silent pause.
 // After summarize_file: the child's tool subset includes it.
-func registerSessionAgenticSearch(sess *liveSession, b *models) error {
-	main := sess.cfg.Uses.Main
-	return registerAgenticSearch(sess.registry, agenticSearchOptions{
+func registerSessionAgenticSearch(reg *tools.Registry, sess *liveSession, b *models, main backend.Use) error {
+	return registerAgenticSearch(reg, agenticSearchOptions{
 		backend:     b.main,
 		imagesOnly:  main.Profile.Kind == backend.OpenAI,
 		emptyReasks: openaiEmptyReasks(main.Profile.Kind),
@@ -189,6 +193,19 @@ func registerSessionAgenticSearch(sess *liveSession, b *models) error {
 
 // agentModelSpec is what the agent holds of b and the assignment it was
 // built from (design §30.6).
+// registerBundleTools registers every tool that holds one of b's clients
+// on reg, in startup's order: summarize_file before agentic_file_search,
+// whose child includes it.
+func registerBundleTools(reg *tools.Registry, sess *liveSession, b *models, main backend.Use) error {
+	if err := registerModelTools(reg, b, main); err != nil {
+		return err
+	}
+	if err := registerFindTools(reg, sess, b, sess.librarianLang); err != nil {
+		return err
+	}
+	return registerSessionAgenticSearch(reg, sess, b, main)
+}
+
 func agentModelSpec(uses backend.Assignment, b *models, window int) agent.ModelSpec {
 	openai := uses.Main.Profile.Kind == backend.OpenAI
 	return agent.ModelSpec{

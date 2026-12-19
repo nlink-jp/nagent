@@ -547,33 +547,35 @@ type Messages struct {
 	BroadRootAbortFmt   string // declined: %s dir
 
 	// --- moving a conversation to another model (nagent design §30) ---
-	SwitchNewDestsFmt        string // %s model settings file
-	SwitchDestLineFmt        string // %s uses, %s destination
-	SwitchDestVertexFmt      string // %s project, %s location
-	SwitchDestBucketFmt      string // %s bucket, %s project
-	SwitchDestOpenAIFmt      string // %s origin
-	ResumeSwitchPrompt       string
-	ResumeSwitchAbortFmt     string // %s session, %s the model settings file it was on
-	ResumeSwitchAbortBareFmt string // %s session
-	ResumeSwitchRefusedFmt   string // %s session, %s destinations
-	ResumeModelChangedFmt    string // %s session, %s now, %s before
-	ResumeNoRoomFmt          string // %d estimate, %s model, %d window
-	ModelShowFmt             string // %s name, %s path
-	ModelAvailableFmt        string // %s names
-	ModelUsage               string
-	ModelSameFmt             string // %s name
-	ModelSwitchQuestion      string
-	ModelSwitchNo            string
-	ModelSwitchYes           string
-	ModelSwitchDeclinedFmt   string // %s model settings file in use
-	ModelRefusedOffFmt       string // %d estimate, %s model, %d window
-	ModelRefusedCannotFmt    string // %s model, %d window, %d percent
-	ModelSwitchedFmt         string // %s name
-	ModelWindowUnknownFmt    string // %s model
-	ModelToolsGoneFmt        string // %s names
-	ModelToolsAddedFmt       string // %s names
-	ModelThinkingResetFmt    string // %s use, %s before, %s now
-	ModelSwitchFailedFmt     string // %v error
+	SwitchNewDestsFmt         string // %s model settings file
+	SwitchDestLineFmt         string // %s uses, %s destination
+	SwitchDestVertexFmt       string // %s project, %s location
+	SwitchDestBucketFmt       string // %s bucket, %s project
+	SwitchDestOpenAIFmt       string // %s origin
+	ResumeSwitchPrompt        string
+	ResumeSwitchAbortFmt      string // %s session, %s the model settings file it was on
+	ResumeSwitchAbortBareFmt  string // %s session
+	ResumeSwitchRefusedFmt    string // %s session, %s destinations
+	ResumeModelChangedFmt     string // %s session, %s now, %s before
+	ResumeNoRoomFmt           string // %d estimate, %s model, %d window
+	ResumeCannotFitFmt        string // %s model, %d window, %d percent
+	ModelSwitchInterruptedFmt string // %s model settings file still in use
+	ModelShowFmt              string // %s name, %s path
+	ModelAvailableFmt         string // %s names
+	ModelUsage                string
+	ModelSameFmt              string // %s name
+	ModelSwitchQuestion       string
+	ModelSwitchNo             string
+	ModelSwitchYes            string
+	ModelSwitchDeclinedFmt    string // %s model settings file in use
+	ModelRefusedOffFmt        string // %d estimate, %s model, %d window
+	ModelRefusedCannotFmt     string // %s model, %d window, %d percent
+	ModelSwitchedFmt          string // %s name
+	ModelWindowUnknownFmt     string // %s model
+	ModelToolsGoneFmt         string // %s names
+	ModelToolsAddedFmt        string // %s names
+	ModelThinkingResetFmt     string // %s use, %s before, %s now
+	ModelSwitchFailedFmt      string // %v error
 
 	// --- runbooks (nagent design §12.5) ---
 	RbHeadFmt            string // %s name, %s kind, %s description
@@ -1124,6 +1126,8 @@ keys:
 	ResumeSwitchRefusedFmt:      "refusing to resume session %s: it would go to destinations it has not been sent to (%s) — resume it interactively to confirm",
 	ResumeModelChangedFmt:       "session %s goes on with %s (it was on %s)",
 	ResumeNoRoomFmt:             "the conversation is about %d tokens and %s takes %d: it may not go on there — compact it with /compact, or go back with /model",
+	ResumeCannotFitFmt:          "%s takes %d tokens, and the system prompt and the tool declarations alone take %d%% of it: the conversation cannot go on there — go back with /model",
+	ModelSwitchInterruptedFmt:   "interrupted: not switched; still on %s",
 	ModelShowFmt:                "model settings %s (%s)",
 	ModelAvailableFmt:           "model settings files: %s — /model <name> switches, /model default goes back to the one config.toml names",
 	ModelUsage:                  "usage: /model [<name> | default]",
@@ -1667,6 +1671,8 @@ var ja = Messages{
 	ResumeSwitchRefusedFmt:      "セッション %s の再開を断ります: まだ送ったことのない送り先（%s）へ送ることになります — 対話で再開すれば確かめられます",
 	ResumeModelChangedFmt:       "セッション %s を %s で続けます（前は %s）",
 	ResumeNoRoomFmt:             "会話はおよそ %d トークンで、%s の扱える長さは %d です。続けられないことがあります — /compact で縮めるか、/model で戻してください",
+	ResumeCannotFitFmt:          "%s の扱える長さは %d トークンで、system prompt と道具の宣言だけでその %d%% を占めます。そこでは会話を続けられません — /model で戻してください",
+	ModelSwitchInterruptedFmt:   "中断しました。切り替えていません。%s のままです",
 	ModelShowFmt:                "モデル設定 %s（%s）",
 	ModelAvailableFmt:           "モデル設定ファイル: %s — /model <名前> で切り替え、/model default で config.toml が指すものに戻ります",
 	ModelUsage:                  "使い方: /model [<名前> | default]",

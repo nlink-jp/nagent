@@ -179,7 +179,9 @@ func runCharacterizeChild() int {
 			use.Profile.BaseURL = wire.URL + "/v1"
 			return production(ctx, use, show)
 		}
-		return &scriptedModel{script: script, rec: rec, model: use.Model, meter: &atomic.Pointer[func(llm.Spend)]{}}, nil
+		// The level the use was built with, as the production client
+		// starts at it.
+		return &scriptedModel{script: script, rec: rec, model: use.Model, thinking: use.Thinking, meter: &atomic.Pointer[func(llm.Spend)]{}}, nil
 	}
 	if path := os.Getenv(charExitEnv); path != "" {
 		cleanupTrace = func(name string) {

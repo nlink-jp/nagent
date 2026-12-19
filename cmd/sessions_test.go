@@ -131,6 +131,35 @@ func TestResumeOnAnotherModelAsksAtTheTerminal(t *testing.T) {
 	}
 }
 
+// A header from before dest was recorded, resumed at another location:
+// the destination is asked about, and once confirmed it is recorded, so
+// the next resume — even one nobody can be asked in — goes on. The switch
+// record follows the resume marker (design §30.3, §30.4 step 6).
+func TestAConfirmedDestinationOfAnOldHeaderIsRecorded(t *testing.T) {
+	dir := sessionsDir(t)
+	id := seed(t, dir, "/proj", "gemini-recorded", llm.Message{Role: llm.RoleUser, Content: "hi"})
+	path := sessionPath(t, dir, id)
+
+	var out strings.Builder
+	if _, _, _, err := resolveAndLoadAt(t, dir, "/proj", "gemini-recorded", "europe-west4", id, startPrompt{interactive: true, in: strings.NewReader("y\n"), out: &out}); err != nil {
+		t.Fatalf("confirmed resume: %v", err)
+	}
+	if !strings.Contains(out.String(), "location europe-west4") {
+		t.Errorf("the question:\n%s", out.String())
+	}
+	if _, _, _, err := resolveAndLoadAt(t, dir, "/proj", "gemini-recorded", "europe-west4", id, startPrompt{}); err != nil {
+		t.Fatalf("the confirmed destination asked again: %v", err)
+	}
+	raw := fileBytes(t, path)
+	resumed, switched := strings.Index(raw, `"kind":"resumed"`), strings.Index(raw, `"kind":"model_switch"`)
+	if resumed < 0 || switched < 0 || switched < resumed {
+		t.Errorf("want the resume marker, then the switch record:\n%s", raw)
+	}
+	if strings.Count(raw, `"kind":"model_switch"`) != 1 {
+		t.Errorf("the second resume wrote another switch record:\n%s", raw)
+	}
+}
+
 func sessionPath(t *testing.T, dir, id string) string {
 	t.Helper()
 	metas, _, err := session.List(dir, "/proj")
@@ -269,6 +298,12 @@ func resolveAndLoad(t *testing.T, dir, projectDir, model, id string) (session.Me
 // resolveAndLoadAsking is resolveAndLoad with the start stage's terminal.
 func resolveAndLoadAsking(t *testing.T, dir, projectDir, model, id string, sp startPrompt) (session.Meta, []llm.Message, []string, error) {
 	t.Helper()
+	return resolveAndLoadAt(t, dir, projectDir, model, "global", id, sp)
+}
+
+// resolveAndLoadAt is resolveAndLoadAsking with main on Vertex at loc.
+func resolveAndLoadAt(t *testing.T, dir, projectDir, model, loc, id string, sp startPrompt) (session.Meta, []llm.Message, []string, error) {
+	t.Helper()
 	if want, err := session.DefaultDir(); err != nil || want != dir {
 		t.Fatalf("sessions directory %q is not the state root's %q (%v): seed under sessionsDir", dir, want, err)
 	}
@@ -281,7 +316,7 @@ func resolveAndLoadAsking(t *testing.T, dir, projectDir, model, id string, sp st
 	sess.projectDir = projectDir
 	sess.cfg = &config.Config{}
 	sess.cfg.Uses.Main = backend.Use{Purpose: backend.Main, Model: model, Own: true,
-		Profile: backend.Profile{Name: "gemini", Kind: backend.Vertex, Location: "global"}}
+		Profile: backend.Profile{Name: "gemini", Kind: backend.Vertex, Location: loc}}
 	sess.startPrompt = sp
 	sess.msgs = uitext.For(uitext.EN)
 	cl := &cleanups{}

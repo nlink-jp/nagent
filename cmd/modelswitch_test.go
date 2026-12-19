@@ -3,12 +3,16 @@ package cmd
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/agent"
 	"github.com/nlink-jp/nagent/internal/backend"
+	"github.com/nlink-jp/nagent/internal/config"
+	"github.com/nlink-jp/nagent/internal/configtest"
 	"github.com/nlink-jp/nagent/internal/llm"
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/uitext"
@@ -36,6 +40,14 @@ func TestResumeFitNotice(t *testing.T) {
 	}
 	ag.SetContextWindow(4_000)
 	if n := resumeFitNotice(ag, "small", msgs); !strings.Contains(n, "small takes 4000") || !strings.Contains(n, "/compact") {
+		t.Errorf("notice = %q", n)
+	}
+	// With compaction on but the fixed part alone over the length,
+	// compacting cannot help, and the notice does not suggest it.
+	on := agent.New(agent.Options{Registry: reg, System: strings.Repeat("s", 8_000), MaxTurns: 5, AutoCompact: true, CompactAtPct: 80})
+	on.SetHistory([]llm.Message{{Role: llm.RoleUser, Content: "hi"}})
+	on.SetContextWindow(1_000)
+	if n := resumeFitNotice(on, "tiny", msgs); !strings.Contains(n, "cannot go on there") || strings.Contains(n, "/compact") {
 		t.Errorf("notice = %q", n)
 	}
 }
@@ -72,5 +84,37 @@ func testAssignment() backend.Assignment {
 		Risk:      backend.Use{Purpose: backend.Risk, Profile: vertex, Model: "helium"},
 		Summary:   backend.Use{Purpose: backend.Summary, Profile: local, Model: "inkling"},
 		Librarian: backend.Use{Purpose: backend.Librarian, Profile: vertex, Model: "helium"},
+	}
+}
+
+// Ctrl+C while /model builds the clients or waits for the length stops
+// the switch: the session stays on its file (design §30.5).
+func TestModelSwitchInterruptedChangesNothing(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := configtest.Write(t, dir, "[model]\nset = \"main\"\n")
+	profile := "[backend.gemini]\nkind = \"vertex\"\nproject = \"p\"\nlocation = \"global\"\n\n"
+	configtest.WriteModels(t, cfgPath, "main", profile+"[model.main]\nname = \"m1\"\n")
+	configtest.WriteModels(t, cfgPath, "other", profile+"[model.main]\nname = \"m2\"\n")
+	cfg, err := config.LoadWithOverrides(cfgPath, config.Overrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := &script{turns: []scriptTurn{{Text: "ok"}}}
+	rec := &scriptRecorder{path: filepath.Join(t.TempDir(), "calls.jsonl")}
+	saved := newModelClient
+	t.Cleanup(func() { newModelClient = saved })
+	newModelClient = func(ctx context.Context, use backend.Use, show bool) (modelClient, error) {
+		return &scriptedModel{script: sc, rec: rec, model: use.Model, meter: &atomic.Pointer[func(llm.Spend)]{}}, nil
+	}
+	sess := newLiveSession()
+	sess.ctx, sess.cfg, sess.msgs, sess.models = context.Background(), cfg, uitext.For(uitext.EN), &models{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	out := strings.Join(sess.switchModel(ctx, "other"), "\n")
+	if !strings.Contains(out, "interrupted: not switched; still on main") {
+		t.Errorf("out = %q", out)
+	}
+	if sess.cfg.SetName != "main" || sess.cfg.Uses.Main.Model != "m1" || sess.backend != nil {
+		t.Errorf("an interrupted switch changed the session: %s %s", sess.cfg.SetName, sess.cfg.Uses.Main.Model)
 	}
 }

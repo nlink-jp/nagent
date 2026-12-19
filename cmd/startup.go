@@ -421,6 +421,12 @@ func openTranscript(sess *liveSession, cl *cleanups, fl runFlags) (opened, error
 				// Under the flock (Reopen holds it): the file we read
 				// is exactly the file we will append to, with no
 				// window for another process's tail (review round 2).
+				// The switch record follows the resume marker (design
+				// §30.4, step 6), still under the flock.
+				if err := sess.resumeSwitch.record(lg); err != nil {
+					_ = lg.Close()
+					return opened{}, fmt.Errorf("cannot append to session %s: %w", resumedID, err)
+				}
 				history, resumeNotes, err := loadResumedHistory(lg, resumedID)
 				if err != nil {
 					return opened{}, err
@@ -758,14 +764,14 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 	// the closed file (review round 4). Both are the session's: /model
 	// builds a bundle with the same ones.
 	sideLog := liveLog{get: func() agent.SessionLog { return sess.sessionLog }}
-	md, err := buildModelBundle(sess, uses, sideLog, newUsageTally())
+	md, err := buildModelBundle(sess.ctx, sess, uses, sideLog, newUsageTally())
 	if err != nil {
 		return nil, err
 	}
 	sess.backend, sess.models = md.main, md
 	sess.mainModels = []string{uses.Main.Model}
 	sess.librarianLang = librarianLanguage(rs.uiLang)
-	if err := registerModelTools(sess, md); err != nil {
+	if err := registerModelTools(sess.registry, md, sess.cfg.Uses.Main); err != nil {
 		return nil, err
 	}
 	// The MCP servers connected before this (loadProject), so whether a
@@ -784,7 +790,7 @@ func buildModels(sess *liveSession, cmd *cobra.Command, cl *cleanups, rs runSett
 			return nil, err
 		}
 	}
-	if err := registerFindTools(sess, md, sess.librarianLang); err != nil {
+	if err := registerFindTools(sess.registry, sess, md, sess.librarianLang); err != nil {
 		return nil, err
 	}
 	return md, nil
@@ -970,7 +976,7 @@ func registerTools(sess *liveSession, cmd *cobra.Command, rs runSettings, cf con
 
 	// --- agentic_file_search: delegated project search (gem-agent ADR-0037) ---
 	// Registered before agent.New (which caches the declarations).
-	if err := registerSessionAgenticSearch(sess, sess.models); err != nil {
+	if err := registerSessionAgenticSearch(sess.registry, sess, sess.models, sess.cfg.Uses.Main); err != nil {
 		return toolsRegistered{}, err
 	}
 

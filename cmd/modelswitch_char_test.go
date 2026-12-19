@@ -1,11 +1,14 @@
 package cmd
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/nlink-jp/nagent/internal/backend"
 	"github.com/nlink-jp/nagent/internal/configtest"
 )
 
@@ -13,9 +16,12 @@ import (
 // settings file, local, on an OpenAI-compatible server the harness plays
 // the script through (design §7.2). Written on its own: a file beside the
 // main one holds only its own profile.
-func newSwitchEnv(t *testing.T) charEnv {
+func newSwitchEnv(t *testing.T) charEnv { return newSwitchEnvWith(t, "") }
+
+// newSwitchEnvWith is newSwitchEnv with extra config.toml text.
+func newSwitchEnvWith(t *testing.T, extra string) charEnv {
 	t.Helper()
-	e := newCharEnv(t)
+	e := newCharEnvWith(t, extra)
 	configtest.WriteModels(t, e.config, "local", `
 [backend.local]
 kind = "openai"
@@ -58,6 +64,14 @@ func TestModelSwitchesTheConversation(t *testing.T) {
 	}
 	if !strings.Contains(r.stdout, "Hello from the local server.") {
 		t.Errorf("the second turn's answer:\n%s", r.stdout)
+	}
+	// The two servers share one script: which model each request named is
+	// what shows the turn reached the new one.
+	if m := calledModel(t, r.calls, "hi again"); m != "scripted-local" {
+		t.Errorf("the turn after the switch went to %q", m)
+	}
+	if m := calledModel(t, r.calls, "hi"); m != "scripted-main" {
+		t.Errorf("the turn before the switch went to %q", m)
 	}
 	for _, want := range []string{`"kind":"model_switch"`, `"cause":"switch"`, `"set":"local"`, `"origin":"http://127.0.0.1:9"`} {
 		if !strings.Contains(r.transcripts, want) {
@@ -152,5 +166,129 @@ func TestModelSwitchRefusals(t *testing.T) {
 	}
 	if strings.Contains(r.transcripts, "model_switch") {
 		t.Errorf("a refused switch was recorded:\n%s", r.transcripts)
+	}
+}
+
+// calledModel is the model of the first recorded main-loop request whose
+// last user message is text.
+func calledModel(t *testing.T, calls, text string) string {
+	t.Helper()
+	for _, c := range strings.Split(calls, "--- call ")[1:] {
+		_, body, _ := strings.Cut(c, "\n")
+		var call struct {
+			Model    string `json:"model"`
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal([]byte(body), &call); err != nil {
+			t.Fatal(err)
+		}
+		last := ""
+		for _, m := range call.Messages {
+			if m.Role == "user" {
+				last = fmt.Sprint(m.Content)
+			}
+		}
+		if last == text {
+			return call.Model
+		}
+	}
+	return ""
+}
+
+// A level given with --thinking is the operator's: /model says it is not
+// carried over (design §30.8).
+func TestModelSwitchSaysAFlaggedThinkingIsNotCarried(t *testing.T) {
+	e := newSwitchEnv(t)
+	r := runCharacterize(t, e, []scriptTurn{{Text: "Hello."}}, []string{"hi", "/model local", "2"}, "--no-sandbox", "--thinking", "high")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "thinking of main: high → default") {
+		t.Errorf("stderr:\n%s", r.stderr)
+	}
+}
+
+// After /model, /clear starts the new transcript on the switched file,
+// and config.toml is not rewritten (design §30.5).
+func TestModelSwitchThenClear(t *testing.T) {
+	e := newSwitchEnv(t)
+	before := readFile(t, e.config)
+	turns := []scriptTurn{{Text: "One."}, {Text: "Two."}}
+	r := runCharacterize(t, e, turns, []string{"hi", "/model local", "2", "/clear", "hi again"}, "--no-sandbox")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	if after := readFile(t, e.config); after != before {
+		t.Errorf("config.toml was rewritten:\n%s", after)
+	}
+	headers := 0
+	for _, l := range strings.Split(r.transcripts, "\n") {
+		if strings.Contains(l, `"kind":"session"`) && strings.Contains(l, `"set":"local"`) && strings.Contains(l, `"model":"scripted-local"`) {
+			headers++
+		}
+	}
+	if headers != 1 {
+		t.Errorf("the transcript after /clear does not start on local:\n%s", r.transcripts)
+	}
+	if m := calledModel(t, r.calls, "hi again"); m != "scripted-local" {
+		t.Errorf("the turn after /clear went to %q", m)
+	}
+}
+
+// Going back to a file the conversation was on asks nothing — it was sent
+// there already — and brings the web tools back (design §30.3, §30.6).
+func TestModelSwitchAndBack(t *testing.T) {
+	e := newSwitchEnv(t)
+	turns := []scriptTurn{{Text: "One."}, {Text: "Two."}}
+	r := runCharacterize(t, e, turns, []string{"hi", "/model local", "2", "/model default", "hi again"}, "--no-sandbox")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "tools added now: web_fetch, web_search") {
+		t.Errorf("going back did not bring the web tools:\n%s", r.stderr)
+	}
+	if n := strings.Count(r.stderr, "would go to destinations it has not been sent to"); n != 1 {
+		t.Errorf("asked %d times:\n%s", n, r.stderr)
+	}
+	if m := calledModel(t, r.calls, "hi again"); m != "scripted-main" {
+		t.Errorf("the turn after going back went to %q", m)
+	}
+}
+
+// With automatic compaction off, a conversation over the new model's
+// length is refused, and the session stays where it was (design §30.7).
+func TestModelSwitchRefusedOverTheLengthChangesNothing(t *testing.T) {
+	e := newSwitchEnvWith(t, "\n[agent]\nauto_compact = false\n")
+	long := strings.Repeat("word ", 40_000)
+	r := runCharacterize(t, e, []scriptTurn{{Text: "Long."}, {Text: "Still Vertex."}}, []string{long, "/model local", "2", "hi again", "/model"}, "--no-sandbox")
+	if r.status != 0 {
+		t.Fatalf("status %d\n%s", r.status, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "not switched: the conversation is about") {
+		t.Errorf("stderr:\n%s", r.stderr)
+	}
+	if m := calledModel(t, r.calls, "hi again"); m != "scripted-main" {
+		t.Errorf("the turn after a refused switch went to %q", m)
+	}
+	if strings.Contains(r.transcripts, `"kind":"model_switch"`) {
+		t.Errorf("a refused switch was recorded")
+	}
+	if !strings.Contains(r.stderr, "model settings main (") {
+		t.Errorf("/model after the refusal:\n%s", r.stderr)
+	}
+}
+
+// /model's agent waits for no length lookup: the lookup ran already, and
+// an unknown length must not hold the first round (design §30.6).
+func TestSwitchModelSpecWaitsForNoLookup(t *testing.T) {
+	uses := backend.Assignment{Main: backend.Use{Purpose: backend.Main, Model: "m", Profile: backend.Profile{Kind: backend.OpenAI}}}
+	if agentModelSpec(uses, &models{}, 0).WindowLookup != true {
+		t.Fatal("the startup spec lost its lookup")
+	}
+	if switchModelSpec(uses, &models{}, 0).WindowLookup {
+		t.Error("/model's spec waits for a lookup nobody runs")
 	}
 }
