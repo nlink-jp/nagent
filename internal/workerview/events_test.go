@@ -83,6 +83,7 @@ func TestDaysAreRecordedPartialOrNone(t *testing.T) {
 		"torn into the next":     {dayLine(at, 1<<20) + "\n" + `{"time":"2026-1` + logLine(at, "run.start", nil) + "\n", DayPartial},
 		"a long line":            {dayLine(at, 1<<30) + "\n" + strings.Repeat("x", 3*maxLine) + "\n" + logLine(at, "run.start", nil) + "\n", DayPartial},
 		"near its limit":         {dayLine(at, 8000) + "\n" + logLine(at, "session.start", map[string]any{"x": strings.Repeat("y", 4200)}) + "\n", DayPartial},
+		"full, then raised":      {dayLine(at, 8000) + "\n" + logLine(at, "session.start", map[string]any{"x": strings.Repeat("y", 4200)}) + "\n" + dayLine(at, 1<<20) + "\n", DayPartial},
 		"below its limit":        {dayLine(at, 8000) + "\n" + logLine(at, "session.start", map[string]any{"x": strings.Repeat("y", 2000)}) + "\n", DayRecorded},
 	} {
 		c := NewCollector(at.Add(-time.Hour), at.Add(time.Hour), jst)

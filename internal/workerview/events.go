@@ -238,6 +238,11 @@ func (c *Collector) line(d *dayState, line []byte) {
 	}
 	if !ours {
 		d.wrote = true
+		// Under the limit until now the file was full already, so lines
+		// were lost, whatever the limit is from here on.
+		if d.max > 0 && d.size > d.max-nearFull {
+			d.bad = true
+		}
 		if n, ok := rec.Attributes["max_file_bytes"].(float64); ok && n > 0 {
 			d.max = int64(n)
 		}

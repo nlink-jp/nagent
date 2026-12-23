@@ -94,7 +94,8 @@ var toolNameRE = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 // ReadToolCalls reads a run's record, nil when there is none that reads.
 // What the run started can write in its directory, so nothing is passed on
-// that is not of the form CallLog writes: the rest is nil.
+// that is not of the form CallLog writes: a field is nil, or, where that
+// would say something else, the whole record.
 func ReadToolCalls(runDir string) *ToolCalls {
 	b, err := readNoFollow(filepath.Join(runDir, ToolCallsFile), maxToolCallBytes)
 	if err != nil {
@@ -119,7 +120,8 @@ func ReadToolCalls(runDir string) *ToolCalls {
 			t.Tool = nil
 		}
 		if t.Outcome != nil && !ToolOutcomes[*t.Outcome] {
-			t.Outcome = nil
+			// Without an outcome the call would read as under way.
+			return nil
 		}
 		if t.MS != nil && *t.MS < 0 {
 			t.MS = nil

@@ -70,7 +70,10 @@ nagent が書いたのでない文章は、文字列ではなく `{"text": "…"
   - `responding`：worker が答えているか。止まってから偽になるまで 10 秒かかります。
   - `desired`：`running`・`paused`・`stopped`。読めなければ `null`。止めたのか、動くはずなのに動いて
     いないのかは、`process` と比べて分かります。
-  - `version`・`heartbeat_at`・`runbooks`・`events_changed_at` は、worker が答えなければ `null` です。
+  - `version`・`heartbeat_at` は、動いている worker のものです。固まった worker では最後のものが残るので、
+    答えているかは `responding` で見ます。動いていなければ `null`。
+  - `runbooks`・`events_changed_at` は、worker が答えなければ `null` です。`runbooks` は、使っている手順書
+    セットが無いときも `null` です。
     `events_changed_at` は worker が最後に出来事を書いた時刻で、動いたときにだけ `events` を読めば
     足ります。
 - **`next`**：予定ごとの次の時刻。worker が答えなければ `null`。
@@ -87,11 +90,11 @@ nagent が書いたのでない文章は、文字列ではなく `{"text": "…"
   - `tool_calls`：道具の呼び出し。`total` は数、`items` は新しいほうから 100 件を古い順に並べたものです。
     `outcome` の無いものが、いま動いている呼び出しです。`outcome` は `ok`・`error`・`denied`・`interrupted`・
     `abandoned`（待つのをやめた）・`skipped`。`tool` が `null` なのは、その名前の道具が無いときです。引数と
-    目的は出ません。評価と、記録が読めない実行では、`tool_calls` が `null` です。
+    目的は出ません。評価と、記録が読めないか形の崩れた実行では、`tool_calls` が `null` です。
 - **`ledger`**：状態ごとの件数と、審査中の項目が待つ相手ごとの件数。台帳が読めなければ `null`。
   - `waiting_for`：`operator`（あなた）・`evaluator`（評価器）・`retry`（評価のやり直し）。発見された
-    タスクは評価のあいだも `review` にいるので、あなたを待つ数は `operator` を見ます。worker が答えなければ
-    `null`。
+    タスクは評価のあいだも `review` にいるので、あなたを待つ数は `operator` を見ます。worker が答えないか、
+    使っている手順書セットが無ければ `null`。
   - `changed` は台帳のいまの印、`counted` は件数を数えたときの印です。違えば、件数は数え直す前のもの
     です。印は同じか違うかだけを比べてください。`changed` が動いたときにだけ `ledger --json` を読めば足ります。
 
@@ -101,7 +104,8 @@ nagent が書いたのでない文章は、文字列ではなく `{"text": "…"
 
 `level` は `problem`（直すもの）・`waiting`（人の判断を待つもの）・`info`（知らせるだけ）です。`subject` の
 `kind` は `runbook`・`entry`・`limit`・`schedule` で、worker 全体のことなら `subject` は `null` です。`since` は
-気付いた時刻で、分からなければ `null`。`detail` は補いの文で、約束には入りません。
+気付いた時刻で、分からなければ `null`。分からない値と当てはまらない値は、`values` に
+出ません。`detail` は補いの文で、約束には入りません。
 
 | `code` | `level` | `values` | 意味 |
 |---|---|---|---|
@@ -133,11 +137,11 @@ nagent が書いたのでない文章は、文字列ではなく `{"text": "…"
 | `notifications_record_restarted` | `info` |  | 通知の記録が読めず、新しく始めた |
 | `notifications_not_sent` | `info` | `count` | 送れなかった通知の数（増えるだけで戻らない） |
 | `notifications_held` | `info` | `count` | まとめて送るために持っている通知 |
-| `evaluating` | `info` |  | 項目を評価している。対象は台帳の項目 |
+| `evaluating` | `info` | `runbook` | 項目を評価している。対象は台帳の項目 |
 | `evaluations_waiting` | `info` | `count`・`used`・`max` | 評価を待つ項目がある |
 | `evaluations_retrying` | `info` | `count`・`used`・`max` | 評価のやり直しを待つ項目がある |
 | `entries_not_evaluated` | `waiting` | `count` | 評価の対象にならず、あなたの承認を待つ項目がある |
-| `evaluation_held` | `problem` | `why`（`perspectives`・`model_set`・`other`）・`runbook` | 評価が止まっている |
+| `evaluation_held` | `problem` | `why`（`perspectives`・`model_set`・`other`） | 評価が止まっている |
 | `evaluation_not_started` | `problem` |  | 評価の子を起こせなかった。対象は台帳の項目 |
 | `operator_review_off` | `info` |  | 評価器の後の、あなたの審査を外している |
 | `inputs_undone` | `problem` | `count` | 入力つきの呼びかけに、果たさなかったものがある（24 時間） |
@@ -212,7 +216,8 @@ nagent worker ledger approve <id> --expect <fingerprint>
 - `days`：範囲の日ごとに、記録を信じてよいか。
   - `record`：`recorded`（記録がある）・`partial`（一部が失われた：読めない行があるか、その日のファイルが
     上限の近くまで埋まったか、開けない）・`none`（worker の書いた跡が無い）。
-  - `none` は、worker が動いていなかった・監査ログを切っていた・保持の期限を過ぎた、のどれかで、区別は
+  - `none` は、worker が動いていなかった・監査ログを切っていた・worker が最初に書く前に
+    その日のファイルが埋まっていた・保持の期限を過ぎた、のどれかで、区別は
     付きません。`worker.day` を書かない古い版が動いていた日も `none` です。出来事の無い日とは違います。
   - `returned` が偽の日は、`truncated` で落とした出来事があります。
 

@@ -79,8 +79,10 @@ An example, with made-up values:
   - `desired`: `running`, `paused` or `stopped`; `null` when it cannot be read.
     Compared with `process` it tells a worker you stopped from one that should
     be running and is not.
-  - `version`, `heartbeat_at`, `runbooks` and `events_changed_at` are `null`
-    when the worker does not answer. `events_changed_at` is when the worker last
+  - `version` and `heartbeat_at` are the running worker's; a worker that hangs
+    keeps its last ones, so judge by `responding`. `null` when no worker runs.
+  - `runbooks` and `events_changed_at` are `null` when the worker does not
+    answer, `runbooks` also when no runbook set is in use. `events_changed_at` is when the worker last
     wrote an event: reading `events` only when it moves is enough.
 - **`next`**: each schedule's next time; `null` when the worker does not answer.
 - **`held`**: the calls from outside that are held. `starts` is how many starts
@@ -99,13 +101,13 @@ An example, with made-up values:
     `error`, `denied`, `interrupted`, `abandoned` (no longer waited for) or
     `skipped`. `tool` is `null` when there is no tool of the name called.
     Arguments and purposes are not given. `tool_calls` is `null` for an
-    evaluation, and for a run whose record does not read.
+    evaluation, and for a run whose record does not read or is out of form.
 - **`ledger`**: how many entries are in each state, and how many under review
   wait for whom; `null` when the ledger cannot be read.
   - `waiting_for`: `operator` (you), `evaluator`, or `retry` (to be evaluated
     again). A discovered task is in `review` while it is evaluated too, so
     `operator` is the number that waits for you. `null` when the worker does not
-    answer.
+    answer, or has no runbook set in use.
   - `changed` is the ledger's mark now, `counted` its mark when the counts were
     made. When they differ, the counts are from before a recount. Compare marks
     only for being the same. Reading `ledger --json` only when `changed` moves is
@@ -117,7 +119,8 @@ Counts and conditions lag by the worker's tick, one second.
 
 `level` is `problem` (to be put right), `waiting` (waits for a person) or `info`
 (only told). `kind` in `subject` is `runbook`, `entry`, `limit` or `schedule`;
-`subject` is `null` for what concerns the whole worker. `since` is when it was
+`subject` is `null` for what concerns the whole worker. A value that is not
+known, or does not apply, is left out of `values`. `since` is when it was
 noticed, `null` when not known. `detail` is a supplementary text and no part of
 the promise.
 
@@ -151,11 +154,11 @@ the promise.
 | `notifications_record_restarted` | `info` |  | The notifications' record could not be read and was begun anew |
 | `notifications_not_sent` | `info` | `count` | Notices that could not be sent, a number that only grows |
 | `notifications_held` | `info` | `count` | Notices held to be sent together |
-| `evaluating` | `info` |  | An entry is being evaluated; the subject is the entry |
+| `evaluating` | `info` | `runbook` | An entry is being evaluated; the subject is the entry |
 | `evaluations_waiting` | `info` | `count`, `used`, `max` | Entries wait for evaluation |
 | `evaluations_retrying` | `info` | `count`, `used`, `max` | Entries wait to be evaluated again |
 | `entries_not_evaluated` | `waiting` | `count` | Entries are not evaluated and wait for you |
-| `evaluation_held` | `problem` | `why` (`perspectives`, `model_set`, `other`), `runbook` | Evaluation is held |
+| `evaluation_held` | `problem` | `why` (`perspectives`, `model_set`, `other`) | Evaluation is held |
 | `evaluation_not_started` | `problem` |  | An evaluation's child could not be started; the subject is the entry |
 | `operator_review_off` | `info` |  | Your review after the evaluators is off |
 | `inputs_undone` | `problem` | `count` | Calls with inputs were not done (24 hours) |
@@ -239,8 +242,9 @@ range is at most 366 days.
   - `record`: `recorded`, `partial` (some was lost: a line does not read, the
     day's file filled to near its limit, or it cannot be opened) or `none` (no
     trace of the worker writing).
-  - `none` is that the worker was not running, that the audit log was off, or
-    that the day is past its retention; which is not told. A day on which an
+  - `none` is that the worker was not running, that the audit log was off, that
+    the day's file was full before the worker first wrote, or that the day is past
+    its retention; which is not told. A day on which an
     older version ran, which writes no `worker.day`, is `none` too. It is not the
     same as a day without events.
   - A day with `returned` false has events left out by `truncated`.

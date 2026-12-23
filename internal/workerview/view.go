@@ -270,7 +270,11 @@ func MakeStatus(in StatusInput) Status {
 	if r := in.Running; r != nil && runbook.ValidName(r.Runbook) {
 		s.Running = &Running{RunID: r.RunID, Runbook: r.Runbook, Kind: r.Kind, EntryID: entryID(r.EntryID), StartedAt: instant(r.StartedAt), ToolCalls: r.Calls}
 		if u := r.Usage; u != nil {
-			s.Running.Tokens, s.Running.Cap, s.Running.ModelCalls = &u.Tokens, &u.Cap, &u.Calls
+			s.Running.Tokens, s.Running.ModelCalls = &u.Tokens, &u.Calls
+			// The run can write its usage file: a cap no run has is not given.
+			if u.Cap >= 0 {
+				s.Running.Cap = &u.Cap
+			}
 		}
 	}
 	if c := in.Counted; c != nil {

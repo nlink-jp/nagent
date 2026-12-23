@@ -97,9 +97,16 @@ func workerEvents(out io.Writer, since, until string, asJSON bool, now time.Time
 	}
 	c := workerview.NewCollector(from, to, now.Location())
 	// A file is named by the day where it was written, which another zone's
-	// day can differ from by one.
-	for d := from.AddDate(0, 0, -1); d.Before(to.AddDate(0, 0, 2)); d = d.AddDate(0, 0, 1) {
-		readEventDay(c, telemetryDir(root), d.In(now.Location()).Format("2006-01-02"))
+	// day can differ from by one. The days are counted on the calendar, at
+	// noon: a day is not always 24 hours.
+	y, m, first := from.In(now.Location()).Date()
+	last := to.In(now.Location()).AddDate(0, 0, 1).Format("2006-01-02")
+	for i := -1; ; i++ {
+		date := time.Date(y, m, first+i, 12, 0, 0, 0, now.Location()).Format("2006-01-02")
+		if date > last {
+			break
+		}
+		readEventDay(c, telemetryDir(root), date)
 	}
 	ans, lines := c.Answer(workerview.NewHead(appVersion, now))
 	if asJSON {

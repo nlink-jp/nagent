@@ -76,3 +76,39 @@ func TestEventTimes(t *testing.T) {
 		}
 	}
 }
+
+// Where a day is not 24 hours, a start given in another zone neither skips
+// nor doubles a day.
+func TestEventsAcrossAClockChange(t *testing.T) {
+	ledgerHome(t, "")
+	root, err := statedir.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := telemetryDir(root)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ since, now, day string }{
+		{"2026-03-07T04:30:00Z", "2026-03-10T12:00:00-04:00", "2026-03-08"},
+		{"2026-10-31T04:15:00Z", "2026-11-03T12:00:00-05:00", "2026-11-01"},
+	} {
+		noon, _ := time.ParseInLocation("2006-01-02 15", tc.day+" 12", ny)
+		line := `{"time":"` + noon.Format(time.RFC3339Nano) + `","event":"run.start","attributes":{"runbook":"tidy"}}`
+		if err := os.WriteFile(filepath.Join(dir, tc.day+".jsonl"), []byte(line+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		now, _ := time.Parse(time.RFC3339, tc.now)
+		var out strings.Builder
+		if err := workerEvents(&out, tc.since, "", true, now.In(ny)); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(out.String(), `"run.start"`); n != 1 {
+			t.Errorf("%s: %d events, want 1", tc.day, n)
+		}
+	}
+}

@@ -302,3 +302,11 @@ func TestShowTellsUnreadableFromEmpty(t *testing.T) {
 		t.Fatalf("%+v", s.Entry)
 	}
 }
+
+// A cap no run has comes from a rewritten file, and is not passed on.
+func TestANegativeCapIsNotGiven(t *testing.T) {
+	s := MakeStatus(StatusInput{Running: &worker.RunningRun{RunID: "r", Runbook: "tidy", Kind: "task", Usage: &worker.Usage{Tokens: 3, Cap: -5}}})
+	if s.Running == nil || s.Running.Cap != nil || *s.Running.Tokens != 3 {
+		t.Fatalf("%+v", s.Running)
+	}
+}
