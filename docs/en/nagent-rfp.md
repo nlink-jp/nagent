@@ -1721,7 +1721,7 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 - **Done when**:
   - Tests confirm:
     - Every condition code comes out of the state that causes it, with the worker paused and with a child running too.
-    - The prose output does not change, apart from the fingerprint added to `ledger show`.
+    - The prose output does not change except in two ways (revised at the design's approval, 2026-12-23): the fingerprint and destination lines added to `ledger show`; and the notices of `status`, which come out while the worker is paused and while a child runs too, and are one line instead of two when the runbook set is not in use.
     - A test fails when an item disappears or changes meaning without the form's version being raised.
     - Text from outside can be told apart in every output.
     - An old worker's heartbeat is answered with "unknown".
@@ -1751,6 +1751,13 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
   - Option not chosen: add nothing, and answer "no record" for every day with nothing (quiet days are shown as gaps in the record).
 - **M-Q8 The fingerprint to match**: accept the whole hash only. `ledger show` gives the whole in prose and JSON. The behaviour without a match does not change. The `/worker` screen always matches.
   - Options not chosen: accept the 12 characters used for display too (a looser match). Make `--expect` required (a breaking change: today's way of typing it stops working).
+
+**Added at the design's approval (2026-12-23, the user's judgment, design §31.14, each the recommended option)**:
+
+- Conditions get a level (`level`: a problem, waiting for a person, told and nothing more).
+- `ledger show --json` holds the runbook's full text.
+- A failure that used up its attempts and a missed schedule get an id that does not change on reading again, and `status --json` gives when the last event happened.
+- Overruling in `/ledger approve` is matched against the fingerprint as shown too.
 
 **Dependencies (other repositories' decisions, not steps of this plan)**:
 
@@ -1818,3 +1825,4 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 52. **Design approval (2026-12-19)**: design §30 passed one independent verification (12 findings, none high). That compaction runs on main, and that PDF and similar attachments read on Vertex make OpenAI-compatible requests fail, came to light only in the design. The user approved all 8 points for judgment in their recommended form; three of them revise the text of L-Q5, L-Q7 and L-Q3 (L.5). ADR-0009 became Accepted. Implementation comes next.
 53. **The worker's state in a readable form (addendum M, 2026-12-23)**: the RFP of a separate app, nagent-worker-gui, was approved, and the three things nagent lacks were filed as issues 2 to 4. Checked against the code, the record behind the prose turned out to be prose already, the notices about limits are not made while the worker is paused, and an approval from the `/worker` screen has the same gap. The user chose to draft the three as one addendum.
 54. **Approval (2026-12-23)**: the user approved M-Q1 to M-Q8, each with the recommended option. Next come measuring `status` with a full ledger, the design, and the nagent ADR.
+55. **Design approval (2026-12-23)**: design §31 passed one independent verification (26 findings, 1 high). During it, requests such as ids that do not change arrived from the session designing nagent-worker-gui. The user approved all 9 points for judgment in their recommended form; five of them revise or add to this addendum (M.4, M.5). ADR-0010 became Accepted. Implementation comes next.

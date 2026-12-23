@@ -5439,7 +5439,7 @@ Built as designed; the points below were settled while building it (none changes
 
 ## 31. Design of RFP addendum M: the worker's state in a form other programs can read (2026-12-23)
 
-> Status: draft. The points for the operator are in §31.14; what one independent verification changed is in §31.17
+> Status: approved (2026-12-23). All 9 points of §31.14 were settled in the recommended form; what one independent verification changed is in §31.17
 > Covers: RFP addendum M (approved 2026-12-23), decisions M-Q1 to M-Q8
 > Version checked in the code: v0.19.0 (the commits since are documents only)
 > Measurement: `docs/en/work/measurements-worker-status-2026-12-23.md`
@@ -5663,7 +5663,7 @@ Built as designed; the points below were settled while building it (none changes
 ### 31.11 The `/worker` screen and nagent ADR-0010
 
 - Cutting sentences by `heldCalls` and `UndonePrefix` ends; the screen is made from values `Controller` returns. `Status()` is split into `Look()`, which makes the values, and the part that makes sentences.
-- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` is written (Proposed; it becomes Accepted with the approval of this design). It settles that the JSON form is what is promised, how its version goes up, and that the state directory is not promised.
+- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` is written (Accepted, 2026-12-23). It settles that the JSON form is what is promised, how its version goes up, and that the state directory is not promised.
 
 ### 31.12 Safety
 

@@ -5410,7 +5410,7 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 
 ## 31. RFP 追補 M の設計：worker の状態を、ほかのプログラムが読める形で出す（2026-12-23）
 
-> 状態: 下書き。判断を仰ぐ点は §31.14。独立した検証 1 回で改めたことは §31.17
+> 状態: 承認済み（2026-12-23）。§31.14 の 9 点はすべて推奨の形で決まった。独立した検証 1 回で改めたことは §31.17
 > 対象: RFP 追補 M（承認済み、2026-12-23）。決定 M-Q1〜M-Q8
 > コードで確かめた版: v0.19.0（その後のコミットは文書だけ）
 > 測定: `docs/ja/work/measurements-worker-status-2026-12-23.ja.md`
@@ -5634,7 +5634,7 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 ### 31.11 `/worker` 画面と nagent ADR-0010
 
 - `heldCalls` と `UndonePrefix` の切り出しをやめ、`Controller` が返す値から作る。`Status()` は、値を作る `Look()` と、文にする部分に分ける。
-- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` に書いた（Proposed。この設計の承認で Accepted にする）。約束にするのは JSON の形であること、版の上げ方、状態ディレクトリは約束しないことを決める。
+- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` に書いた（Accepted、2026-12-23）。約束にするのは JSON の形であること、版の上げ方、状態ディレクトリは約束しないことを決める。
 
 ### 31.12 守り
 
