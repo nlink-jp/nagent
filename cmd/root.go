@@ -65,8 +65,17 @@ func Execute(version string) {
 	appVersion = version
 	rootCmd.Version = version
 	if err := rootCmd.Execute(); err != nil {
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+// exitCode is what the command exits with on err: 1, or the error's own.
+func exitCode(err error) int {
+	var c interface{ ExitCode() int }
+	if errors.As(err, &c) {
+		return c.ExitCode()
+	}
+	return 1
 }
 
 var rootCmd = &cobra.Command{

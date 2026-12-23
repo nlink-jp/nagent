@@ -359,11 +359,17 @@ func (r runbookSlash) ledger(ctx context.Context, args []string) {
 			return
 		}
 		overrule := false
+		var seen *string
 		if sub == "approve" {
 			if s, _, err := workerLedger(); err == nil {
 				if e, err := s.Get(args[1]); err == nil && intakeRejected(e) {
 					// What the evaluators found, then the question, "Do not
 					// overturn" first and the default (design §15.5, I20).
+					// The approval is for the runbook as it is before the
+					// question: one changed while it is asked is refused
+					// (design §31.10).
+					h := runbookHashNow(e.Runbook)
+					seen = &h
 					r.say(m.LedgerRejectedByIntakeFmt, e.ID, e.LastReason)
 					for _, l := range rejectingLines(s, e.ID) {
 						r.say("%s", l)
@@ -379,9 +385,9 @@ func (r runbookSlash) ledger(ctx context.Context, args []string) {
 		r.captured(func(b *bytes.Buffer) error {
 			switch sub {
 			case "approve":
-				return ledgerDecide(b, args[1], true, "", overrule)
+				return ledgerDecide(b, args[1], decision{approve: true, overrule: overrule, expect: seen})
 			case "reject":
-				return ledgerDecide(b, args[1], false, strings.Join(args[2:], " "), false)
+				return ledgerDecide(b, args[1], decision{reason: strings.Join(args[2:], " ")})
 			case "cancel":
 				return ledgerCancel(b, args[1])
 			}

@@ -61,6 +61,7 @@ type deskRec struct {
 	answer  int
 	emitted []string
 	message int64
+	onAsk   func()
 }
 
 func deskFor(t *testing.T) (*runbookDesk, *deskRec, string) {
@@ -79,6 +80,9 @@ func deskForWith(t *testing.T, extra string) (*runbookDesk, *deskRec, string) {
 	d.render = runbookRenderer{msgs: d.msgs, mcp: fakeMCPView{}}
 	d.ask = func(_ context.Context, q string, options []string) (int, error) {
 		rec.asked = append(rec.asked, append([]string{q}, options...))
+		if rec.onAsk != nil {
+			rec.onAsk()
+		}
 		if rec.answer < 0 {
 			return 0, errAskDeclined
 		}

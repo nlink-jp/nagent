@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/nlink-jp/nagent/internal/tools"
 	"github.com/nlink-jp/nagent/internal/uitext"
 	"github.com/nlink-jp/nagent/internal/worker"
+	"github.com/nlink-jp/nagent/internal/workerview"
 )
 
 // errNoRunbooks also tells the worker that there is no set, not one that
@@ -105,7 +107,9 @@ func workerLedger() (*ledger.Store, string, error) {
 
 var (
 	flagLedgerReason   string
+	flagLedgerState    string
 	flagLedgerOverrule bool
+	flagLedgerExpect   string
 )
 
 func init() {
@@ -119,6 +123,10 @@ func init() {
 	reject := &cobra.Command{Use: "reject <id>", Short: "Reject a task waiting for review", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerDecide(false)}
 	reject.Flags().StringVar(&flagLedgerReason, "reason", "", "why (kept in the evaluation record)")
 	approve.Flags().BoolVar(&flagLedgerOverrule, "overrule", false, "overturn the evaluators' rejection at intake and queue the task")
+	approve.Flags().StringVar(&flagLedgerExpect, "expect", "", "approve only if the runbook's fingerprint now is this one, all 64 digits (`fingerprint`; `ledger show` gives it); exits 3 when it is not")
+	addJSONFlag(show)
+	addJSONFlag(ledgerCmd)
+	ledgerCmd.Flags().StringVar(&flagLedgerState, "state", "", "with --json, every entry in this `state` and no other")
 	cancel := &cobra.Command{Use: "cancel <id>", Short: "Stop a task: now if it waits, through the worker if it runs", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerCancel}
 	retry := &cobra.Command{Use: "retry <id>", Short: "Queue a failed task again, with one more attempt", Args: cobra.ExactArgs(1), SilenceUsage: true, RunE: runLedgerRetry}
 	ledgerCmd.AddCommand(show, approve, reject, cancel, retry)
@@ -272,7 +280,24 @@ func workerReload(out, errOut io.Writer) error {
 	return nil
 }
 
-func runLedgerList(cmd *cobra.Command, _ []string) error { return ledgerList(cmd.OutOrStdout()) }
+func runLedgerList(cmd *cobra.Command, _ []string) error {
+	state := flagLedgerState
+	flagLedgerState = ""
+	cmd.Flags().Lookup("state").Changed = false
+	asJSON := jsonFlag(cmd)
+	if state != "" {
+		if _, ok := worker.CountStates(nil)[state]; !ok {
+			return fmt.Errorf("--state %q is no state of an entry (review, queued, running, done, failed, rejected, stopped)", state)
+		}
+		if !asJSON {
+			return errors.New("--state goes with --json")
+		}
+	}
+	if asJSON {
+		return ledgerListJSON(cmd.OutOrStdout(), state)
+	}
+	return ledgerList(cmd.OutOrStdout())
+}
 
 // ledgerList is `worker ledger` and /ledger (design §12.8).
 func ledgerList(out io.Writer) error {
@@ -421,6 +446,9 @@ func cliRunbookEvent(name, op, fp, prev string, loaded bool) {
 }
 
 func runLedgerShow(cmd *cobra.Command, args []string) error {
+	if jsonFlag(cmd) {
+		return ledgerShowJSON(cmd.OutOrStdout(), args[0])
+	}
 	return ledgerShow(cmd.OutOrStdout(), args[0])
 }
 
@@ -444,11 +472,13 @@ func ledgerShow(out io.Writer, id string) error {
 	// The runbook's set as the set on disk has it now: an entry back in
 	// review because where its data goes changed is approved with the new
 	// destinations in sight (design §14.9, D3).
-	if !e.Terminal() {
+	if !e.Terminal() || intakeRejected(e) {
 		if set, err := loadRunbookSet(); err != nil {
 			fmt.Fprintf(out, "models: the runbook set does not load now: %s\n", one(err.Error()))
 		} else if rb, ok := set.Find(e.Runbook); ok {
 			writeModels(out, rb, "models (as the runbook is now): ")
+			// What approve --expect takes (design §31.10).
+			fmt.Fprintf(out, "fingerprint: %s\n", rb.Hash)
 		} else {
 			fmt.Fprintf(out, "models: the runbook set has no runbook %q\n", e.Runbook)
 		}
@@ -567,14 +597,26 @@ func orDash(s string) string {
 
 func runLedgerDecide(approve bool) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		return ledgerDecide(cmd.OutOrStdout(), args[0], approve, flagLedgerReason, approve && flagLedgerOverrule)
+		d := decision{approve: approve, reason: flagLedgerReason, overrule: approve && flagLedgerOverrule}
+		// Whether the flag was given, not whether it holds anything: a
+		// reader that failed to get the fingerprint must not approve
+		// unchecked.
+		if f := cmd.Flags().Lookup("expect"); f != nil && f.Changed {
+			want := flagLedgerExpect
+			flagLedgerExpect, f.Changed = "", false
+			if !fingerprintRE.MatchString(want) {
+				return errors.New("--expect takes a runbook's whole fingerprint, 64 hexadecimal digits, as `nagent worker ledger show` gives it")
+			}
+			d.expect = &want
+		}
+		return ledgerDecide(cmd.OutOrStdout(), args[0], d)
 	}
 }
 
 // intakeRejected says whether an entry was rejected by the evaluators at
 // intake, which the operator may overturn (design §15.5, I6).
 func intakeRejected(e ledger.Entry) bool {
-	return e.State == ledger.Rejected && (e.LastReason == ledger.ReasonIntakeRejected || e.LastReason == ledger.ReasonEvaluatorUnavailable)
+	return workerview.Overrulable(e)
 }
 
 // rejectingLines are the evaluators' rejections of an entry, as the
@@ -591,10 +633,45 @@ func rejectingLines(s *ledger.Store, id string) []string {
 	return out
 }
 
+var fingerprintRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// decision is what the operator decided of an entry.
+type decision struct {
+	approve, overrule bool
+	reason            string
+	// expect is the fingerprint of the runbook the operator saw, nil when
+	// none is held to: an approval of any other is refused (design §31.10).
+	expect *string
+}
+
+// errRunbookChanged refuses an approval of a runbook other than the one
+// the operator saw. It has an exit code of its own, fire's for "not
+// taken", so a program can tell it from a mistake.
+type errRunbookChanged struct{ runbook, id, now string }
+
+func (e errRunbookChanged) Error() string {
+	return fmt.Sprintf("not approved: the runbook %q is not the one you looked at (its fingerprint is now %s…); look at it again with `nagent worker ledger show %s`", e.runbook, runbook.Fingerprint(e.now), e.id)
+}
+
+// ExitCode implements the interface Execute looks for.
+func (errRunbookChanged) ExitCode() int { return worker.FireRefused }
+
+// runbookHashNow is a runbook's fingerprint on disk, "" when there is
+// none: nothing approved for "" passes.
+func runbookHashNow(name string) string {
+	if set, err := loadRunbookSet(); err == nil {
+		if rb, ok := set.Find(name); ok {
+			return rb.Hash
+		}
+	}
+	return ""
+}
+
 // ledgerDecide approves or rejects an entry under review: an approval
 // binds to the runbook as it is loaded now (F8), and one for a disabled
 // runbook is refused (G5).
-func ledgerDecide(out io.Writer, id string, approve bool, reason string, overrule bool) error {
+func ledgerDecide(out io.Writer, id string, dec decision) error {
+	approve, reason, overrule := dec.approve, dec.reason, dec.overrule
 	s, dir, err := workerLedger()
 	if err != nil {
 		return err
@@ -622,6 +699,11 @@ func ledgerDecide(out io.Writer, id string, approve bool, reason string, overrul
 		rb, ok := set.Find(e.Runbook)
 		if !ok {
 			return fmt.Errorf("the runbook set has no runbook %q", e.Runbook)
+		}
+		// Before anything else is said of it. The same rb's fingerprint is
+		// what the approval binds to, so nothing is read in between.
+		if dec.expect != nil && *dec.expect != rb.Hash {
+			return errRunbookChanged{runbook: e.Runbook, id: id, now: rb.Hash}
 		}
 		if rb.Disabled {
 			// Its entries are held (design §12.6, G5).

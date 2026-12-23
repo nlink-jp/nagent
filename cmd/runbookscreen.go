@@ -61,7 +61,7 @@ func (w workerScreen) load() tui.WorkerData {
 			d.Rows = append(d.Rows, w.runbookRow(set, rb))
 		}
 	}
-	d.Rows = append(d.Rows, w.ledgerRows()...)
+	d.Rows = append(d.Rows, w.ledgerRows(set)...)
 	d.Rows = append(d.Rows, w.workerRow(set))
 	return d
 }
@@ -108,7 +108,7 @@ func (w workerScreen) runbookActions(set *runbook.Set, rb runbook.Runbook, toggl
 
 // ledgerRows are the entries not yet finished, then the latest finished
 // ones a retry may take up.
-func (w workerScreen) ledgerRows() []tui.WorkerRow {
+func (w workerScreen) ledgerRows(set *runbook.Set) []tui.WorkerRow {
 	m := w.msgs
 	s, _, err := workerLedger()
 	if err != nil {
@@ -155,7 +155,13 @@ func (w workerScreen) ledgerRows() []tui.WorkerRow {
 		if !e.Terminal() {
 			acts = append(acts, tui.WorkerAction{Key: "c", Label: m.WorkerActCancel, Confirm: true, ID: actCancel})
 		}
-		rows = append(rows, tui.WorkerRow{Section: m.WorkerSecLedger, Key: e.ID,
+		seen := ""
+		if set != nil {
+			if rb, ok := set.Find(e.Runbook); ok {
+				seen = rb.Hash
+			}
+		}
+		rows = append(rows, tui.WorkerRow{Section: m.WorkerSecLedger, Key: e.ID, Seen: seen,
 			Text:    whole(fmt.Sprintf("%s  %-8s %s  %s", e.ID, e.State, e.Runbook, title)),
 			Actions: acts})
 	}
@@ -245,7 +251,7 @@ func (w workerScreen) do(row tui.WorkerRow, a tui.WorkerAction) (tui.WorkerData,
 			}
 		}
 	case actApprove, actReject:
-		err = ledgerDecide(&b, row.Key, a.ID == actApprove, "", false)
+		err = ledgerDecide(&b, row.Key, decision{approve: a.ID == actApprove, expect: &row.Seen})
 	case actCancel:
 		err = ledgerCancel(&b, row.Key)
 	case actRetry:

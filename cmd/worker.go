@@ -71,6 +71,7 @@ func init() {
 	install := &cobra.Command{Use: "install", Short: "Register the worker with launchd and start it", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerInstall}
 	uninstall := &cobra.Command{Use: "uninstall", Short: "Remove the worker from launchd", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerUninstall}
 	status := &cobra.Command{Use: "status", Short: "Show the worker's state", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerStatus}
+	addJSONFlag(status)
 	pause := &cobra.Command{Use: "pause", Short: "Start no new fires; running work finishes", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerControl("pause")}
 	resume := &cobra.Command{Use: "resume", Short: "Fire again, starting the worker if it is not running", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerControl("resume")}
 	stop := &cobra.Command{Use: "stop", Short: "End the worker and keep it ended", Args: cobra.NoArgs, SilenceUsage: true, RunE: runWorkerControl("stop")}
@@ -122,7 +123,12 @@ func runWorkerControl(op string) func(*cobra.Command, []string) error {
 	}
 }
 
-func runWorkerStatus(cmd *cobra.Command, _ []string) error { return workerStatus(cmd.OutOrStdout()) }
+func runWorkerStatus(cmd *cobra.Command, _ []string) error {
+	if jsonFlag(cmd) {
+		return workerStatusJSON(cmd.OutOrStdout())
+	}
+	return workerStatus(cmd.OutOrStdout())
+}
 
 // workerStatus is `worker status`, and /worker in the plain REPL.
 func workerStatus(out io.Writer) error {

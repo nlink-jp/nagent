@@ -33,7 +33,10 @@ type WorkerRow struct {
 	Section string
 	// Key names what the row is about: a runbook, a ledger entry, or
 	// the worker.
-	Key     string
+	Key string
+	// Seen is the fingerprint of the entry's runbook as the screen showed
+	// it: an approval holds only for that one (design §31.10).
+	Seen    string
 	Text    string
 	Actions []WorkerAction
 	// Detail is shown under the rows while this one is selected, wrapped
