@@ -1567,7 +1567,7 @@ func (d *RunbookDispatcher) ingest(spec Spec, runDir string) {
 
 // runFiles are the files a run directory may hold; pruning removes
 // exactly these, by name, then the directory.
-var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile, IntakeFile, UsageFile, CountedFile}
+var runFiles = []string{SpecFile, ResultFile, TasksFile, ChildFile, DescendantsFile, IngestedFile, StdoutFile, StderrFile, IntakeFile, UsageFile, CountedFile, ToolCallsFile}
 
 // pruneRuns removes run records past KeepRuns, then the oldest past
 // MaxRuns or MaxRunsBytes (F11). The running child's is kept.

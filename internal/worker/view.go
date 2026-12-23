@@ -99,6 +99,9 @@ type RunningRun struct {
 	StartedAt                     time.Time
 	// Usage is what it has spent, nil when it has written nothing yet.
 	Usage *Usage
+	// Calls are its tool calls, nil for a kind that has no tools, and when
+	// there is no record that reads.
+	Calls *ToolCalls
 }
 
 // ReadRunning reads the run under way, nil when the child the record names
@@ -125,6 +128,9 @@ func ReadRunning(dir string) *RunningRun {
 	out := &RunningRun{RunID: r.RunID, Runbook: r.Runbook, Kind: r.Kind, EntryID: r.EntryID, StartedAt: r.Start}
 	if u, err := ReadUsage(runDir); err == nil {
 		out.Usage = &u
+	}
+	if r.Kind != KindIntake {
+		out.Calls = ReadToolCalls(runDir)
 	}
 	return out
 }

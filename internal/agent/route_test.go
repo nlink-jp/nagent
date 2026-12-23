@@ -192,9 +192,14 @@ func TestUnresolvedCallIsAnsweredInTheLoop(t *testing.T) {
 		{ID: "c2", Name: mcpCallTool, Args: map[string]any{"server": "srv", "tool": "read", "arguments": "{}"}},
 	}}, {Content: "done"}}, func(o *Options) { o.Telemetry = sink })
 	var shown []string
+	calls := &fakeCalls{}
+	a.calls = calls
 	a.onToolCall = func(tc llm.ToolCall) { shown = append(shown, tc.Name) }
 	if _, err := a.Run(context.Background(), "go", nil); err != nil {
 		t.Fatal(err)
+	}
+	if got := strings.Join(calls.log, ","); got != "start mcp_call,end error,start mcp_call,end error" {
+		t.Errorf("the log of calls: %q", got)
 	}
 	if len(f.got) != 0 || len(f.gate.asked) != 0 || len(f.hookSeen) != 0 {
 		t.Errorf("ran %v, asked %v, hook %v", f.got, f.gate.asked, f.hookSeen)

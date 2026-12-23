@@ -1261,6 +1261,14 @@
 .running.runbook string
 .running.started_at string
 .running.tokens float64
+.running.tool_calls object
+.running.tool_calls.items array
+.running.tool_calls.items[] object
+.running.tool_calls.items[].ms float64
+.running.tool_calls.items[].outcome string
+.running.tool_calls.items[].started_at string
+.running.tool_calls.items[].tool string
+.running.tool_calls.total float64
 .schema float64
 .today object
 .today.evaluations object

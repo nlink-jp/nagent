@@ -182,6 +182,8 @@ type Running struct {
 	Tokens     *int64     `json:"tokens"`
 	Cap        *int64     `json:"cap"`
 	ModelCalls *int64     `json:"model_calls"`
+	// ToolCalls are its calls, null for an evaluation, which has no tools.
+	ToolCalls *worker.ToolCalls `json:"tool_calls"`
 }
 
 // Ledger is what the ledger holds.
@@ -266,7 +268,7 @@ func MakeStatus(in StatusInput) Status {
 		s.Conditions.Items = append(s.Conditions.Items, makeCondition(c))
 	}
 	if r := in.Running; r != nil && runbook.ValidName(r.Runbook) {
-		s.Running = &Running{RunID: r.RunID, Runbook: r.Runbook, Kind: r.Kind, EntryID: entryID(r.EntryID), StartedAt: instant(r.StartedAt)}
+		s.Running = &Running{RunID: r.RunID, Runbook: r.Runbook, Kind: r.Kind, EntryID: entryID(r.EntryID), StartedAt: instant(r.StartedAt), ToolCalls: r.Calls}
 		if u := r.Usage; u != nil {
 			s.Running.Tokens, s.Running.Cap, s.Running.ModelCalls = &u.Tokens, &u.Cap, &u.Calls
 		}

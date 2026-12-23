@@ -37,8 +37,13 @@ func sampleStatus() Status {
 	return MakeStatus(StatusInput{Head: NewHead("v0.20.0", at),
 		View:   worker.View{Process: worker.ProcRunning, Responding: true, Current: true, Desired: worker.Desired{State: worker.Running, Readable: true}, Heartbeat: hb},
 		Tokens: worker.DayView{N: 120}, Runs: worker.DayView{N: 3}, Evals: worker.DayView{},
-		Running: &worker.RunningRun{RunID: runID, Runbook: "label", Kind: "task", EntryID: entID, StartedAt: at, Usage: &worker.Usage{Tokens: 8, Cap: 100, Calls: 4}},
+		Running: &worker.RunningRun{RunID: runID, Runbook: "label", Kind: "task", EntryID: entID, StartedAt: at, Calls: sampleCalls(), Usage: &worker.Usage{Tokens: 8, Cap: 100, Calls: 4}},
 		Mark:    "3-1", Counted: &worker.LedgerCounts{Counts: worker.CountStates(nil), WaitingFor: map[string]int{"operator": 1, "evaluator": 0, "retry": 0}, Counted: "2-1"}})
+}
+
+func sampleCalls() *worker.ToolCalls {
+	tool, ok := "read_file", "ok"
+	return &worker.ToolCalls{Count: 1, Items: []worker.ToolCall{{Tool: &tool, StartedAt: &at, MS: n(79), Outcome: &ok}}}
 }
 
 func sampleSet() *runbook.Set {
@@ -150,7 +155,7 @@ func TestTheShapeKeepsItsPromise(t *testing.T) {
 func TestStringsAreNagentsOwn(t *testing.T) {
 	own := map[string]bool{"Head.Nagent": true, "Worker.Process": true, "Worker.Desired": true, "Worker.Version": true, "Next.Schedule": true,
 		"Held.Runbook": true, "Held.Reason": true, "Condition.Code": true, "Condition.Level": true, "Subject.Kind": true, "Subject.Name": true,
-		"Running.RunID": true, "Running.Runbook": true, "Running.Kind": true, "Running.EntryID": true, "Ledger.Changed": true, "Ledger.Counted": true,
+		"Running.RunID": true, "Running.Runbook": true, "Running.Kind": true, "Running.EntryID": true, "ToolCall.Tool": true, "ToolCall.Outcome": true, "Ledger.Changed": true, "Ledger.Counted": true,
 		"Values.First": true, "Values.Runbook": true, "Values.Blocks": true, "Values.Why": true, "Values.For": true, "Values.Changed": true, "Strike.RunID": true, "Strike.Reason": true,
 		"LedgerList.Changed": true, "Entry.ID": true, "Entry.State": true, "Entry.Runbook": true, "Entry.Trigger": true, "Entry.Tag": true, "Entry.LastReason": true,
 		"Entry.FailureID": true, "Entry.WaitingFor": true, "Entry.Why": true, "LedgerEntry.Unreadable": true, "Move.From": true, "Move.To": true, "Move.Reason": true,

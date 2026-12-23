@@ -1112,6 +1112,7 @@ func assembleAgent(sess *liveSession, rs runSettings, adm admission, op opened, 
 				notice(n)
 			}
 		},
+		Calls: sess.calls,
 		OnToolCall: func(tc llm.ToolCall) {
 			// Describe, not CallDetail+CallPurpose: only the agent knows
 			// which tools it added the purpose field to, and a tool that

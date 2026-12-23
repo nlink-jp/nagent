@@ -260,6 +260,7 @@ type Agent struct {
 	noMentions   bool
 	imagesOnly   bool
 	onToolDone   func(tc llm.ToolCall)
+	calls        CallLog
 	turnCalls    []string
 	loopPrevSig  string
 	loopStreak   int
@@ -514,6 +515,36 @@ type Options struct {
 	// OnToolCall; a side-call's stream chunks must not be mistaken
 	// for it (review round 3).
 	OnToolDone func(tc llm.ToolCall)
+	// Calls, when set, is told of every call as it begins and as it ends
+	// (design §31.8): a worker's child keeps them for `nagent worker
+	// status --json`. Unlike the audit log it cannot be turned off, and it
+	// is given no argument and no purpose.
+	Calls CallLog
+}
+
+// CallLog is told of the calls. tool is "" for a name no registered tool
+// has, since that text is the model's; outcome is the audit log's.
+type CallLog interface {
+	Start(tool string)
+	End(outcome string, took time.Duration)
+}
+
+// callStart and callEnd tell the log, if there is one.
+func (a *Agent) callStart(tc llm.ToolCall) {
+	if a.calls == nil {
+		return
+	}
+	name := tc.Name
+	if _, ok := a.registry.Get(name); !ok {
+		name = ""
+	}
+	a.calls.Start(name)
+}
+
+func (a *Agent) callEnd(outcome string, took time.Duration) {
+	if a.calls != nil {
+		a.calls.End(outcome, took)
+	}
 }
 
 // New creates an agent.
@@ -576,6 +607,7 @@ func New(opts Options) *Agent {
 		predictCompaction: opts.PredictCompaction,
 		emptyReasks:       opts.EmptyReasks,
 		onToolDone:        opts.OnToolDone,
+		calls:             opts.Calls,
 		tag:               guard.NewTagWithPrefix("tool_output"),
 	}
 	if opts.SystemParts != nil {
@@ -1541,6 +1573,8 @@ func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int
 				// Shown as proposed, never executed: the audit trail says
 				// so instead of going silent (review round 3).
 				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "skipped", a.laneOf(tc), tc.Via != "")
+				a.callStart(tc)
+				a.callEnd("skipped", 0)
 			} else if unresolved != nil {
 				// Answered here, never through execCall (nagent design
 				// §18.8): mcp_call's declaration is approval-gated, and
@@ -1551,6 +1585,8 @@ func (a *Agent) rounds(ctx context.Context, onText func(string), turnRounds *int
 				result = unresolved.Text
 				a.logRecord("mcp_call_unresolved", map[string]any{"server": unresolved.Server, "tool": unresolved.Tool, "reason": unresolved.Reason})
 				a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, callDetail, callPurpose, 0, "error", a.laneOf(tc), false)
+				a.callStart(tc)
+				a.callEnd("error", 0)
 			} else {
 				result, denied, ran, remote = a.execCall(tools.WithSaveRecorder(ctx, saves), tc)
 			}
@@ -1961,6 +1997,7 @@ func (a *Agent) ceilingRefused(reason string) string {
 // other outcome.
 func (a *Agent) execCall(ctx context.Context, tc llm.ToolCall) (result string, denied bool, ran bool, remote *tools.RemoteError) {
 	start := time.Now()
+	a.callStart(tc)
 	var floor floorState
 	var hookDenied bool
 	var runErr error
@@ -1983,7 +2020,9 @@ func (a *Agent) execCall(ctx context.Context, tc llm.ToolCall) (result string, d
 		outcome = "error"
 	}
 	detail, purpose := a.Describe(tc)
-	a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, detail, purpose, time.Since(start), outcome, a.laneOf(tc), tc.Via != "")
+	took := time.Since(start)
+	a.telemetry.ToolCall(tc.Name, a.decide(tc).Mutating, detail, purpose, took, outcome, a.laneOf(tc), tc.Via != "")
+	a.callEnd(outcome, took)
 	return result, denied, floor == floorRan && !denied && !hookDenied, remote
 }
 

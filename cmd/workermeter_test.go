@@ -171,6 +171,15 @@ func TestWorkerChildCountsItsDenials(t *testing.T) {
 	if c := readTestChild(t, runDir); c.Denials != 2 {
 		t.Fatalf("%+v\n%s", c, r.stderr)
 	}
+	// Each is in the run's record of its calls, by name and outcome alone
+	// (design §31.8).
+	calls := worker.ReadToolCalls(runDir)
+	if calls == nil || calls.Count != 2 || *calls.Items[1].Tool != "write_file" || *calls.Items[1].Outcome == "ok" {
+		t.Fatalf("%+v\n%s", calls, r.stderr)
+	}
+	if b, err := os.ReadFile(filepath.Join(runDir, worker.ToolCallsFile)); err != nil || strings.Contains(string(b), "x.txt") || strings.Contains(string(b), "purpose") {
+		t.Fatalf("%s %v", b, err)
+	}
 }
 
 // The evaluators' calls count against what is left of the day; at the

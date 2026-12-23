@@ -429,6 +429,7 @@ func (w *workerChild) allows(name string) bool {
 // restrict removes every tool the runbook does not declare (ADR-0003),
 // adds the run's own tool, and records what was declared but missing.
 func (w *workerChild) restrict(sess *liveSession) error {
+	sess.calls = worker.NewCallLog(w.runDir)
 	var drop []string
 	present := map[string]bool{}
 	for _, t := range sess.registry.List() {

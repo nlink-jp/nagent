@@ -115,6 +115,9 @@ type liveSession struct {
 	// onDenied counts a worker child's denied calls (design §16.3); nil
 	// in every other session.
 	onDenied func(source string)
+	// calls keeps a worker child's tool calls (design §31.8); nil in every
+	// other session.
+	calls agent.CallLog
 	// shellReadOnly holds the shell to the read lane: a worker child whose
 	// runbook may only run read-only commands (design §12.2, G3).
 	shellReadOnly bool
