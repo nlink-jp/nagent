@@ -1622,7 +1622,7 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 
 ## Addendum M: the worker's state in a form other programs can read (2026-12-23)
 
-> Status: draft. Open decisions M-Q1 to M-Q8 (M.5)
+> Status: approved (2026-12-23). Decisions M-Q1 to M-Q8 were made by the user (M.5)
 > Origin: nagent's issue 2 (JSON output of the state, ledger and history), issue 3 (the running item's tool calls) and issue 4 (matching the version of the runbook an approval is for). All were filed as needs of nagent-worker-gui, a separate app whose RFP was approved on 2026-12-23. Put into one addendum at the user's instruction (same day)
 > Decisions it revises: none. A GUI stays out of nagent's scope (§3's out-of-scope list, A.3); this addendum covers the output and the match only
 
@@ -1731,36 +1731,26 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
   - Checked on the real machine:
     - Run a runbook on a local model and see a long tool call while it is in progress. Calling `status --json` every 5 seconds does not slow the worker's work.
 
-### M.5 Open decisions
+### M.5 Decisions
 
-The recommended option comes first.
+**Decisions at approval (2026-12-23, by the user; each the recommended option)**:
 
-- **M-Q1 How it is offered**:
-  - Recommended: add `--json` to today's commands and make only `events` new. The output for people and the one for programs sit under the same name, and the often-called `status` stays light.
-  - Option: one command that gives everything at once. It gives one consistent moment, but reads texts and history every few seconds.
-- **M-Q2 What the form promises**:
-  - Recommended: one integer version. Adding items and codes does not raise it; removing one or changing a meaning does. A reader ignores items it does not know and shows a code it does not know as an unknown problem.
-  - Option: raise it on additions too. A reader can check strictly, but each nagent upgrade makes the GUI unusable.
-- **M-Q3 How conditions are held**:
-  - Recommended: write codes and values in the heartbeat and make the sentences from them. nagent's own `/worker` screen stops cutting sentences too.
-  - Option: keep today's sentences and add codes beside them. Less to rework, but the same thing is said in two places and drifts.
-- **M-Q4 "Since when"**:
-  - Recommended: the time the worker first noticed the condition, carried over when the worker restarts if the code and subject are the same. Whether it held before being noticed is not known, and the reference document says the time means that.
-  - Option: leave it out. The GUI would use the time it noticed itself, lost when the GUI restarts.
-- **M-Q5 The record of tool calls**:
-  - Recommended: the child writes starts and ends to a record of their own in the run's directory. It does not depend on the audit log's settings and goes away with the run's record.
-  - Option: add a "started" event to the audit log. One place for the record, but nothing is seen with the audit log off, and more is sent to export destinations.
-  - Option: build it from the transcript. No new record, but the whole conversation is read over and over, and success and error are not told apart.
-- **M-Q6 Where events come from**:
-  - Recommended: read the audit log and make no new record. Someone who turned it off is told "no record".
-  - Option: a separate record of the worker's events. It stays with the audit log off, but the same thing is written in two places.
-- **M-Q7 Days on which nothing happened**:
-  - Recommended: the worker writes one "was running" line a day to the audit log. Today a day the worker ran and nothing happened, and a day the audit log was off, both leave nothing in the file; this line tells them apart. Days before this version are "no record".
-  - Option: add nothing, and answer "no record" for every day with nothing. Quiet days are then shown as gaps in the record.
-- **M-Q8 The fingerprint to match**:
-  - Recommended: accept the whole hash only. `ledger show` gives the whole in prose and JSON. The behaviour without a match does not change. The `/worker` screen always matches.
-  - Option: accept the 12 characters used for display too. Easier to type, but a looser match.
-  - Option: make `--expect` required. No more mistakes, but a breaking change: today's way of typing it stops working.
+- **M-Q1 How it is offered**: add `--json` to today's commands and make only `events` new.
+  - Option not chosen: one command that gives everything at once (it reads texts and history every few seconds).
+- **M-Q2 What the form promises**: one integer version. Adding items and codes does not raise it; removing one or changing a meaning does. A reader ignores items it does not know and shows a code it does not know as an unknown problem.
+  - Option not chosen: raise it on additions too (each nagent upgrade makes the GUI unusable).
+- **M-Q3 How conditions are held**: write codes and values in the heartbeat and make the sentences from them. nagent's own `/worker` screen stops cutting sentences too.
+  - Option not chosen: keep today's sentences and add codes beside them (the same thing is said in two places and drifts).
+- **M-Q4 "Since when"**: the time the worker first noticed the condition, carried over when the worker restarts if the code and subject are the same. Whether it held before being noticed is not known, and the reference document says the time means that.
+  - Option not chosen: leave it out (it is lost when the GUI restarts).
+- **M-Q5 The record of tool calls**: the child writes starts and ends to a record of their own in the run's directory. It does not depend on the audit log's settings and goes away with the run's record.
+  - Options not chosen: a "started" event in the audit log (nothing is seen with it off, and more is sent to export destinations). Building it from the transcript (the whole conversation is read over and over, and success and error are not told apart).
+- **M-Q6 Where events come from**: read the audit log and make no new record. Someone who turned it off is told "no record".
+  - Option not chosen: a separate record of the worker's events (the same thing is written in two places).
+- **M-Q7 Days on which nothing happened**: the worker writes one "was running" line a day to the audit log. Days before this version are "no record".
+  - Option not chosen: add nothing, and answer "no record" for every day with nothing (quiet days are shown as gaps in the record).
+- **M-Q8 The fingerprint to match**: accept the whole hash only. `ledger show` gives the whole in prose and JSON. The behaviour without a match does not change. The `/worker` screen always matches.
+  - Options not chosen: accept the 12 characters used for display too (a looser match). Make `--expect` required (a breaking change: today's way of typing it stops working).
 
 **Dependencies (other repositories' decisions, not steps of this plan)**:
 
@@ -1827,3 +1817,4 @@ The recommended option comes first.
 51. **Approval (2026-12-19)**: the user approved L-Q1 to L-Q7, each with the recommended option. Next come the nagent ADR partly revising ADR-0005, and the design.
 52. **Design approval (2026-12-19)**: design §30 passed one independent verification (12 findings, none high). That compaction runs on main, and that PDF and similar attachments read on Vertex make OpenAI-compatible requests fail, came to light only in the design. The user approved all 8 points for judgment in their recommended form; three of them revise the text of L-Q5, L-Q7 and L-Q3 (L.5). ADR-0009 became Accepted. Implementation comes next.
 53. **The worker's state in a readable form (addendum M, 2026-12-23)**: the RFP of a separate app, nagent-worker-gui, was approved, and the three things nagent lacks were filed as issues 2 to 4. Checked against the code, the record behind the prose turned out to be prose already, the notices about limits are not made while the worker is paused, and an approval from the `/worker` screen has the same gap. The user chose to draft the three as one addendum.
+54. **Approval (2026-12-23)**: the user approved M-Q1 to M-Q8, each with the recommended option. Next come measuring `status` with a full ledger, the design, and the nagent ADR.
