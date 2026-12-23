@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `nagent worker status`, `ledger` and `ledger show` answer in JSON with
+  `--json`, for a screen or a tool that shows the worker. The form is a
+  promise with a version (`schema`), what is not known is `null`, and text
+  nagent did not write is told apart by its form
+  ([reference](docs/en/reference/worker-json.md), nagent ADR-0010, design
+  §31). `status --json` reads neither the runbook set nor, while the worker
+  answers, the ledger's entries, so it can be called every few seconds.
+- What holds now — a tripped breaker, an unconfirmed runbook, a limit
+  reached — has a code, a level (`problem`, `waiting`, `info`) and the time
+  it was noticed.
+- `status --json` shows the running child's tool calls: names, times and
+  outcomes, the one under way among them, never an argument or a purpose.
+- `nagent worker events --since <time> [--until <time>] [--json]` lists what
+  the worker did, from the audit log, and says which days have no record or
+  lost some of it. The worker writes `worker.day` on each day it runs, for
+  this; days an earlier version ran count as without a record.
+- `nagent worker ledger approve --expect <fingerprint>` approves only while
+  the runbook is still the one you read, and exits with 3 when it changed.
+  `ledger show` prints the fingerprint.
+- `nagent worker ledger --json --state <state>` gives every entry of one
+  state.
+
+### Changed
+
+- The `/worker` screen, and `/ledger approve --overrule` after its question,
+  refuse to approve when the runbook changed since it was shown.
+- `nagent worker status` gives its notices of the day's limits, of tasks
+  waiting for the next day and of runs without a usage record while the
+  worker is paused or a child runs too; and a runbook set that is not in use
+  is one notice, not two.
+- A day's count that could not be read is said to be so for the whole day.
+  It was said once, and then shown as if the limit had been used.
+
 ### Documentation
 
 - The manual (§12.6, §8.8) says how results whose provider's terms restrict

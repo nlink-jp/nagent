@@ -3482,6 +3482,7 @@ Cloud Logging や OpenTelemetry のコレクタにも送れます。送り先は
 | `telemetry.dropped` | このセッションで、ローカルのログに書けなかった出来事の数。終わりに 1 回 |
 | `import.done` | `nagent import` が写したものと写さなかったものの数 |
 | `worker.state` | worker が起動した・一時停止した・再開した・止まった・終わったことと、その理由（[18 章](#18-自律実行を運用する)） |
+| `worker.day` | worker がその日に動いていたこと。起動のときと、日が替わったときに書く |
 | `trigger.fired`、`trigger.missed` | worker が動いた予定の時刻（状態で始まる手順書なら、そのきっかけも）、または逃した時刻とその理由（眠っていた・止めていた・動いていなかった・前の実行がまだ続いていた・時計が進められた・その日には無い時刻だった・手順書を確かめていなかった・モデルの組が変わった後で手順書が保留になっていた） |
 | `discovery.result` | 発見の実行が報告したもの。受け入れた・重複した・落としたタスクの数と、使っていない手順書へ送られた数（[リファレンス](reference/worker.ja.md#発見)） |
 | `ledger.state` | 台帳の項目が動いたこと。どの項目と手順書か、どの状態からどの状態へか、理由（取り込み時の評価は `intake_approved`・`intake_rejected`・`evaluator_unavailable`・`overruled` を加える）、何回目か。あなた自身の承認・却下・取り消し・再試行も含みます |
@@ -4011,6 +4012,7 @@ nagent worker ledger show <id>
 | したいこと | 打つもの |
 |---|---|
 | 動かしてよい | `nagent worker ledger approve <id>` |
+| 読んだときの手順書のままなら、動かしてよい | `nagent worker ledger approve <id> --expect <指紋>`。指紋は `ledger show` の `fingerprint:`。手順書が変わっていれば何も承認せず、3 で終わる |
 | 動かさない | `nagent worker ledger reject <id> --reason "<理由>"` |
 | 止める（待っていても動いていても） | `nagent worker ledger cancel <id>` |
 | 試行を使い切って失敗したものを、もう 1 回 | `nagent worker ledger retry <id>` |
@@ -4161,6 +4163,19 @@ nagent worker status
 いた、`stopped` は止めていた、`not_running` は動いていなかった、`unconfirmed` は
 手順書を確かめていなかった、など）の一覧は
 [リファレンスの「時計と予定」](reference/worker.ja.md#時計と予定)にあります。
+
+もっと前を見るときは、時刻を名指します（`36h`・`7d`・日付）。
+
+```sh
+nagent worker events --since 7d
+```
+
+日ごとに記録があるかどうかも言うので、静かだった日と、worker が動いていなかった日や
+監査ログを切っていた日を見分けられます。
+
+worker の状態を画面や自分の道具に出すときは、`status`・`ledger`・`ledger show`・
+`events` に `--json` を付けます
+（[worker の状態を、プログラムから読む](reference/worker-json.ja.md)）。
 
 TUI のセッションでは `/worker` で同じものを画面で見られ、行を選んでキーで操作
 できます。

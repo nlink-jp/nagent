@@ -58,6 +58,9 @@ Feature references (the README links here; one domain per file):
   worker and launchd, the runbook set, children, the ledger, the
   evaluation at intake, confirmation, budget, breaker, notifications,
   telemetry, files, and the protections and their limits
+- [`reference/worker-json.md`](reference/worker-json.md) — reading the
+  worker's state from a program: the versioned JSON answers, the
+  conditions' codes, approving what was shown
 
 Project references:
 

@@ -54,6 +54,9 @@
 - [`reference/worker.ja.md`](reference/worker.ja.md) — 自律実行：
   worker と launchd・手順書セット・子の実行・台帳・取り込み時の評価・
   確かめ・予算・遮断・通知・テレメトリ・ファイル・守りと限界
+- [`reference/worker-json.ja.md`](reference/worker-json.ja.md) — worker の
+  状態をプログラムから読む：版の付いた JSON の答え、状況のコード、
+  見せたものを承認すること
 
 プロジェクト参照:
 

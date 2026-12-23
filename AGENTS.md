@@ -221,6 +221,16 @@ internal/worker/{meter,tokens,daycount,breaker,notify,budgetview}.go  Phase 3 st
                    the Notifier (deliveries apart from the tick; the command's placement is
                    the operator's, as with hooks and MCP commands — design §17.2)
 cmd/workerbudget.go status's budget and breaker lines (design §16.6)
+internal/worker/condition.go  design §31.3: what holds now as a code, values and a detail; the
+                   sentence is made from it (Text), never the other way. A new notice is a new
+                   code with a level, in worker-json.md's table (both languages)
+internal/worker/{view,toolcalls}.go  Controller.Look (the state as a value), the ledger's
+                   counts, the running child; the child's CallLog, checked when read
+internal/workerview/ design §31, nagent ADR-0010: the JSON answers, from values already read.
+                   testdata/*.shape is the promise: adding is free (UPDATE_SHAPE=1 go test
+                   ./internal/workerview), taking away or retyping raises Schema. Outside
+                   text is Foreign{text, from}; a plain string is nagent's word or an ident
+cmd/workerjson.go  `status`/`ledger`/`ledger show` --json; workerevents.go `worker events`
 cmd/addeddirs.go   --add-dir / --read-dir / [directories] judged by RefuseRoot at startup (gem-agent ADR-0099)
 cmd/addedwatch.go  write roots' persistent files: snapshot at start, reported at /clear and exit (gem-agent ADR-0099 §10)
 cmd/grant.go       the one mid-session grant path: /add-dir, /read-dir, /dirs and request_directory (gem-agent ADR-0099 §4, §11, §12)
@@ -310,7 +320,7 @@ the rows marked *checked* fail `make check` when missed.
 | a new transcript record or state-directory file | sessions.md (records and layout); an *Amended by* note under gem-agent ADR-0022 for a state file |
 | `/clear`, reload or startup-order behaviour | integration.md (reloads), sessions.md §Session ids, architecture.md §Configuration |
 | `!`, slash commands, keys, dialogs | interface.md |
-| the worker, runbooks, the ledger, the evaluation at intake, the budget, the breaker or notifications | reference/worker.md (every key, state, reason code, event and file); manual.md chapter 18 when an operator's step changes, and 15.13 for the `[worker]` table |
+| the worker, runbooks, the ledger, the evaluation at intake, the budget, the breaker or notifications | reference/worker.md (every key, state, reason code, event and file); worker-json.md when a `--json` answer or a condition changes; manual.md chapter 18 when an operator's step changes, and 15.13 for the `[worker]` table |
 | anything an earlier ADR states differently | an *Amended by* line under that ADR's table (see gem-agent ADR-0001/0004/0022/0023) |
 | anything an operator sees or does — a flag, key, default, limit, command, key binding, dialog, notice, file location | manual.md: the chapter that explains it **and** the appendix table that lists it (A flags, B slash commands, C tools, D files, E environment variables, F troubleshooting) |
 | every behaviour change | CHANGELOG, README.md/README.ja.md, this file's Structure and Gotchas when non-obvious |

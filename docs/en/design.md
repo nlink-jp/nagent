@@ -5784,3 +5784,14 @@ The design was verified once against RFP addendum M and the code (26 findings: 1
   - `--expect ""` could have passed unchecked (§31.10).
   - How to fetch the rest of `events`, and the answer for a day with only CLI lines (§31.9).
 - During the verification the GUI side's request for ids that do not change and the like arrived, and became §31.14, point 9.
+
+### 31.18 Details settled while implementing (2026-12-23)
+
+Settled while building it, or by what running it showed. The approved form is unchanged.
+
+- **`trigger` on a ledger entry**: the design had `tag` (the caller's tag), but the `source` an entry holds is only `time` or `external`; the tag is in the call's record alone. What put in an entry no discovery found is given as `trigger`, and `tag` only while the call's record is kept.
+- **`ledger.waiting_for` in `status --json`**: `null` when the worker does not answer. Whom an entry waits for cannot be told without the runbook set, and `status --json` does not read the set.
+- **The counts are made from one listing**: on a real run, an answer said for one second that `review` held 0 entries while 1 waited for evaluation. `counts` came from the list as last read, and `waiting_for` from the entries the worker holds. Both now come from the list whose mark is `counted`.
+- **Reasons for a missed time**: besides the list in §31.9, `input_undeclared`, `input_missing`, `input_invalid` and `input_too_large` can appear, when a held call's inputs no longer fit.
+- **The range of `events`**: at most 366 days a call. An `--until` later than now is taken as now.
+- **`tool_calls`**: `null` too when the record does not read (the child has not written it yet, or it was rewritten out of form).

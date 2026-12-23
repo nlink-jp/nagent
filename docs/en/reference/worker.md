@@ -61,10 +61,14 @@ flowchart TB
 | `nagent worker fire <name> [--input <name>=<value>] [--input-file <name>=<path>] [--source <tag>] [--wait [--timeout <length>]]` | Start a runbook that declares `[trigger].external = true` now, on a call from outside ([Calls from outside](#calls-from-outside)). Exits with a fixed code |
 | `nagent worker ledger` | Counts per state, the entries not finished, and the latest 20 the evaluators rejected |
 | `nagent worker ledger show <id>` | One entry in full |
-| `nagent worker ledger approve <id> [--overrule]` | Approve an entry under review; `--overrule` overturns the evaluators' rejection |
+| `nagent worker ledger approve <id> [--overrule] [--expect <fingerprint>]` | Approve an entry under review; `--overrule` overturns the evaluators' rejection. With `--expect` it approves only while the runbook still has that fingerprint (`fingerprint:` in `ledger show`), and refuses with exit code 3 when it changed |
 | `nagent worker ledger reject <id> [--reason <text>]` | Reject an entry under review |
 | `nagent worker ledger cancel <id>` | Stop an entry |
 | `nagent worker ledger retry <id>` | Put an entry that failed with no attempts left back once more |
+| `nagent worker events --since <time> [--until <time>]` | List what the worker did, from the audit log, and say which days have no record or lost some of it. A time is RFC 3339, a date, or how long ago (`36h`, `7d`) |
+
+With `--json`, `status`, `ledger`, `ledger show` and `events` answer in a
+versioned JSON form ([Reading the worker's state from a program](worker-json.md)).
 
 `nagent worker run` is the supervisor itself, which launchd starts; it is in
 the help, but you do not type it. `nagent worker exec` is the child the worker
@@ -1123,6 +1127,7 @@ to swap versions (the 60 seconds after a wake hold only scheduled times). A fire
 | `ingested` | The mark that a discovery's results were taken into the ledger |
 | `intake.jsonl` | An evaluation child's verdicts |
 | `usage.json` | What the child spent: `tokens`, `calls`, `unmetered`, `web_search`, `cap`, with the runbook's name and kind |
+| `toolcalls.json` | The child's tool calls: how many, and the latest 100 with name, start, milliseconds and outcome. Never an argument or a purpose. For `status --json`; the audit log is the record |
 | `counted` | The mark that the run's use was added to the day's total |
 | `stdout`, `stderr` | The child's output, at most 1 MiB and 256 KiB; past that, only the count is kept |
 
@@ -1811,6 +1816,7 @@ session; events inside a child (`session.start`, `tool.call`,
 | Event | Fields |
 |---|---|
 | `worker.state` | `from`, `to` (`running`, `paused`, `stopped`, `exited`), `reason` (`start`, `pause`, `resume`, `stop`, `upgrade`, `stopped_at_start`, `signal`, `desired_unreadable`, `binary_missing`, `breaker`, `config`), `version` |
+| `worker.day` | `date`, `max_file_bytes` (`[telemetry.local].max_file_bytes` then). The sign that the worker ran on that day: written at its start and when the day changes |
 | `trigger.fired` | `kind` (`time`, `discovery`, `state`, `external`), `schedule`, `runbook`, `cause` (for state: `idle`, `ledger`), `scheduled_at`, `fired_at`, `late_sec`, `outcome` (`on_time`, `late`, `paused`); for `external`, `source` (the first call's tag) and `calls` (how many calls it answers) |
 | `trigger.call` | `call_id`, `runbook`, `source`, `outcome` (`fired`, `held`, `folded`, `refused`, `dropped`), `reason` (the codes under [Calls from outside](#calls-from-outside), `worker_restarted`, `lost`, `unreadable`, `ledger_full`, `ledger_error`), and for a call with inputs `inputs` (how many) and `input_bytes` (their size together) |
 | `trigger.missed` | `kind`, `schedule`, `count`, `from`, `to`, `reason` (the table under [The clock and schedules](#the-clock-and-schedules)) |
@@ -1837,7 +1843,7 @@ worker's child; never a prompt, a task's text or an answer.
 |---|---|
 | `desired`, `desired.log` | The desired state, and its changes (the last 200) |
 | `lock` | The supervisor's exclusive lock (pid and start time) |
-| `heartbeat` | The heartbeat (pid, start time, time, version, next scheduled time, the running child, notices, the loaded set's fingerprint and the last reload's error, the calls held) |
+| `heartbeat` | The heartbeat (pid, start time, time, version, next scheduled time, the running child, the conditions that hold, the ledger's counts, the day's limits, the loaded set's fingerprint, the calls held) |
 | `schedule.json` | For each schedule, when it was last evaluated and the scheduled time last fired |
 | `handed.json` | For each runbook, when it was last handed on to start, which `min_interval` counts from |
 | `calls/` | Calls from outside: `<id>.call` (waiting), `<id>.taken` (taken; it holds the inputs, and is removed once the call ends), `<id>.state` (the answer and where it went) |
@@ -1848,7 +1854,7 @@ worker's child; never a prompt, a task's text or an answer.
 | `tokens-today.json`, `runs-today.json`, `intake-today.json` | The day's counts |
 | `worker.out`, `worker.err` | The worker's standard output and error |
 | `preflight.jsonl`, `preflight.plist` | The preflight job's results and its plist (removed when it ends) |
-| `ledger/` | The ledger (`lock`, `<id>/entry.json`, `body`, `inputs.json`, `eval.jsonl`) |
+| `ledger/` | The ledger (`lock`, `changed` — a mark that moves with every write —, `<id>/entry.json`, `body`, `inputs.json`, `eval.jsonl`) |
 | `runs/<run-id>/` | One run's record ([Output and the run's record](#output-and-the-runs-record)) |
 
 **Elsewhere**

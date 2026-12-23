@@ -59,10 +59,14 @@ flowchart TB
 | `nagent worker fire <name> [--input <name>=<value>] [--input-file <name>=<path>] [--source <tag>] [--wait [--timeout <length>]]` | `[trigger].external = true` を宣言した手順書を、外からの呼びかけで今すぐ起こす（[外からの呼びかけ](#外からの呼びかけ)）。決まった終了コードで終わる |
 | `nagent worker ledger` | 台帳の状態ごとの数と、終わっていない項目、評価器が却下した最近の 20 件 |
 | `nagent worker ledger show <id>` | 1 件の全部 |
-| `nagent worker ledger approve <id> [--overrule]` | 審査中の項目を承認する。`--overrule` で評価器の却下を覆す |
+| `nagent worker ledger approve <id> [--overrule] [--expect <指紋>]` | 審査中の項目を承認する。`--overrule` で評価器の却下を覆す。`--expect` は、手順書がその指紋（`ledger show` の `fingerprint:`）のままのときだけ承認し、変わっていれば終了コード 3 で断る |
 | `nagent worker ledger reject <id> [--reason <文>]` | 審査中の項目を却下する |
 | `nagent worker ledger cancel <id>` | 項目を止める |
 | `nagent worker ledger retry <id>` | 試行を使い切って失敗した項目を、もう 1 回だけ戻す |
+| `nagent worker events --since <時刻> [--until <時刻>]` | 監査ログから、worker のしたことを並べる。記録の無い日・一部が失われた日はそう言う。時刻は RFC 3339・日付・遡る長さ（`36h`・`7d`） |
+
+`status`・`ledger`・`ledger show`・`events` は `--json` を付けると、版の付いた形の JSON で
+答えます（[worker の状態を、プログラムから読む](worker-json.ja.md)）。
 
 `nagent worker run` は launchd が起こす監督役そのもので、ヘルプにも出ますが、
 自分では打ちません。`nagent worker exec` は worker が起こす子で、ヘルプにも
@@ -1011,6 +1015,7 @@ issue を読み、内容に合うラベルを 1 つ選んで付ける。
 | `ingested` | 発見の結果を台帳に取り込んだ印 |
 | `intake.jsonl` | 評価の子の判定 |
 | `usage.json` | 子が使った量：`tokens`・`calls`・`unmetered`・`web_search`・`cap` と手順書の名前・種類 |
+| `toolcalls.json` | 子の道具の呼び出し：数と、新しいほうから 100 件の名前・始まり・ミリ秒・結果。引数と目的は書かない。`status --json` のためのもので、正の記録は監査ログ |
 | `counted` | その実行の使用を 1 日の合計に足した印 |
 | `stdout`・`stderr` | 子の出力。それぞれ 1 MiB・256 KiB まで。越えた分は数だけ残す |
 
@@ -1612,6 +1617,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 | 出来事 | 項目 |
 |---|---|
 | `worker.state` | `from`・`to`（`running`・`paused`・`stopped`・`exited`）、`reason`（`start`・`pause`・`resume`・`stop`・`upgrade`・`stopped_at_start`・`signal`・`desired_unreadable`・`binary_missing`・`breaker`・`config`）、`version` |
+| `worker.day` | `date`、`max_file_bytes`（そのときの `[telemetry.local].max_file_bytes`）。worker がその日に動いていたしるし。起動のときと、日が替わったときに書く |
 | `trigger.fired` | `kind`（`time`・`discovery`・`state`・`external`）、`schedule`、`runbook`、`cause`（状態なら `idle`・`ledger`）、`scheduled_at`、`fired_at`、`late_sec`、`outcome`（`on_time`・`late`・`paused`）。`external` なら `source`（最初の呼びかけの名札）と `calls`（答える呼びかけの数） |
 | `trigger.call` | `call_id`、`runbook`、`source`、`outcome`（`fired`・`held`・`folded`・`refused`・`dropped`）、`reason`（[外からの呼びかけ](#外からの呼びかけ)のコード・`worker_restarted`・`lost`・`unreadable`・`ledger_full`・`ledger_error`）、入力つきなら `inputs`（数）と `input_bytes`（合計の大きさ） |
 | `trigger.missed` | `kind`、`schedule`、`count`、`from`・`to`、`reason`（[時計と予定](#時計と予定)の表） |
@@ -1637,7 +1643,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 |---|---|
 | `desired`・`desired.log` | 望む状態と、その変更の記録（最後の 200 件） |
 | `lock` | 監督役の排他のロック（pid と起動の時刻） |
-| `heartbeat` | 心拍（pid・起動の時刻・時刻・版・次の予定・動いている子・知らせ・読み込んだセットの指紋と最後の読み直しの誤り・取り置いた呼びかけ） |
+| `heartbeat` | 心拍（pid・起動の時刻・時刻・版・次の予定・動いている子・いま成り立っている状況・台帳の件数・その日の上限・読み込んだセットの指紋・取り置いた呼びかけ） |
 | `schedule.json` | 予定ごとの最後に評価した時刻と最後に発火させた予定の時刻 |
 | `handed.json` | 手順書ごとの、最後に起こしに渡した時刻。`min_interval` はここから数える |
 | `calls/` | 外からの呼びかけ：`<id>.call`（待ち）・`<id>.taken`（受け取った。入力の値を含み、終わりに着いたら消す）・`<id>.state`（答えと行き先） |
@@ -1648,7 +1654,7 @@ worker のセッションとして、子の中の出来事（`session.start`・`
 | `tokens-today.json`・`runs-today.json`・`intake-today.json` | その日の数 |
 | `worker.out`・`worker.err` | worker の標準出力と標準エラー |
 | `preflight.jsonl`・`preflight.plist` | preflight のジョブの結果とその plist（終われば外す） |
-| `ledger/` | 台帳（`lock`、`<id>/entry.json`・`body`・`inputs.json`・`eval.jsonl`） |
+| `ledger/` | 台帳（`lock`、`changed`（書くたびに動く印）、`<id>/entry.json`・`body`・`inputs.json`・`eval.jsonl`） |
 | `runs/<run-id>/` | 1 回の実行の記録（[出力と実行の記録](#出力と実行の記録)） |
 
 **そのほか**

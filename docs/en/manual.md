@@ -3656,6 +3656,7 @@ What is recorded is a **summary** of each event.
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
 | `worker.state` | The worker started, paused, resumed, stopped or ended, and why ([chapter 18](#18-running-autonomously)) |
+| `worker.day` | The worker ran on that day: written at its start and when the day changes |
 | `trigger.fired`, `trigger.missed` | A scheduled time the worker acted on (for a runbook started by state, what caused it), or missed and why (asleep, stopped, not running, the previous run still going, the clock was set forward, a time that did not exist that day, its runbook unconfirmed, or held after its model set moved) |
 | `discovery.result` | What a discovery run reported: how many tasks were accepted, were duplicates, or were dropped, and how many were sent to a runbook turned off ([the reference](reference/worker.md#discovery)) |
 | `ledger.state` | A ledger entry moved: which entry and runbook, from and to which state, why (the evaluation at intake adds `intake_approved`, `intake_rejected`, `evaluator_unavailable` and `overruled`), and the attempt. This includes your own approvals, rejections, cancels and retries |
@@ -4219,6 +4220,7 @@ and the task's text can steer it; read it that way.
 | To | Type |
 |---|---|
 | Let it run | `nagent worker ledger approve <id>` |
+| Let it run, only if the runbook is still the one you read | `nagent worker ledger approve <id> --expect <fingerprint>`, with the `fingerprint:` of `ledger show`. If the runbook changed it approves nothing and exits with 3 |
 | Not let it run | `nagent worker ledger reject <id> --reason "<why>"` |
 | Stop it (waiting or running) | `nagent worker ledger cancel <id>` |
 | Try once more one that failed with no attempts left | `nagent worker ledger retry <id>` |
@@ -4374,6 +4376,19 @@ for a missed time (`asleep`: the Mac slept; `stopped`: you had stopped it;
 `not_running`: it was not running; `unconfirmed`: the runbook was not
 confirmed; and so on) are listed in
 [the reference, "The clock and schedules"](reference/worker.md#the-clock-and-schedules).
+
+To look further back, name a time (`36h`, `7d`, a date):
+
+```sh
+nagent worker events --since 7d
+```
+
+It also says of each day whether there is a record at all, so a quiet day is
+told from a day the worker did not run or the audit log was off.
+
+To show the worker's state in a screen or a tool of your own, add `--json` to
+`status`, `ledger`, `ledger show` or `events`
+([Reading the worker's state from a program](reference/worker-json.md)).
 
 In a TUI session `/worker` shows the same on a screen, where you pick a row
 and act on it with a key.
