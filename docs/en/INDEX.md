@@ -76,3 +76,4 @@ Project references:
 - [`ADR-0007`](adr/0007-a-call-from-outside-is-a-signal-the-worker-judges.md) — a call from outside is a signal with no content, and the worker decides whether to take it; amends ADR-0002 in part (**Accepted**)
 - [`ADR-0008`](adr/0008-a-call-from-outside-can-carry-declared-inputs-as-data.md) — a call from outside can carry declared inputs, as data; amends ADR-0007 for calls with inputs (**Accepted**)
 - [`ADR-0009`](adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed.md) — a conversation moves to another model once its new destinations are confirmed; revises the model binding of gem-agent ADR-0005 for nagent (**Accepted**)
+- [`ADR-0010`](adr/0010-the-worker-answers-programs-in-a-versioned-json-form.md) — the worker answers other programs in a versioned JSON form; the `--json` form is promised, the state directory and the prose are not (**Proposed**)

@@ -5407,3 +5407,351 @@ Vertex AI（main は `gemini-4-neon`、リスク評価は `gemini-4-hydrogen`）
 **実機（2026-12-19、a771457 の後の 5838b2e、無料）**：MCP の宣言の多いセッションを LM Studio の gemma（65536）で始め、扱える長さを 40000 と書いたモデル設定ファイルへ移した。測る前は生の見積もりで「固定の部分だけで 108%」として断り、1 ターン（実測 32.2k）の後は同じ切り替えが通り、次のターンも通った。
 
 **検証で直したこと（2026-12-19）**：切り替えの可否を決める `FitWindow` は、次のモデルのための判定なので、いま使っているモデルが測った比にも 0.1 の余裕を入れる（前は `SetModel` の後の判定にしか入らなかった）。予測型の設定（kind=openai の main）で実測の無い最初のラウンドは、`projectedPrompt` も補正した見積もりを返す（前は補正前の見積もりで自動の圧縮が始まり、収まる会話を要約することがあった）。`Fit.FixedOver` は `compactionFits` と同じ単位（見積もりと見積もりの単位の窓）で決める。
+
+## 31. RFP 追補 M の設計：worker の状態を、ほかのプログラムが読める形で出す（2026-12-23）
+
+> 状態: 下書き。判断を仰ぐ点は §31.14。独立した検証 1 回で改めたことは §31.17
+> 対象: RFP 追補 M（承認済み、2026-12-23）。決定 M-Q1〜M-Q8
+> コードで確かめた版: v0.19.0（その後のコミットは文書だけ）
+> 測定: `docs/ja/work/measurements-worker-status-2026-12-23.ja.md`
+
+### 31.1 作るもの・作らないもの・変えないもの
+
+- **作るもの**：
+  - 状況をコードと値で持つ型と、それを書く heartbeat（§31.3・§31.4）。
+  - `status --json`（§31.5）、`ledger --json`・`ledger show --json`（§31.6）、`events`（§31.9）。
+  - 実行中の子の、道具の呼び出しの記録（§31.8）。
+  - 監査ログの出来事 `worker.day`（§31.9）。
+  - 承認の照合（§31.10）と、nagent ADR-0010（§31.11）。
+- **作らないもの**：RFP 追補 M.3 の範囲外のもの。
+- **変えないもの**：
+  - 何を起こし、何を止めるかの判断。状況の型は、今の判断を言い表すだけである。
+  - 通知の種類と、出す場面。
+  - 監査ログの今ある出来事の名前と項目。
+  - 手順書の確かめ（端末でだけ。§14.13）。
+
+### 31.2 今の形（コードと測定で確かめたこと）
+
+- **知らせの出どころ**：heartbeat の `notices` は、`Runner.Run` の輪（`internal/worker/run.go`）と、`RunbookDispatcher.Step`（`dispatch.go`。`breaker.go`・`tokens.go`・`intake.go`・`notify.go` の関数を呼ぶ）で、文として作られる。一覧は §31.3 の表の「元」に当たる。
+- **場面によって抜ける知らせ**：`Step` は、セットが無いとき・止められているとき・子が動いているとき・版の入れ替えを待つときに、途中で戻る。起動のときと、子が手順書を差し戻した刻み（`reloadNow`）にも、セットの状況を言わずに戻る。その後にある、トークンと実行の上限・翌日を待つタスク・使用の記録の無い実行の知らせは、そのとき出ない。
+- **数の記録が読めないとき**：`Step` は、使い切ったものとみなして書き直す。知らせは、その 1 回の刻みでだけ「読めない」と言い、次からは「使い切った」になる。評価の数の書き直しは、止められていても起きる（`intakeView` は戻る前に呼ばれる）。
+- **`status` が読むもの**：launchd、`worker/` の小さなファイル、**手順書セットの全体**、**台帳の全項目**、2 日分の監査ログ。手順書セットを読むと、宣言されたディレクトリを解決するので、macOS の許可の窓で待つことがある（§12.4 の G7）。
+- **時間**（M2 Max、5 回の実行の幅）：台帳が空なら 0.03 秒、終わった項目が 5,000 件（上限）なら 0.28〜0.31 秒。2 日分の監査ログが 15 MiB ずつあると 0.06 秒増える。手順書セットの分は測っていない（この機械にセットが無い）。
+- **worker が持っている台帳**：`refresh` が `List` で全項目を読み、終わっていない項目だけを `d.index` に残す。CLI の承認などは worker に合図を送り（`Notify`）、worker は合図で `refresh` する。
+- **道具の呼び出し**：`execCall` が、終わったときに監査ログへ出す。`execCall` を通らない呼び出しが 2 つある：宛先の見つからない `mcp_call` と、ループの見張りが止めたもの。どちらも、その場で監査ログへ出す（`internal/agent/agent.go`）。
+- **道具の名前はモデルが書いた文字列である**：登録の無い名前の呼び出しは「unknown tool」と答えるだけで、名前は監査ログにそのまま載る。
+- **承認の入口は 3 つ**：CLI の `ledger approve`、`/ledger approve`、`/worker` 画面。どれも `ledgerDecide` を通る。`/ledger approve` は、評価器の却下を覆すときだけ、見せてから尋ねる。
+- **子の記録**：`worker/children`（動いている子）、実行のディレクトリの `usage.json`（トークン・モデルの呼び出しの数・上限）。どちらも、置き換えで書く。
+
+### 31.3 状況の型
+
+`internal/worker` に `Condition` を置く。
+
+| 欄 | 中身 |
+|---|---|
+| `code` | 状況のコード（下の表） |
+| `level` | `problem`（運用者が直すもの）・`waiting`（人の判断を待つもの）・`info`（知らせるだけのもの） |
+| `subject` | 何についてか。`kind`（`runbook`・`entry`・`limit`・`schedule`）と `name`。worker 全体のことなら無い |
+| `values` | コードごとに決まった名前の値（数・コード・一覧） |
+| `detail` | 誤りの文など、コードで言い切れない説明。約束に入れない。外の文を含みうるので、JSON では外から来た文章の形で出す（§31.7） |
+| `since` | 気付いた時刻（§31.4） |
+
+- **`level` を付ける理由**：今の `notices` には「評価しているところ」「通知をまとめている」のような、問題でないものが混じる。読む側は知らないコードを「知らない問題」として見せる（M-Q2）ので、段階が無いと、知らせるだけのコードを後で足すたびに、問題が増えたように見える。読む側は、知らないコードも `level` で扱える（§31.14 の点 3）。
+- **文はコードから作る**：`Condition` から文を作る関数を 1 つ置き、`status` の `notice:` の行はそれを通す。文は今と同じにする（変わるのは §31.14 の点 1 の 2 つだけ）。文に入れる誤りは、切る前のものを使う。
+
+| `code` | `level` | 値 | 元 |
+|---|---|---|---|
+| `breaker_tripped` | problem | `failures`（続いた失敗ごとの時刻・理由・実行の ID・拒否の数）・`limit`。`since` は遮断の時刻 | `breakerNotes` |
+| `breaker_unreadable` | problem | | 〃 |
+| `failures_in_a_row` | info | `count`・`limit` | 〃 |
+| `runbook_unconfirmed` | waiting | `blocks`（`runs`・`approvals`）、`why`（`never`・`changed`・`unknown`。確かめの記録が読めなければ `unknown`）、`changed`（変わった要素の名前） | `Step` |
+| `confirmations_unreadable` | problem | | `ConfirmedNote` |
+| `runbook_held` | problem | `why`（`model_set`・`mcp`） | `d.bounced` |
+| `runbook_never_starts` | problem（無効にした手順書なら info） | `tokens_per_run`・`daily_tokens`・`queued`・`first` | `neverStarting` |
+| `limit_reached` | problem | `used`・`max`。対象は `tokens`・`runs`・`evaluations` | `Step`・`intakeView` |
+| `count_unreadable` | problem | 対象は同じ 3 つ。その日は出し続ける（§31.4） | 〃 |
+| `tasks_wait_for_next_day` | info | `count`・`tokens_left`・`first` | `waitingForTokens` |
+| `runs_without_usage` | info | `count` | `d.unknownUsage` |
+| `no_runbook_set` | info | | セットの設定も既定の場所も無い |
+| `no_runbooks` | info | | セットに手順書が 1 本も無い |
+| `set_not_in_use` | problem | | `d.setErr` |
+| `reload_failed` | problem | | `d.reloadErr` |
+| `schedule_not_kept` | problem | | `keepValid` |
+| `schedule_state_restarted` | info | | `run.go`（読めずに始め直した） |
+| `schedule_state_not_saved` | problem | | 〃 |
+| `clock_behind` | problem | `seconds` | 〃 |
+| `desired_unreadable` | problem | worker が登録も手での起動もされていなければ出さない | 〃 |
+| `binary_missing` | problem | | 〃 |
+| `restart_pending` | info | `for`（`version`・`configuration`） | 〃 |
+| `restart_needed` | waiting | | 手で動かした worker の `loadsNowByHand` |
+| `configuration_not_loaded` | problem | | `configFault` |
+| `telemetry` | info | | `workerSaid` |
+| `notifications_record_restarted`・`notifications_not_sent` | info | `count` | `Notifier.Notes` |
+| `notifications_held` | info | `count` | 〃 |
+| `evaluating` | info | 対象は台帳の項目 | `intakeView` |
+| `evaluations_waiting`・`evaluations_retrying` | info | `count`・`used`・`max` | 〃 |
+| `entries_not_evaluated` | waiting | `count` | 〃 |
+| `evaluation_held` | problem | `why`（`perspectives`・`model_set`・`other`） | 〃 |
+| `evaluation_not_started` | problem | 対象は台帳の項目 | `Step` |
+| `operator_review_off` | info | | `intakeView` |
+| `inputs_undone` | problem | `count` | `UndoneInputs`（`status` が作る） |
+| `ledger_unreadable` | problem | | `List` の誤り |
+
+- `no_runbook_set` を `set_not_in_use` と分ける：worker を入れただけでセットをまだ作っていない機械で、異常と見せないためである。`loadRunbookSet` の `errNoRunbooks` を、文ではなく値で dispatcher に渡す。
+- **起きて終わったことを `problem` にしない**：通知を送れなかった数は増えるだけで戻らず、テレメトリの文は worker が動くあいだ消えない。今も続いているかを nagent が知らないので、`info` にする。
+- `changed` は、今ある `runbook.Changes` で求める。要素の名前だけを出し、中身は出さない。
+
+### 31.4 worker が書くもの
+
+- **heartbeat の欄**：
+  - `notices`（文の並び）を `conditions`（`Condition` の並び）に替える。
+  - `held_calls` を、手順書・理由のコード・待っている始まりの数・呼びかけの数を持つ `held` に替える。
+  - `ledger`：状態ごとの件数、審査の項目が待っている相手ごとの件数（`waiting_for`。§31.6）、読めなかった数、台帳の印（下）。
+  - `runbooks`：使っているセットの手順書の数。
+  - `events_changed_at`：この worker が最後に出来事（§31.9）を書いた時刻。
+  - `limits`：トークン・実行・評価の 1 日の上限。使っているセットが無ければ書かない。
+- **場面によらない判定**：上限と数の記録の状況は、`Step` の頭で、書かずに読んで作る（`dayConditions`）。途中で戻る前に済ませるので、止められていても、子が動いていても出る。使い切ったものとみなして書き直すこと、監査ログと通知を出すことは、今の場所のまま変えない。評価の数は例外で、今の `intakeView` のまま（書き直しと通知を含み、待つ項目があるときだけ状況を出す）。これも戻る前に走っている。翌日を待つタスクと、使用の記録の無い実行も、同じく頭に移す。
+  - この結果、文章の `status` も、止められているあいだに上限の知らせを出すようになる（§31.14 の点 1）。
+- **読めなかった数**：書き直すときに、数の記録に「読めずに上限とみなした」印を残す。その日は `count_unreadable` を出し続け、`used` は `null` にする。印が無いと、読めないと言うのは 1 秒だけで、その後は作った数が本当の使用量に見える。
+- **`since`**：`Runner` が、コードと対象の組ごとに、初めて見た時刻を持つ。ある刻みで消えれば忘れる。ただし、**判定しなかった刻みは、消えたと数えない**。`Step` は、判定した状況の組（遮断・セット・数・評価など）も返し、判定しなかった組は前の状況と `since` をそのまま残す。始まるときに前の heartbeat を読み、組ごとに最初に判定できた刻みで、同じものが前にもあれば `since` を引き継ぐ（起動の直後は、セットの錠を待って読めないことがある）。上限の状況は、日が替われば数が戻って消えるので、新しい日は新しい時刻になる。
+- **台帳の印と件数**：CLI の変更は別のプロセスが書き、合図は届かないことがある（`Notify`）。そこで `Store` が、書くか消すたびに、台帳の錠の下で、項目を書いた後に `ledger/changed`（書いた回数と時刻）を書き換える。
+  - worker は刻みごとに印だけを読み、変わっていれば `refresh` し、件数を `List` で数え直す。合図を失っても、1 秒ほどで気付く。1 つずつの足し引きはしない。`d.index` を触る場所が十数か所あり、どこかで漏れる。
+  - 状態の移り変わりの無い書き込み（評価の合格、取り消しの求め）でも、印は動く。
+- **大きさ**：`heartbeat` を読む上限は 1 MiB である。手順書ごとの状況が並んでも届かないよう、状況は 500 件で切り、切ったことを書く。`detail` は 500 バイトで切る。
+- **版の食い違い**：
+  - 新しい CLI が古い worker の heartbeat を読むとき（子が終わるのを待って入れ替わるので、長く続きうる）：`conditions` の欄が無ければ「分からない」とする。文章の `status` は、古い `notices` と `held_calls` をそのまま出す。
+  - 古い CLI が新しい worker の heartbeat を読むときは、知らせの行が出ないだけである。
+
+### 31.5 `status --json`
+
+- **共通の頭**：どの答えも `schema`（1）、`nagent`（答えた版）、`at`（答えた時刻）で始まる。組み立ては新しいパッケージ `internal/workerview` に置き、読み終えた値から答えを作る純粋な関数にする。
+- **形**（例。値は作り物）：
+
+  ```json
+  {
+    "schema": 1, "nagent": "v0.20.0", "at": "2026-12-23T19:45:02+09:00",
+    "worker": {"process": "running", "responding": true, "desired": "running", "version": "v0.20.0",
+      "heartbeat_at": "2026-12-23T19:45:01+09:00", "runbooks": 4, "events_changed_at": "2026-12-23T19:44:00+09:00"},
+    "next": [{"schedule": "morning-check", "at": "2026-12-24T09:00:00+09:00"}],
+    "held": [{"runbook": "label-issue", "reason": "paused", "starts": 1, "calls": 2}],
+    "conditions": {"known": true, "truncated": false, "items": [
+      {"code": "runbook_unconfirmed", "level": "waiting", "subject": {"kind": "runbook", "name": "label-issue"},
+       "values": {"blocks": "approvals", "why": "changed", "changed": ["tools"]}, "since": "2026-12-23T18:02:11+09:00"}]},
+    "today": {"tokens": {"used": 120000, "max": 500000}, "runs": {"used": 3, "max": 50},
+      "evaluations": {"used": 0, "max": 200}},
+    "running": {"run_id": "20261223T104400Z-0a1b2c3d", "runbook": "label-issue", "kind": "task", "entry_id": "20261223T104100Z-4d5e6f70",
+      "started_at": "2026-12-23T19:44:00+09:00", "tokens": 8200, "cap": 100000, "model_calls": 4,
+      "tool_calls": {"total": 2, "items": [
+        {"tool": "read_file", "started_at": "2026-12-23T19:44:20+09:00", "ms": 79, "outcome": "ok"},
+        {"tool": "mcp__github__issue_read", "started_at": "2026-12-23T19:44:58+09:00"}]}},
+    "ledger": {"counts": {"review": 1, "queued": 0, "running": 1, "done": 40, "failed": 2, "rejected": 0, "stopped": 0},
+      "waiting_for": {"operator": 1, "evaluator": 0, "retry": 0}, "unreadable": 0,
+      "changed": "318", "counted": "318"}
+  }
+  ```
+
+- **`process`**：`Process` の 8 つを、`unknown`・`by_hand`・`not_registered`・`running`・`starting`・`not_responding`・`stopped`・`not_running` と書く。
+- **望む状態と実際の状態は別の欄**である。運用者が止めたのか、動くはずなのに動いていないのかは、`desired` と `process` を比べれば分かる。登録していないこと（`not_registered`）と起動中（`starting`）は `process` が見分ける。手で動かした worker は固まっても `by_hand` のままなので、答えているかを `responding` に出す。
+- **`desired`**：`running`・`paused`・`stopped`。読めないときは `null` で、状況に `desired_unreadable` が出る。
+- **手順書セットは読まない**（§31.14 の点 2）：数秒ごとに呼ばれるので、macOS の許可の窓を出しうる読みをしない。上限は heartbeat の `limits` から取る。worker が答えないか、古いか、セットが無ければ、`max` は `null` である。使った数は、今の `ReadDayCounts` で読む。読めない数は `used` を `null` にする。
+- **`conditions`**：
+  - 今動いている worker の heartbeat で、`Status` と同じ判定で答えているときだけ `known` を真にする。前のプロセスの heartbeat と、答えていない worker の heartbeat は使わない。
+  - `known` が偽でも、`status` が自分で判定できるもの（遮断・望む状態が読めない・`inputs_undone`）は並べる。これらは、`since` を持たないことがある。
+- **`running`**：`worker/children` の記録と、実行のディレクトリの記録から作る。記録の子が今も動いていること（PID と始まりの時刻）を確かめ、動いていなければ `null` にする。取り込みの評価の子は `tool_calls` を持たない（道具が無い）。
+- **`ledger`**：heartbeat の件数を使う。worker が答えないか、古いときだけ、台帳を全部読んで数える。`changed` は台帳の今の印、`counted` は件数を数えたときの印である。違えば、件数は数え直す前のものである。印は不透明な文字列で、同じか違うかだけを比べる。
+- **`events_changed_at`**：逃した予定は状況に入らないので、読む側はこれが動いたときにだけ `events` を読めばよい（§31.14 の点 9）。CLI が書く出来事は台帳の変更だけなので、`ledger.changed` で分かる。監査ログを切っていても動く。
+- **時間の目標**：worker が答えているとき、終わった項目が 5,000 件でも 0.1 秒以内（測定と同じ機械）。台帳の項目も監査ログも手順書セットも読まないので、空の台帳の 0.03 秒に近いはずである。
+- **終了コード**：答えを作れれば 0。状態ディレクトリの場所が分からないなど、答えを作れないときは 1 で、標準エラーに文を出し、標準出力には何も出さない。
+
+### 31.6 `ledger --json` と `ledger show --json`
+
+- **`ledger --json`**：`entries`（終わっていない項目のすべて。終わった項目は、失敗・評価器の却下を終わった時刻の新しい方から 200 件と、それとは別にほかの 200 件。切ったら、状態ごとに切った数を出す）と、全体の件数。項目ごとに、`id`・`state`・`runbook`・`title`・`found_by`（発見の出どころ。外の文章）・`tag`（呼びかけの札）・`last_reason`・`attempts`・`max_attempts`・`ingested_at`・`finished_at`・`failure_id`・`overrulable`（`intakeRejected`）・`cancel_requested`・`returned`（審査に戻ったもの）。`--state <状態>` で絞ると、その状態の項目をすべて出す。
+  - **`waiting_for`**：審査の項目が誰を待っているか。`operator`（人の承認。評価に合格した・承認済みが差し戻された・評価の対象でない）、`evaluator`（評価を待つか、評価の最中）、`retry`（評価のやり直しの時刻を待つ）。発見されたタスクは、評価のあいだも状態は `review` なので、これが無いと、毎回「承認待ち」に見える。`why` に理由のコード（`passed`・`returned`・`runbook_gone`・`runbook_disabled`・`runbook_unconfirmed`・`before_evaluation`・`discovery_gone`・`not_fed`・`model_set_held`）を添える。`IntakeWhy` を、コードを返す関数にし、今の文はそこから作る。
+  - **`failure_id`**：試行を使い切った失敗にだけ付ける。ID と終わった時刻から作り、読み直しても変わらない。再試行すると終わった時刻が消え、次の失敗は別の値になる。試行の回数は使わない。手順書が無くなった失敗では、回数が増えないからである。
+  - 全項目を読む（0.3 秒）。読む側は、`status --json` の `ledger.changed` が変わったときにだけ呼べばよい。
+- **`ledger show <id> --json`**：上に加えて、`body`・`inputs`・`history`・`evaluations`・`runs`（ID とトークンと呼び出しの数）・`last_result`・`runbook_now`。
+  - `runbook_now`：`fingerprint`（ハッシュの全体）・`confirmed`・`enabled`・`models`（用途ごとのモデルと送り先）・`text`（手順書のファイルの全文）。どれも同じ 1 回の読みから取るので、見せた全文と指紋が食い違わない（§31.14 の点 8）。手順書がセットに無ければ `null`、セットが読めなければ `null` と `runbook_error`。これは運用者が 1 件を開いたときの読みなので、手順書セットを読む。
+- **文章の `ledger show`**：終わっていない項目と、覆せる項目に、`fingerprint: <全体>` の 1 行を足す。`models` の行も、覆せる項目に出す（覆しも承認であり、送り先を見ずに決めることになっている）。
+- 本文・入力は切らずに全部出す。本文・入力・評価の記録が読めないときは、その欄を `null` にし、`unreadable` に欄の名前を並べる。無いときは空にする。
+- 台帳は、ディレクトリを作らない開き方で読む（今の `ledger.Open` は作る）。無ければ空と答える。
+- 無い ID は、今と同じ誤りで 1 を返す。
+
+### 31.7 外から来た文章
+
+- 外から来た文章は、文字列ではなく、`{"text": "...", "from": "..."}` の形で出す。文字列の欄は、すべて nagent が決めた言葉か、形の決まった識別子である。読む側は、形だけで見分けられる。
+- `from` は、`task`（題・本文・鍵・発見の出どころ）・`caller`（入力）・`evaluator`（評価器の理由）・`child`（子の要約）・`operator`（却下の理由）・`runbook`（手順書の全文）・`error`（`detail`・`runbook_error`・評価の `problem`。外のサーバの応答を含みうる）。
+- 評価の `model`・`model_set` と、手順書・予定の名前は、形の決まった識別子としてだけ出す。形から外れれば `null` にする。
+- `last_reason`・評価の `code`・`verdict`・呼びかけの札（`source`。形が閉じている、§27.8）は文字列で出す。
+- 制御文字は JSON の逃がし方に任せ、取り除かない。表示する側が無害にする。参照の文書に書く。端末へ出すときは、今と同じく無害にする出口を通る。
+- UTF-8 として正しくない並びは、置き換え文字になる。
+
+### 31.8 道具の呼び出しの記録
+
+- **記録**：実行のディレクトリの `toolcalls.json`。`total` と、新しい方から 100 件の `tool`・`started_at`・`ms`・`outcome`。`outcome` の無い最後の 1 件が、今動いている呼び出しである。始まりと終わりのたびに、置き換えで書く（`usage.json` と同じ）。`runFiles` に足し、実行の記録と一緒に消す。
+- **口**：`agent.Options` に `Calls`（`Start(tool)` と `End(outcome, ms)`）を足す。worker の子だけが渡す。
+  - `execCall` の頭で `Start`、監査ログへ出すのと同じ場所で、同じ `outcome` で `End` を呼ぶ。
+  - `execCall` を通らない 2 つは、その場で `Start` と `End` を続けて呼ぶ。`outcome` は監査ログと同じ `error`・`skipped` である。
+  - `agentic_file_search` の中の子エージェントには渡さない。外の 1 件として見える。
+- **名前**：この子に登録された道具の名前だけを書く。登録の無い名前はモデルが書いた文字列なので、`tool` を `null` にする（§31.14 の点 4）。宛先の見つからない `mcp_call` は `mcp_call` と書く。
+- **読むとき**：実行のディレクトリは、子の側（サンドボックスの外の MCP サーバなど）が書き換えうる。読む側で、大きさ・件数・名前の形と長さ・`outcome` の語彙・数と時刻を確かめ、外れたものは `null` にする。
+- **書けないとき**：記録は表示のためのものなので、書けなくても呼び出しは続ける。
+- **打ち切った呼び出し**（`abandoned`）は、そこで終わりとする。後で返っても書き換えない。
+
+### 31.9 `events` と `worker.day`
+
+- **使い方**：`nagent worker events --since <時刻> [--until <時刻>] [--json]`。時刻は RFC 3339、日付（その地方の 0 時）、`36h`・`7d` のような遡る長さ。`--since` は要る。範囲は、`since` 以後、`until` より前である。
+- **元**：監査ログの日ごとのファイルのうち、範囲に掛かるもの。ファイルの日付は書いた機械の地方の日付なので、前後 1 日を足して開き、行の時刻で絞る。
+- **出す出来事**：`worker.state`・`trigger.fired`・`trigger.missed`・`trigger.call`・`run.start`・`run.end`・`discovery.result`・`ledger.state`・`budget.exhausted`・`breaker.state`。
+  - 1 件は `id`・`at`（ナノ秒まで）・`event`・その出来事の決まった欄。`id` は監査ログのその行のバイト列のハッシュから作る。行は後から変わらないので、読み直しても、nagent を上げても変わらない。
+  - `trigger.missed` は、監査ログの 1 行が 1 件である。1 件が続けて逃した複数の回を表すことがあり、`count`・`from`・`to` で分かる。理由はコードのまま出す（`asleep`・`not_running`・`stopped`・`previous_running`・`clock_changed`・`no_such_time`・`unconfirmed`・`model_set_held`・`ledger_full`・`ledger_error`）。
+  - 監査ログの項目をそのまま流さず、出来事ごとに決めた欄だけを写す。監査ログに項目が増えても、約束は増えない。
+- **件数**：1 回に 5,000 件まで。越えたら新しい方を残し、`truncated` を真にする。同じ時刻の出来事は分けない。読む側は、いちばん古い `at` をそのまま `--until` にして続きを取れる（§31.14 の点 6）。返しきれなかった日は、`days` に `returned: false` と出す。
+- **`worker.day`**：worker が、始まったときと、地方の日付が替わった後の最初の刻みで、1 行書く。欄は `date` と、そのときの 1 日の上限（`max_file_bytes`）。読む日ごとに 1 行以上あればよいので、起こし直して 2 行になってもよい。`events` には出さない。
+- **日ごとの答え**：`days` に、範囲の日を並べる。
+
+  | `record` | いつ |
+  |---|---|
+  | `recorded` | その日の `worker.day` がある |
+  | `partial` | `worker.day` があり、かつ、読めない行か長すぎる行があるか、ファイルが `worker.day` の書いた上限まで 4 KiB を切っている。ファイルはあるが開けないときも、これにする |
+  | `none` | `worker.day` が無い |
+
+  - 根拠を `worker.day` だけにするのは、CLI の承認なども同じファイルに `ledger.state` を書くからである。それを数えると、worker が止まっていた日が「記録がある」になる。`none` の日でも、行があれば出来事は出す。
+  - `none` は「worker がその日に書いた跡が無い」であり、監査ログが切ってあった・保持の期限を過ぎた・worker が一日動いていなかったを区別しない（§31.14 の点 7）。
+- **時間**：監査ログ 30 MiB で 0.06 秒だったので、30 日が上限まで埋まっていても（480 MiB）1 秒ほどと見込む。毎日その大きさになることはまず無い。
+- **`--json` の無いとき**：`summarizeWorkerEvent` の行を並べ、`partial` と `none` の日はそう言う行を挟む。
+
+### 31.10 承認の照合
+
+- **`--expect <指紋>`**：16 進 64 文字だけを受ける。形が違えば、何も読まずに誤りにする（終了コード 1）。旗が渡されたかどうかで判定するので、空の値も形の誤りである。空を「照合しない」と読むと、指紋を取り損ねた読み手の承認が素通りする。
+- **場所**：`ledgerDecide` が、承認を結び付ける手順書を見つけた直後（`set.Find`）。無効・未確認の検査より先に見る。同じ `rb` のハッシュを `Decide`・`Overrule` に渡すので、照合の後に読み直すことは無い。
+- **断り方**：`errRunbookChanged`。文は、今の指紋の頭と、`ledger show` で見直すことを言う。台帳にも評価の記録にも書かない。終了コードは 3（`fire` の「受け付けなかった」と同じ数）。
+  - ほかの誤りは、今と同じ 1 である。
+  - `Execute` は、誤りが終了コードを持つ型なら、それで終わる。
+- **`/worker` 画面**：画面の行（`tui.WorkerRow`）に `Seen` を足し、`Load` が読んだ手順書のハッシュを入れる。承認は `Seen` で必ず照合する。`Load` のときにセットが読めなかったか手順書が無かった行は、照合する相手が無いので承認を断り、画面を読み直す。
+- **`/ledger approve` の覆し**：評価器の理由を見せて尋ねる前にハッシュを取り、答えの後に照合する。`/worker` 画面の「覆す」はこの道を通る（§31.14 の点 5）。
+- `/ledger approve` の覆しでない承認は、1 行で打って終わるので、CLI の `--expect` の無いときと同じに扱う。
+
+### 31.11 `/worker` 画面と nagent ADR-0010
+
+- `heldCalls` と `UndonePrefix` の切り出しをやめ、`Controller` が返す値から作る。`Status()` は、値を作る `Look()` と、文にする部分に分ける。
+- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` に書いた（Proposed。この設計の承認で Accepted にする）。約束にするのは JSON の形であること、版の上げ方、状態ディレクトリは約束しないことを決める。
+
+### 31.12 守り
+
+- **新しく読めるようになるもの**：同じ利用者が、今もファイルと `status` で読めるものだけである。
+- **新しくできるようになること**：無い。`--expect` は断る場面を増やすだけである。
+- **外の文章**：監査ログには題も本文も載らない（§11.13）ので、`events` にも載らない。`status --json` で外から来うるのは、道具の名前（登録されたものに限り、読むときにも形を確かめる。§31.8）と、`detail` の誤りの文（外から来た文章の形で出す）である。MCP の道具の名前は、登録のときに決まった文字だけにしてある（`sanitizeToolName`）。
+- **`detail`**：設定ファイルの誤りの文は、ファイルのパスや値の一部を含みうる。今の `notices` と同じ中身である。
+
+### 31.13 試験の設計
+
+- **状況**（`internal/worker`）：
+  - 表のコードのそれぞれを、それを起こす状態から出す。表に無いコードが作られると落ちる（一覧と照らす）。
+  - 表のすべてのコードが、止められていても、子が動いていても、同じに出ること。トークンと実行の数は、そのとき書き直さず、通知も監査ログも出さないこと。
+  - 読めなかった数が、その日のあいだ `count_unreadable` で、`used` が `null` であること。
+  - 文にした結果が、§31.14 の点 1 のほかは今の文と同じであること。
+  - `since` が、続くあいだ動かず、消えて戻ると新しくなること。差し戻しの刻み・セットの錠を待つ起動・起こし直しをまたいで引き継がれること。
+  - 台帳の件数が、worker の中の移り変わり・合図の届かない別プロセスの変更・状態の動かない書き込み・`Prune` の後で、`List` と合うこと。
+- **形**（`internal/workerview`）：
+  - すべての欄とコードを含む見本（`testdata`）と照らす。見本から欄が消えるか、値の種類が変わると落ち、版を上げるよう言う。足すだけなら通る。意味だけの変更は見つけられないので、参照の文書の見直しで見る。
+  - 審査の項目の `waiting_for` と `why` が、`writeIntakeState` の言い分けのそれぞれで正しいこと。
+  - `failure_id` が読み直しで変わらず、再試行の後の失敗（手順書が無くなった失敗を含む）で変わること。
+  - 古い heartbeat・前のプロセスの heartbeat・答えない worker で `known` が偽になること。
+  - `status --json` が、手順書セットも台帳の項目も監査ログも開かないこと（読めない権限にして確かめる）。
+  - 外の文章の欄が、すべて `text`・`from` の形であること（型を反射で調べる）。
+- **道具の呼び出し**（`internal/agent`・`cmd`）：
+  - 始まった時点で記録にあり、`ok`・`error`・`denied`・`interrupted`・`abandoned`・`skipped` で終わること。監査ログの `outcome` と同じであること。
+  - 引数・目的・登録の無い名前が、記録のどこにも無いこと。監査ログを切っていても書かれること。101 件目で古いものが落ち、`total` は数え続けること。書き換えられた記録（長い名前・知らない `outcome`・負の数・大きすぎるファイル）が、文として出ないこと。
+- **`events`**：
+  - 範囲の端、日付の替わり目、時差の違う行。5,000 件で切り、続きを取ると、同じ秒の中でも重なりも抜けも無いこと。`id` が読み直しで変わらないこと。
+  - `recorded`・`partial`・`none` のそれぞれ。CLI の行だけの日が `none` であること。1 日の上限を後で変えても答えが変わらないこと。`worker.day` だけの日が `recorded` で、出来事は空であること。
+- **承認**（`cmd`）：
+  - 違う指紋で 3 を返し、台帳と評価の記録が 1 バイトも変わらないこと。合えば通ること。`--overrule` でも同じこと。`--expect` が無ければ今と同じこと。`--expect ""` が誤りになること。
+  - `/worker` 画面で、読んだ後に手順書を変えて確かめ直すと断ること。覆しの問いのあいだに変えても断ること。
+- **時間**：終わった項目 5,000 件での `status --json` を測り、記録に残す。試験の合否にはしない（機械で変わる）。
+
+### 31.14 計画と判断を仰ぐ点
+
+**作る順**（どの段も、その段の試験が通ってから次へ）：
+
+1. `Condition`・heartbeat・`since`・台帳の印と件数・読めなかった数の印、文を作る関数、`/worker` 画面の切り出しの置き換え。
+2. `internal/workerview` と `status --json`。
+3. `ledger --json`・`ledger show --json`・指紋の行、`--expect` と 3 つの入口の照合。
+4. 道具の呼び出しの記録と、`running` への組み込み。
+5. `worker.day` と `events`。
+6. 文書：説明書、`docs/{ja,en}/reference/worker-json`、CHANGELOG、AGENTS.md、README。
+7. リリースの前の独立した検証 1 回。実機の確かめ（§31.15）。
+
+**判断を仰ぐ点**（推奨を先に書く）：
+
+1. **止められているあいだの、文章の `status`**：RFP の完了の条件は「文章の出力は、指紋のほかは変わらない」とした。文をコードから作ると、止められているあいだ・子が動いているあいだにも、上限などの知らせが出るようになる。
+   - 推奨：文章にも出す。今出ないのは、途中で戻る作りのためで、選んで隠しているのではない。RFP の条件をこれに合わせて直す。
+   - 同じ理由で、もう 1 つ変わる。セットが使えないとき、同じことを違う文で 2 行出している（この機械の heartbeat でも 2 行ある）。状況が 1 つになるので、1 行になる。
+   - 案：JSON にだけ出し、文章では今までどおりにする。隠し、重ねるための分岐を新しく作ることになる。
+2. **`status --json` が手順書セットを読まないこと**（§31.5）：
+   - 推奨：読まず、上限は worker の heartbeat から取る。worker が止まっているあいだは、上限が分からない。
+   - 案：今の `status` と同じく読む。worker が止まっていても上限が出るが、数秒ごとの読みが許可の窓を出しうる。
+3. **状況の段階**（`level`。RFP には無い）：
+   - 推奨：付ける。何が問題かを nagent が答える、という M.3 の決まりに合う。
+   - 案：付けず、参照の文書の表に書く。知らないコードの扱いを読む側が決めることになる。
+4. **登録の無い道具の名前**：
+   - 推奨：出さない。名前はモデルが書いた文字列で、RFP の「モデルの言葉は出さない」に当たる。結果は `error` と分かる。
+   - 案：外から来た文章の形で出す。何を呼ぼうとしたかが見えるが、モデルが任意の文を画面に出せる。
+5. **`/ledger approve` の覆しの照合**：
+   - 推奨：照合する。`/worker` 画面の「覆す」が通る道で、見せてから答えるまでのあいだがある。
+   - 案：RFP の文どおり、画面からの承認だけにする。
+6. **`events` の 1 回の件数**：
+   - 推奨：5,000 件で切り、続きを取れるようにする。
+   - 案：切らない。1 分ごとの呼びかけがあると、30 日で 4 万件を越える。
+7. **`none` の意味**：
+   - 推奨：「worker の書いた跡が無い」とし、理由を区別しない。
+   - 案：監査ログのファイルがあって worker の行が無い日を「worker が動いていなかった」とする。対話のセッションも同じファイルに書くので、ファイルの有無は監査ログの設定を示すが、対話も無かった日には使えず、答えが日によって変わる。
+8. **`ledger show --json` に手順書の全文を入れること**（RFP の M.2 には無い）：
+   - 推奨：入れる。GUI は承認の前に手順書を見せる。指紋だけ渡すと、中身を見せずに指紋を添えられ、「見たものを承認した」ことにならない。同じ利用者が読めるファイルの中身である。
+   - 案：入れず、GUI は `nagent worker runbooks` での確かめを促す。照合は通るが、見たものの照合ではなくなる。
+9. **失敗と逃した予定の `id`、`events_changed_at`**（RFP には無い。nagent-worker-gui を設計しているセッションから、2026-12-23 に受け取った要望）：
+   - 推奨：足す。GUI は、運用者が「確認した」を押すまで過去の失敗を異常に数え、その印を自分で持つ。変わらない id が要る。`events_changed_at` が無いと、逃した予定に気付くために監査ログを読み続けることになる。
+   - 案：足さない。GUI が欄を組み合わせて id を作ることになり、欄の意味を写す。
+
+**依存（他のリポジトリの判断。この計画の段ではない）**：
+
+- nagent-worker-gui は、この形の承認の後に詳細設計を確定する。
+- agent-report が `worker.day` を知っている出来事に足すかは、その側の判断である。
+
+### 31.15 実機で確かめること
+
+- 手元のモデルで手順書を動かし、30 秒かかる道具の呼び出しの最中に、`status --json` にその呼び出しが見えること。終わると所要時間と結果が付くこと。
+- 5 秒ごとに `status --json` を 10 分呼び続け、worker の刻みと実行の時間が変わらないこと。
+- 手順書セットに `~/Documents` の下のディレクトリを含め、`status --json` が許可の窓を出さないこと。
+- 手順書を確かめ直した後で、古い指紋の `--expect` と、開いたままの `/worker` 画面の承認が断られること。
+- worker を起こし直して、`since` が引き継がれること。
+- 有料のモデルは使わない。
+
+### 31.16 残る穴と限界
+
+- モデルの呼び出しの最中かどうかは出ない（RFP の範囲外）。`model_calls` と道具の呼び出しの時刻が、どちらも動かないことから推し量ることはできる。
+- 件数と状況は、heartbeat の刻み（1 秒）だけ遅れる。CLI で承認した直後の `status --json` は、前の件数を返しうる。`changed` と `counted` が違うことで分かる。
+- worker が答えなくなったと分かるまでに 10 秒かかる（`heartbeatFresh`）。nagent-worker-gui の「状態の変化が 5 秒以内に出る」は、この場面では満たせない。短くすると、忙しいだけの worker を止まったと見せうるので、変えない。
+- 監査ログを切っている人は、`events_changed_at` が動いても、何が起きたかを `events` で読めない。
+- 通知とテレメトリの失敗は `info` で、今も続いているかは分からない。
+- worker が答えないときの `status --json` は、台帳を全部読む（上限で 0.3 秒）。
+- 監査ログを日の途中で切っても、その日は `recorded` になる。書き手の列があふれて落ちた行も、日ごとの答えには出ない。
+- `since` は、気付いた時刻である。worker が止まっているあいだに直って、また起きた状況は、続いていたものとして引き継ぐ。
+- 照合は、手順書だけを見る。タスクの本文は台帳に入った後に変わらないので、照合しない。
+
+### 31.17 独立した検証で改めたこと（2026-12-23）
+
+設計を、RFP 追補 M とコードに照らして 1 回検証した（所見 26 件：高 1・中 12・低 13）。採らなかったのは、応答なしの判定を短くする 1 件だけで、限界として書いた（§31.16）。
+
+- 高：発見されたタスクは評価のあいだも `review` にいる。項目と件数に、誰を待っているか（`waiting_for`）を足した（§31.6）。
+- 中：
+  - 起きて終わったことを `problem` にしていた（§31.3）。
+  - 読めなかった数が 1 秒で「使い切った」に変わり、作った数が残る（§31.4）。
+  - 評価の数の書き直しは、止められていても起きる。約束と試験が両立していなかった（§31.4）。
+  - 判定しなかった刻みで `since` が失われる（§31.4）。
+  - 合図が届かないと、台帳の件数が古いまま残る。台帳に印を置いた（§31.4）。
+  - 道具の記録と、評価の `problem`・`detail` から、外の文が nagent の言葉として出うる（§31.7・§31.8）。
+  - 遮断の失敗の一覧と、手順書の全文が無い（§31.3・§31.6）。
+  - `--expect ""` が素通りしうる（§31.10）。
+  - `events` の続きの取り方と、CLI の行だけの日の答え（§31.9）。
+- 検証のあいだに、GUI の側から変わらない id などの要望が届き、§31.14 の点 9 とした。

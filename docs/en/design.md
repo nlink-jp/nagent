@@ -5436,3 +5436,351 @@ Built as designed; the points below were settled while building it (none changes
 **On the real machine (2026-12-19, 5838b2e after a771457, no cost)**: a session with many MCP declarations started on LM Studio's gemma (65536) and moved to a model settings file that gives the length as 40000. Before any measurement the raw estimate refused it as "the fixed part alone takes 108%"; after one turn (counted at 32.2k) the same switch went through, and so did the next turn.
 
 **What the verification fixed (2026-12-19)**: `FitWindow`, which decides whether to switch, judges for the next model, so the margin applies to a ratio the model in use measured too (it used to apply only to judgments after `SetModel`). On a predicting profile (a kind=openai main), the first round without a measurement gets the calibrated estimate from `projectedPrompt` as well (automatic compaction used to start on the raw estimate and could summarise a conversation that fitted). `Fit.FixedOver` is decided in `compactionFits`'s units (estimates against the window in estimate units).
+
+## 31. Design of RFP addendum M: the worker's state in a form other programs can read (2026-12-23)
+
+> Status: draft. The points for the operator are in §31.14; what one independent verification changed is in §31.17
+> Covers: RFP addendum M (approved 2026-12-23), decisions M-Q1 to M-Q8
+> Version checked in the code: v0.19.0 (the commits since are documents only)
+> Measurement: `docs/en/work/measurements-worker-status-2026-12-23.md`
+
+### 31.1 What is made, what is not, and what does not change
+
+- **Made**:
+  - A type that holds a condition as a code and values, and the heartbeat that writes it (§31.3, §31.4).
+  - `status --json` (§31.5), `ledger --json` and `ledger show --json` (§31.6), `events` (§31.9).
+  - A record of the running child's tool calls (§31.8).
+  - The audit-log event `worker.day` (§31.9).
+  - The check at approval (§31.10) and nagent ADR-0010 (§31.11).
+- **Not made**: what M.3 of the RFP addendum puts out of scope.
+- **Unchanged**:
+  - The judgment of what starts and what is stopped. The condition type only says what today's judgment is.
+  - The kinds of notification and when they are sent.
+  - The names and items of the audit log's existing events.
+  - Confirming a runbook (only at a terminal, §14.13).
+
+### 31.2 As it is now (checked in the code and by measurement)
+
+- **Where notices come from**: the heartbeat's `notices` are made as sentences in the loop of `Runner.Run` (`internal/worker/run.go`) and in `RunbookDispatcher.Step` (`dispatch.go`, which calls functions in `breaker.go`, `tokens.go`, `intake.go` and `notify.go`). The list is the "from" column of the table in §31.3.
+- **Notices missing in some situations**: `Step` returns early when there is no set, while paused, while a child runs and while waiting to swap versions. At startup, and on the tick where a child sent a runbook back (`reloadNow`), it also returns without saying the set's conditions. The notices after those points (the token and run limits, tasks waiting for the next day, runs without a usage record) do not come out then.
+- **When a count cannot be read**: `Step` takes it as used up and rewrites it. The notice says "unreadable" only on that one tick, and "used up" from the next. The rewrite of the evaluation count happens even while paused (`intakeView` is called before the early returns).
+- **What `status` reads**: launchd, the small files in `worker/`, **the whole runbook set**, **every ledger entry** and two days of the audit log. Reading the runbook set resolves the declared directories, so it can wait on a macOS permission prompt (G7 in §12.4).
+- **Time** (M2 Max, range of 5 runs): 0.03 s with an empty ledger, 0.28–0.31 s with 5,000 finished entries (the limit). Two days of audit log at 15 MiB each add 0.06 s. The runbook set's share was not measured (this machine has no set).
+- **The ledger the worker holds**: `refresh` reads every entry with `List` and keeps only the unfinished ones in `d.index`. The CLI's approvals and the like signal the worker (`Notify`), and the worker runs `refresh` on the signal.
+- **Tool calls**: `execCall` writes to the audit log when a call ends. Two kinds of call do not go through `execCall`: an `mcp_call` whose target is not found, and one the loop guard stopped. Both write to the audit log on the spot (`internal/agent/agent.go`).
+- **A tool name is a string the model wrote**: a call to an unregistered name is only answered "unknown tool", and the name goes into the audit log as it is.
+- **There are three ways in to approval**: the CLI's `ledger approve`, `/ledger approve` and the `/worker` screen. All go through `ledgerDecide`. `/ledger approve` shows and asks first only when it overrules the evaluators' rejection.
+- **The child's records**: `worker/children` (the running child) and `usage.json` in the run's directory (tokens, the number of model calls, the cap). Both are written by replacement.
+
+### 31.3 The condition type
+
+`Condition` goes into `internal/worker`.
+
+| Field | Content |
+|---|---|
+| `code` | The condition's code (table below) |
+| `level` | `problem` (the operator has to fix it), `waiting` (it waits for a person's judgment), `info` (told, nothing more) |
+| `subject` | What it is about: `kind` (`runbook`, `entry`, `limit`, `schedule`) and `name`. Absent when it is about the whole worker |
+| `values` | Values under names fixed per code (numbers, codes, lists) |
+| `detail` | What a code cannot say, such as an error's text. Not part of the promise. It can hold text from outside, so the JSON gives it in the form for outside text (§31.7) |
+| `since` | When it was noticed (§31.4) |
+
+- **Why there is a `level`**: today's `notices` mix in things that are not problems, such as "evaluating" and "holding notifications together". A reader shows a code it does not know as "an unknown problem" (M-Q2), so without a level every code added later just to tell something would look like one more problem. With it, a reader can handle unknown codes by `level` too (§31.14, point 3).
+- **The sentence is made from the code**: one function makes the sentence from a `Condition`, and the `notice:` lines of `status` go through it. The sentences stay as they are today (the only two changes are in §31.14, point 1). An error put in a sentence is the text before cutting.
+
+| `code` | `level` | Values | From |
+|---|---|---|---|
+| `breaker_tripped` | problem | `failures` (per failure in a row: time, reason, run ID, number of denials), `limit`. `since` is when it tripped | `breakerNotes` |
+| `breaker_unreadable` | problem | | same |
+| `failures_in_a_row` | info | `count`, `limit` | same |
+| `runbook_unconfirmed` | waiting | `blocks` (`runs`, `approvals`), `why` (`never`, `changed`, `unknown`; `unknown` when the confirmations cannot be read), `changed` (names of the elements that changed) | `Step` |
+| `confirmations_unreadable` | problem | | `ConfirmedNote` |
+| `runbook_held` | problem | `why` (`model_set`, `mcp`) | `d.bounced` |
+| `runbook_never_starts` | problem (info for a disabled runbook) | `tokens_per_run`, `daily_tokens`, `queued`, `first` | `neverStarting` |
+| `limit_reached` | problem | `used`, `max`. The subject is `tokens`, `runs` or `evaluations` | `Step`, `intakeView` |
+| `count_unreadable` | problem | The same three subjects. Stays out for the rest of the day (§31.4) | same |
+| `tasks_wait_for_next_day` | info | `count`, `tokens_left`, `first` | `waitingForTokens` |
+| `runs_without_usage` | info | `count` | `d.unknownUsage` |
+| `no_runbook_set` | info | | Neither a set in the configuration nor the default place |
+| `no_runbooks` | info | | The set holds no runbook |
+| `set_not_in_use` | problem | | `d.setErr` |
+| `reload_failed` | problem | | `d.reloadErr` |
+| `schedule_not_kept` | problem | | `keepValid` |
+| `schedule_state_restarted` | info | | `run.go` (it could not be read and was started over) |
+| `schedule_state_not_saved` | problem | | same |
+| `clock_behind` | problem | `seconds` | same |
+| `desired_unreadable` | problem | Not given when the worker is neither registered nor started by hand | same |
+| `binary_missing` | problem | | same |
+| `restart_pending` | info | `for` (`version`, `configuration`) | same |
+| `restart_needed` | waiting | | `loadsNowByHand` of a worker run by hand |
+| `configuration_not_loaded` | problem | | `configFault` |
+| `telemetry` | info | | `workerSaid` |
+| `notifications_record_restarted`, `notifications_not_sent` | info | `count` | `Notifier.Notes` |
+| `notifications_held` | info | `count` | same |
+| `evaluating` | info | The subject is the ledger entry | `intakeView` |
+| `evaluations_waiting`, `evaluations_retrying` | info | `count`, `used`, `max` | same |
+| `entries_not_evaluated` | waiting | `count` | same |
+| `evaluation_held` | problem | `why` (`perspectives`, `model_set`, `other`) | same |
+| `evaluation_not_started` | problem | The subject is the ledger entry | `Step` |
+| `operator_review_off` | info | | `intakeView` |
+| `inputs_undone` | problem | `count` | `UndoneInputs` (made by `status`) |
+| `ledger_unreadable` | problem | | The error of `List` |
+
+- `no_runbook_set` is kept apart from `set_not_in_use` so that a machine where the worker is installed and no set has been made yet does not look broken. `errNoRunbooks` of `loadRunbookSet` is handed to the dispatcher as a value, not as a sentence.
+- **What happened and is over is not a `problem`**: the number of notifications that could not be sent only grows and never goes back, and a telemetry sentence stays as long as the worker runs. nagent does not know whether it is still going on, so they are `info`.
+- `changed` comes from today's `runbook.Changes`. Only the names of the elements are given, not their content.
+
+### 31.4 What the worker writes
+
+- **The heartbeat's fields**:
+  - `notices` (a list of sentences) becomes `conditions` (a list of `Condition`).
+  - `held_calls` becomes `held`, with the runbook, the reason's code, the number of starts waiting and the number of calls.
+  - `ledger`: the count per state, the count of review entries per whom they wait for (`waiting_for`, §31.6), the number that could not be read, and the ledger's mark (below).
+  - `runbooks`: the number of runbooks in the set in use.
+  - `events_changed_at`: when this worker last wrote an event (§31.9).
+  - `limits`: the daily limits for tokens, runs and evaluations. Not written when no set is in use.
+- **A judgment that does not depend on the situation**: the conditions for limits and count records are made at the head of `Step`, by reading and without writing (`dayConditions`). That is before the early returns, so they come out while paused and while a child runs. Taking a count as used up and rewriting it, and sending the audit log and notifications, stay where they are. The evaluation count is the exception and stays with today's `intakeView` (rewrite and notification included, and a condition only when entries wait). It already runs before the returns. Tasks waiting for the next day and runs without a usage record move to the head too.
+  - As a result the prose `status` also gives the limit notices while paused (§31.14, point 1).
+- **A count that could not be read**: the rewrite leaves a mark in the count record, "could not be read, taken as the limit". For the rest of that day `count_unreadable` stays out and `used` is `null`. Without the mark, "unreadable" is said for one second, and afterwards a made-up number looks like real use.
+- **`since`**: `Runner` holds the time it first saw each pair of code and subject. When one is gone on a tick, it is forgotten. But **a tick that did not judge does not count as gone**: `Step` also returns which groups of conditions it judged (breaker, set, counts, evaluation and so on), and a group it did not judge keeps its previous conditions and `since`. On starting, the worker reads the previous heartbeat, and on the first tick that could judge a group, a condition that was there before takes over its `since` (right after a start the set may be unreadable, waiting for its lock). A limit condition goes away when the day changes and the count returns to zero, so a new day gets a new time.
+- **The ledger's mark and counts**: the CLI's changes are written by another process, and the signal may not arrive (`Notify`). So each time `Store` writes or deletes, under the ledger's lock and after writing the entry, it rewrites `ledger/changed` (the number of writes and the time).
+  - On each tick the worker reads only the mark, and if it changed, runs `refresh` and recounts with `List`. Even a lost signal is noticed in about a second. Counts are not added to or subtracted from one by one: `d.index` is touched in a dozen or so places, and one would be missed.
+  - A write without a state transition (passing the evaluation, a request to cancel) moves the mark too.
+- **Size**: a read of `heartbeat` stops at 1 MiB. So that conditions per runbook do not reach it, conditions are cut at 500, and the cut is written down. `detail` is cut at 500 bytes.
+- **Different versions**:
+  - A new CLI reading an old worker's heartbeat (this can last, since the swap waits for the child to end): with no `conditions` field the answer is "not known". The prose `status` gives the old `notices` and `held_calls` as they are.
+  - An old CLI reading a new worker's heartbeat just shows no notice lines.
+
+### 31.5 `status --json`
+
+- **Common head**: every answer starts with `schema` (1), `nagent` (the version that answered) and `at` (when it answered). The building goes into a new package, `internal/workerview`, as pure functions that make an answer from values already read.
+- **Form** (an example; the values are made up):
+
+  ```json
+  {
+    "schema": 1, "nagent": "v0.20.0", "at": "2026-12-23T19:45:02+09:00",
+    "worker": {"process": "running", "responding": true, "desired": "running", "version": "v0.20.0",
+      "heartbeat_at": "2026-12-23T19:45:01+09:00", "runbooks": 4, "events_changed_at": "2026-12-23T19:44:00+09:00"},
+    "next": [{"schedule": "morning-check", "at": "2026-12-24T09:00:00+09:00"}],
+    "held": [{"runbook": "label-issue", "reason": "paused", "starts": 1, "calls": 2}],
+    "conditions": {"known": true, "truncated": false, "items": [
+      {"code": "runbook_unconfirmed", "level": "waiting", "subject": {"kind": "runbook", "name": "label-issue"},
+       "values": {"blocks": "approvals", "why": "changed", "changed": ["tools"]}, "since": "2026-12-23T18:02:11+09:00"}]},
+    "today": {"tokens": {"used": 120000, "max": 500000}, "runs": {"used": 3, "max": 50},
+      "evaluations": {"used": 0, "max": 200}},
+    "running": {"run_id": "20261223T104400Z-0a1b2c3d", "runbook": "label-issue", "kind": "task", "entry_id": "20261223T104100Z-4d5e6f70",
+      "started_at": "2026-12-23T19:44:00+09:00", "tokens": 8200, "cap": 100000, "model_calls": 4,
+      "tool_calls": {"total": 2, "items": [
+        {"tool": "read_file", "started_at": "2026-12-23T19:44:20+09:00", "ms": 79, "outcome": "ok"},
+        {"tool": "mcp__github__issue_read", "started_at": "2026-12-23T19:44:58+09:00"}]}},
+    "ledger": {"counts": {"review": 1, "queued": 0, "running": 1, "done": 40, "failed": 2, "rejected": 0, "stopped": 0},
+      "waiting_for": {"operator": 1, "evaluator": 0, "retry": 0}, "unreadable": 0,
+      "changed": "318", "counted": "318"}
+  }
+  ```
+
+- **`process`**: the 8 values of `Process` are written `unknown`, `by_hand`, `not_registered`, `running`, `starting`, `not_responding`, `stopped` and `not_running`.
+- **The desired and the actual state are separate fields.** Whether the operator stopped it, or it should run and does not, follows from comparing `desired` with `process`. `process` tells apart not registered (`not_registered`) and starting (`starting`). A worker run by hand stays `by_hand` even when it hangs, so whether it answers is given in `responding`.
+- **`desired`**: `running`, `paused` or `stopped`. When it cannot be read it is `null`, and `desired_unreadable` is among the conditions.
+- **The runbook set is not read** (§31.14, point 2): this is called every few seconds, so it does no read that could raise a macOS permission prompt. The limits come from the heartbeat's `limits`. When the worker does not answer, is old or has no set, `max` is `null`. The used numbers are read with today's `ReadDayCounts`. A number that cannot be read has `used` as `null`.
+- **`conditions`**:
+  - `known` is true only for the heartbeat of the worker now running, when it is answering by the same judgment as `Status`. A previous process's heartbeat, or that of a worker that does not answer, is not used.
+  - Even when `known` is false, what `status` can judge by itself is listed (the breaker, the desired state being unreadable, `inputs_undone`). These may have no `since`.
+- **`running`**: made from the record in `worker/children` and the records in the run's directory. It checks that the recorded child is still running (PID and start time), and gives `null` if not. A child evaluating at intake has no `tool_calls` (it has no tools).
+- **`ledger`**: uses the heartbeat's counts. Only when the worker does not answer or is old does it read and count the whole ledger. `changed` is the ledger's mark now, `counted` the mark when the counts were taken. If they differ, the counts are from before the recount. A mark is an opaque string, compared only for being the same.
+- **`events_changed_at`**: missed schedules are not conditions, so a reader needs to read `events` only when this moves (§31.14, point 9). The only events the CLI writes are ledger changes, which show in `ledger.changed`. It moves even with the audit log turned off.
+- **Time target**: with the worker answering, within 0.1 s even with 5,000 finished entries (on the machine measured). It reads no ledger entry, no audit log and no runbook set, so it should be close to the 0.03 s of an empty ledger.
+- **Exit code**: 0 if an answer could be made. When it could not, such as when the state directory's place is not known, 1, with a sentence on standard error and nothing on standard output.
+
+### 31.6 `ledger --json` and `ledger show --json`
+
+- **`ledger --json`**: `entries` (every unfinished entry; of the finished ones, the newest 200 failures and evaluator rejections by finishing time, and separately 200 of the others; when cut, the number cut per state) and the counts of the whole. Per entry: `id`, `state`, `runbook`, `title`, `found_by` (where discovery found it, outside text), `tag` (the call's tag), `last_reason`, `attempts`, `max_attempts`, `ingested_at`, `finished_at`, `failure_id`, `overrulable` (`intakeRejected`), `cancel_requested`, `returned` (came back to review). Narrowed with `--state <state>`, it gives every entry in that state.
+  - **`waiting_for`**: whom an entry at review waits for. `operator` (a person's approval: it passed the evaluation, was approved and sent back, or is not evaluated), `evaluator` (waiting for or under evaluation), `retry` (waiting for the time to evaluate again). A discovered task is in state `review` during its evaluation too, so without this every one would look like "waiting for approval". `why` adds the reason's code (`passed`, `returned`, `runbook_gone`, `runbook_disabled`, `runbook_unconfirmed`, `before_evaluation`, `discovery_gone`, `not_fed`, `model_set_held`). `IntakeWhy` becomes a function that returns a code, and today's sentences are made from it.
+  - **`failure_id`**: only on a failure that used up its attempts. Made from the ID and the finishing time, it does not change on reading again. A retry clears the finishing time, so the next failure has another value. The number of attempts is not used, because it does not grow in a failure where the runbook is gone.
+  - It reads every entry (0.3 s). A reader needs to call it only when `ledger.changed` in `status --json` changed.
+- **`ledger show <id> --json`**: adds `body`, `inputs`, `history`, `evaluations`, `runs` (ID, tokens and number of calls), `last_result` and `runbook_now`.
+  - `runbook_now`: `fingerprint` (the whole hash), `confirmed`, `enabled`, `models` (model and destination per use), `text` (the full text of the runbook's file). All come from one and the same read, so the text shown and the fingerprint cannot disagree (§31.14, point 8). `null` if the runbook is not in the set; `null` with `runbook_error` if the set cannot be read. This is a read for an operator opening one entry, so it does read the runbook set.
+- **The prose `ledger show`**: unfinished entries and entries that can be overruled get one more line, `fingerprint: <whole>`. The `models` line is also given for entries that can be overruled (overruling is an approval too, and today it is decided without seeing the destinations).
+- The body and the inputs are given whole, not cut. When the body, the inputs or the evaluation record cannot be read, that field is `null` and `unreadable` lists its name. When there is none, it is empty.
+- The ledger is read by an opening that makes no directory (today's `ledger.Open` makes one). If it is not there, the answer is empty.
+- An ID that does not exist returns 1 with the same error as today.
+
+### 31.7 Text from outside
+
+- Text from outside is given not as a string but as `{"text": "...", "from": "..."}`. Every string field is a word nagent chose or an identifier of a fixed shape. A reader can tell them apart by form alone.
+- `from` is `task` (title, body, key, where discovery found it), `caller` (inputs), `evaluator` (an evaluator's reason), `child` (a child's summary), `operator` (the reason for a rejection), `runbook` (a runbook's full text) or `error` (`detail`, `runbook_error`, an evaluation's `problem`; these can hold an outside server's answer).
+- An evaluation's `model` and `model_set`, and the names of runbooks and schedules, are given only as identifiers of a fixed shape. One that does not fit becomes `null`.
+- `last_reason`, an evaluation's `code` and `verdict`, and a call's tag (`source`, whose shape is closed, §27.8) are given as strings.
+- Control characters are left to JSON's escaping and not removed. Whoever displays them makes them harmless, and the reference document says so. Output to a terminal goes through the same outlet that makes text harmless as today.
+- A sequence that is not valid UTF-8 becomes the replacement character.
+
+### 31.8 The record of tool calls
+
+- **Record**: `toolcalls.json` in the run's directory: `total`, and the newest 100 with `tool`, `started_at`, `ms` and `outcome`. A last item without `outcome` is the call now running. Written by replacement at each start and end (like `usage.json`). It is added to `runFiles` and deleted with the run's records.
+- **Opening**: `agent.Options` gets `Calls` (`Start(tool)` and `End(outcome, ms)`). Only the worker's child passes it.
+  - `Start` at the head of `execCall`; `End` at the same place that writes the audit log, with the same `outcome`.
+  - The two kinds that do not go through `execCall` call `Start` and `End` one after the other on the spot. Their `outcome` is the audit log's, `error` and `skipped`.
+  - It is not passed to the child agent inside `agentic_file_search`, which shows as the one outer call.
+- **Name**: only names of tools registered in this child are written. An unregistered name is a string the model wrote, so `tool` is `null` (§31.14, point 4). An `mcp_call` whose target is not found is written `mcp_call`.
+- **On reading**: the child's side (an MCP server outside the sandbox, for example) could rewrite the run's directory. The reader checks the size, the number of items, the shape and length of names, the vocabulary of `outcome`, and numbers and times, and makes what does not fit `null`.
+- **When it cannot be written**: the record is for display, so the call goes on.
+- **An abandoned call** (`abandoned`) ends there. It is not rewritten if it returns later.
+
+### 31.9 `events` and `worker.day`
+
+- **Use**: `nagent worker events --since <time> [--until <time>] [--json]`. A time is RFC 3339, a date (midnight local time) or a length back such as `36h` or `7d`. `--since` is required. The range is from `since` on and before `until`.
+- **Source**: the audit log's daily files the range touches. A file's date is the local date of the machine that wrote it, so one day more on each side is opened and lines are picked by their time.
+- **Events given**: `worker.state`, `trigger.fired`, `trigger.missed`, `trigger.call`, `run.start`, `run.end`, `discovery.result`, `ledger.state`, `budget.exhausted`, `breaker.state`.
+  - One item is `id`, `at` (to the nanosecond), `event` and the fixed fields of that event. `id` is made from a hash of that audit-log line's bytes. A line does not change afterwards, so the id stays the same on reading again and across nagent upgrades.
+  - For `trigger.missed`, one line of the audit log is one item. One item can stand for several times missed in a row, shown by `count`, `from` and `to`. The reason is given as its code (`asleep`, `not_running`, `stopped`, `previous_running`, `clock_changed`, `no_such_time`, `unconfirmed`, `model_set_held`, `ledger_full`, `ledger_error`).
+  - The audit log's items are not passed through as they are; only fields fixed per event are copied. New items in the audit log do not add to the promise.
+- **Number**: up to 5,000 per call. Beyond that the newer ones are kept and `truncated` is true. Events of the same time are not split. A reader gets the rest by passing the oldest `at` as it is to `--until` (§31.14, point 6). A day that was not returned whole has `returned: false` in `days`.
+- **`worker.day`**: the worker writes one line when it starts and on the first tick after the local date changes. Its fields are `date` and the day's size limit at the time (`max_file_bytes`). One line or more per day read is enough, so a restart making two is fine. It is not given by `events`.
+- **The answer per day**: `days` lists the days in the range.
+
+  | `record` | When |
+  |---|---|
+  | `recorded` | The day has a `worker.day` |
+  | `partial` | It has a `worker.day`, and there is an unreadable or overlong line, or the file is within 4 KiB of the limit `worker.day` wrote. Also when the file is there but cannot be opened |
+  | `none` | There is no `worker.day` |
+
+  - Only `worker.day` counts as evidence because the CLI's approvals and the like write `ledger.state` to the same file. Counting those would make a day the worker was stopped look recorded. Even on a `none` day, events are given if there are lines.
+  - `none` means "no trace that the worker wrote that day". It does not tell apart an audit log turned off, a day past retention and a worker that did not run all day (§31.14, point 7).
+- **Time**: 30 MiB of audit log took 0.06 s, so even 30 days filled to the limit (480 MiB) should take about 1 s. Every day reaching that size is most unlikely.
+- **Without `--json`**: the lines of `summarizeWorkerEvent`, with a line saying so for `partial` and `none` days.
+
+### 31.10 The check at approval
+
+- **`--expect <fingerprint>`**: takes only 64 hexadecimal characters. A wrong shape is an error before anything is read (exit code 1). It goes by whether the flag was given, so an empty value is a wrong shape too. Read as "do not check", an empty value would let through the approval of a reader that failed to get the fingerprint.
+- **Where**: in `ledgerDecide`, right after the runbook the approval is tied to is found (`set.Find`), before the checks for disabled and unconfirmed. The hash of the same `rb` goes to `Decide` and `Overrule`, so nothing is read again after the check.
+- **Refusal**: `errRunbookChanged`. The sentence gives the head of the present fingerprint and says to look again with `ledger show`. Nothing is written to the ledger or the evaluation record. The exit code is 3 (the same number as `fire`'s "not accepted").
+  - Other errors stay 1 as today.
+  - `Execute` exits with the error's own code when its type has one.
+- **The `/worker` screen**: a row of the screen (`tui.WorkerRow`) gets `Seen`, the hash of the runbook as `Load` read it. An approval is always checked against `Seen`. A row for which the set could not be read or the runbook was missing at `Load` has nothing to check against, so its approval is refused and the screen loads again.
+- **Overruling in `/ledger approve`**: it takes the hash before showing the evaluators' reasons and asking, and checks after the answer. "Overrule" on the `/worker` screen goes this way (§31.14, point 5).
+- An approval in `/ledger approve` that does not overrule is typed in one line and done, so it is treated like the CLI without `--expect`.
+
+### 31.11 The `/worker` screen and nagent ADR-0010
+
+- Cutting sentences by `heldCalls` and `UndonePrefix` ends; the screen is made from values `Controller` returns. `Status()` is split into `Look()`, which makes the values, and the part that makes sentences.
+- `docs/{ja,en}/adr/0010-the-worker-answers-programs-in-a-versioned-json-form` is written (Proposed; it becomes Accepted with the approval of this design). It settles that the JSON form is what is promised, how its version goes up, and that the state directory is not promised.
+
+### 31.12 Safety
+
+- **Newly readable**: only what the same user can already read in files and with `status`.
+- **Newly possible**: nothing. `--expect` only adds cases that are refused.
+- **Outside text**: the audit log holds no title or body (§11.13), so neither does `events`. What can come from outside in `status --json` is a tool's name (registered ones only, with the shape checked again on reading, §31.8) and the error text in `detail` (given in the form for outside text). An MCP tool's name is reduced to fixed characters when registered (`sanitizeToolName`).
+- **`detail`**: an error about the configuration file can hold the file's path or part of a value. It is the same content as today's `notices`.
+
+### 31.13 Test design
+
+- **Conditions** (`internal/worker`):
+  - Each code in the table comes out of the state that causes it. Making a code not in the table fails (checked against the list).
+  - Every code in the table comes out the same while paused and while a child runs. For the token and run counts, nothing is rewritten then, and neither a notification nor an audit-log line is sent.
+  - A count that could not be read stays `count_unreadable` with `used` as `null` for the day.
+  - The sentences made are the same as today's except for §31.14, point 1.
+  - `since` does not move while the condition lasts and is new when it goes and returns. It carries over a send-back tick, a start waiting for the set's lock, and a restart.
+  - The ledger's counts agree with `List` after transitions in the worker, changes by another process whose signal did not arrive, writes that move no state, and `Prune`.
+- **Form** (`internal/workerview`):
+  - Compared with a sample holding every field and code (`testdata`). A field gone from the sample, or a value of another type, fails and says to raise the version. Adding passes. A change of meaning alone cannot be found this way and is looked for when reviewing the reference document.
+  - `waiting_for` and `why` of a review entry are right for each case `writeIntakeState` tells apart.
+  - `failure_id` does not change on reading again, and changes for a failure after a retry (including one where the runbook is gone).
+  - `known` is false for an old heartbeat, a previous process's heartbeat and a worker that does not answer.
+  - `status --json` opens neither the runbook set, nor any ledger entry, nor the audit log (checked by making them unreadable).
+  - Every field of outside text has the `text` and `from` form (checked on the types by reflection).
+- **Tool calls** (`internal/agent`, `cmd`):
+  - A call is in the record once started, and ends as `ok`, `error`, `denied`, `interrupted`, `abandoned` or `skipped`, the same `outcome` as in the audit log.
+  - Arguments, purposes and unregistered names are nowhere in the record. It is written with the audit log turned off. At the 101st the oldest drops, and `total` goes on counting. A rewritten record (a long name, an unknown `outcome`, a negative number, a file too large) does not come out as text.
+- **`events`**:
+  - The ends of the range, the change of date, lines with different UTC offsets. Cut at 5,000, fetching the rest has no overlap and no gap even within one second. `id` does not change on reading again.
+  - Each of `recorded`, `partial` and `none`. A day with only CLI lines is `none`. Changing the day's limit later does not change the answer. A day with only `worker.day` is `recorded` with no events.
+- **Approval** (`cmd`):
+  - A different fingerprint returns 3 and changes not one byte of the ledger or the evaluation record. A matching one goes through. The same with `--overrule`. Without `--expect` it is as today. `--expect ""` is an error.
+  - The `/worker` screen refuses when the runbook was changed and confirmed again after loading. A change while the overruling question is open is refused too.
+- **Time**: `status --json` with 5,000 finished entries is measured and recorded. It does not decide pass or fail (it varies by machine).
+
+### 31.14 Plan, and the points for the operator
+
+**Order of building** (each step's tests pass before the next):
+
+1. `Condition`, the heartbeat, `since`, the ledger's mark and counts, the mark for an unreadable count, the function that makes sentences, and replacing the `/worker` screen's cutting.
+2. `internal/workerview` and `status --json`.
+3. `ledger --json`, `ledger show --json`, the fingerprint line, `--expect` and the check in the three ways in.
+4. The record of tool calls and its place in `running`.
+5. `worker.day` and `events`.
+6. Documents: the manual, `docs/{ja,en}/reference/worker-json`, CHANGELOG, AGENTS.md, README.
+7. One independent verification before the release, and the checks on the machine (§31.15).
+
+**Points for the operator** (the recommendation first):
+
+1. **The prose `status` while paused**: the RFP's completion criterion says "the prose output does not change except for the fingerprint". With sentences made from codes, notices such as the limits also come out while paused and while a child runs.
+   - Recommended: give them in prose too. They are missing today because of the early returns, not because anyone chose to hide them. The RFP's criterion is corrected to match.
+   - One more thing changes for the same reason. When the set is not in use, the same thing is said in two lines with different sentences (two lines on this machine's heartbeat too). As one condition, it becomes one line.
+   - Alternative: give them only in JSON and leave the prose as it is. That means new branches just to hide and to repeat.
+2. **`status --json` does not read the runbook set** (§31.5):
+   - Recommended: do not read it; take the limits from the worker's heartbeat. While the worker is stopped the limits are not known.
+   - Alternative: read it as today's `status` does. The limits show with the worker stopped, but a read every few seconds could raise permission prompts.
+3. **The condition's level** (`level`, not in the RFP):
+   - Recommended: have it. It fits M.3's rule that nagent answers what is a problem.
+   - Alternative: leave it out and put it in the reference document's table. Readers would then decide how to handle codes they do not know.
+4. **Names of unregistered tools**:
+   - Recommended: do not give them. The name is a string the model wrote, which falls under the RFP's "the model's words are not given". The outcome still shows `error`.
+   - Alternative: give it in the form for outside text. What it tried to call would show, but the model could put any text on the screen.
+5. **The check when overruling in `/ledger approve`**:
+   - Recommended: check. It is the way "overrule" on the `/worker` screen goes, and there is time between showing and answering.
+   - Alternative: only approvals from the screen, as the RFP's text says.
+6. **The number of `events` per call**:
+   - Recommended: cut at 5,000 and let the rest be fetched.
+   - Alternative: do not cut. With a call every minute, 30 days pass 40,000.
+7. **The meaning of `none`**:
+   - Recommended: "no trace that the worker wrote", without telling the reasons apart.
+   - Alternative: call a day whose audit-log file exists without worker lines "the worker did not run". Interactive sessions write to the same file, so its presence shows the audit log's setting, but this fails on a day without a session, and the answer would differ by day.
+8. **The runbook's full text in `ledger show --json`** (not in M.2 of the RFP):
+   - Recommended: include it. The GUI shows the runbook before an approval. Given only the fingerprint, a reader could attach it without showing the content, and "approved what was seen" would not hold. It is the content of a file the same user can read.
+   - Alternative: leave it out, and the GUI points to `nagent worker runbooks`. The check passes, but it is no longer a check of what was seen.
+9. **The `id` of failures and missed schedules, and `events_changed_at`** (not in the RFP; a request received on 2026-12-23 from the session designing nagent-worker-gui):
+   - Recommended: add them. The GUI counts past failures as problems until the operator presses "seen", and keeps that mark itself, so it needs an id that does not change. Without `events_changed_at` it would keep reading the audit log to notice a missed schedule.
+   - Alternative: leave them out. The GUI would build an id from several fields and copy their meaning.
+
+**Dependencies (judgments of other repositories, not steps of this plan)**:
+
+- nagent-worker-gui settles its detailed design after this form is approved.
+- Whether agent-report adds `worker.day` to the events it knows is for that side to decide.
+
+### 31.15 To check on the machine
+
+- Run a runbook with a local model, and during a tool call that takes 30 seconds, see that call in `status --json`. When it ends, its duration and outcome are there.
+- Call `status --json` every 5 seconds for 10 minutes, and the worker's ticks and the runs' times do not change.
+- With a directory under `~/Documents` in the runbook set, `status --json` raises no permission prompt.
+- After confirming a changed runbook, `--expect` with the old fingerprint and an approval from a `/worker` screen left open are refused.
+- Restart the worker, and `since` carries over.
+- No paid model is used.
+
+### 31.16 Remaining gaps and limits
+
+- Whether a model call is in progress is not given (out of the RFP's scope). It can be guessed from `model_calls` and the tool calls' times both standing still.
+- Counts and conditions lag by the heartbeat's tick (1 second). `status --json` right after an approval in the CLI may return the earlier counts. `changed` and `counted` differing shows it.
+- It takes 10 seconds to know that the worker no longer answers (`heartbeatFresh`). nagent-worker-gui's "a state change shows within 5 seconds" cannot be met in this case. A shorter time could show a worker that is only busy as stopped, so it stays.
+- With the audit log turned off, `events_changed_at` moves but `events` cannot say what happened.
+- Failures of notification and telemetry are `info`, and whether they still go on is not known.
+- When the worker does not answer, `status --json` reads the whole ledger (0.3 s at the limit).
+- A day whose audit log was turned off partway is still `recorded`. Lines dropped because the writer's queue overflowed do not show in the answer per day either.
+- `since` is when it was noticed. A condition fixed and back again while the worker was stopped is carried over as if it had gone on.
+- The check looks only at the runbook. A task's body does not change after it enters the ledger, so it is not checked.
+
+### 31.17 What the independent verification changed (2026-12-23)
+
+The design was verified once against RFP addendum M and the code (26 findings: 1 high, 12 medium, 13 low). Only one was not taken, shortening the judgment of "not answering", and it is written down as a limit (§31.16).
+
+- High: a discovered task is at `review` during its evaluation too. Entries and counts now say whom they wait for (`waiting_for`, §31.6).
+- Medium:
+  - What happened and is over was a `problem` (§31.3).
+  - A count that could not be read turned into "used up" after a second, leaving a made-up number (§31.4).
+  - The evaluation count is rewritten even while paused, so the promise and the test contradicted each other (§31.4).
+  - `since` was lost on a tick that did not judge (§31.4).
+  - When the signal does not arrive, the ledger's counts stayed old. The ledger got a mark (§31.4).
+  - Outside text could come out as nagent's words through the tool-call record and an evaluation's `problem` and `detail` (§31.7, §31.8).
+  - The list of failures behind the breaker and the runbook's full text were missing (§31.3, §31.6).
+  - `--expect ""` could have passed unchecked (§31.10).
+  - How to fetch the rest of `events`, and the answer for a day with only CLI lines (§31.9).
+- During the verification the GUI side's request for ids that do not change and the like arrived, and became §31.14, point 9.
