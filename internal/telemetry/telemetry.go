@@ -506,6 +506,13 @@ func (s *Sink) WorkerState(from, to, reason, version string) {
 		attribute.String("reason", reason), attribute.String("version", version))
 }
 
+// WorkerDay records that the worker wrote on a local day (design §31.9),
+// with the day's limit then: a reader tells a day without events from a
+// day without a record, and from one whose file filled up.
+func (s *Sink) WorkerDay(date string, maxFileBytes int64) {
+	s.emit("worker.day", attribute.String("date", date), attribute.Int64("max_file_bytes", maxFileBytes))
+}
+
 // TriggerFired records one fire of a trigger: its kind, the schedule,
 // the runbook, for a state trigger its cause (idle or ledger), when it
 // was due and when it fired, and the outcome (design §10.10, §11.13).

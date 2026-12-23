@@ -52,7 +52,8 @@ set [worker].runbooks names, one child at a time.
   nagent worker runbooks    check the runbook set and list it
   nagent worker reload      have the worker read the runbook set again
   nagent worker fire        start a runbook now, on a call from outside (external = true)
-  nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry`,
+  nagent worker ledger      the tasks: list, show, approve, reject, cancel, retry
+  nagent worker events      what it did, from the audit log (--since 7d)`,
 	SilenceUsage: true,
 	// The ledger, the runs' results and the heartbeat's notices hold text
 	// from outside — a discovery's task, a model's summary — so every
@@ -257,6 +258,15 @@ func summarizeWorkerEvent(line string) string {
 		return fmt.Sprintf("%s  started %s %s", t, a("runbook"), a("entry_id"))
 	case "run.end":
 		return fmt.Sprintf("%s  ended %s: %s %s (%ss awake)", t, a("runbook"), a("outcome"), a("reason"), a("awake_sec"))
+	case "ledger.state":
+		return fmt.Sprintf("%s  %s of %s: %s → %s (%s)", t, a("id"), a("runbook"), a("from"), a("to"), a("reason"))
+	case "budget.exhausted":
+		return fmt.Sprintf("%s  the day's %s are used up: %s of %s", t, a("budget"), a("used"), a("limit"))
+	case "breaker.state":
+		if a("tripped") == "true" {
+			return fmt.Sprintf("%s  the breaker tripped on %s (%s)", t, a("runbook"), a("reason"))
+		}
+		return fmt.Sprintf("%s  %s: failures in a row %s/%s (%s)", t, a("runbook"), a("count"), a("limit"), a("reason"))
 	case "discovery.result":
 		return fmt.Sprintf("%s  %s found %s: %s accepted, %s duplicate, %s dropped", t, a("runbook"), a("reported"), a("accepted"), a("duplicate"), a("dropped"))
 	}
@@ -304,7 +314,7 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	}
 	r := &worker.Runner{
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
-		Events: sinkEvents{sink, at}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
+		Events: sinkEvents{sink, at, workerDayMax()}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
 		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Fault: notice, EventsAt: at.last,
 		ConfigLoads: configLoads, MoreNotices: said.notices,
 	}
@@ -323,7 +333,13 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 type sinkEvents struct {
 	s  *telemetry.Sink
 	at *eventClock
+	// dayMax is the local log's limit for one day's file.
+	dayMax int64
 }
+
+var _ worker.DayEvents = sinkEvents{}
+
+func (e sinkEvents) WorkerDay(date string) { e.s.WorkerDay(date, e.dayMax) }
 
 // eventClock keeps when the worker last wrote an event that `nagent worker
 // events` gives, so a reader of status knows when to read them again
@@ -432,6 +448,18 @@ func workerTelemetryConfig() (telemetry.Config, error) {
 	return telemetryConfig(cfg)
 }
 
+// fallbackDayMax is the local log's limit for a day's file while the
+// configuration does not load.
+const fallbackDayMax = 16 << 20
+
+// workerDayMax is the limit workerSink gave the local log.
+func workerDayMax() int64 {
+	if tcfg, err := workerTelemetryConfig(); err == nil {
+		return tcfg.Local.MaxFileBytes
+	}
+	return fallbackDayMax
+}
+
 // configFault is what a worker says, and what it asks later, when its
 // configuration did not load at its start (design §23.10): the notice,
 // and whether the configuration loads now. The worker keeps running on
@@ -487,7 +515,7 @@ func workerSink(warn func(string)) (*telemetry.Sink, error) {
 	if cfgErr != nil {
 		tcfg = telemetry.Config{}
 		if root, err := statedir.Root(); err == nil {
-			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: 16 << 20, RetainDays: 30}
+			tcfg.Local = telemetry.LocalConfig{Enabled: true, Dir: telemetryDir(root), MaxFileBytes: fallbackDayMax, RetainDays: 30}
 		}
 	}
 	sink, err := telemetry.New(context.Background(), tcfg, telemetry.Resource{Version: appVersion}, session.NewID(), warn)

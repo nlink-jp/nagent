@@ -354,7 +354,8 @@ func TestWorkerEvents(t *testing.T) {
 	s.WorkerState("running", "paused", "pause", "v0.2.0")
 	s.TriggerFired("time", "hourly", "", "", at.Add(-42*time.Second), at, 42, "on_time")
 	s.TriggerMissed("time", "hourly", 3, at.Add(-3*time.Hour), at.Add(-time.Hour), "asleep")
-	if len(rec.recs) != 3 {
+	s.WorkerDay("2026-12-01", 4096)
+	if len(rec.recs) != 4 {
 		t.Fatalf("records = %d", len(rec.recs))
 	}
 	for i, want := range []struct {
@@ -364,6 +365,7 @@ func TestWorkerEvents(t *testing.T) {
 		{"worker.state", map[string]string{"from": "running", "to": "paused", "reason": "pause", "version": "v0.2.0"}},
 		{"trigger.fired", map[string]string{"kind": "time", "schedule": "hourly", "runbook": "", "scheduled_at": "2026-12-01T10:00:00Z", "fired_at": "2026-12-01T10:00:42Z", "late_sec": "42", "outcome": "on_time"}},
 		{"trigger.missed", map[string]string{"kind": "time", "schedule": "hourly", "count": "3", "from": "2026-12-01T07:00:42Z", "to": "2026-12-01T09:00:42Z", "reason": "asleep"}},
+		{"worker.day", map[string]string{"date": "2026-12-01", "max_file_bytes": "4096"}},
 	} {
 		got := attrsOf(rec.recs[i])
 		if rec.recs[i].EventName() != want.name || len(got) != len(want.attrs) {

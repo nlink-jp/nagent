@@ -5,6 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -199,4 +202,41 @@ func TestNoRunbookSetIsNotAProblem(t *testing.T) {
 			t.Fatalf("%v: %+v %+v", err, conds, v)
 		}
 	}
+}
+
+type dayRec struct {
+	recEvents
+	mu   sync.Mutex
+	days []string
+}
+
+func (d *dayRec) WorkerDay(date string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.days = append(d.days, date)
+}
+
+// The worker says each local day it wrote on, at its start and when the
+// day changes (design §31.9).
+func TestTheWorkerMarksEachDay(t *testing.T) {
+	dir := t.TempDir()
+	_ = WriteDesired(dir, Running, time.Now())
+	var add atomic.Int64
+	ev := &dayRec{}
+	days := func() string {
+		ev.mu.Lock()
+		defer ev.mu.Unlock()
+		return strings.Join(ev.days, " ")
+	}
+	start := time.Date(2026, 12, 20, 23, 0, 0, 0, time.Local)
+	r := &Runner{Dir: dir, Events: ev, Now: func() time.Time { return start.Add(time.Duration(add.Load())) }}
+	runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
+		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
+		if got := days(); got != "2026-12-20" {
+			t.Errorf("%q", got)
+		}
+		add.Store(int64(2 * time.Hour))
+		waitFor(t, func() bool { return days() == "2026-12-20 2026-12-21" })
+		sig <- syscall.SIGTERM
+	})
 }

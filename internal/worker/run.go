@@ -26,6 +26,13 @@ type Events interface {
 	TriggerMissed(m Missed)
 }
 
+// DayEvents is an Events that records each day the worker wrote on (design
+// §31.9): without it, a day with no event cannot be told from a day with
+// no record.
+type DayEvents interface {
+	WorkerDay(date string)
+}
+
 // Runner is the resident supervisor's loop.
 type Runner struct {
 	Dir       string
@@ -195,6 +202,16 @@ func (r *Runner) Run(ctx context.Context) int {
 	// noticed then (design §31.4).
 	prev, _ := ReadHeartbeat(r.Dir)
 	since := newSinceTracker(prev.Conditions)
+	day := ""
+	markDay := func() {
+		if today := r.now().Local().Format("2006-01-02"); today != day {
+			day = today
+			if de, ok := r.Events.(DayEvents); ok {
+				de.WorkerDay(day)
+			}
+		}
+	}
+	markDay()
 
 	for {
 		select {
@@ -215,6 +232,7 @@ func (r *Runner) Run(ctx context.Context) int {
 			return r.finish(current, "signal")
 		case <-t.C:
 		}
+		markDay()
 
 		d := ReadDesired(r.Dir)
 		switch {
