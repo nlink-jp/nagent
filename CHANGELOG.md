@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-23
+
 ### Added
 
 - `nagent worker status`, `ledger` and `ledger show` answer in JSON with
