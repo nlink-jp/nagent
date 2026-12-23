@@ -278,11 +278,14 @@ type RunbookDispatcher struct {
 	// could not be read.
 	tokens       dayCount
 	unknownUsage int
-	// mark is the ledger's mark as refresh last read it, counts and
-	// unread what it listed then, and listErr why it could not (design
-	// §31.4).
+	// mark is the ledger's mark as refresh last read it, counts, reviews
+	// and unread what it listed then, and listErr why it could not (design
+	// §31.4). reviews are the entries at review: whom they wait for is
+	// counted from the same list as counts, not from index, which moves on
+	// before the next refresh.
 	mark    string
 	counts  map[string]int
+	reviews []ledger.Entry
 	unread  int
 	listErr string
 	// br is the breaker as last read or written (design §16.3), and
@@ -455,7 +458,7 @@ func (d *RunbookDispatcher) refresh() {
 		return
 	}
 	d.mark, d.listErr, d.unread = mark, "", bad
-	d.counts = CountStates(all)
+	d.counts, d.reviews = CountStates(all), nil
 	d.index = map[string]ledger.Entry{}
 	d.keys = map[string]bool{}
 	for _, e := range all {
@@ -464,6 +467,9 @@ func (d *RunbookDispatcher) refresh() {
 		}
 		if !e.Terminal() {
 			d.index[e.ID] = e
+		}
+		if e.State == ledger.Review {
+			d.reviews = append(d.reviews, e)
 		}
 	}
 }

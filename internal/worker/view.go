@@ -41,12 +41,12 @@ func CountStates(all []ledger.Entry) map[string]int {
 }
 
 // CountWaiting counts the entries at review by whom they wait for.
-func CountWaiting(set *runbook.Set, held func(string) bool, now time.Time, all func(yield func(ledger.Entry) bool)) map[string]int {
+func CountWaiting(set *runbook.Set, held func(string) bool, now time.Time, all []ledger.Entry) map[string]int {
 	if set == nil {
 		return nil
 	}
 	out := map[string]int{WaitsForOperator: 0, WaitsForEvaluator: 0, WaitsForRetry: 0}
-	for e := range all {
+	for _, e := range all {
 		if who, _ := WaitsFor(set, e, held, now); who != "" {
 			out[who]++
 		}
@@ -72,13 +72,7 @@ func (d *RunbookDispatcher) View(now time.Time) (*LedgerCounts, *int, *Limits) {
 	var lc *LedgerCounts
 	if d.listErr == "" && d.counts != nil {
 		lc = &LedgerCounts{Counts: d.counts, Unreadable: d.unread, Counted: d.mark,
-			WaitingFor: CountWaiting(d.set, d.setHeld, now, func(yield func(ledger.Entry) bool) {
-				for _, e := range d.index {
-					if !yield(e) {
-						return
-					}
-				}
-			})}
+			WaitingFor: CountWaiting(d.set, d.setHeld, now, d.reviews)}
 	}
 	if d.set == nil {
 		return lc, nil, nil

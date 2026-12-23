@@ -188,6 +188,15 @@ func TestTheLedgerIsCountedWhenItsMarkMoves(t *testing.T) {
 	if lc == nil || lc.Counts[ledger.Review] != 1 || lc.WaitingFor[WaitsForOperator] != 1 || lc.Counted != mark || mark == "" || *n != 1 || lim.Runs != 50 {
 		t.Fatalf("%+v %v %+v mark %q", lc, n, lim, mark)
 	}
+	// An entry the worker itself just moved is in neither count until the
+	// ledger is read again: both are of one moment.
+	for id, e := range h.d.index {
+		e.State = ledger.Queued
+		h.d.index[id] = e
+	}
+	if lc, _, _ := h.d.View(h.now); lc.Counts[ledger.Review] != 1 || lc.WaitingFor[WaitsForOperator] != 1 {
+		t.Fatalf("the counts are of two moments: %+v", lc)
+	}
 }
 
 // No set yet is not a broken one (design §31.3).
