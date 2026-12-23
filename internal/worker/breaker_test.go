@@ -72,7 +72,7 @@ func TestTheBreakerTripsOnARunbookBetweenSuccesses(t *testing.T) {
 	h.queue("label", "")
 	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
 	started := len(f.started)
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != started || !strings.Contains(notes, "breaker tripped on label") || strings.Contains(notes, "label: failures in a row") {
 		t.Fatalf("started %d: %s", len(f.started)-started, notes)
 	}
@@ -185,7 +185,7 @@ func TestAnUnreadableBreakerHolds(t *testing.T) {
 		t.Fatalf("%v %q", tripped, change)
 	}
 	h.queue("label", "")
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "could not be read") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
 	}
@@ -201,7 +201,7 @@ func TestTheBreakerSaysCountsShortOfATrip(t *testing.T) {
 	h.queue("label", "")
 	h.step(false, false)
 	f.end(t, h, StatusFailed)
-	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "label: failures in a row 1/3") {
+	if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); !strings.Contains(notes, "label: failures in a row 1/3") {
 		t.Fatal(notes)
 	}
 }
@@ -265,11 +265,11 @@ func (b *brSup) SetBinaryMissing(m bool) {
 	b.missing = append(b.missing, m)
 }
 
-func (b *brSup) Step(_ time.Time, _ time.Duration, paused, _ bool) []string {
+func (b *brSup) Step(_ time.Time, _ time.Duration, paused, _ bool) StepView {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.paused = append(b.paused, paused)
-	return nil
+	return StepView{}
 }
 
 func (b *brSup) set(tripped bool, change string) {

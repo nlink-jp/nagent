@@ -177,9 +177,9 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 		return row
 	}
 	state := ""
-	lines := workerController(dir).Status().Lines
-	if len(lines) > 0 {
-		state = lines[0]
+	report, view := workerController(dir).StatusView()
+	if len(report.Lines) > 0 {
+		state = report.Lines[0]
 	}
 	hb, hbErr := worker.ReadHeartbeat(dir)
 	next := m.RbNone
@@ -218,29 +218,14 @@ func (w workerScreen) workerRow(set *runbook.Set) tui.WorkerRow {
 			row.Text += " — " + fmt.Sprintf(m.RbUnconfirmedCountFmt, n)
 		}
 	}
-	if h := heldCalls(lines); len(h) > 0 {
+	if h := view.HeldLines(); len(h) > 0 {
 		row.Text += " — " + whole(fmt.Sprintf(m.WorkerHeldFmt, strings.Join(h, "; ")))
 	}
 	// Under the row, not at its end: the row is cut at the screen's width.
-	for _, l := range lines {
-		if u, ok := strings.CutPrefix(l, worker.UndonePrefix); ok {
-			row.Detail = append(row.Detail, whole(fmt.Sprintf(m.WorkerUndoneFmt, u)))
-		}
+	if len(view.Undone) > 0 {
+		row.Detail = append(row.Detail, whole(fmt.Sprintf(m.WorkerUndoneFmt, worker.JoinUndone(view.Undone))))
 	}
 	return row
-}
-
-// heldCalls are the calls from outside the running worker holds, from
-// status's lines: status gives them only from the running worker's own
-// heartbeat, never an earlier process's (design §27.9).
-func heldCalls(status []string) []string {
-	var held []string
-	for _, l := range status {
-		if h, ok := strings.CutPrefix(l, "held: "); ok {
-			held = append(held, h)
-		}
-	}
-	return held
 }
 
 // do runs an action, and returns the refreshed screen and what to print.

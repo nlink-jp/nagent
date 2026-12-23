@@ -201,7 +201,7 @@ func TestInvalidScheduleIsNamed(t *testing.T) {
 	code := runFor(t, &Runner{Dir: dir, Schedules: []Schedule{{Name: "fast", Every: 30 * time.Second}}}, func(_ chan<- time.Time, sig chan<- os.Signal) {
 		waitFor(t, func() bool {
 			hb, _ := ReadHeartbeat(dir)
-			return strings.Contains(strings.Join(hb.Notices, " "), "not kept: schedule fast")
+			return strings.Contains(sentences(hb.Conditions), "not kept: schedule fast")
 		})
 		if hb, _ := ReadHeartbeat(dir); len(hb.Next) != 0 {
 			t.Errorf("an invalid schedule has a next time: %v", hb.Next)

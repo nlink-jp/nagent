@@ -3,11 +3,9 @@ package worker
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"time"
 
 	"github.com/nlink-jp/nagent/internal/ledger"
@@ -224,24 +222,30 @@ func (d *RunbookDispatcher) BreakerTick() (bool, string) {
 
 // breakerNotes is what the heartbeat says of the breaker: a trip first,
 // then each runbook short of one.
-func (d *RunbookDispatcher) breakerNotes() []string {
-	b, limit := d.br, d.breakerLimit()
-	var out []string
+func (d *RunbookDispatcher) breakerNotes() []Condition {
+	return breakerConditions(d.br, num(d.breakerLimit()))
+}
+
+// breakerConditions are the breaker's, which a reader of breaker.json can
+// tell without the worker; limit is nil when it is not known.
+func breakerConditions(b BreakerState, limit *int64) []Condition {
+	var out []Condition
 	switch {
 	case b.Unreadable:
-		out = append(out, "the breaker's record ("+breakerFile+") could not be read; the worker holds as if it tripped: `nagent worker resume` clears it")
+		out = append(out, newCondition(CondBreakerUnreadable))
 	case b.Tripped():
-		out = append(out, fmt.Sprintf("the breaker tripped on %s after %d failures in a row; nothing starts: `nagent worker status` shows them, `nagent worker resume` clears it", b.TrippedBy, limit))
-	}
-	var names []string
-	for n, c := range b.Runbooks {
-		if c.Count > 0 && (!b.Tripped() || n != b.TrippedBy) {
-			names = append(names, n)
+		c := newCondition(CondBreakerTripped).on(SubjectRunbook, b.TrippedBy)
+		v := Values{Limit: limit}
+		if n := b.Runbooks[b.TrippedBy]; n != nil {
+			v.Failures = n.Strikes
 		}
+		c.Since = b.TrippedAt.UTC()
+		out = append(out, c.with(v))
 	}
-	sort.Strings(names)
-	for _, n := range names {
-		out = append(out, fmt.Sprintf("%s: failures in a row %d/%d", n, b.Runbooks[n].Count, limit))
+	for _, n := range sortedNames(b.Runbooks) {
+		if c := b.Runbooks[n]; c.Count > 0 && (!b.Tripped() || n != b.TrippedBy) {
+			out = append(out, newCondition(CondFailuresInARow).on(SubjectRunbook, n).with(Values{Count: num(c.Count), Limit: limit}))
+		}
 	}
 	return out
 }

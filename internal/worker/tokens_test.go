@@ -37,7 +37,7 @@ func TestTheDaysTokensStopStarts(t *testing.T) {
 	h, f := newFakeHarness(t, 50, rbTask("label", "x"))
 	h.queue("label", "")
 	h.setTokens(1000)
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "daily_tokens") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
 	}
@@ -56,7 +56,7 @@ func TestAnUnreadableTokenCountFailsClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.dir, tokensTodayFile), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "could not be read") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
 	}
@@ -75,7 +75,7 @@ func TestATaskWaitsForItsWholeRun(t *testing.T) {
 	task := h.queue("label", "")
 	h.setTokens(950)
 	h.d.Fire(Fire{Schedule: "find", Kind: KindDiscovery, Scheduled: h.now})
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 1 || f.started[0].Runbook != "find" || !strings.Contains(notes, "wait for the next day") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -150,7 +150,7 @@ func TestUnknownUsageIsCounted(t *testing.T) {
 	if h.d.unknownUsage != 1 {
 		t.Fatalf("%d", h.d.unknownUsage)
 	}
-	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "1 run(s) since the worker started left no usage record") {
+	if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); !strings.Contains(notes, "1 run(s) since the worker started left no usage record") {
 		t.Fatal(notes)
 	}
 }

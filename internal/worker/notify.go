@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -422,22 +421,22 @@ func (n *Notifier) KeepNeverSent(never map[string]bool) {
 }
 
 // Notes is what the heartbeat says of the notifier.
-func (n *Notifier) Notes() []string {
-	var out []string
+func (n *Notifier) Notes() []Condition {
+	var out []Condition
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.unreadable {
-		out = append(out, "the notifications' record ("+notifyFile+") could not be read and was started afresh")
+		out = append(out, newCondition(CondNotifyRestarted))
 	}
 	if n.st.NotSent > 0 {
-		out = append(out, fmt.Sprintf("%d notification(s) could not be sent", n.st.NotSent))
+		out = append(out, newCondition(CondNotifyNotSent).with(Values{Count: num(n.st.NotSent)}))
 	}
 	held := 0
 	for _, h := range n.st.Held {
 		held += len(h)
 	}
 	if held > 0 {
-		out = append(out, fmt.Sprintf("%d notification(s) are held to go out together", held))
+		out = append(out, newCondition(CondNotifyHeld).with(Values{Count: num(held)}))
 	}
 	return out
 }

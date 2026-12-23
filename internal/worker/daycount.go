@@ -33,6 +33,10 @@ type dayCount struct {
 	// Unreadable says the file was there but could not be read as a
 	// count; the caller takes the day's limit as reached.
 	Unreadable bool
+	// Taken says N is not a count but the limit put in its place when the
+	// file could not be read: for the rest of that day the count is not
+	// known (design §31.4).
+	Taken bool
 }
 
 // readDayCount reads the count in path under key ("runs", "tokens").
@@ -54,6 +58,10 @@ func readDayCount(path, key string, now time.Time) dayCount {
 	if json.Unmarshal(rec["day"], &day) != nil || json.Unmarshal(rec[key], &n) != nil || n < 0 {
 		return dayCount{Day: today, Unreadable: true}
 	}
+	taken := false
+	if raw, ok := rec["taken"]; ok && json.Unmarshal(raw, &taken) != nil {
+		return dayCount{Day: today, Unreadable: true}
+	}
 	at, err := time.ParseInLocation(dayLayout, day, time.Local)
 	if err != nil {
 		return dayCount{Day: today, Unreadable: true}
@@ -71,11 +79,15 @@ func readDayCount(path, key string, now time.Time) dayCount {
 	default:
 		// Today's, or a later day's when the clock went back: counting
 		// goes on in that record.
-		return dayCount{Day: day, N: n}
+		return dayCount{Day: day, N: n, Taken: taken}
 	}
 }
 
 // writeDayCount writes c under key to path.
 func writeDayCount(path, key string, c dayCount) error {
-	return writeAtomic(path, fmt.Appendf(nil, `{"day":%q,%q:%d}`, c.Day, key, c.N), 0o600)
+	taken := ""
+	if c.Taken {
+		taken = `,"taken":true`
+	}
+	return writeAtomic(path, fmt.Appendf(nil, `{"day":%q,%q:%d%s}`, c.Day, key, c.N, taken), 0o600)
 }

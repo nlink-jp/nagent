@@ -24,7 +24,14 @@ import (
 	"github.com/nlink-jp/nagent/internal/worker"
 )
 
-var errNoRunbooks = errors.New("no runbook set: save a runbook from a session (it creates " + config.DefaultRunbooks() + "), or set [worker].runbooks in the configuration to a directory")
+// errNoRunbooks also tells the worker that there is no set, not one that
+// does not load (worker.ErrNoRunbookSet).
+var errNoRunbooks error = noRunbooks("no runbook set: save a runbook from a session (it creates " + config.DefaultRunbooks() + "), or set [worker].runbooks in the configuration to a directory")
+
+type noRunbooks string
+
+func (e noRunbooks) Error() string        { return string(e) }
+func (e noRunbooks) Is(target error) bool { return target == worker.ErrNoRunbookSet }
 
 // loadRunbookSet reads the configuration the worker reads and the
 // runbook set it names (design §11.2).

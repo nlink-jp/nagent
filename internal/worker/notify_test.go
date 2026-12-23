@@ -130,7 +130,7 @@ func TestNotifierStateSurvivesARestart(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(n.Dir, notifyFile), []byte("{"), 0o600)
 	broken := &Notifier{Dir: n.Dir, Now: n.Now}
 	broken.Load()
-	if !strings.Contains(strings.Join(broken.Notes(), "\n"), "could not be read") || len(pendingKinds(broken)) != 0 {
+	if !strings.Contains(sentences(broken.Notes()), "could not be read") || len(pendingKinds(broken)) != 0 {
 		t.Fatal(broken.Notes())
 	}
 }
@@ -195,7 +195,7 @@ func TestNotifierOutcomes(t *testing.T) {
 	if strings.Join(rec.outcomes, ",") != "failed command sent,failed command timeout,failed command failed" || len(rec.got) != 3 {
 		t.Fatalf("%v %v", rec.outcomes, rec.got)
 	}
-	if !strings.Contains(strings.Join(n.Notes(), "\n"), "2 notification(s) could not be sent") {
+	if !strings.Contains(sentences(n.Notes()), "2 notification(s) could not be sent") {
 		t.Fatal(n.Notes())
 	}
 }

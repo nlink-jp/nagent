@@ -17,21 +17,34 @@ import (
 	"github.com/nlink-jp/nagent/internal/runbook"
 )
 
+// ErrNoRunbookSet is what Load's error is (errors.Is) when there is no
+// runbook set yet, rather than one that does not load: a machine where the
+// worker was installed first is not broken (design §31.3).
+var ErrNoRunbookSet = errors.New("no runbook set")
+
+// StepView is what one tick found.
+type StepView struct {
+	Conditions []Condition
+	// SetJudged says the conditions of the runbook set were judged on this
+	// tick: when not, the last ones still stand (design §31.4).
+	SetJudged bool
+}
+
 // Supervisor is a Dispatcher that also runs on the worker's tick
 // (design §11): the cleanup at start, one step per tick, and a reload.
 type Supervisor interface {
 	// Init loads the runbook set and the ledger and returns the timed
 	// runbooks' schedules. It runs after the worker holds its lock: a
 	// second worker that cannot run must not write the ledger (A9).
-	Init() ([]Schedule, []string)
+	Init() ([]Schedule, []Condition)
 	// Cleanup stops what a previous worker left running and settles its
 	// runs. It runs before the worker reads desired, so a worker that
 	// starts stopped cleans up too (F3).
 	Cleanup()
-	// Step runs once per tick and returns notices for the heartbeat.
-	Step(now time.Time, awake time.Duration, paused, upgrading bool) []string
+	// Step runs once per tick and returns the conditions that hold.
+	Step(now time.Time, awake time.Duration, paused, upgrading bool) StepView
 	// Reload reads the runbook set again and returns its schedules.
-	Reload() ([]Schedule, []string)
+	Reload() ([]Schedule, []Condition)
 	// Refresh rereads the ledger (an operator changed it).
 	Refresh()
 }
@@ -86,6 +99,14 @@ type RunInfo struct {
 // bounces are the reasons a child stops before doing the work: not an
 // attempt, a ledger task back to review, the set reloaded (design §14.6,
 // §14.13.3).
+// bouncedBy says which of the two a bounce found changed.
+func bouncedBy(reason string) string {
+	if reason == ReasonMCPChanged {
+		return HeldMCP
+	}
+	return HeldModelSet
+}
+
 func bounce(reason string) bool {
 	return reason == ReasonModelSetChanged || reason == ReasonModelSetMissing || reason == ReasonMCPChanged
 }
@@ -211,6 +232,8 @@ type RunbookDispatcher struct {
 	mu     sync.Mutex
 	set    *runbook.Set
 	setErr string
+	// noSet: there is no set to load, rather than one that does not.
+	noSet bool
 	// reloadErr is why the last load failed, "" after one that did not
 	// (G10).
 	reloadErr string
@@ -225,7 +248,8 @@ type RunbookDispatcher struct {
 	// is held, as a disabled one is, rather than started to stop again at
 	// every fire (first pre-release pass of addendum B, L1). A reload that
 	// succeeds clears it.
-	bounced map[string]bool
+	// Its value says what was found changed: HeldModelSet or HeldMCP.
+	bounced map[string]string
 	// intakeHeldBySet holds evaluation at intake after a child stopped on
 	// a perspective's own set, until a reload succeeds; intakeHeld after
 	// one ended before calling a model (design §15.6, I10, I23).
@@ -254,6 +278,13 @@ type RunbookDispatcher struct {
 	// could not be read.
 	tokens       dayCount
 	unknownUsage int
+	// mark is the ledger's mark as refresh last read it, counts and
+	// unread what it listed then, and listErr why it could not (design
+	// §31.4).
+	mark    string
+	counts  map[string]int
+	unread  int
+	listErr string
 	// br is the breaker as last read or written (design §16.3), and
 	// breakerChange what changed since the runner last asked; binMissing
 	// says the worker's binary is being swapped (§10.9).
@@ -288,7 +319,7 @@ func (d *RunbookDispatcher) runsDir() string { return RunsDir(d.Dir) }
 
 // Init loads the set and the ledger; it returns the schedules of the
 // timed runbooks.
-func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
+func (d *RunbookDispatcher) Init() ([]Schedule, []Condition) {
 	set, err := d.Load()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -313,14 +344,14 @@ func (d *RunbookDispatcher) Init() ([]Schedule, []string) {
 // Reload implements Supervisor. The set is read outside the dispatcher's
 // lock: reading waits on the set's own lock, which another process may
 // hold (pre-release pass 1, #2).
-func (d *RunbookDispatcher) Reload() ([]Schedule, []string) {
+func (d *RunbookDispatcher) Reload() ([]Schedule, []Condition) {
 	set, err := d.Load()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.reload(set, err)
 }
 
-func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []string) {
+func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []Condition) {
 	if err != nil {
 		d.reloadErr = err.Error()
 		d.lockedOut = d.set == nil && errors.Is(err, runbook.ErrLocked)
@@ -330,11 +361,12 @@ func (d *RunbookDispatcher) reload(set *runbook.Set, err error) ([]Schedule, []s
 			d.lastRetry = time.Now()
 		}
 		if d.set == nil {
-			d.setErr = err.Error()
-			return nil, []string{"the runbook set is not in use: " + err.Error()}
+			// Step says it on every tick.
+			d.setErr, d.noSet = err.Error(), errors.Is(err, ErrNoRunbookSet)
+			return nil, nil
 		}
 		// The set in use stays (design §11.2).
-		return schedulesOf(d.set), []string{"the runbook set did not reload, the previous one stays: " + err.Error()}
+		return schedulesOf(d.set), []Condition{newCondition(CondReloadFailed).saying(err.Error())}
 	}
 	d.set, d.setErr, d.reloadErr, d.lockedOut = set, "", "", false
 	d.pruneBreaker(set)
@@ -414,10 +446,16 @@ func (d *RunbookDispatcher) refresh() {
 	if d.index == nil {
 		d.index, d.keys = map[string]ledger.Entry{}, map[string]bool{}
 	}
-	all, _, err := d.Ledger.List()
+	// The mark first: a change made while the list is read shows as a
+	// mark that moved, and is read on the next tick.
+	mark, _ := d.Ledger.Mark()
+	all, bad, err := d.Ledger.List()
 	if err != nil {
+		d.listErr = err.Error()
 		return
 	}
+	d.mark, d.listErr, d.unread = mark, "", bad
+	d.counts = CountStates(all)
 	d.index = map[string]ledger.Entry{}
 	d.keys = map[string]bool{}
 	for _, e := range all {
@@ -773,11 +811,19 @@ func (d *RunbookDispatcher) stopLeftover(r childRecord) {
 }
 
 // Step implements Supervisor.
-func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upgrading bool) []string {
+func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upgrading bool) StepView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.lastAwake = awake
+	// Every change moves the ledger's mark, one by another process too:
+	// a signal that did not arrive costs a tick, not the day (§31.4).
+	if m, _ := d.Ledger.Mark(); m != d.mark || d.listErr != "" {
+		d.refresh()
+	}
 	notes := d.breakerNotes()
+	if d.listErr != "" {
+		notes = append(notes, newCondition(CondLedgerUnreadable).saying(d.listErr))
+	}
 	if d.Notifier != nil {
 		d.Notifier.Flush()
 		notes = append(notes, d.Notifier.Notes()...)
@@ -790,8 +836,9 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 	// have tripped it on this very tick (pre-release pass 1, K1).
 	paused = paused || d.br.Tripped()
 	if d.reloadNow {
-		// Nothing starts on the set that sent the run back.
-		return notes
+		// Nothing starts on the set that sent the run back, and nothing is
+		// judged against it.
+		return StepView{Conditions: notes}
 	}
 	if now.Sub(d.pruned) > time.Hour {
 		d.pruned = now
@@ -800,29 +847,37 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		d.pruneCalls(now)
 	}
 	if d.set == nil {
-		return append(notes, "the runbook set is not in use, so nothing starts: "+d.setErr)
+		code := CondSetNotInUse
+		if d.noSet {
+			code = CondNoRunbookSet
+		}
+		return StepView{Conditions: append(notes, newCondition(code).saying(d.setErr))}
+	}
+	if len(d.set.Runbooks) == 0 {
+		notes = append(notes, newCondition(CondNoRunbooks))
 	}
 	// Said whatever else holds the day (design §17.9).
 	notes = append(notes, d.neverStarting()...)
 	for _, name := range sortedNames(d.bounced) {
-		notes = append(notes, "the runbook "+name+" is held: its model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or the runbook, then `nagent worker reload`")
+		notes = append(notes, newCondition(CondRunbookHeld).on(SubjectRunbook, name).with(Values{Why: d.bounced[name]}))
 	}
 	// The runbooks it holds until the operator confirms them (§14.13.6).
 	// A task without a schedule is not held, but its tasks cannot be
 	// approved: it is named too, so the heartbeat and the count agree
 	// (pre-release pass 2, #7).
 	for _, rb := range d.set.Runbooks {
-		if rb.Disabled || d.bounced[rb.Name] || d.set.IsConfirmed(rb) {
+		if rb.Disabled || d.setHeld(rb.Name) || d.set.IsConfirmed(rb) {
 			continue
 		}
-		what := "is held until confirmed as it is"
+		blocks := BlocksRuns
 		if !rb.RunsUnapproved() {
-			what = "is unconfirmed, so its tasks cannot be approved until it is confirmed as it is"
+			blocks = BlocksApprovals
 		}
-		notes = append(notes, "the runbook "+rb.Name+" "+what+": `nagent worker runbooks confirm "+rb.Name+"`, or /runbook confirm in a session")
+		why, changed := d.set.WhyUnconfirmed(rb)
+		notes = append(notes, newCondition(CondRunbookUnconfirmed).on(SubjectRunbook, rb.Name).with(Values{Blocks: blocks, Why: why, Changed: changed}))
 	}
 	if d.set.ConfirmedNote != "" {
-		notes = append(notes, d.set.ConfirmedNote)
+		notes = append(notes, newCondition(CondConfirmationsUnread).saying(d.set.ConfirmedNote))
 	}
 	// Where the evaluation at intake stands, every tick (#2).
 	iv := d.intakeView(now, awake)
@@ -831,11 +886,15 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		// Said while it still holds: the entry still waits for an
 		// evaluation that nothing else holds (pre-release pass 2, #2).
 		if e, ok := d.index[id]; ok && e.State == ledger.Review && e.ApprovedBy == "" && !iv.held {
-			notes = append(notes, "an evaluation child for "+id+" did not start; it is tried again in a few minutes")
+			notes = append(notes, newCondition(CondEvaluationNotStarted).on(SubjectEntry, id))
 		} else {
 			d.intakeStartFailed = ""
 		}
 	}
+	// The day's counts, read and not written: said whether or not the slot
+	// is free (design §31.4).
+	notes = append(notes, d.dayConditions(now)...)
+	view := StepView{Conditions: notes, SetJudged: true}
 	if paused {
 		d.dropWaiting()
 		d.idleOn = false
@@ -843,7 +902,7 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 			d.Events.TriggerFired(Fire{Schedule: "ledger", Kind: KindState, At: now, Outcome: OutcomePaused}, "", "ledger")
 		}
 		d.pausedRec = d.couldStart()
-		return notes
+		return view
 	}
 	d.pausedRec = false
 	if upgrading || d.cur != nil {
@@ -853,45 +912,41 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 		if upgrading || d.cur.info.Kind != runbook.KindIdle {
 			d.idleOn = false
 		}
-		return notes
+		return view
 	}
 	// Nothing starts on a day whose tokens are used up (design §16.2).
 	d.tokens = d.tokensToday(now)
 	if d.tokens.Unreadable {
 		// Taken as used up, and written so: the next day counts afresh
 		// (J15).
-		d.tokens.N, d.tokens.Unreadable = d.set.Decl.Budget.DailyTokens, false
+		d.tokens.N, d.tokens.Unreadable, d.tokens.Taken = d.set.Decl.Budget.DailyTokens, false, true
 		_ = writeDayCount(filepath.Join(d.Dir, tokensTodayFile), "tokens", d.tokens)
 		d.exhausted("tokens", d.tokens.Day, d.tokens.N, d.set.Decl.Budget.DailyTokens, true)
-		return append(notes, "the day's count of tokens ("+tokensTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
+		return view
 	}
 	if d.tokens.N >= d.set.Decl.Budget.DailyTokens {
 		d.exhausted("tokens", d.tokens.Day, d.tokens.N, d.set.Decl.Budget.DailyTokens, false)
-		return append(notes, fmt.Sprintf("the day's %d tokens (set.toml [budget].daily_tokens) are used; nothing starts until midnight", d.tokens.N))
-	}
-	notes = append(notes, d.waitingForTokens()...)
-	if d.unknownUsage > 0 {
-		notes = append(notes, fmt.Sprintf("%d run(s) since the worker started left no usage record and were counted as 0 tokens", d.unknownUsage))
+		return view
 	}
 	// The slot goes to an evaluation first: it is short, and counted
 	// apart from the runs (design §15.2, Q15-5, Q15-6).
 	if d.startIntake(iv, awake) {
 		d.intakeStartFailed = ""
 		d.idleOn = false
-		return notes
+		return view
 	}
 	runs := d.runsToday(now)
 	if runs.Unreadable {
 		// Taken as the day's limit reached, and written so: the next day
 		// counts afresh (§16.2, J15).
-		runs.N, runs.Unreadable = int64(d.set.Decl.Budget.DailyRuns), false
+		runs.N, runs.Unreadable, runs.Taken = int64(d.set.Decl.Budget.DailyRuns), false, true
 		_ = writeDayCount(filepath.Join(d.Dir, runsTodayFile), "runs", runs)
 		d.exhausted("runs", runs.Day, runs.N, int64(d.set.Decl.Budget.DailyRuns), true)
-		return append(notes, "the day's count of runs ("+runsTodayFile+") could not be read; it is taken as used up, and nothing starts until midnight")
+		return view
 	}
 	if runs.N >= int64(d.set.Decl.Budget.DailyRuns) {
 		d.exhausted("runs", runs.Day, runs.N, int64(d.set.Decl.Budget.DailyRuns), false)
-		return append(notes, fmt.Sprintf("the day's %d runs (set.toml [budget].daily_runs) are used; nothing starts until midnight", runs.N))
+		return view
 	}
 	if d.startNext(now, awake) {
 		runs.N++
@@ -902,7 +957,38 @@ func (d *RunbookDispatcher) Step(now time.Time, awake time.Duration, paused, upg
 			d.cur.day = runs.Day
 		}
 	}
-	return notes
+	return view
+}
+
+// dayConditions is what the day's tokens and runs hold back, judged by
+// reading alone: taking an unreadable count as used up, and telling of a
+// limit, stay with the slot (design §31.4). It leaves the day's tokens in
+// d.tokens.
+func (d *RunbookDispatcher) dayConditions(now time.Time) []Condition {
+	var out []Condition
+	d.tokens = d.tokensToday(now)
+	runs := d.runsToday(now)
+	out = append(out, dayLimit(LimitTokens, d.tokens, d.set.Decl.Budget.DailyTokens)...)
+	if !d.tokens.Unreadable && d.tokens.N < d.set.Decl.Budget.DailyTokens {
+		out = append(out, d.waitingForTokens()...)
+	}
+	out = append(out, dayLimit(LimitRuns, runs, int64(d.set.Decl.Budget.DailyRuns))...)
+	if d.unknownUsage > 0 {
+		out = append(out, newCondition(CondRunsWithoutUsage).with(Values{Count: num(d.unknownUsage)}))
+	}
+	return out
+}
+
+// dayLimit is the condition of one of the day's counts: unreadable, for
+// as long as the count that stands in for it holds the day, or used up.
+func dayLimit(name string, c dayCount, limit int64) []Condition {
+	switch {
+	case c.Unreadable || (c.Taken && c.N >= limit):
+		return []Condition{newCondition(CondCountUnreadable).on(SubjectLimit, name)}
+	case c.N >= limit:
+		return []Condition{newCondition(CondLimitReached).on(SubjectLimit, name).with(Values{Used: num(c.N), Max: num(limit)})}
+	}
+	return nil
 }
 
 // couldStart says whether there is work the slot would take.
@@ -1000,7 +1086,7 @@ func (d *RunbookDispatcher) sendBack(e ledger.Entry, reason string) (ledger.Entr
 // setHeld reports whether a runbook is held because its child found its
 // model set changed or gone and the set has not reloaded since.
 func (d *RunbookDispatcher) setHeld(name string) bool {
-	return d.bounced[name]
+	return d.bounced[name] != ""
 }
 
 func (d *RunbookDispatcher) dropWaiting() {
@@ -1354,9 +1440,9 @@ func (d *RunbookDispatcher) finish(a *active, awake time.Duration) {
 		// again, against the set as it is now (design §14.6, D1).
 		d.reloadNow = true
 		if d.bounced == nil {
-			d.bounced = map[string]bool{}
+			d.bounced = map[string]string{}
 		}
-		d.bounced[a.info.Runbook] = true
+		d.bounced[a.info.Runbook] = bouncedBy(reason)
 		// Nor a run of the day's: a set left broken must not use up the
 		// day's runs (L1).
 		if runs := d.runsToday(d.now()); runs.Day == a.day && runs.N > 0 {
@@ -1547,7 +1633,7 @@ func (d *RunbookDispatcher) Summary() string {
 	return strings.Join(parts, ", ")
 }
 
-func sortedNames(m map[string]bool) []string {
+func sortedNames[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
 		out = append(out, k)

@@ -134,7 +134,7 @@ func TestHeldCallsFoldAndStartOnce(t *testing.T) {
 	h.take(true, false, false)
 	h.wantCall(first, CallHeld, CallWaking)
 	h.wantCall(second, CallFolded, "")
-	if held := h.d.HeldCalls(); len(held) != 1 || held[0] != "find (waking, 2 call(s))" {
+	if held := h.d.HeldCalls(); len(held) != 1 || held[0].String() != "find (waking, 2 call(s))" {
 		t.Fatalf("%q", held)
 	}
 	h.now = h.now.Add(2 * time.Minute)
@@ -696,7 +696,7 @@ func TestACallAtWakingIsHeld(t *testing.T) {
 		// The heartbeat says what is held (design §27.9).
 		waitFor(t, func() bool {
 			hb, _ := ReadHeartbeat(h.dir)
-			return len(hb.HeldCalls) == 1 && hb.HeldCalls[0] == "find (waking, 1 call(s))"
+			return len(hb.HeldCalls) == 1 && hb.HeldCalls[0].String() == "find (waking, 1 call(s))"
 		})
 		sig <- syscall.SIGTERM
 	})
@@ -714,7 +714,7 @@ func TestHeldCallsAreSaid(t *testing.T) {
 	h.call("scan", "")
 	h.call("find", "")
 	h.take(true, false, false)
-	if got := strings.Join(h.d.HeldCalls(), "|"); got != "find (waking, 1 call(s))|scan (waking, 1 call(s))" {
+	if got := joinHeld(h.d.HeldCalls()); got != "find (waking, 1 call(s))|scan (waking, 1 call(s))" {
 		t.Fatal(got)
 	}
 }

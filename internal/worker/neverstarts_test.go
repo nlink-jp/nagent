@@ -26,7 +26,7 @@ func TestATaskThatNeverStartsIsTold(t *testing.T) {
 	big.Head.Budget.TokensPerRun = 2000
 	h, f := newFakeHarness(t, 50, big, rbTask("label", "x"))
 	n := withNotifier(h)
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if !strings.Contains(notes, "the runbook big's tasks never start: its tokens_per_run (2000) is more than the set's daily_tokens (1000)") ||
 		strings.Contains(notes, "label's tasks never start") || countKind(pending(n), NotifyNeverStarts) != 0 {
 		t.Fatalf("%s\n%+v", notes, pending(n))
@@ -34,7 +34,7 @@ func TestATaskThatNeverStartsIsTold(t *testing.T) {
 	e := h.queue("big", "")
 	h.queue("label", "")
 	h.setTokens(950)
-	notes = strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes = sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "1 task(s) are queued for it (the first is "+e.ID+")") ||
 		!strings.Contains(notes, "1 queued task(s) wait for the next day") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
@@ -65,7 +65,7 @@ func TestATaskThatNeverStartsIsTold(t *testing.T) {
 	// Raised enough, it is no longer said.
 	h.set.Decl.Budget.DailyTokens = 2000
 	h.d.Reload()
-	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); strings.Contains(notes, "never start") {
+	if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); strings.Contains(notes, "never start") {
 		t.Fatalf("%s", notes)
 	}
 }
@@ -90,7 +90,7 @@ func TestNeverStartsIsToldForEachRunbookAndVersion(t *testing.T) {
 	if last < first {
 		first, last = last, first
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if !strings.Contains(notes, "the runbook a's tasks never start: its tokens_per_run (2000) is more than the set's daily_tokens (1000)") ||
 		!strings.Contains(notes, "a's tasks never start: its tokens_per_run (2000) is more than the set's daily_tokens (1000) — lower its tokens_per_run, or raise daily_tokens (/runbook budget, or [budget] in set.toml); 2 task(s) are queued for it (the first is "+first+")") ||
 		!strings.Contains(notes, "the runbook b's tasks never start: its tokens_per_run (3000)") || len(f.started) != 0 {

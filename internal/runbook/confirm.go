@@ -212,6 +212,37 @@ func Changes(was, now Elements) []Change {
 	return out
 }
 
+// Why a runbook is not confirmed as it is (design §31.3).
+const (
+	UnconfirmedNever   = "never"
+	UnconfirmedChanged = "changed"
+	// UnconfirmedUnknown: the confirmations could not be read.
+	UnconfirmedUnknown = "unknown"
+)
+
+// WhyUnconfirmed says why rb is not confirmed as it is, and for one that
+// changed the kinds of what did (ChangeKinds), each once; "" for one that
+// is confirmed. Names only, never the content.
+func (s *Set) WhyUnconfirmed(rb Runbook) (string, []string) {
+	if s.IsConfirmed(rb) {
+		return "", nil
+	}
+	if s.ConfirmedNote != "" {
+		return UnconfirmedUnknown, nil
+	}
+	was, ok := s.Confirmed[rb.Name]
+	if !ok {
+		return UnconfirmedNever, nil
+	}
+	var kinds []string
+	for _, c := range Changes(was.Elements, elementsOf(rb)) {
+		if len(kinds) == 0 || kinds[len(kinds)-1] != c.What {
+			kinds = append(kinds, c.What)
+		}
+	}
+	return UnconfirmedChanged, kinds
+}
+
 func unionKeys(a, b map[string]string) []string {
 	seen := map[string]bool{}
 	var out []string

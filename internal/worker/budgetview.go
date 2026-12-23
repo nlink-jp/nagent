@@ -15,7 +15,8 @@ import (
 
 // DayView is one of the day's counts as a reader sees it.
 type DayView struct {
-	N          int64
+	N int64
+	// Unreadable: the count is not known today; N may stand in for it.
 	Unreadable bool
 }
 
@@ -23,7 +24,7 @@ type DayView struct {
 func ReadDayCounts(dir string, now time.Time) (tokens, runs, intake DayView) {
 	v := func(file, key string) DayView {
 		c := readDayCount(filepath.Join(dir, file), key, now)
-		return DayView{N: c.N, Unreadable: c.Unreadable}
+		return DayView{N: c.N, Unreadable: c.Unreadable || c.Taken}
 	}
 	return v(tokensTodayFile, "tokens"), v(runsTodayFile, "runs"), v(intakeTodayFile, "runs")
 }

@@ -5546,7 +5546,7 @@ Built as designed; the points below were settled while building it (none changes
 - **The ledger's mark and counts**: the CLI's changes are written by another process, and the signal may not arrive (`Notify`). So each time `Store` writes or deletes, under the ledger's lock and after writing the entry, it rewrites `ledger/changed` (the number of writes and the time).
   - On each tick the worker reads only the mark, and if it changed, runs `refresh` and recounts with `List`. Even a lost signal is noticed in about a second. Counts are not added to or subtracted from one by one: `d.index` is touched in a dozen or so places, and one would be missed.
   - A write without a state transition (passing the evaluation, a request to cancel) moves the mark too.
-- **Size**: a read of `heartbeat` stops at 1 MiB. So that conditions per runbook do not reach it, conditions are cut at 500, and the cut is written down. `detail` is cut at 500 bytes.
+- **Size**: a read of `heartbeat` stops at 1 MiB. So that conditions per runbook do not reach it, conditions are cut at 500, and the cut is written down. `detail` keeps up to 32 KiB (the text `status` prints an error uncut); when all of them pass 256 KiB, each is cut at 500 bytes. In `status --json` it is always cut at 500 bytes.
 - **Different versions**:
   - A new CLI reading an old worker's heartbeat (this can last, since the swap waits for the child to end): with no `conditions` field the answer is "not known". The prose `status` gives the old `notices` and `held_calls` as they are.
   - An old CLI reading a new worker's heartbeat just shows no notice lines.

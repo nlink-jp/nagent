@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -146,6 +147,20 @@ func (d *RunbookDispatcher) settleCallsAtStart() {
 
 func callKey(id string) string { return KindExternal + ":" + id }
 
+// CallTag is the tag the caller gave of the call that put an entry in, ""
+// when it gave none or the call is no longer kept.
+func CallTag(workerDir string, e ledger.Entry) string {
+	id, ok := strings.CutPrefix(e.Key, callKey(""))
+	if !ok || !e.Timed {
+		return ""
+	}
+	s, _, err := ReadCallState(workerDir, id)
+	if err != nil {
+		return ""
+	}
+	return s.Source
+}
+
 func madeSince(ids []string, t time.Time) bool {
 	for _, id := range ids {
 		if ledger.MadeSince(id, t) {
@@ -263,8 +278,8 @@ func CallsLeft(dir string) bool { return len(callNames(dir, ".call", ".taken")) 
 // handed over is gone, and status's few recent lines do not show it. A
 // refused one is left out, since its caller was told, unless the worker
 // that took it ended before it answered (design §29.10).
-func UndoneInputs(dir string, now time.Time) []string {
-	counts := map[string]int{}
+func UndoneInputs(dir string, now time.Time) []UndoneInput {
+	counts := map[UndoneInput]int{}
 	for _, name := range callNames(dir, ".state") {
 		id, ok := strings.CutSuffix(name, ".state")
 		if !ok || !ValidCallID(id) {
@@ -283,14 +298,35 @@ func UndoneInputs(dir string, now time.Time) []string {
 		default:
 			continue
 		}
-		counts[strings.TrimSpace(s.Runbook+" "+s.Status+" "+s.Reason)]++
+		counts[UndoneInput{Runbook: s.Runbook, Status: s.Status, Reason: s.Reason}]++
 	}
-	out := make([]string, 0, len(counts))
-	for k, n := range counts {
-		out = append(out, fmt.Sprintf("%s ×%d", k, n))
+	out := make([]UndoneInput, 0, len(counts))
+	for u, n := range counts {
+		u.Count = n
+		out = append(out, u)
 	}
-	sort.Strings(out)
+	slices.SortFunc(out, func(a, b UndoneInput) int { return strings.Compare(a.String(), b.String()) })
 	return out
+}
+
+// UndoneInput is a runbook's calls with inputs that ended the same way
+// without being done.
+type UndoneInput struct {
+	Runbook, Status, Reason string
+	Count                   int
+}
+
+func (u UndoneInput) String() string {
+	return fmt.Sprintf("%s ×%d", strings.TrimSpace(u.Runbook+" "+u.Status+" "+u.Reason), u.Count)
+}
+
+// JoinUndone puts them on one line.
+func JoinUndone(us []UndoneInput) string {
+	s := make([]string, len(us))
+	for i, u := range us {
+		s[i] = u.String()
+	}
+	return strings.Join(s, "; ")
 }
 
 // DropLeftCalls ends the calls with inputs that wait, with no worker

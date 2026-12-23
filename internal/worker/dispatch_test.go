@@ -518,7 +518,7 @@ func TestOneChildAtATimeAndTheDailyRuns(t *testing.T) {
 	f.end(t, h, StatusDone)
 	h.step(false, false)
 	f.end(t, h, StatusDone)
-	notes := h.d.Step(h.now, h.awake, false, false)
+	notes := strings.Split(sentences(h.d.Step(h.now, h.awake, false, false).Conditions), "\n")
 	if len(f.started) != 2 || !strings.Contains(strings.Join(notes, "\n"), "daily_runs") {
 		t.Fatalf("started %d, notes %q", len(f.started), notes)
 	}
@@ -766,10 +766,10 @@ type fakeSup struct {
 	inits    int
 }
 
-func (f *fakeSup) Init() ([]Schedule, []string)                       { return nil, nil }
+func (f *fakeSup) Init() ([]Schedule, []Condition)                    { return nil, nil }
 func (f *fakeSup) Cleanup()                                           { f.cleanups++ }
-func (f *fakeSup) Step(time.Time, time.Duration, bool, bool) []string { return nil }
-func (f *fakeSup) Reload() ([]Schedule, []string)                     { return nil, nil }
+func (f *fakeSup) Step(time.Time, time.Duration, bool, bool) StepView { return StepView{} }
+func (f *fakeSup) Reload() ([]Schedule, []Condition)                  { return nil, nil }
 func (f *fakeSup) Refresh()                                           {}
 
 // F3: a worker that starts stopped still cleans up what a killed one
@@ -1392,10 +1392,10 @@ func TestTheSetsNoticeFollowsAReload(t *testing.T) {
 	_ = WriteDesired(h.dir, Running, time.Now())
 	notices := func() string {
 		hb, _ := ReadHeartbeat(h.dir)
-		return strings.Join(hb.Notices, " | ")
+		return sentences(hb.Conditions)
 	}
 	runFor(t, &Runner{Dir: h.dir, Dispatch: h.d}, func(_ chan<- time.Time, sig chan<- os.Signal) {
-		waitFor(t, func() bool { return strings.Contains(notices(), "not in use: no runbook set") })
+		waitFor(t, func() bool { return strings.Contains(notices(), "not in use, so nothing starts: no runbook set") })
 		h.d.Load = func() (*runbook.Set, error) { return set, nil }
 		if err := RequestReload(h.dir); err != nil {
 			t.Error(err)
@@ -1420,7 +1420,7 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 		_ = WriteDesired(h.dir, Running, time.Now())
 		ev := &recEvents{}
 		return h, ev, &Runner{Dir: h.dir, Dispatch: h.d, Events: ev, ConfigLoads: loads, UnderLaunchd: true,
-			Notices: []string{"the configuration does not load, so only the local log is written"}}
+			Fault: "the configuration does not load, so only the local log is written"}
 	}
 	reload := func(t *testing.T, h *harness, sig chan<- os.Signal) {
 		waitFor(t, func() bool { _, err := ReadHeartbeat(h.dir); return err == nil })
@@ -1449,7 +1449,7 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 			reload(t, h, sig)
 			waitFor(t, func() bool {
 				hb, _ := ReadHeartbeat(h.dir)
-				return strings.Contains(strings.Join(hb.Notices, " | "), "does not load, so only the local log")
+				return strings.Contains(sentences(hb.Conditions), "does not load, so only the local log")
 			})
 			sig <- syscall.SIGTERM
 		})
@@ -1479,7 +1479,7 @@ func TestAWorkerStartedWithoutItsConfigRestartsOnceItLoads(t *testing.T) {
 			reload(t, h, sig)
 			waitFor(t, func() bool {
 				hb, _ := ReadHeartbeat(h.dir)
-				return strings.Contains(strings.Join(hb.Notices, " | "), "not started by launchd")
+				return strings.Contains(sentences(hb.Conditions), "not started by launchd")
 			})
 			reload(t, h, sig)
 			at := time.Now()
@@ -1539,15 +1539,15 @@ type waitingSup struct {
 	leaving     []bool
 }
 
-func (s *waitingSup) Init() ([]Schedule, []string)   { return nil, nil }
-func (s *waitingSup) Cleanup()                       {}
-func (s *waitingSup) Refresh()                       {}
-func (s *waitingSup) Reload() ([]Schedule, []string) { return s.fresh, nil }
-func (s *waitingSup) Step(_ time.Time, _ time.Duration, _, leaving bool) []string {
+func (s *waitingSup) Init() ([]Schedule, []Condition)   { return nil, nil }
+func (s *waitingSup) Cleanup()                          {}
+func (s *waitingSup) Refresh()                          {}
+func (s *waitingSup) Reload() ([]Schedule, []Condition) { return s.fresh, nil }
+func (s *waitingSup) Step(_ time.Time, _ time.Duration, _, leaving bool) StepView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.leaving = append(s.leaving, leaving)
-	return nil
+	return StepView{}
 }
 func (s *waitingSup) told() (steps int, last bool) {
 	s.mu.Lock()
@@ -1580,7 +1580,7 @@ func TestLeavingForTheConfigurationWaitsForRunningWork(t *testing.T) {
 	r := &Runner{Dir: dir, Dispatch: sup, Events: ev, UnderLaunchd: true, ConfigLoads: func() bool { return true }}
 	notice := func() string {
 		hb, _ := ReadHeartbeat(dir)
-		return strings.Join(hb.Notices, " | ")
+		return sentences(hb.Conditions)
 	}
 	code := runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
 		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
@@ -1652,13 +1652,13 @@ func TestMoreNoticesReachTheHeartbeat(t *testing.T) {
 	}}
 	runFor(t, r, func(_ chan<- time.Time, sig chan<- os.Signal) {
 		waitFor(t, func() bool { _, err := ReadHeartbeat(dir); return err == nil })
-		if hb, _ := ReadHeartbeat(dir); len(hb.Notices) != 0 {
-			t.Errorf("notices before anything was said: %v", hb.Notices)
+		if hb, _ := ReadHeartbeat(dir); len(hb.Conditions) != 0 || hb.Conditions == nil {
+			t.Errorf("notices before anything was said: %v", hb.Conditions)
 		}
 		late.Store("telemetry: Cloud Logging is off")
 		waitFor(t, func() bool {
 			hb, _ := ReadHeartbeat(dir)
-			return strings.Contains(strings.Join(hb.Notices, " | "), "Cloud Logging is off")
+			return strings.Contains(sentences(hb.Conditions), "Cloud Logging is off")
 		})
 		sig <- syscall.SIGTERM
 	})
@@ -1859,7 +1859,7 @@ func TestABouncedRunbookIsHeldUntilTheSetReloads(t *testing.T) {
 	}
 	h.d.Reload()
 	second := h.queue("label", "")
-	notes := h.d.Step(h.now, h.awake, false, false)
+	notes := strings.Split(sentences(h.d.Step(h.now, h.awake, false, false).Conditions), "\n")
 	if len(f.started) != 1 || !strings.Contains(strings.Join(notes, "\n"), "the runbook label is held") {
 		t.Fatalf("started %d, notes %q", len(f.started), notes)
 	}
@@ -2122,7 +2122,7 @@ func TestHeartbeatNamesUnconfirmedRunbooks(t *testing.T) {
 	h, _ := newFakeHarness(t, 50, find, rbTask("label", "x"))
 	h.set.ConfirmedNote = ".confirmed does not read"
 	h.unconfirm("find", "label")
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if !strings.Contains(notes, "the runbook find is held until confirmed") || strings.Contains(notes, "runbook label is held") ||
 		!strings.Contains(notes, "the runbook label is unconfirmed, so its tasks cannot be approved") || strings.Contains(notes, "runbook find is unconfirmed, so") ||
 		!strings.Contains(notes, ".confirmed does not read") {

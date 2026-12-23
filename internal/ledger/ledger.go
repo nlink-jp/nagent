@@ -18,7 +18,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -217,7 +219,49 @@ type New struct {
 type Store struct {
 	Dir string
 	Now func() time.Time
+	// wrote says something changed under the lock now held: letting the
+	// lock go moves the ledger's mark (design §31.4).
+	wrote atomic.Bool
 }
+
+// markFile is the ledger's mark: a new value after every change, whoever
+// made it. The worker reads it on every tick, so a change made by another
+// process is noticed even when its signal did not arrive (design §31.4).
+const markFile = "changed"
+
+var markRE = regexp.MustCompile(`^[0-9]{1,19}-[0-9]{1,19}$`)
+
+// Mark reads the ledger's mark, "" for a ledger that has none yet. It is
+// compared only for being the same.
+func (s *Store) Mark() (string, error) {
+	b, err := readSmall(filepath.Join(s.Dir, markFile), 64)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	m := strings.TrimSpace(string(b))
+	if !markRE.MatchString(m) {
+		return "", errors.New("the ledger's mark does not read")
+	}
+	return m, nil
+}
+
+// moveMark writes the next mark; the caller holds the lock. The time in it
+// keeps a mark that could not be read from coming back to an old value.
+func (s *Store) moveMark() {
+	n := int64(0)
+	if m, err := s.Mark(); err == nil && m != "" {
+		head, _, _ := strings.Cut(m, "-")
+		n, _ = strconv.ParseInt(head, 10, 64)
+	}
+	_ = writeAtomic(filepath.Join(s.Dir, markFile), fmt.Appendf(nil, "%d-%d\n", n+1, time.Now().UnixNano()))
+}
+
+// At opens a ledger to read it: unlike Open it makes nothing, so a reader
+// leaves the state directory as it was (design §31.6).
+func At(dir string) *Store { return &Store{Dir: dir, Now: time.Now} }
 
 // Open makes the directory if needed.
 func Open(dir string) (*Store, error) {
@@ -261,6 +305,9 @@ func (s *Store) lock() (func(), error) {
 		return nil, err
 	}
 	return func() {
+		if s.wrote.Swap(false) {
+			s.moveMark()
+		}
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}, nil
@@ -411,6 +458,7 @@ func (s *Store) write(e Entry) error {
 	if err != nil {
 		return err
 	}
+	s.wrote.Store(true)
 	return writeAtomic(filepath.Join(s.entryDir(e.ID), entryFile), b)
 }
 
@@ -658,6 +706,7 @@ func (s *Store) Decide(id string, d Decision, hash string) (Entry, error) {
 }
 
 func (s *Store) appendEval(id string, d Decision) error {
+	s.wrote.Store(true)
 	p := filepath.Join(s.entryDir(id), evalFile)
 	if st, err := os.Lstat(p); err == nil && st.Size() > maxEvalBytes {
 		return errors.New("the evaluation record is full")
@@ -837,6 +886,7 @@ func finishedAt(e Entry) time.Time {
 }
 
 func (s *Store) remove(id string) error {
+	s.wrote.Store(true)
 	dir := s.entryDir(id)
 	if err := removeKnown(dir, []string{entryFile, bodyFile, evalFile, inputsFile}); err != nil {
 		return err

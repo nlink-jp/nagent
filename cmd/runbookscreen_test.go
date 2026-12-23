@@ -96,6 +96,7 @@ func TestWorkerScreenRows(t *testing.T) {
 	if a, ok := actionOf(rbs[0], "e"); !ok || a.Command != "/runbook enable label" || a.Confirm || !strings.Contains(rbs[0].Text, m.WorkerDisabled) {
 		t.Fatalf("%+v", rbs[0])
 	}
+	led = rowsOf(got, m.WorkerSecLedger)
 	// Approving an entry of a disabled runbook is refused (G5).
 	if _, line := w.do(led[0], tui.WorkerAction{ID: actApprove}); !strings.Contains(line, "disabled") {
 		t.Fatalf("%q", line)
@@ -149,17 +150,5 @@ func TestWorkerScreenSetMatch(t *testing.T) {
 	}
 	if r := w.workerRow(set); !strings.Contains(r.Text, m.WorkerSetDiffers) {
 		t.Fatalf("%q", r.Text)
-	}
-}
-
-// The /worker screen shows the calls held, as status does, and only
-// what status says of the running worker (design §27.9).
-func TestHeldCallsOnTheWorkerScreen(t *testing.T) {
-	got := heldCalls([]string{"worker: running (pid 1, 1 start(s))", "held: find (waking, 2 call(s))", "next: find at x", "held: fix (min_interval, 1 call(s))"})
-	if strings.Join(got, "; ") != "find (waking, 2 call(s)); fix (min_interval, 1 call(s))" {
-		t.Fatalf("%q", got)
-	}
-	if heldCalls([]string{"worker: not registered"}) != nil {
-		t.Fatal("held calls without a running worker")
 	}
 }

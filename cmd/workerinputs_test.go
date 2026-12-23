@@ -144,7 +144,7 @@ func TestUninstallDropsTheCallsThatWait(t *testing.T) {
 		t.Fatalf("%+v %v %v", st, ok, err)
 	}
 	// What was lost shows in status, by runbook and reason.
-	if got := worker.UndoneInputs(dir, time.Now()); len(got) != 1 || got[0] != "fix dropped paused ×1" {
+	if got := worker.UndoneInputs(dir, time.Now()); len(got) != 1 || got[0].String() != "fix dropped paused ×1" {
 		t.Fatalf("%q", got)
 	}
 }

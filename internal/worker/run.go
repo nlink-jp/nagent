@@ -47,9 +47,12 @@ type Runner struct {
 	// WokeRecently reports a wake within the wake gate: a worker started
 	// then (as in a DarkWake) waits like one that saw the sleep (S6).
 	WokeRecently func() bool
-	// Notices are shown in the heartbeat from the start: something the
-	// command found before the loop, such as a config that does not load.
-	Notices []string
+	// Fault is said in the heartbeat from the start: the configuration
+	// that did not load, "" for one that did.
+	Fault string
+	// EventsAt is when the worker last wrote an event `nagent worker
+	// events` gives; nil when nothing keeps it.
+	EventsAt func() time.Time
 	// ConfigLoads reports whether the configuration loads now. Only a
 	// worker that started without it sets this: what such a worker made
 	// at its start (where its telemetry goes, its notifier, the notice
@@ -60,7 +63,8 @@ type Runner struct {
 	// that launchd did not start has nothing to start it again: it keeps
 	// running and says to stop it and run it again.
 	ConfigLoads func() bool
-	// MoreNotices are notices that can come after the start, read on
+	// MoreNotices is what telemetry says of itself, which can come after
+	// the start, read on
 	// every tick: a telemetry destination that went off, or an export
 	// that failed, which nothing else would show (a worker has no
 	// terminal). Nil for none.
@@ -103,13 +107,13 @@ func (r *Runner) Run(ctx context.Context) int {
 	defer lock.Release()
 
 	sup, _ := r.Dispatch.(Supervisor)
-	var supNotes []string
+	var setConds []Condition
 	if sup != nil {
 		// Under the lock (A9), and before desired is read: a worker that
 		// starts stopped still stops what a killed one left running
 		// (design §11.5, F3).
 		var fresh []Schedule
-		fresh, supNotes = sup.Init()
+		fresh, setConds = sup.Init()
 		r.Schedules = fresh
 		sup.Cleanup()
 	}
@@ -126,9 +130,12 @@ func (r *Runner) Run(ctx context.Context) int {
 
 	statePath := filepath.Join(r.Dir, scheduleFile)
 	st, err := LoadState(statePath)
-	notices := append([]string(nil), r.Notices...)
+	var startConds []Condition
+	if r.Fault != "" {
+		startConds = append(startConds, newCondition(CondConfigurationNotLoaded).saying(r.Fault))
+	}
 	if err != nil {
-		notices = append(notices, "the schedule state could not be read and was started afresh: "+err.Error())
+		startConds = append(startConds, newCondition(CondScheduleStateRestarted).saying(err.Error()))
 		st = &State{}
 	}
 	// What is said of the runbook set belongs to the set loaded: a reload
@@ -136,8 +143,7 @@ func (r *Runner) Run(ctx context.Context) int {
 	// outlived the set saved from a session (measured on the real
 	// machine, step 2b). A schedule the scheduler cannot keep is left out
 	// and named, not skipped in silence (second review).
-	setNotes := append([]string(nil), supNotes...)
-	schedules := keepValid(r.Schedules, &setNotes)
+	schedules := keepValid(r.Schedules, &setConds)
 	sched := &Scheduler{Schedules: schedules, Loc: r.Loc, State: st, Dispatch: r.Dispatch, Slept: r.Slept,
 		GateAtStart: r.WokeRecently != nil && r.WokeRecently(),
 		MissReason: func(from, to time.Time) string {
@@ -171,9 +177,9 @@ func (r *Runner) Run(ctx context.Context) int {
 	// leaving would end it for good, so it stays and says what to do.
 	byHand := false
 	reread := func() {
-		fresh, notes := sup.Reload()
-		sched.Schedules = keepValid(fresh, &notes)
-		setNotes = notes
+		fresh, conds := sup.Reload()
+		sched.Schedules = keepValid(fresh, &conds)
+		setConds = conds
 		if byHand || r.ConfigLoads == nil || !r.ConfigLoads() {
 			return
 		}
@@ -184,6 +190,11 @@ func (r *Runner) Run(ctx context.Context) int {
 		byHand = true
 		r.say("%s", loadsNowByHand)
 	}
+
+	// The conditions of the worker before this one: what still holds was
+	// noticed then (design §31.4).
+	prev, _ := ReadHeartbeat(r.Dir)
+	since := newSinceTracker(prev.Conditions)
 
 	for {
 		select {
@@ -228,17 +239,18 @@ func (r *Runner) Run(ctx context.Context) int {
 			reread()
 		}
 
-		var hbNotices []string
-		hbNotices = append(hbNotices, notices...)
+		conds := append([]Condition(nil), startConds...)
 		if r.MoreNotices != nil {
-			hbNotices = append(hbNotices, r.MoreNotices()...)
+			for _, n := range r.MoreNotices() {
+				conds = append(conds, newCondition(CondTelemetry).saying(n))
+			}
 		}
 		if byHand {
-			hbNotices = append(hbNotices, loadsNowByHand)
+			conds = append(conds, newCondition(CondRestartNeeded))
 		}
-		hbNotices = append(hbNotices, setNotes...)
+		conds = append(conds, setConds...)
 		if !d.Readable {
-			hbNotices = append(hbNotices, d.Problem)
+			conds = append(conds, newCondition(CondDesiredUnreadable).saying(d.Problem))
 		}
 		if r.Binary != "" {
 			now, err := filepath.EvalSymlinks(r.Binary)
@@ -248,7 +260,7 @@ func (r *Runner) Run(ctx context.Context) int {
 					r.event(current, current, "binary_missing")
 				}
 				binaryMissing = true
-				hbNotices = append(hbNotices, "the nagent binary at "+r.Binary+" is missing; the worker keeps running")
+				conds = append(conds, newCondition(CondBinaryMissing).saying(r.Binary))
 			case now != target:
 				binaryMissing = false
 				upgrading = true
@@ -291,12 +303,12 @@ func (r *Runner) Run(ctx context.Context) int {
 		}
 		switch {
 		case upgrading:
-			hbNotices = append(hbNotices, "a new version of nagent is installed; the worker restarts on it once running work ends")
+			conds = append(conds, newCondition(CondRestartPending).with(Values{For: RestartForVersion}))
 		case reconfig:
-			hbNotices = append(hbNotices, "the configuration loads now; the worker restarts on it once running work ends")
+			conds = append(conds, newCondition(CondRestartPending).with(Values{For: RestartForConfiguration}))
 		}
 		if sched.Behind > 0 {
-			hbNotices = append(hbNotices, fmt.Sprintf("the clock is %s behind the time the schedules last reached; they wait for it, so nothing fires twice", sched.Behind.Round(time.Minute)))
+			conds = append(conds, newCondition(CondClockBehind).with(Values{Seconds: num(int64(sched.Behind / time.Second))}))
 		}
 		for _, f := range fires {
 			// A supervisor reports the fires it acts on itself, when the
@@ -311,8 +323,10 @@ func (r *Runner) Run(ctx context.Context) int {
 		if ct, ok := r.Dispatch.(CallTaker); ok {
 			ct.TakeCalls(wall, sched.Waking(), current != Running, leaving)
 		}
+		judged := false
 		if sup != nil {
-			hbNotices = append(hbNotices, sup.Step(wall, time.Since(start), paused, leaving)...)
+			v := sup.Step(wall, time.Since(start), paused, leaving)
+			conds, judged = append(conds, v.Conditions...), v.SetJudged
 		}
 		for _, m := range missed {
 			if r.Events != nil {
@@ -321,15 +335,21 @@ func (r *Runner) Run(ctx context.Context) int {
 		}
 		if save {
 			if err := st.Save(statePath); err != nil {
-				hbNotices = append(hbNotices, "the schedule state could not be saved: "+err.Error())
+				conds = append(conds, newCondition(CondScheduleStateNotSaved).saying(err.Error()))
 			}
 		}
-		hb := Heartbeat{PID: holder.PID, Start: holder.Start, At: wall.UTC(), Version: r.Version, Desired: current, Next: sched.Next(wall), Children: r.children(), Notices: hbNotices}
+		hb := Heartbeat{PID: holder.PID, Start: holder.Start, At: wall.UTC(), Version: r.Version, Desired: current, Next: sched.Next(wall), Children: r.children(), Conditions: since.tick(wall, conds, judged)}
 		if rep, ok := r.Dispatch.(SetReporter); ok {
 			hb.SetFingerprint, hb.ReloadError = rep.SetState()
 		}
 		if ch, ok := r.Dispatch.(CallHolder); ok {
 			hb.HeldCalls = ch.HeldCalls()
+		}
+		if vw, ok := r.Dispatch.(Viewer); ok {
+			hb.Ledger, hb.Runbooks, hb.Limits = vw.View(wall)
+		}
+		if r.EventsAt != nil {
+			hb.EventsChangedAt = r.EventsAt().UTC()
 		}
 		_ = WriteHeartbeat(r.Dir, hb)
 
@@ -407,11 +427,11 @@ func (Recorder) Fire(Fire)           {}
 
 // keepValid leaves out a schedule the scheduler cannot keep, and names
 // it, rather than skipping it in silence (second review).
-func keepValid(in []Schedule, notices *[]string) []Schedule {
+func keepValid(in []Schedule, conds *[]Condition) []Schedule {
 	var out []Schedule
 	for _, sc := range in {
 		if err := sc.Validate(); err != nil {
-			*notices = append(*notices, "not kept: "+err.Error())
+			*conds = append(*conds, newCondition(CondScheduleNotKept).on(SubjectSchedule, sc.Name).saying(err.Error()))
 			continue
 		}
 		out = append(out, sc)

@@ -16,10 +16,6 @@ const heartbeatFresh = 10 * time.Second
 // §10.3).
 const StopWait = 35 * time.Second
 
-// UndonePrefix starts status's line of UndoneInputs; the /worker screen
-// finds the line by it.
-const UndonePrefix = "calls with inputs not done in the last 24 hours: "
-
 // Controller carries out status, pause, resume and stop from any state
 // (design §10.3's table). Its parts are injected so every cell of the
 // table is a test.
@@ -181,14 +177,106 @@ func (c *Controller) Situation() Situation {
 	return Situation{Process: c.process(s), Desired: s.desired}
 }
 
+// View is what the controls can tell of the worker, as values: `status`,
+// its JSON and the /worker screen are made from it (design §31.11).
+type View struct {
+	Process    Process
+	Desired    Desired
+	PID        int
+	Responding bool // the running worker's own heartbeat, and recent
+	// Current says Heartbeat is the running worker's own; an earlier
+	// process's is not given as this one's.
+	Current   bool
+	Heartbeat Heartbeat
+	Breaker   BreakerState
+	Undone    []UndoneInput
+	At        time.Time
+}
+
+// Look looks once and returns it.
+func (c *Controller) Look() View { return c.view(c.look()) }
+
+func (c *Controller) view(s situation) View {
+	v := View{Process: c.process(s), Desired: s.desired, PID: s.svc.PID, Responding: c.responding(s), Current: s.current(),
+		Breaker: ReadBreaker(c.Dir), Undone: UndoneInputs(c.Dir, c.now()), At: c.now()}
+	if s.byHand {
+		v.PID = s.holder.PID
+	}
+	if s.hbErr == nil {
+		v.Heartbeat = s.hb
+	}
+	return v
+}
+
+// ConditionsKnown says the worker's own conditions can be told: it answers,
+// and it is of a version that writes them.
+func (v View) ConditionsKnown() bool { return v.Responding && v.Heartbeat.Conditions != nil }
+
+// Conditions are what holds now. When the worker's own are not known, only
+// what the files tell without it is given (design §31.5).
+func (v View) Conditions() []Condition {
+	var out []Condition
+	if v.ConditionsKnown() {
+		out = append(out, v.Heartbeat.Conditions...)
+	} else {
+		for _, c := range breakerConditions(v.Breaker, nil) {
+			// How near the others are is not known without the set.
+			if c.Code != CondFailuresInARow {
+				out = append(out, c)
+			}
+		}
+		// A worker never installed has no desired state, and that is no
+		// fault.
+		if !v.Desired.Readable && v.Process != ProcNotRegistered {
+			out = append(out, newCondition(CondDesiredUnreadable).saying(v.Desired.Problem))
+		}
+	}
+	if n := len(v.Undone); n > 0 {
+		total := 0
+		for _, u := range v.Undone {
+			total += u.Count
+		}
+		out = append(out, newCondition(CondInputsUndone).with(Values{Count: num(total)}))
+	}
+	return out
+}
+
+// Held are the calls the running worker holds.
+func (v View) Held() []HeldCall {
+	if !v.Current {
+		return nil
+	}
+	return v.Heartbeat.HeldCalls
+}
+
+// HeldLines are they as lines, a worker's from before HeldCall too.
+func (v View) HeldLines() []string {
+	if !v.Current {
+		return nil
+	}
+	out := append([]string(nil), v.Heartbeat.OldHeldCalls...)
+	for _, h := range v.Heartbeat.HeldCalls {
+		out = append(out, h.String())
+	}
+	return out
+}
+
 // Status reports the worker's state.
 func (c *Controller) Status() Report {
+	r, _ := c.StatusView()
+	return r
+}
+
+// StatusView is Status with the values it was made from, both of one
+// look.
+func (c *Controller) StatusView() (Report, View) {
 	var r Report
 	s := c.look()
+	v := c.view(s)
 	if s.svcErr != nil {
 		r.say("launchd could not be asked about the worker: %v — run `nagent worker status` again", s.svcErr)
 	}
-	switch c.process(s) {
+	switch v.Process {
 	case ProcUnknown:
 		r.say("worker: state unknown (pid %d holds the lock)", s.holder.PID)
 	case ProcByHand:
@@ -217,8 +305,13 @@ func (c *Controller) Status() Report {
 		for _, name := range SortedNames(s.hb.Next) {
 			r.say("next: %s at %s", name, s.hb.Next[name].Local().Format("2006-01-02 15:04"))
 		}
-		for _, h := range s.hb.HeldCalls {
+		for _, h := range v.HeldLines() {
 			r.say("held: %s", h)
+		}
+		for _, cond := range s.hb.Conditions {
+			if t := cond.Text(); t != "" {
+				r.say("notice: %s", t)
+			}
 		}
 		for _, n := range s.hb.Notices {
 			r.say("notice: %s", n)
@@ -227,11 +320,11 @@ func (c *Controller) Status() Report {
 		// An earlier process's heartbeat: only what it last ran.
 		r.say("last ran: version %s, %s", s.hb.Version, s.hb.At.Local().Format("2006-01-02 15:04"))
 	}
-	if lost := UndoneInputs(c.Dir, c.now()); len(lost) > 0 {
-		r.say("%s%s", UndonePrefix, strings.Join(lost, "; "))
+	if len(v.Undone) > 0 {
+		r.say("calls with inputs not done in the last 24 hours: %s", JoinUndone(v.Undone))
 	}
 	r.say("the worker runs only while you are logged in")
-	return r
+	return r, v
 }
 
 // heartbeatAge says how old the running worker's heartbeat is. An

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -275,10 +276,8 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	sink, cfgErr := workerSink(said.say)
 	defer sink.Shutdown()
 	// The sink, the notice and the notifier below are made once, here.
-	var notices []string
 	notice, configLoads := configFault(cfgErr)
 	if notice != "" {
-		notices = append(notices, notice)
 		fmt.Fprintln(cmd.ErrOrStderr(), notice)
 	}
 	exe, _ := os.Executable()
@@ -289,17 +288,18 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	at := &eventClock{}
 	// Loaded and started by the dispatcher's Init, under the lock.
-	notifier := workerNotifier(dir, runSink{sink})
+	notifier := workerNotifier(dir, runSink{s: sink})
 	disp := &worker.RunbookDispatcher{
-		Dir: dir, Ledger: led, Events: runSink{sink}, Load: loadRunbookSet,
+		Dir: dir, Ledger: led, Events: runSink{sink, at}, Load: loadRunbookSet,
 		Launch:   worker.ExecLauncher{Binary: worker.StablePath(exe)}.Launch,
 		Notifier: notifier,
 	}
 	r := &worker.Runner{
 		Dir: dir, Version: rootCmd.Version, Loc: time.Local, Dispatch: disp,
-		Events: sinkEvents{sink}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
-		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Notices: notices,
+		Events: sinkEvents{sink, at}, UnderLaunchd: underLaunchd, Binary: worker.StablePath(exe),
+		Slept: sleptBetween, WokeRecently: wokeRecently, Signals: sig, Out: cmd.ErrOrStderr(), Fault: notice, EventsAt: at.last,
 		ConfigLoads: configLoads, MoreNotices: said.notices,
 	}
 	code := r.Run(context.Background())
@@ -314,40 +314,73 @@ func runWorkerRun(cmd *cobra.Command, _ []string) error {
 }
 
 // sinkEvents reports the worker's events to telemetry.
-type sinkEvents struct{ s *telemetry.Sink }
+type sinkEvents struct {
+	s  *telemetry.Sink
+	at *eventClock
+}
+
+// eventClock keeps when the worker last wrote an event that `nagent worker
+// events` gives, so a reader of status knows when to read them again
+// (design §31.5). It moves with the audit log turned off too.
+type eventClock struct{ ns atomic.Int64 }
+
+func (c *eventClock) tick() {
+	if c != nil {
+		c.ns.Store(time.Now().UnixNano())
+	}
+}
+
+func (c *eventClock) last() time.Time {
+	if n := c.ns.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
 
 func (e sinkEvents) WorkerState(from, to, reason, version string) {
+	e.at.tick()
 	e.s.WorkerState(from, to, reason, version)
 }
 func (e sinkEvents) TriggerFired(f worker.Fire) {
+	e.at.tick()
 	e.s.TriggerFired(f.Kind, f.Schedule, "", "", f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
 }
 
 // runSink reports the runbook dispatcher's events to telemetry.
-type runSink struct{ s *telemetry.Sink }
+type runSink struct {
+	s  *telemetry.Sink
+	at *eventClock
+}
 
 func (e runSink) TriggerFired(f worker.Fire, runbook, cause string) {
+	e.at.tick()
 	e.s.TriggerFiredBy(f.Kind, f.Schedule, runbook, cause, f.Source, len(f.Calls), f.Scheduled, f.At, int64(f.Late/time.Second), f.Outcome)
 }
 func (e runSink) TriggerCall(id, runbook, source, outcome, reason string, inputs, inputBytes int) {
+	e.at.tick()
 	e.s.TriggerCall(id, runbook, source, outcome, reason, inputs, inputBytes)
 }
 func (e runSink) TriggerMissed(m worker.Missed) {
+	e.at.tick()
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }
 func (e runSink) RunStart(r worker.RunInfo) {
+	e.at.tick()
 	e.s.RunStart(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, r.ModelSet, r.ClearedBy)
 }
 func (e runSink) RunEnd(r worker.RunInfo, outcome, reason string, awake time.Duration, missing int) {
+	e.at.tick()
 	e.s.RunEnd(r.Runbook, r.Kind, r.RunID, r.EntryID, r.Attempt, outcome, reason, int64(awake/time.Second), missing, r.Tokens, r.Denials)
 }
 func (e runSink) BudgetUsage(r worker.RunInfo, u worker.Usage, dayTotal, daily int64, stopped string) {
 	e.s.BudgetUsage(r.RunID, r.Kind, r.Runbook, u.Tokens, u.Calls, u.Unmetered, u.WebSearch, dayTotal, daily, stopped)
 }
 func (e runSink) BudgetExhausted(budget string, used, limit int64, unreadable bool) {
+	e.at.tick()
 	e.s.BudgetExhausted(budget, used, limit, unreadable)
 }
 func (e runSink) BreakerState(runbook string, count, limit int, reason string, tripped bool) {
+	e.at.tick()
 	e.s.BreakerState(runbook, count, limit, reason, tripped)
 }
 func (e runSink) NotifySent(kind, channel, outcome string, count int) {
@@ -364,15 +397,18 @@ var (
 )
 
 func (e runSink) LedgerState(id, runbook, from, to, reason string, attempts int) {
+	e.at.tick()
 	e.s.LedgerState(id, runbook, from, to, reason, attempts)
 }
 func (e runSink) DiscoveryResult(runbook, runID string, reported, accepted, duplicate, dropped, disabled int) {
+	e.at.tick()
 	e.s.DiscoveryResult(runbook, runID, reported, accepted, duplicate, dropped, disabled)
 }
 func (e runSink) IntakeEvaluation(entryID, runbook, evaluator, verdict, code, modelSet string, try int) {
 	e.s.IntakeEvaluation(entryID, runbook, evaluator, verdict, code, modelSet, try)
 }
 func (e sinkEvents) TriggerMissed(m worker.Missed) {
+	e.at.tick()
 	e.s.TriggerMissed(m.Kind, m.Schedule, m.Count, m.From, m.To, m.Reason)
 }
 
@@ -830,7 +866,7 @@ func dropLeftCalls(out io.Writer, dir string, wait time.Duration) error {
 	}
 	sink, _ := workerSink(nil)
 	defer sink.Shutdown()
-	if n := worker.DropLeftCalls(dir, led, runSink{sink}, time.Now); n > 0 {
+	if n := worker.DropLeftCalls(dir, led, runSink{s: sink}, time.Now); n > 0 {
 		fmt.Fprintf(out, "dropped %d call(s) from outside that waited; what is in the ledger stays\n", n)
 	}
 	return nil

@@ -48,7 +48,7 @@ func (d *RunbookDispatcher) fits(e ledger.Entry) bool {
 
 // waitingForTokens says which queued tasks wait for the next day
 // because less than their tokens_per_run is left (design §16.2).
-func (d *RunbookDispatcher) waitingForTokens() []string {
+func (d *RunbookDispatcher) waitingForTokens() []Condition {
 	var ids []string
 	for id, e := range d.index {
 		if e.State == ledger.Queued && !d.held(e) && !d.fits(e) && !d.neverStarts(e) {
@@ -59,7 +59,7 @@ func (d *RunbookDispatcher) waitingForTokens() []string {
 		return nil
 	}
 	sort.Strings(ids)
-	return []string{fmt.Sprintf("%d queued task(s) wait for the next day: %d tokens are left today, less than their runbook's tokens_per_run (the first is %s)", len(ids), d.tokensLeft(), ids[0])}
+	return []Condition{newCondition(CondTasksWaitForNextDay).with(Values{Count: num(len(ids)), TokensLeft: num(d.tokensLeft()), First: ids[0]})}
 }
 
 // neverStarts says whether a queued entry's runbook can never start it:
@@ -74,8 +74,8 @@ func (d *RunbookDispatcher) neverStarts(e ledger.Entry) bool {
 // tells the operator once for each queued one; a runbook that starts
 // again is forgotten, so it is told again if it stops again (design
 // §17.9).
-func (d *RunbookDispatcher) neverStarting() []string {
-	var notes []string
+func (d *RunbookDispatcher) neverStarting() []Condition {
+	var notes []Condition
 	never := map[string]bool{}
 	for _, rb := range d.set.NeverStarting() {
 		never[rb.Name] = true
@@ -86,14 +86,18 @@ func (d *RunbookDispatcher) neverStarting() []string {
 			}
 		}
 		sort.Strings(ids)
-		note := fmt.Sprintf("the runbook %s's tasks never start: its tokens_per_run (%d) is more than the set's daily_tokens (%d) — lower its tokens_per_run, or raise daily_tokens (/runbook budget, or [budget] in set.toml)",
-			rb.Name, rb.Head.Budget.TokensPerRun, d.set.Decl.Budget.DailyTokens)
+		v := Values{TokensPerRun: num(rb.Head.Budget.TokensPerRun), DailyTokens: num(d.set.Decl.Budget.DailyTokens), Queued: num(len(ids))}
 		if len(ids) > 0 {
-			note += fmt.Sprintf("; %d task(s) are queued for it (the first is %s)", len(ids), ids[0])
+			v.First = ids[0]
 			d.notify(Notice{Kind: NotifyNeverStarts, Runbook: rb.Name, ID: ids[0],
 				Key: fmt.Sprintf("%s/%d", rb.Hash, d.set.Decl.Budget.DailyTokens)})
 		}
-		notes = append(notes, note)
+		c := newCondition(CondRunbookNeverStarts).on(SubjectRunbook, rb.Name).with(v)
+		if rb.Disabled {
+			// Turned off on purpose: nothing to fix until it is turned on.
+			c.Level = LevelInfo
+		}
+		notes = append(notes, c)
 	}
 	if d.Notifier != nil {
 		d.Notifier.KeepNeverSent(never)

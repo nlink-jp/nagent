@@ -170,7 +170,7 @@ func TestIntakeNotEvaluated(t *testing.T) {
 		h, f := intakeHarness(t)
 		tc.prepare(h)
 		e := h.found(tc.discovery)
-		notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+		notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 		if len(f.started) != 0 || !strings.Contains(notes, "are not evaluated now") {
 			t.Fatalf("%s: %+v\n%s", name, f.started, notes)
 		}
@@ -199,7 +199,7 @@ func TestIntakeOperatorReview(t *testing.T) {
 	}
 	h.set.Decl.Intake.OperatorReview = false
 	h.d.Reload()
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 2 || f.started[1].Kind != KindIntake || !strings.Contains(notes, "operator's review after the evaluators is off") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -236,7 +236,7 @@ func TestIntakeDailyCap(t *testing.T) {
 	h.found("find")
 	h.step(false, false)
 	f.answer(t, h, all("rejected")...)
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 1 || !strings.Contains(notes, "daily_intake") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -269,7 +269,7 @@ func TestIntakeHolds(t *testing.T) {
 	h.d.mu.Lock()
 	h.d.reloadNow = false
 	h.d.mu.Unlock()
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 1 || !strings.Contains(notes, "a perspective's model set") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -283,7 +283,7 @@ func TestIntakeHolds(t *testing.T) {
 	}
 	// Ended before calling a model: no verdicts.
 	f.answer(t, h)
-	notes = strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes = sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 2 || !strings.Contains(notes, "ended before calling a model") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -299,7 +299,7 @@ func TestIntakeNeedsTheDefaults(t *testing.T) {
 	h.set.Intake = h.set.Intake[:4]
 	h.d.Reload()
 	h.found("find")
-	if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); len(f.started) != 0 || !strings.Contains(notes, "five default perspectives") {
+	if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); len(f.started) != 0 || !strings.Contains(notes, "five default perspectives") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
 	if o, _ := combine(Spec{RunID: "r", EntryID: "e", Intake: &IntakeSpec{}}, nil); o != ledger.OutcomeNoAnswer {
@@ -402,11 +402,11 @@ func TestIntakeNotesEveryTick(t *testing.T) {
 	if len(f.started) != 1 {
 		t.Fatalf("%+v", f.started)
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if !strings.Contains(notes, "1 entr(ies) wait for the evaluation at intake; today 1 of 100") || !strings.Contains(notes, "operator's review after the evaluators is off") {
 		t.Fatalf("%s", notes)
 	}
-	if notes := strings.Join(h.d.Step(h.now, h.awake, true, false), "\n"); !strings.Contains(notes, "wait for the evaluation at intake") {
+	if notes := sentences(h.d.Step(h.now, h.awake, true, false).Conditions); !strings.Contains(notes, "wait for the evaluation at intake") {
 		t.Fatalf("paused: %s", notes)
 	}
 }
@@ -437,7 +437,7 @@ func TestIntakeChildThatDoesNotStart(t *testing.T) {
 	if len(f.started) != 0 {
 		t.Fatalf("%+v", f.started)
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 1 || f.started[0].EntryID != second.ID || !strings.Contains(notes, "did not start") {
 		t.Fatalf("%+v\n%s", f.started, notes)
 	}
@@ -656,14 +656,14 @@ func TestIntakePass2(t *testing.T) {
 		e := h.found("find")
 		f.failNext = true
 		h.step(false, false)
-		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "did not start") {
+		if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); !strings.Contains(notes, "did not start") {
 			t.Fatalf("%s", notes)
 		}
 		if _, err := h.d.Ledger.Cancel(e.ID); err != nil {
 			t.Fatal(err)
 		}
 		h.d.Refresh()
-		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); strings.Contains(notes, "did not start") {
+		if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); strings.Contains(notes, "did not start") {
 			t.Fatalf("still said: %s", notes)
 		}
 		if c := h.d.intakeToday(h.now); c.N != 0 {
@@ -685,11 +685,11 @@ func TestIntakePass2(t *testing.T) {
 		h, f := intakeHarness(t)
 		e := h.found("find")
 		h.step(false, false)
-		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "evaluating "+e.ID+" at intake (label)") {
+		if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); !strings.Contains(notes, "evaluating "+e.ID+" at intake (label)") {
 			t.Fatalf("%s", notes)
 		}
 		f.answer(t, h, all("none")...)
-		if notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n"); !strings.Contains(notes, "1 entr(ies) wait to be evaluated again") {
+		if notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions); !strings.Contains(notes, "1 entr(ies) wait to be evaluated again") {
 			t.Fatalf("%s", notes)
 		}
 	})

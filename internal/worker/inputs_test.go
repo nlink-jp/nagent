@@ -172,7 +172,7 @@ func TestCallsWithOtherInputsQueue(t *testing.T) {
 			if s := h.wantCall(again, CallFolded, ""); s.Into != b {
 				t.Fatalf("folded into %q", s.Into)
 			}
-			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0], "3 call(s)") {
+			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0].String(), "3 call(s)") {
 				t.Fatalf("%q", held)
 			}
 			h.wantIssues(f, "1")
@@ -280,7 +280,7 @@ func TestWhatAHeldCallWithInputsWaitsFor(t *testing.T) {
 				}
 				return
 			}
-			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0], "("+tc.wait+", 10 starts waiting, 10 call(s))") {
+			if held := h.d.HeldCalls(); len(held) != 1 || !strings.Contains(held[0].String(), "("+tc.wait+", 10 starts waiting, 10 call(s))") {
 				t.Fatalf("%q", held)
 			}
 			h.wantIssues(f, "")
@@ -322,7 +322,7 @@ func TestAQueueWaitsForTheLedger(t *testing.T) {
 	}
 	h.wantCall(a, CallHeld, ReasonLedgerError)
 	h.wantCall(b, CallHeld, ReasonLedgerError)
-	if held := h.d.HeldCalls(); len(held) != 1 || held[0] != "fix (ledger_error, 2 starts waiting, 2 call(s))" {
+	if held := h.d.HeldCalls(); len(held) != 1 || held[0].String() != "fix (ledger_error, 2 starts waiting, 2 call(s))" {
 		t.Fatalf("%q", held)
 	}
 	if h.ev.has("missed fix") {
@@ -846,7 +846,7 @@ func TestWhatWaitsAndWhatWasLostAreSaid(t *testing.T) {
 	h.callWith("find", issue(1))
 	h.callWith("find", issue(2))
 	h.take(true, false, false)
-	if got := h.d.HeldCalls(); len(got) != 1 || got[0] != "find (waking, 2 starts waiting, 3 call(s))" {
+	if got := h.d.HeldCalls(); len(got) != 1 || got[0].String() != "find (waking, 2 starts waiting, 3 call(s))" {
 		t.Fatalf("%q", got)
 	}
 	if got := UndoneInputs(h.dir, h.now); len(got) != 0 {
@@ -854,7 +854,7 @@ func TestWhatWaitsAndWhatWasLostAreSaid(t *testing.T) {
 	}
 	h.take(false, true, false)
 	want := "find dropped paused ×3"
-	if got := UndoneInputs(h.dir, h.now); len(got) != 1 || got[0] != want {
+	if got := UndoneInputs(h.dir, h.now); len(got) != 1 || got[0].String() != want {
 		t.Fatalf("%q", got)
 	}
 	if got := UndoneInputs(h.dir, h.now.Add(25*time.Hour)); len(got) != 0 {
@@ -862,7 +862,7 @@ func TestWhatWaitsAndWhatWasLostAreSaid(t *testing.T) {
 	}
 	tc := setup(t, "unregistered")
 	tc.c.Dir, tc.c.Now = h.dir, func() time.Time { return h.now }
-	if r := tc.c.Status().String(); !strings.Contains(r, UndonePrefix+want) {
+	if r := tc.c.Status().String(); !strings.Contains(r, "calls with inputs not done in the last 24 hours: "+want) {
 		t.Fatal(r)
 	}
 }
@@ -917,7 +917,7 @@ func TestAPauseNotSeenStillDrops(t *testing.T) {
 func TestEveryWayACallIsLostIsCounted(t *testing.T) {
 	want := func(h *harness, want string) {
 		h.t.Helper()
-		if got := strings.Join(UndoneInputs(h.dir, h.now), "; "); got != want {
+		if got := JoinUndone(UndoneInputs(h.dir, h.now)); got != want {
 			h.t.Fatalf("%q, want %q", got, want)
 		}
 	}

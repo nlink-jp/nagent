@@ -133,20 +133,40 @@ type Heartbeat struct {
 	Desired  string               `json:"desired"`
 	Next     map[string]time.Time `json:"next,omitempty"`
 	Children []string             `json:"children,omitempty"`
-	Notices  []string             `json:"notices,omitempty"`
+	// Conditions are what holds now, never null: a heartbeat without the
+	// field is of a worker from before them, whose conditions are not known
+	// (design §31.4).
+	Conditions          []Condition `json:"conditions"`
+	ConditionsTruncated bool        `json:"conditions_truncated,omitempty"`
+	// Ledger, Runbooks and Limits are what the worker knows of its ledger
+	// and its set, so that a reader every few seconds reads neither; nil
+	// when it does not.
+	Ledger   *LedgerCounts `json:"ledger,omitempty"`
+	Runbooks *int          `json:"runbooks,omitempty"`
+	Limits   *Limits       `json:"limits,omitempty"`
+	// EventsChangedAt is when this worker last wrote an event that
+	// `nagent worker events` gives.
+	EventsChangedAt time.Time `json:"events_changed_at,omitzero"`
+	// Notices and OldHeldCalls are what a worker from before Conditions
+	// wrote: read, never written.
+	Notices      []string `json:"notices,omitempty"`
+	OldHeldCalls []string `json:"held_calls,omitempty"`
 	// SetFingerprint is the fingerprint of the runbook set the worker
 	// runs, and ReloadError why the last reload failed ("" when it did
 	// not): a writer reads them to tell whether its change is in effect
 	// (design §12.6, G10).
 	SetFingerprint string `json:"set_fingerprint,omitempty"`
 	ReloadError    string `json:"reload_error,omitempty"`
-	// HeldCalls are the calls from outside the worker holds, one line
-	// per runbook: why, and how many calls (design §27.9).
-	HeldCalls []string `json:"held_calls,omitempty"`
+	// HeldCalls are the calls from outside the worker holds, per runbook:
+	// why, and how many (design §27.9).
+	HeldCalls []HeldCall `json:"held,omitempty"`
 }
 
 // WriteHeartbeat writes worker/heartbeat.
 func WriteHeartbeat(dir string, hb Heartbeat) error {
+	var cut bool
+	hb.Conditions, cut = boundConditions(hb.Conditions)
+	hb.ConditionsTruncated = hb.ConditionsTruncated || cut
 	b, err := json.Marshal(hb)
 	if err != nil {
 		return err

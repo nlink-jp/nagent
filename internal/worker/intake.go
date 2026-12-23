@@ -178,40 +178,98 @@ func combine(spec Spec, lines []IntakeLine) (ledger.Outcome, []IntakeLine) {
 	return ledger.OutcomeApproved, out
 }
 
-// IntakeWhy says why an entry at review is not evaluated against set,
-// "" when nothing in the set holds it (design §15.2's entries not
-// evaluated). The worker adds what only it knows (a bounce).
-func IntakeWhy(set *runbook.Set, e ledger.Entry) string {
+// Whom an entry at review waits for (design §31.6).
+const (
+	WaitsForOperator  = "operator"
+	WaitsForEvaluator = "evaluator"
+	WaitsForRetry     = "retry"
+)
+
+// Why an entry at review waits for the operator.
+const (
+	WhyPassed             = "passed"
+	WhyReturned           = "returned"
+	WhyRunbookGone        = "runbook_gone"
+	WhyRunbookDisabled    = "runbook_disabled"
+	WhyRunbookUnconfirmed = "runbook_unconfirmed"
+	WhyBeforeEvaluation   = "before_evaluation"
+	WhyDiscoveryGone      = "discovery_gone"
+	WhyNotFed             = "not_fed"
+	WhyModelSetHeld       = "model_set_held"
+)
+
+var intakeWhyText = map[string]string{
+	WhyRunbookGone:        "its runbook is gone",
+	WhyRunbookDisabled:    "its runbook is disabled",
+	WhyRunbookUnconfirmed: "its runbook is not confirmed as it is",
+	WhyBeforeEvaluation:   "it came in before the evaluation at intake, so it waits for your review",
+	WhyDiscoveryGone:      "the discovery runbook that found it is gone, so it waits for your review",
+	WhyNotFed:             "the discovery runbook that found it no longer feeds its runbook, so it waits for your review",
+	WhyModelSetHeld:       "its runbook's model set did not reload",
+}
+
+// IntakeWhy says why an entry at review is not evaluated against set, ""
+// when it is.
+func IntakeWhy(set *runbook.Set, e ledger.Entry) string { return intakeWhyText[intakeWhyCode(set, e)] }
+
+func intakeWhyCode(set *runbook.Set, e ledger.Entry) string {
 	rb, ok := set.Find(e.Runbook)
 	switch {
 	case !ok:
-		return "its runbook is gone"
+		return WhyRunbookGone
 	case rb.Disabled:
-		return "its runbook is disabled"
+		return WhyRunbookDisabled
 	case !set.IsConfirmed(rb):
-		return "its runbook is not confirmed as it is"
+		return WhyRunbookUnconfirmed
 	case e.Discovery == "":
-		return "it came in before the evaluation at intake, so it waits for your review"
+		return WhyBeforeEvaluation
 	}
 	disc, ok := set.Find(e.Discovery)
 	if !ok {
-		return "the discovery runbook that found it is gone, so it waits for your review"
+		return WhyDiscoveryGone
 	}
 	if !slices.Contains(disc.Head.Feeds, e.Runbook) {
 		// Its runbook's fingerprint holds the perspectives' own
 		// destinations only while a discovery feeds it (design §15.4;
 		// pre-release pass 1 of step 3, #4).
-		return "the discovery runbook that found it no longer feeds its runbook, so it waits for your review"
+		return WhyNotFed
 	}
 	return ""
+}
+
+// WaitsFor says whom an entry at review waits for, and why when it is the
+// operator: a discovered task is at review while it is evaluated too, and
+// that is not a wait for a person (design §31.6). held says a runbook is
+// held by its model set, which only the worker knows. Both are "" for an
+// entry in another state.
+func WaitsFor(set *runbook.Set, e ledger.Entry, held func(runbook string) bool, now time.Time) (who, why string) {
+	if e.State != ledger.Review {
+		return "", ""
+	}
+	if e.ApprovedBy != "" || e.Timed {
+		return WaitsForOperator, WhyReturned
+	}
+	if e.Intake.Passed && set.Decl.Intake.OperatorReview {
+		return WaitsForOperator, WhyPassed
+	}
+	if code := intakeWhyCode(set, e); code != "" {
+		return WaitsForOperator, code
+	}
+	if held != nil && held(e.Runbook) {
+		return WaitsForOperator, WhyModelSetHeld
+	}
+	if e.Intake.Tries > 0 && now.Before(e.Intake.Next) {
+		return WaitsForRetry, ""
+	}
+	return WaitsForEvaluator, ""
 }
 
 func (d *RunbookDispatcher) intakeWhy(e ledger.Entry) string {
 	if why := IntakeWhy(d.set, e); why != "" {
 		return why
 	}
-	if d.bounced[e.Runbook] {
-		return "its runbook's model set did not reload"
+	if d.setHeld(e.Runbook) {
+		return intakeWhyText[WhyModelSetHeld]
 	}
 	return ""
 }
@@ -253,7 +311,7 @@ type intakeView struct {
 	count dayCount
 	// unreadable says count's file could not be read (§16.2, J15).
 	unreadable bool
-	notes      []string
+	notes      []Condition
 }
 
 func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intakeView {
@@ -274,13 +332,15 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 	if v.count.Unreadable {
 		// Taken as the day's limit reached, and written so: the next day
 		// counts afresh (§16.2, J15).
-		v.count.N, v.count.Unreadable, v.unreadable = int64(d.set.Decl.Budget.DailyIntake), false, true
+		v.count.N, v.count.Unreadable, v.count.Taken = int64(d.set.Decl.Budget.DailyIntake), false, true
+		v.unreadable = true
 		_ = writeDayCount(filepath.Join(d.Dir, intakeTodayFile), "runs", v.count)
 	}
+	used, limit := num(v.count.N), num(d.set.Decl.Budget.DailyIntake)
 	// What runs and what waits to be tried again (§15.7; pre-release
 	// pass 2, #9).
 	if d.cur != nil && d.cur.info.Kind == KindIntake {
-		v.notes = append(v.notes, "evaluating "+d.cur.spec.EntryID+" at intake ("+d.cur.info.Runbook+")")
+		v.notes = append(v.notes, newCondition(CondEvaluating).on(SubjectEntry, d.cur.spec.EntryID).with(Values{Runbook: d.cur.info.Runbook}))
 	}
 	again := 0
 	for _, e := range d.index {
@@ -290,13 +350,13 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 		}
 	}
 	if again > 0 {
-		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait to be evaluated again after an evaluator did not answer", again))
+		v.notes = append(v.notes, newCondition(CondEvaluationsRetrying).with(Values{Count: num(again), Used: used, Max: limit}))
 	}
 	if len(v.ids) > 0 {
-		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) wait for the evaluation at intake; today %d of %d evaluations (set.toml [budget].daily_intake)", len(v.ids), v.count.N, d.set.Decl.Budget.DailyIntake))
+		v.notes = append(v.notes, newCondition(CondEvaluationsWaiting).with(Values{Count: num(len(v.ids)), Used: used, Max: limit}))
 	}
 	if notEvaluated > 0 {
-		v.notes = append(v.notes, fmt.Sprintf("%d entr(ies) at review are not evaluated now: `nagent worker ledger` says why", notEvaluated))
+		v.notes = append(v.notes, newCondition(CondEntriesNotEvaluated).with(Values{Count: num(notEvaluated)}))
 	}
 	if len(v.ids) == 0 {
 		return v
@@ -305,23 +365,23 @@ func (d *RunbookDispatcher) intakeView(now time.Time, awake time.Duration) intak
 	v.held = true
 	switch {
 	case len(d.set.Intake) < len(intake.Defaults):
-		v.notes = append(v.notes, "the evaluation at intake is held: the runbook set has not the five default perspectives")
+		v.notes = append(v.notes, newCondition(CondEvaluationHeld).with(Values{Why: EvalHeldPerspectives}))
 	case d.intakeHeldBySet:
-		v.notes = append(v.notes, "the evaluation at intake is held: a perspective's model set is gone or sends data elsewhere than when the set was loaded, and the set did not reload — fix the configuration or set.toml, then `nagent worker reload`")
+		v.notes = append(v.notes, newCondition(CondEvaluationHeld).with(Values{Why: EvalHeldModelSet}))
 	case d.intakeHeld != "":
-		v.notes = append(v.notes, "the evaluation at intake is held: "+d.intakeHeld+" — fix it, then `nagent worker reload`")
+		v.notes = append(v.notes, newCondition(CondEvaluationHeld).with(Values{Why: EvalHeldOther}).saying(d.intakeHeld))
 	case v.unreadable:
 		d.exhausted("intake", v.count.Day, v.count.N, int64(d.set.Decl.Budget.DailyIntake), true)
-		v.notes = append(v.notes, "the day's count of evaluations ("+intakeTodayFile+") could not be read; it is taken as used up, and entries wait at review until midnight")
+		v.notes = append(v.notes, dayLimit(LimitEvaluations, v.count, *limit)...)
 	case v.count.N >= int64(d.set.Decl.Budget.DailyIntake):
 		d.exhausted("intake", v.count.Day, v.count.N, int64(d.set.Decl.Budget.DailyIntake), false)
-		v.notes = append(v.notes, fmt.Sprintf("the day's %d evaluations (set.toml [budget].daily_intake) are used; entries wait at review until midnight", v.count.N))
+		v.notes = append(v.notes, dayLimit(LimitEvaluations, v.count, *limit)...)
 	default:
 		v.held = false
 	}
 	if !d.set.Decl.Intake.OperatorReview {
 		// Said while there is something it decides (design §15.5, Q15-7).
-		v.notes = append(v.notes, "the operator's review after the evaluators is off (set.toml [intake] operator_review): an entry they pass enters the queue")
+		v.notes = append(v.notes, newCondition(CondOperatorReviewOff))
 	}
 	return v
 }
@@ -420,9 +480,9 @@ func (d *RunbookDispatcher) finishIntake(a *active, awake time.Duration, info Ch
 			d.intakeHeldBySet = true
 		} else {
 			if d.bounced == nil {
-				d.bounced = map[string]bool{}
+				d.bounced = map[string]string{}
 			}
-			d.bounced[a.info.Runbook] = true
+			d.bounced[a.info.Runbook] = bouncedBy(info.Stopped)
 		}
 		return StatusFailed, info.Stopped
 	}

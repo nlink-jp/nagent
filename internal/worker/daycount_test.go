@@ -87,7 +87,7 @@ func TestAnUnreadableRunCountFailsClosed(t *testing.T) {
 	if err := os.WriteFile(p, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "could not be read") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
 	}
@@ -113,7 +113,7 @@ func TestAClockSetBackKeepsTheDaysRuns(t *testing.T) {
 	h.queue("label", "")
 	// West by a day's worth of hours: the same day is not counted afresh.
 	h.now = h.now.Add(-24 * time.Hour)
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 2 || !strings.Contains(notes, "daily_runs") {
 		t.Fatalf("started %d after the clock went back: %s", len(f.started), notes)
 	}
@@ -133,7 +133,7 @@ func TestAnUnreadableIntakeCountFailsClosed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.dir, intakeTodayFile), []byte(`{"day":"2026-12-02","runs":"x"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	notes := strings.Join(h.d.Step(h.now, h.awake, false, false), "\n")
+	notes := sentences(h.d.Step(h.now, h.awake, false, false).Conditions)
 	if len(f.started) != 0 || !strings.Contains(notes, "could not be read") {
 		t.Fatalf("started %d: %s", len(f.started), notes)
 	}

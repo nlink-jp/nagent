@@ -479,7 +479,7 @@ func TestRunnerExitCodes(t *testing.T) {
 			_ = os.Remove(link) // mid-repoint: missing
 			waitFor(t, func() bool {
 				hb, _ := ReadHeartbeat(dir)
-				return len(hb.Notices) > 0 && strings.Contains(hb.Notices[0], "missing")
+				return strings.Contains(sentences(hb.Conditions), "missing")
 			})
 			_ = os.Symlink(v2, link)
 		})
@@ -494,7 +494,7 @@ func TestRunnerExitCodes(t *testing.T) {
 		code := runFor(t, &Runner{Dir: dir, Events: ev}, func(_ chan<- time.Time, sig chan<- os.Signal) {
 			waitFor(t, func() bool {
 				hb, _ := ReadHeartbeat(dir)
-				return hb.Desired == Paused && len(hb.Notices) > 0
+				return hb.Desired == Paused && len(hb.Conditions) > 0
 			})
 			sig <- syscall.SIGTERM
 		})
@@ -527,7 +527,7 @@ func TestUpgradeWaitRow(t *testing.T) {
 		_ = os.Symlink(v2, link)
 		waitFor(t, func() bool {
 			hb, _ := ReadHeartbeat(dir)
-			return strings.Contains(strings.Join(hb.Notices, " "), "new version")
+			return strings.Contains(sentences(hb.Conditions), "new version")
 		})
 		_ = WriteDesired(dir, Stopped, time.Now())
 	})

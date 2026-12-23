@@ -171,7 +171,7 @@ type CallTaker interface {
 // CallHolder is a Dispatcher that holds calls from outside, for the
 // heartbeat (design §27.9).
 type CallHolder interface {
-	HeldCalls() []string
+	HeldCalls() []HeldCall
 }
 
 var _ CallHolder = (*RunbookDispatcher)(nil)
@@ -934,25 +934,32 @@ func (d *RunbookDispatcher) pruneHanded(set *runbook.Set) {
 // HeldCalls says, per runbook, the calls it holds, for the heartbeat
 // and status (design §27.9, §29.10): why the first waits, how many starts
 // wait when there is more than one, and the calls they stand for.
-func (d *RunbookDispatcher) HeldCalls() []string {
+func (d *RunbookDispatcher) HeldCalls() []HeldCall {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	names := make([]string, 0, len(d.slots))
-	for name := range d.slots {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	out := make([]string, 0, len(names))
-	for _, name := range names {
+	out := make([]HeldCall, 0, len(d.slots))
+	for _, name := range sortedNames(d.slots) {
 		q, n := d.slots[name], 0
 		for _, sl := range q {
 			n += len(sl.ids)
 		}
-		starts := ""
-		if len(q) > 1 {
-			starts = fmt.Sprintf("%d starts waiting, ", len(q))
-		}
-		out = append(out, fmt.Sprintf("%s (%s, %s%d call(s))", name, q[0].reason, starts, n))
+		out = append(out, HeldCall{Runbook: name, Reason: q[0].reason, Starts: len(q), Calls: n})
 	}
 	return out
+}
+
+// HeldCall is what the worker holds of one runbook's calls.
+type HeldCall struct {
+	Runbook string `json:"runbook"`
+	Reason  string `json:"reason"`
+	Starts  int    `json:"starts"`
+	Calls   int    `json:"calls"`
+}
+
+func (h HeldCall) String() string {
+	starts := ""
+	if h.Starts > 1 {
+		starts = fmt.Sprintf("%d starts waiting, ", h.Starts)
+	}
+	return fmt.Sprintf("%s (%s, %s%d call(s))", h.Runbook, h.Reason, starts, h.Calls)
 }

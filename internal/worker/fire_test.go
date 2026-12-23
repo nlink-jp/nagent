@@ -227,7 +227,7 @@ func TestFireWithTooManyCalls(t *testing.T) {
 func TestStatusNamesHeldCalls(t *testing.T) {
 	tc := setup(t, "running")
 	if err := WriteHeartbeat(tc.dir, Heartbeat{PID: 4242, At: tc.now, Version: "v0.2.0", Desired: Running,
-		HeldCalls: []string{"find (waking, 2 call(s))"}}); err != nil {
+		HeldCalls: []HeldCall{{Runbook: "find", Reason: CallWaking, Starts: 1, Calls: 2}}}); err != nil {
 		t.Fatal(err)
 	}
 	if r := tc.c.Status().String(); !strings.Contains(r, "held: find (waking, 2 call(s))") {
