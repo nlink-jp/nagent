@@ -1620,6 +1620,153 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 - L-Q7: a switch record is written also when the model is the same and only a destination differs, so that a confirmed destination is remembered (point 7).
 - L-Q3: the resume question is one `[y/N]` line; the default is still "stop" (point 8).
 
+## Addendum M: the worker's state in a form other programs can read (2026-12-23)
+
+> Status: draft. Open decisions M-Q1 to M-Q8 (M.5)
+> Origin: nagent's issue 2 (JSON output of the state, ledger and history), issue 3 (the running item's tool calls) and issue 4 (matching the version of the runbook an approval is for). All were filed as needs of nagent-worker-gui, a separate app whose RFP was approved on 2026-12-23. Put into one addendum at the user's instruction (same day)
+> Decisions it revises: none. A GUI stays out of nagent's scope (§3's out-of-scope list, A.3); this addendum covers the output and the match only
+
+### M.1 Problem Statement
+
+- The worker's state comes out only as prose for people. `nagent worker status`, `ledger` and `ledger show` have no form for programs, and a program that reads the prose breaks each time a sentence is reworded.
+  - nagent does the same to itself: the `/worker` screen cuts `status`'s lines by their leading words (`held: ` and so on) (`heldCalls` in `cmd/runbookscreen.go`).
+- The record behind the prose is already prose. The heartbeat's `notices` and `held_calls` are lists of finished sentences (`internal/worker/lock.go`). An unconfirmed runbook and a daily limit reached cannot be told apart without matching text, and nothing says since when.
+- In some situations not even the sentence appears. The notices about the day's limits are not made while the worker is paused, a child runs, or a new version is awaited (`Step` in `internal/worker/dispatch.go`, which returns earlier).
+- The events `status` shows are the last 8 of today's and yesterday's audit log, plus 3 calls from outside. What happened over a weekend cannot be looked back on.
+- Whether a running child is advancing cannot be seen. The audit log's `tool.call` is written when a call ends. A child working through its tools and one stuck in a single call look the same until `max_awake` ends it.
+- An approval is not tied to the runbook the operator saw. `nagent worker ledger approve` binds the approval to the hash of the runbook on disk when it is typed (`ledgerDecide` in `cmd/workerledger.go`). If the runbook changes and is confirmed again between looking and typing, a version not seen is approved.
+  - An unconfirmed runbook is refused, so this happens only with a confirmation in between. It is about an operator's mistake, not about an attacker gaining something.
+  - An approval from the TUI's `/worker` screen goes through the same function and has the same gap (`do` in `cmd/runbookscreen.go`). Where the screen is left open, the gap is wide.
+
+### M.2 Functional Specification
+
+**The form of the output** (M-Q1, M-Q2):
+
+- Add `--json` to `nagent worker status`, `nagent worker ledger` and `nagent worker ledger show <id>`. Add `nagent worker events --since <time> [--until <time>] [--json]`. Without `--json` the prose output does not change.
+- The answer is one JSON value on standard output. It starts with the version of the form, `schema` (an integer), and the version of the nagent that answered.
+- Times are RFC 3339 with an offset. No sentence that changes with the language setting goes in.
+- No runbook set, a worker that is not registered and a worker that does not answer are all ordinary answers, with exit code 0. Only an answer that cannot be made is an error.
+- Every one of these commands only reads and changes no state.
+
+**`status --json`**:
+
+| Part | Content |
+|---|---|
+| State | the process's state (the 8 of `Process`), the desired state, the worker's version, the time of the last heartbeat, the next schedules, the calls from outside held (runbook, reason code, count) |
+| Conditions | the problems that hold now and what waits for a person, each with a code, its subject, its values and since when (M-Q3, M-Q4) |
+| Today | the counts of tokens, runs and evaluations with their limits; a count that cannot be read is said to be so |
+| Running | the run's id, the runbook, the kind, the ledger id, when it started, tokens and the cap, the tool calls (below) |
+| Ledger | the count of each state only; `ledger --json` gives the list |
+
+- Conditions are judged the same whether the worker is paused or a child is running.
+- The condition codes cover: the breaker (how many failures in a row, and the runbook), unconfirmed runbooks, held runbooks, the day's limits (by kind), runbooks that never start and why, a runbook set that does not load, the last reload's failure, a desired state that cannot be read, and whatever else today's `notices` say. The design settles the list, and a reference document carries it.
+- What happened and ended, such as a missed schedule or a failed run, is not a condition. The events and the ledger show it.
+- When the worker's version is old and does not write its conditions as codes, the answer is "conditions unknown", never "no conditions".
+
+**`ledger --json` and `ledger show <id> --json`**:
+
+- The list: id, state, runbook, title, source, last reason, attempts and their limit, times, whether it is an evaluators' rejection that can be overruled. The count of entries that could not be read is given too.
+- One entry: the above plus the text, the inputs handed over, the history, the evaluations, each run's tokens, the last result, and the runbook's present fingerprint, whether it is confirmed, and its models and destinations.
+- The prose `ledger show` gains the runbook's present fingerprint too.
+
+**Text from outside**: titles, texts, inputs, sources, evaluators' reasons and children's summaries are told apart from nagent's own words by the form, with whose text it is (the task, the caller, an evaluator's model, the child's model).
+
+**The running item's tool calls** (M-Q5):
+
+- The tool's name, when it started, how long it took, the outcome (the same words as the audit log's `outcome`), and the call in progress. Arguments, the content of results, the declared purpose and the model's words are not given.
+- A call made through `mcp_call` is given under the name of the tool that ran.
+- A call that never reached execution (an `mcp_call` whose target is not found, one the loop guard stopped) is one entry too, as in the audit log.
+- The start is taken before the approval is judged, so the duration includes the risk model's calls (as `duration_ms` does now).
+- It does not depend on the audit log's settings.
+- The newest are given up to a fixed number, with the count of all.
+
+**`events`** (M-Q6, M-Q7):
+
+- Content: schedules fired, schedules missed and why, calls from outside, runs starting and ending, discovery results, ledger moves, limits reached, the breaker, changes of the worker's state.
+- The range is what the audit log still keeps (`[telemetry.local].retain_days`, 30 days by default).
+- Each day carries "recorded", "no record" or "may be incomplete".
+- `events` without `--json` prints the same kind of lines as `status`'s `recent:`.
+
+**Matching an approval** (M-Q8):
+
+- `nagent worker ledger approve <id> --expect <fingerprint>`, usable with `--overrule` too.
+- When the fingerprint differs from the present runbook's, refuse and change nothing. The check is made on the very read of the runbook the approval binds to; it is not read again between the match and the approval.
+- This refusal can be told from other errors by an exit code of its own.
+- Without `--expect` it behaves as today. `reject` does not bind to a runbook, so it does not get the flag.
+- An approval from the TUI's `/worker` screen always matches against the fingerprint as of when it was shown. When it differs, refuse and reload the screen.
+
+**Docs**: the manual (the worker section), a reference of the JSON form and the codes, CHANGELOG, AGENTS.md, a nagent ADR (making this output a promise to the outside).
+
+### M.3 Design Decisions
+
+- **The promise is the JSON form, not the state directory**: the files inside may change without notice, as now.
+- **The code is the source, and the sentence is made from it**: a condition is made as a code and values where it arises, and `status`'s sentences and the `/worker` screen are made from that. Made apart, prose and JSON would be fixed one without the other.
+- **nagent does the judging**: what is a problem, whether a rejection can be overruled and whether a limit is reached are nagent's answers. A reader is not made to copy the rules.
+- **What is missing is not mixed with what is not there**: an old worker, an audit log turned off, a count that cannot be read and a ledger entry that cannot be read are each said to be so.
+- **Protection does not change**: what can be read is only what the same user can read with today's commands and records. No new entrance and no new power is made. The tools a worker's child has and the places it can read do not change either.
+- **Cost**: `status --json` is called every few seconds. It is to answer without reading the whole ledger or audit log. Today's `status` reads every ledger entry. It took 0.03 s on this Mac (3 times), but with no runbook set and a nearly empty ledger, so that is no guide. Before the design, measure with the ledger filled to its limit (5,000 finished entries) and set the target there.
+- **Out of scope**:
+  - A GUI. nagent-worker-gui is a separate repository.
+  - Pushing changes out (a waiting connection, a subscription). The reader calls.
+  - Confirming a runbook outside a terminal (design §14.13).
+  - JSON answers from approve, cancel, retry, pause and resume. The exit code says whether it worked, and `--json` reads the state afterwards.
+  - New kinds of notification.
+  - Whether a model call is in progress. The issue does not ask for it. With no tool running, this list alone does not say whether the child waits for the model or is stuck (M.4's check on the real machine looks at whether it is enough).
+
+### M.4 Development Plan
+
+- Before the design, measure `status`'s time with a full ledger. Write the design (concept, detail, plan) and the nagent ADR, pass one independent verification, and implement after approval (ADR-029). One independent verification before the release.
+- The implementation is in 4 parts, each reviewable on its own: (1) conditions as codes and `status --json`, (2) the ledger's JSON and matching an approval, (3) the running item's tool calls, (4) `events`. They go into one release.
+- The change only adds and is not breaking. Raise 0.x's minor version.
+- **Done when**:
+  - Tests confirm:
+    - Every condition code comes out of the state that causes it, with the worker paused and with a child running too.
+    - The prose output does not change, apart from the fingerprint added to `ledger show`.
+    - A test fails when an item disappears or changes meaning without the form's version being raised.
+    - Text from outside can be told apart in every output.
+    - An old worker's heartbeat is answered with "unknown".
+    - A tool call is visible from the moment it starts, and ends with the right outcome on success, error, denial, interruption and abandonment. Arguments and purposes appear nowhere. It works with the audit log turned off.
+    - A day with the audit log off and a day no longer kept are "no record", a day whose file filled up is "may be incomplete", and a day the worker ran and nothing happened is "recorded".
+    - An approval with a different fingerprint is refused with its own exit code and leaves the ledger unchanged; on the `/worker` screen too.
+  - Checked on the real machine:
+    - Run a runbook on a local model and see a long tool call while it is in progress. Calling `status --json` every 5 seconds does not slow the worker's work.
+
+### M.5 Open decisions
+
+The recommended option comes first.
+
+- **M-Q1 How it is offered**:
+  - Recommended: add `--json` to today's commands and make only `events` new. The output for people and the one for programs sit under the same name, and the often-called `status` stays light.
+  - Option: one command that gives everything at once. It gives one consistent moment, but reads texts and history every few seconds.
+- **M-Q2 What the form promises**:
+  - Recommended: one integer version. Adding items and codes does not raise it; removing one or changing a meaning does. A reader ignores items it does not know and shows a code it does not know as an unknown problem.
+  - Option: raise it on additions too. A reader can check strictly, but each nagent upgrade makes the GUI unusable.
+- **M-Q3 How conditions are held**:
+  - Recommended: write codes and values in the heartbeat and make the sentences from them. nagent's own `/worker` screen stops cutting sentences too.
+  - Option: keep today's sentences and add codes beside them. Less to rework, but the same thing is said in two places and drifts.
+- **M-Q4 "Since when"**:
+  - Recommended: the time the worker first noticed the condition, carried over when the worker restarts if the code and subject are the same. Whether it held before being noticed is not known, and the reference document says the time means that.
+  - Option: leave it out. The GUI would use the time it noticed itself, lost when the GUI restarts.
+- **M-Q5 The record of tool calls**:
+  - Recommended: the child writes starts and ends to a record of their own in the run's directory. It does not depend on the audit log's settings and goes away with the run's record.
+  - Option: add a "started" event to the audit log. One place for the record, but nothing is seen with the audit log off, and more is sent to export destinations.
+  - Option: build it from the transcript. No new record, but the whole conversation is read over and over, and success and error are not told apart.
+- **M-Q6 Where events come from**:
+  - Recommended: read the audit log and make no new record. Someone who turned it off is told "no record".
+  - Option: a separate record of the worker's events. It stays with the audit log off, but the same thing is written in two places.
+- **M-Q7 Days on which nothing happened**:
+  - Recommended: the worker writes one "was running" line a day to the audit log. Today a day the worker ran and nothing happened, and a day the audit log was off, both leave nothing in the file; this line tells them apart. Days before this version are "no record".
+  - Option: add nothing, and answer "no record" for every day with nothing. Quiet days are then shown as gaps in the record.
+- **M-Q8 The fingerprint to match**:
+  - Recommended: accept the whole hash only. `ledger show` gives the whole in prose and JSON. The behaviour without a match does not change. The `/worker` screen always matches.
+  - Option: accept the 12 characters used for display too. Easier to type, but a looser match.
+  - Option: make `--expect` required. No more mistakes, but a breaking change: today's way of typing it stops working.
+
+**Dependencies (other repositories' decisions, not steps of this plan)**:
+
+- nagent-worker-gui settles its detailed design after this form is decided.
+- How tools that read the audit log, such as agent-report, treat M-Q7's new line is each one's own decision.
+
 ## Discussion Log
 
 1. **Origin (2026-11-29)**: the operator opened a study of a fully autonomous agent on Vertex AI Gemini (the Gemini 4 family), with six requirements: functions added over MCP; acting by a set of runbooks; finding tasks continuously; the runbooks including how tasks are found; a sandbox for code execution; and refusing high-risk calls on an independent risk-evaluation model's verdict. Measured against gem-agent, MCP, the sandbox, the independent risk evaluation and the refusal were already implemented.
@@ -1679,3 +1826,4 @@ nagent worker fire label-issue --input issue=123 --input-file comment=-
 50. **Carrying a conversation on with another model (addendum L, 2026-12-19)**: the user remarked that not being able to change the model during a session or when resuming may be inconvenient. Looking, the refusal to resume came from gem-agent ADR-0005's binding rules, which rested on an unmeasured premise: sending signatures to another model fails with 400. Vertex AI's documentation today contradicts it. I put forward the small option of only dropping the resume refusal, and asked whether to measure first or begin with an RFP addendum. The user chose to measure. All fifteen switches passed (`work/measurements-model-switch-2026-12-19.md`). At the user's instruction I wrote addendum L.
 51. **Approval (2026-12-19)**: the user approved L-Q1 to L-Q7, each with the recommended option. Next come the nagent ADR partly revising ADR-0005, and the design.
 52. **Design approval (2026-12-19)**: design §30 passed one independent verification (12 findings, none high). That compaction runs on main, and that PDF and similar attachments read on Vertex make OpenAI-compatible requests fail, came to light only in the design. The user approved all 8 points for judgment in their recommended form; three of them revise the text of L-Q5, L-Q7 and L-Q3 (L.5). ADR-0009 became Accepted. Implementation comes next.
+53. **The worker's state in a readable form (addendum M, 2026-12-23)**: the RFP of a separate app, nagent-worker-gui, was approved, and the three things nagent lacks were filed as issues 2 to 4. Checked against the code, the record behind the prose turned out to be prose already, the notices about limits are not made while the worker is paused, and an approval from the `/worker` screen has the same gap. The user chose to draft the three as one addendum.
