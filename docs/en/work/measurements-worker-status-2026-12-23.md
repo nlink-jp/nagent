@@ -31,3 +31,15 @@
 
 - The time to read a runbook set: the machine has none. In the design, `status --json` does not read the runbook set.
 - The time with a cold file cache. Called over and over, it is warm.
+
+## 5. Measured after the implementation (2026-12-23)
+
+`status --json` as implemented, on the same machine and the same made-up ledger (5,000 entries), without an audit log and without a runbook set. The worker ran in a state directory apart from the real one.
+
+| Case | Spread of 5 runs (seconds) |
+|---|---|
+| The worker answers | 0.03 |
+| The worker does not answer (the whole ledger is read) | 0.28–0.29 |
+| For comparison, the prose `status` (3 runs) | 0.29–0.32 |
+
+Within the target of 0.1 seconds: not reading the ledger's entries is what does it.
