@@ -54,7 +54,7 @@ func ModelSetSource(name string) string { return ModelsDirName + "/" + name + ".
 // its models/ whose name is one a file may have. default.toml is not
 // one, and a directory that is not there has none.
 func ModelSetNames(configPath string) []string {
-	names, _ := listModelSets(ModelsDir(configPath))
+	names, _, _ := listModelSets(ModelsDir(configPath))
 	return names
 }
 
@@ -62,17 +62,18 @@ func ModelSetNames(configPath string) []string {
 // not listed, though a file there is still read when it is named.
 const maxModelSetEntries = 4096
 
-// listModelSets is ModelSetNames for dir, and whether a default.toml is
-// there, which is never read.
-func listModelSets(dir string) (names []string, reserved bool) {
+// listModelSets is ModelSetNames for dir, the <name>.toml there whose name
+// is not one a file may have (without the hidden ones), and whether a
+// default.toml is there, which is never read.
+func listModelSets(dir string) (names, misnamed []string, reserved bool) {
 	d, err := os.Open(dir)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	defer func() { _ = d.Close() }()
 	entries, _, err := bounded.ReadDir(d, maxModelSetEntries)
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	for _, e := range entries {
 		n, ok := strings.CutSuffix(e.Name(), ".toml")
@@ -82,10 +83,13 @@ func listModelSets(dir string) (names []string, reserved bool) {
 			reserved = true
 		case modelSetName.MatchString(n):
 			names = append(names, n)
+		case !strings.HasPrefix(n, ".") && n != "":
+			misnamed = append(misnamed, n)
 		}
 	}
 	sort.Strings(names)
-	return names, reserved
+	sort.Strings(misnamed)
+	return names, misnamed, reserved
 }
 
 // leadsToAFile reports whether e, an entry of dir, is a file, or a link
@@ -101,13 +105,17 @@ func leadsToAFile(dir string, e os.DirEntry) bool {
 }
 
 // there is what an error says is in dir.
-func there(dir string, names []string, reserved bool) string {
+func there(dir string, names, misnamed []string, reserved bool) string {
 	var b strings.Builder
-	if len(names) > 0 {
+	switch {
+	case len(names) > 0:
 		fmt.Fprintf(&b, "in %s now: %s", dir, strings.Join(names, ", "))
-	} else {
+	case len(misnamed) > 0:
+		fmt.Fprintf(&b, "no file in %s has a usable name", dir)
+	default:
 		fmt.Fprintf(&b, "no model settings file is in %s yet: write one there (examples are in examples/models/ of nagent's repository and in the manual's chapter on models)", dir)
 	}
+	b.WriteString(misnamedNote(misnamed, names))
 	if reserved {
 		fmt.Fprintf(&b, "; %s is there and is not read, %q being reserved", filepath.Join(dir, DefaultModelSet+".toml"), DefaultModelSet)
 	}
@@ -119,11 +127,12 @@ type NoModelSetError struct {
 	Name     string
 	Dir      string
 	Names    []string // the names that are there
+	Misnamed []string // the files there whose names cannot be written in set
 	Reserved bool     // a default.toml is there
 }
 
 func (e *NoModelSetError) Error() string {
-	return fmt.Sprintf("there is no model settings file %q: %s does not exist (%s)", e.Name, filepath.Join(e.Dir, e.Name+".toml"), there(e.Dir, e.Names, e.Reserved))
+	return fmt.Sprintf("there is no model settings file %q: %s does not exist (%s)", e.Name, filepath.Join(e.Dir, e.Name+".toml"), there(e.Dir, e.Names, e.Misnamed, e.Reserved))
 }
 
 // checkSet holds [model].set to what it must be (design §23.3, step 4): a
@@ -134,16 +143,18 @@ func (c *Config) checkSet() error {
 	switch {
 	case name == "":
 		dir := ModelsDir(c.path)
-		names, reserved := listModelSets(dir)
+		names, misnamed, reserved := listModelSets(dir)
 		what := fmt.Sprintf("%s names no model settings file: write [model] set = \"<name>\" in it", c.path)
 		if c.missing {
 			what = fmt.Sprintf("%s does not exist, so nothing names a model settings file: create it with [model] set = \"<name>\"", c.path)
 		}
-		return fmt.Errorf("%s, for the file %s (%s)", what, filepath.Join(dir, "<name>.toml"), there(dir, names, reserved))
+		return fmt.Errorf("%s, for the file %s (%s)", what, filepath.Join(dir, "<name>.toml"), there(dir, names, misnamed, reserved))
 	case name == DefaultModelSet:
 		return fmt.Errorf("[model].set = %q in %s: %q is reserved — a runbook writes it for the file named here — and cannot name a model settings file", name, c.path, DefaultModelSet)
 	case !modelSetName.MatchString(name):
-		return fmt.Errorf("[model].set = %q in %s: a model settings file's name takes lowercase letters, digits and -, at most 32", name, c.path)
+		dir := ModelsDir(c.path)
+		names, misnamed, reserved := listModelSets(dir)
+		return fmt.Errorf("[model].set = %q in %s: %s; set and the file's name must be the same (%s)", name, c.path, modelSetNameFault(name), there(dir, names, misnamed, reserved))
 	}
 	return nil
 }
@@ -194,8 +205,8 @@ func readModelFile(configPath, name string) (*modelFile, error) {
 	path := ModelSetPath(configPath, name)
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		dir := ModelsDir(configPath)
-		names, reserved := listModelSets(dir)
-		return nil, &NoModelSetError{Name: name, Dir: dir, Names: names, Reserved: reserved}
+		names, misnamed, reserved := listModelSets(dir)
+		return nil, &NoModelSetError{Name: name, Dir: dir, Names: names, Misnamed: misnamed, Reserved: reserved}
 	} else if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -488,8 +499,8 @@ func (c *Config) modelSet(name string) *modelSet {
 	if name == DefaultModelSet {
 		name = c.Model.Set
 	}
-	if !modelSetName.MatchString(name) || name == DefaultModelSet {
-		return &modelSet{name: name, err: fmt.Errorf("%q cannot name a model settings file: a name takes lowercase letters, digits and -, at most 32, and %q is reserved", name, DefaultModelSet)}
+	if err := CheckModelSetName(name); err != nil {
+		return &modelSet{name: name, err: err}
 	}
 	if c.sets == nil {
 		c.sets = &setCache{m: map[string]*modelSet{}}
@@ -549,8 +560,8 @@ func (c *Config) ReadModelChoice(name string) (*ModelChoice, error) {
 	if name == DefaultModelSet {
 		name = c.Model.Set
 	}
-	if !modelSetName.MatchString(name) || name == DefaultModelSet {
-		return nil, fmt.Errorf("%q cannot name a model settings file: a name takes lowercase letters, digits and -, at most 32, and %q is reserved", name, DefaultModelSet)
+	if err := CheckModelSetName(name); err != nil {
+		return nil, err
 	}
 	mf, err := readModelFile(c.path, name)
 	if err != nil {

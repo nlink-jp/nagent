@@ -90,7 +90,7 @@ func ResolveOldShape(text, name string) (*OldShape, error) {
 		case set == DefaultModelSet:
 			return nil, fmt.Errorf("%s: %s: %q is reserved and cannot name a model set", name, table, DefaultModelSet)
 		case !modelSetName.MatchString(set):
-			return nil, fmt.Errorf("%s: %s: a model set's name takes lowercase letters, digits and -, at most 32", name, table)
+			return nil, fmt.Errorf("%s: %s: the set's name cannot be a file's: %s", name, table, modelSetNameFault(set))
 		case doc.Models[set].Main == (UseTable{}):
 			return nil, fmt.Errorf("%s: %s has no main: a model set is complete in itself — write [models.%s.main]", name, table, set)
 		}
@@ -154,7 +154,7 @@ func CheckModelSetName(name string) error {
 	case name == DefaultModelSet:
 		return fmt.Errorf("%q is reserved — a runbook writes it for the file [model].set names — and cannot name a model settings file", name)
 	case !modelSetName.MatchString(name):
-		return fmt.Errorf("%q cannot name a model settings file: a name takes lowercase letters, digits and -, at most 32", name)
+		return fmt.Errorf("%q cannot name a model settings file: %s", name, modelSetNameFault(name))
 	}
 	return nil
 }

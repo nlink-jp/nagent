@@ -15,8 +15,8 @@
 # examples are examples/models/gemini.toml and examples/models/local.toml
 # in nagent's repository. To use other models, change the name here, or
 # keep a second config file naming another one and start with --config.
-# A name takes lowercase letters, digits and -, at most 32; "default" is
-# reserved.
+# A name takes lowercase letters, digits and -, at most 32 (write
+# 1-5 for 1.5); "default" is reserved.
 # ---------------------------------------------------------------------
 
 [model]

@@ -257,7 +257,10 @@ EOF
 - `set` in `[model]` is the name of the model settings file to use.
   `set = "gemini"` reads `models/gemini.toml` beside `config.toml`. The name is
   yours (lowercase letters, digits and `-`, at most 32; `default` cannot be
-  used).
+  used). `.`, `_` and capitals cannot be used, so a model's version in the name
+  is written with `-`: for `muse-glimmer-1.5`, the file is
+  `models/muse-glimmer-1-5.toml` and the line is `set = "muse-glimmer-1-5"`.
+  The configuration file you give to `--config` can have any name.
 - `[backend.gemini]` is a backend profile: the server a model is reached on.
   `gemini` is a name you choose; `kind = "vertex"` says it is Vertex AI.
 - `project` is the ID of the Google Cloud project that calls Vertex AI.
@@ -3160,7 +3163,7 @@ set = "gemini"      # models/gemini.toml beside config.toml
 
 | Key | Default | What it is |
 |---|---|---|
-| `[model].set` | (required) | The name of the model settings file to use: `models/<name>.toml` beside the configuration file is read. Lowercase letters, digits and `-`, at most 32; `default` cannot be used |
+| `[model].set` | (required) | The name of the model settings file to use: `models/<name>.toml` beside the configuration file is read. Lowercase letters, digits and `-`, at most 32 (`1.5` is written `1-5`); `default` cannot be used |
 
 - A model settings file takes the tables `[backend.<name>]` and
   `[model.<use>]` only; no system setting goes in it. The other way round,
@@ -5124,6 +5127,7 @@ passed on.
 | `could not find default credentials` | Run `gcloud auth application-default login` |
 | An error naming a configuration key | The key name or the value is wrong. Correct the key it shows |
 | An error saying there is no configuration file, that it names no model settings file, or that the file it names is not there | Check `set` in `[model]` of `config.toml`, and `models/<name>.toml` ([2.4](#24-create-the-configuration-file)) |
+| An error for `[model].set` saying a character "cannot be used", or naming a file in `models/` whose name cannot be used | A model settings file's name takes lowercase letters, digits and `-` only. Rename the file in `models/` as the error suggests (`muse-glimmer-1.5.toml` to `muse-glimmer-1-5.toml`) and write the same name, without `.toml`, in `set` ([2.4](#24-create-the-configuration-file)) |
 | An error saying the model settings are no longer written in `config.toml` | The file has the shape of v0.11 and earlier. Move it with `nagent migrate` ([2.8](#28-moving-a-configuration-file-from-v011-or-earlier)) |
 | It names environment variables and does not start | They are variables for the model settings. Unset them, and write the keys it shows in the model settings file ([15.11](#1511-model-settings-are-not-read-from-the-environment)) |
 | An error saying `--model` is no longer a flag | The models are decided by the model settings file. Change `set`, or use another configuration file with `--config` ([2.4](#24-create-the-configuration-file)) |

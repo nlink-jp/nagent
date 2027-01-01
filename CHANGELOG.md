@@ -6,8 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A model settings file's name that cannot be used (`muse-glimmer-1.5`,
+  `my_model`) is refused with the characters that cannot be used and a name
+  that would do (`muse-glimmer-1-5`), at the start, in `/model` and in
+  `nagent migrate`. Which names may be used has not changed.
+
 ### Fixed
 
+- A file in `models/` whose name cannot be used was left out of the
+  errors that list what is there, so it looked as if nagent did not see it.
+  The errors now name it and say what to rename it to.
 - Release archives no longer contain the absolute paths of the machine that built
   them (`go build -trimpath`), and `make verify-release` refuses an
   archive that does.

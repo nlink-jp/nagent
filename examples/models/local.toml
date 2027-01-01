@@ -8,8 +8,8 @@
 # A model settings file says which models nagent uses and where the data
 # is sent, and nothing else: it takes the tables [backend.<name>] and
 # [model.<use>] only, and unknown keys are rejected. The file's name is
-# yours (lowercase letters, digits and -, at most 32; "default" is
-# reserved). Every value is read from this file: no environment variable
+# yours (lowercase letters, digits and -, at most 32, so 1-5 for 1.5;
+# "default" is reserved). Every value is read from this file: no environment variable
 # and no flag sets a model or a server. Only main's thinking level moves
 # per run (--thinking, /thinking). examples/models/gemini.toml explains
 # the uses in full.

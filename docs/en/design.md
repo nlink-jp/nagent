@@ -3374,7 +3374,7 @@ thinking = "low"
   - The tables `config.toml` no longer takes are `[backend.*]`, `[model.main]`, `[model.risk]`, `[model.summary]`, `[model.librarian]` and `[models.*]` (§23.10).
 - **The place**: `models/<name>.toml` in the folder the configuration file is in. For the default configuration file that is `~/.config/nagent/models/`. For a configuration file named with `--config`, it is `models/` in that file's folder. This is how the policy file (`policy.toml`) is found: the folder of the path as named, without resolving links.
 - **A name**: lowercase letters, digits and `-`, at most 32 (the check a set's name has today). `default` is reserved and cannot be written in `set`. A `models/default.toml` is not read.
-- **The list of names**: the `<name>.toml` files directly in `models/` whose name fits the form, in name order. Files that do not fit and `default.toml` are not listed. With no folder the list is empty.
+- **The list of names**: the `<name>.toml` files directly in `models/` whose name fits the form, in name order. Files that do not fit and `default.toml` are not listed. With no folder the list is empty. An error that lists the names says separately which files do not fit, and the name to change each to (hidden files excepted).
 
 ### 23.3 Loading
 
@@ -3385,7 +3385,7 @@ What the loading functions (`config.Load` and its kin) do, in order:
 3. Validate the system settings (today's checks without those of the model settings; Cloud Logging is §23.6).
 4. Read `set` in `[model]`.
    - Not written is an error: it says the place and the list of names there, and to write `set`. Where `config.toml` itself is not there, it says that too. When the list is empty it says where a model settings file goes and where the examples are.
-   - A name that does not fit the form, or `default`, is an error.
+   - A name that does not fit the form, or `default`, is an error. For a name that does not fit, it says which characters cannot be used and gives a name that would do (each run of them made one `-`), with the list of names there.
    - **What it gives as the place of the examples**: `examples/models/` in the repository, and the manual's chapter on models. The release zip and Homebrew install the binary, the README and the LICENSE only (checked in the code: `package` in the `Makefile`), so no path on the machine can be given.
    - **When there is a `models/default.toml`**: the error that lists the names adds that `default` is reserved and that the file is not read.
 5. Decode `models/<set>.toml` strictly.

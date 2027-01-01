@@ -83,7 +83,7 @@ name = "<gemini model id>"
 
 - A model settings file takes the tables `[backend.<name>]` and
   `[model.<use>]` only. A name takes lowercase letters, digits and `-`, at
-  most 32; `default` is reserved (a runbook's `model_set = "default"` means
+  most 32 (`1.5` is written `1-5`); `default` is reserved (a runbook's `model_set = "default"` means
   the file `set` names).
 - The files read are the one `set` names, and those a worker's runbook names
   with `model_set`. No other file is read until something names it (design
