@@ -246,12 +246,15 @@ timeout_sec = 10
 ```
 
 **`matcher`** — フックが*照合する*もの: 各呼び出しのツール名だけです。
-形式は 3 つのみ: 完全一致（`shell_exec`）・`|` 区切りの選択
-（`shell_exec|write_file`）・全ツール対象の `"*"`（`mcp__server__tool`
-のような名前の MCP ツールも含む）。Claude Code の名前も対応する
-nagent ツールに一致します（`Bash` ↔ `shell_exec`、`Write` ↔
-`write_file`、`Edit` ↔ `edit_file`、`Read` ↔ `read_file`）。そのため、Claude Code の
-設定からコピーした hooks のブロックは、そのまま使えます。glob や正規表現はこの 3 形式以外にはありません。
+形式は次の 3 つのみです。これ以外の glob や正規表現は使えません。
+
+- **完全一致**: `shell_exec`
+- **`|` 区切りの選択**: `shell_exec|write_file`
+- **全ツール**: `"*"`。`mcp__server__tool` のような名前の MCP ツールも含みます
+
+Claude Code の名前も、対応する nagent ツールに一致します（`Bash` ↔ `shell_exec`、
+`Write` ↔ `write_file`、`Edit` ↔ `edit_file`、`Read` ↔ `read_file`）。そのため、
+Claude Code の設定からコピーした hooks のブロックは、そのまま使えます。
 
 **`command`** — フックが*実行する*もの: シェルのコマンド行であって、
 照合パターンではありません。`/bin/sh -c` でプロジェクトディレクトリを
@@ -281,13 +284,14 @@ nagent ツールに一致します（`Bash` ↔ `shell_exec`、`Write` ↔
 - exit code 2 で終了し、理由を stderr へ。
 
 それ以外では、フックは呼び出しを止めません。フックは呼び出しを拒否できますが、承認は
-決してできません。出力なしの exit 0 なら、呼び出しは何も表示せずに通常の承認の判定
-手順へ進みます。exit 0 でも stdout が JSON の判定でなければ、呼び出しは同じように
-進みますが、その旨を表示します（`hook "…" printed output that is not a verdict — the
-call proceeds`）。判定の前にデバッグ行を出力するガードや、壊れた判定を出力する
-ガードが、働いていないことに気付けるようにするためです。
-クラッシュ・タイムアウト（`timeout_sec`・既定 10）も同様に警告を出して
-続行します。
+決してできません。
+
+- **出力なしの exit 0**: 呼び出しは何も表示せずに通常の承認の判定手順へ進みます。
+- **exit 0 で、stdout が JSON の判定でない**: 呼び出しは同じように進みますが、その旨を
+  表示します（`hook "…" printed output that is not a verdict — the call proceeds`）。
+  判定の前にデバッグ行を出力するガードや、壊れた判定を出力するガードが、働いていない
+  ことに気付けるようにするためです。
+- **クラッシュ・タイムアウト**（`timeout_sec`・既定 10）: 同様に警告を出して続行します。
 
 完全な最小フックの例:
 
@@ -330,17 +334,18 @@ command     = "/Users/you/hooks/on-resume.sh"
 command     = "/Users/you/hooks/turn-context.sh"
 ```
 
-`session_start` フックはセッション開始時に 1 回実行されます。`source` は
-`startup`、`--continue`/`--resume` のときは `resume` です。`/clear` でも
-`source` を `clear` として再び実行されます。`matcher`（任意）で、対象の source を
-選べます。`user_prompt_submit` フックは、モデルに届くすべてのターン（入力
-したメッセージ、argv の第 1 メッセージ、`/skill` で展開されたターン、
-`-p` のプロンプト。スラッシュコマンドと `!` エスケープは対象外）の
-前に実行され、`matcher` は指定できません。フックのコマンドはどれも、プロジェクト
-ディレクトリを作業ディレクトリとして `sh -c` で実行されます。例のとおり
-スクリプトは絶対パスで指定してください。相対パスは、信頼できない内容である
-プロジェクトの中で解決されてしまいます。それぞれ stdin に JSON オブジェクトを
-1 つ受け取ります:
+2 つのイベントは、実行される時と `matcher` の扱いが違います:
+
+| フック | 実行される時 | `matcher` |
+|---|---|---|
+| `session_start` | セッション開始時に 1 回。`source` は `startup`、`--continue`/`--resume` のときは `resume`。`/clear` でも `source` を `clear` として再び実行される | 任意。対象の source を選ぶ |
+| `user_prompt_submit` | モデルに届くすべてのターンの前。入力したメッセージ、argv の第 1 メッセージ、`/skill` で展開されたターン、`-p` のプロンプトが対象で、スラッシュコマンドと `!` エスケープは対象外 | 指定できない |
+
+フックのコマンドはどれも、プロジェクトディレクトリを作業ディレクトリとして `sh -c` で
+実行されます。例のとおりスクリプトは絶対パスで指定してください。相対パスは、信頼できない
+内容であるプロジェクトの中で解決されてしまいます。
+
+それぞれ stdin に JSON オブジェクトを 1 つ受け取ります:
 
 ```json
 {"hook_event_name": "SessionStart",
@@ -361,52 +366,74 @@ command     = "/Users/you/hooks/turn-context.sh"
 セッションログが無効のときは `session_id` と `transcript_path` を空で
 送ります。
 
-**コンテキストの追加** — stdout に出力するだけです。exit 0 でプレーンテキストを出すか、
-`hookSpecificOutput.additionalContext` を持つ JSON オブジェクトを出します
-（そのフィールドを持たない JSON オブジェクトは、テキストではなく判定とみなし、
-何も追加しません）。テキストは**次のターンにデータとして**モデルへ届きます。
-入力した内容とは別に、ノンス付きのタグで囲み、
-「Attached hook (session_start), quoted as data」という説明を付けて渡します。system
-prompt には決して入りません。あなたの入力の中にも決して入りません。auto モードの
-リスク評価器は、あなただけが書くものとして入力を信頼しているからです。これは、
-フックの stdout をラベル無しでモデルのコンテキストに入れる Claude Code より厳しい
-扱いです。Claude Code からコピーした hooks ブロックはそのまま動き、違いは出力に
-ラベルが付くことだけです。出力の上限はフック 1 つあたり 8000 rune で、
-切り詰めたことは分かるように示します。追加するたびに 1 行を表示します（`session_start hook
-(startup) attached N bytes of context as data for the next turn`）。
+**コンテキストの追加** — stdout に出力するだけです。次のどちらかの形で出します:
 
-`session_end` フック（`[[hooks.session_end]]`、matcher なし）はセッションの
-終了時 — `reason` は `exit` — と、`/clear` が旧セッションを閉じるとき
-（`reason` は `clear`。その後に新セッションの `session_start` が `source`
-`clear` で続きます。gem-agent ADR-0071 §2 と §4）に実行されます。`hook_event_name`、
-`session_id`、`transcript_path`、`cwd`、`reason` を受け取ります。終了を止めることは
-できず、出力は無視され、失敗すると警告を表示します。
+- プレーンテキストを出して exit 0
+- `hookSpecificOutput.additionalContext` を持つ JSON オブジェクト。そのフィールドを
+  持たない JSON オブジェクトは、テキストではなく判定とみなし、何も追加しません
+
+テキストは**次のターンにデータとして**モデルへ届きます。入力した内容とは別に、ノンス付きの
+タグで囲み、「Attached hook (session_start), quoted as data」という説明を付けて渡します。
+
+- **入らない場所**: system prompt には決して入りません。あなたの入力の中にも決して
+  入りません。auto モードのリスク評価器は、あなただけが書くものとして入力を信頼している
+  からです。
+- **上限**: 出力はフック 1 つあたり 8000 rune までで、切り詰めたことは分かるように
+  示します。
+- **表示**: 追加するたびに 1 行を表示します（`session_start hook (startup) attached N
+  bytes of context as data for the next turn`）。
+
+これは、フックの stdout をラベル無しでモデルのコンテキストに入れる Claude Code より
+厳しい扱いです。Claude Code からコピーした hooks ブロックはそのまま動き、違いは出力に
+ラベルが付くことだけです。
+
+**セッションの終了** — `session_end` フック（`[[hooks.session_end]]`、matcher なし）は、
+次の 2 つの時に実行されます:
+
+- セッションの終了時。`reason` は `exit` です。
+- `/clear` が旧セッションを閉じるとき。`reason` は `clear` で、その後に新セッションの
+  `session_start` が `source` `clear` で続きます（gem-agent ADR-0071 §2 と §4）。
+
+`hook_event_name`、`session_id`、`transcript_path`、`cwd`、`reason` を受け取ります。
+終了を止めることはできず、出力は無視され、失敗すると警告を表示します。
 
 **プロンプトの拒否** — `user_prompt_submit` フックは、pre-tool フックが
 呼び出しを拒否するのと同じ 2 通り — exit 2 + stderr の理由、または JSON
 ブロック形式 — でターンを止められます。プロンプトは破棄され（履歴にも
-transcript にも入りません）、理由が表示されます。`session_start`
-フックはセッションを止められません。ブロックを返すと、失敗したフックとして
-報告され、何も追加しません。pre-tool フックと同じく、クラッシュ・
-タイムアウト・解析できない出力では、警告を出して続行し、何も追加しません。同じ
-理由で、書けるのはグローバル設定だけです。
+transcript にも入りません）、理由が表示されます。
+
+- **`session_start` フック**はセッションを止められません。ブロックを返すと、失敗した
+  フックとして報告され、何も追加しません。
+- **クラッシュ・タイムアウト・解析できない出力**では、pre-tool フックと同じく、警告を
+  出して続行し、何も追加しません。
+- **書ける場所**は、同じ理由でグローバル設定だけです。
+
+#### 環境変数
 
 セッションが起動するすべてのもの（シェルコマンド、MCP サーバー、フック）*へ*
-export される環境変数が 3 つあります: セッション id `NAGENT_SESSION_ID`、
-プロジェクトディレクトリ `NAGENT_PROJECT_DIR`、セッションの作業ディレクトリ
-`NAGENT_WORK_DIR`（gem-agent ADR-0058、gem-agent ADR-0071 §3）。Claude Code が子プロセスに
-渡すのと同じ 3 つの情報です。`mcp.json` の args 内の `${NAGENT_SESSION_ID}` は
-セッション id に展開されるので、セッションごとの状態を持つサーバーは、どのセッションから
-使われているかが分かります。`/clear` は新セッションのために 1 つ目と 3 つ目を再 export し、MCP
-サーバーを再接続します。古い id を引数や環境変数で受け取って起動したサーバーは、
-新しい id で再起動されます（gem-agent ADR-0071 addendum）。
+export される環境変数が 3 つあります（gem-agent ADR-0058、gem-agent ADR-0071 §3）。
+Claude Code が子プロセスに渡すのと同じ 3 つの情報です:
 
-環境変数 `NAGENT_STATE_DIR` は、テスト/訓練を隔離するために、state ルート全体
-（セッション、メモリ、作業ディレクトリ、監査ログ、worker の状態）の場所を変えます。
-launchd が起動する worker には効きません。デバッグ用に、設定ファイルを通さず直接読む
-環境変数がもう 2 つあります。`NAGENT_MCP_STDERR=1` は MCP サーバーの stderr を
-端末に表示します。`RUNEWIDTH_EASTASIAN` は、CJK ロケールでも罫線がずれないように
-固定してある文字幅の設定を上書きします。
+| 環境変数 | 値 |
+|---|---|
+| `NAGENT_SESSION_ID` | セッション id |
+| `NAGENT_PROJECT_DIR` | プロジェクトディレクトリ |
+| `NAGENT_WORK_DIR` | セッションの作業ディレクトリ |
+
+- **`mcp.json` での利用**: args 内の `${NAGENT_SESSION_ID}` はセッション id に展開される
+  ので、セッションごとの状態を持つサーバーは、どのセッションから使われているかが分かります。
+- **`/clear` のとき**: 新セッションのためにセッション id と作業ディレクトリを再 export し、
+  MCP サーバーを再接続します。古い id を引数や環境変数で受け取って起動したサーバーは、
+  新しい id で再起動されます（gem-agent ADR-0071 addendum）。
+
+次の環境変数は、nagent が設定ファイルを通さず直接読みます:
+
+- **`NAGENT_STATE_DIR`** は、テスト/訓練を隔離するために、state ルート全体
+  （セッション、メモリ、作業ディレクトリ、監査ログ、worker の状態）の場所を変えます。
+  launchd が起動する worker には効きません。
+- **`NAGENT_MCP_STDERR=1`**（デバッグ用）は、MCP サーバーの stderr を端末に表示します。
+- **`RUNEWIDTH_EASTASIAN`**（デバッグ用）は、CJK ロケールでも罫線がずれないように固定して
+  ある文字幅の設定を上書きします。
 
 
 ### `[mcp].exclude` — このセッションで使わないもの
@@ -446,13 +473,16 @@ exclude = [
 `/settings` では、同じことをテキストエディタなしで行えます。
 MCP のセクションに設定済みのサーバーがすべて並び（Enter でそのサーバーの
 ファンクションを開き、←→ で行をオン/オフ）、各行の値を決めたファイルも
-表示されます。変更は `policy.toml` に書かれ、**そのサーバー 1 本**の再接続で
-適用されます。ファンクションを切り替えたときは、動作中のサーバーを再起動せずに
-tools/list を取り直すだけです（起動時に失敗して動いていないサーバーなら
-起動します）。サーバーをオフにすればそのプロセスが止まり、オンにすれば起動します。
-他のサーバーには影響しません。パネルは**そのサーバーの状態全体**を書き込むので、
-ファンクションを 1 つ切り替えても、同じサーバーについて自分の設定ファイルに
-書いていた除外が失われることはありません。
+表示されます。
+
+変更は `policy.toml` に書かれ、**そのサーバー 1 本**の再接続で適用されます。
+他のサーバーには影響しません。
+
+- **ファンクションを切り替えたとき**は、動作中のサーバーを再起動せずに tools/list を
+  取り直すだけです。起動時に失敗して動いていないサーバーなら起動します。
+- **サーバーをオフにすれば**そのプロセスが止まり、**オンにすれば**起動します。
+- **書き込むのはそのサーバーの状態全体**です。ファンクションを 1 つ切り替えても、同じ
+  サーバーについて自分の設定ファイルに書いていた除外が失われることはありません。
 
 このキーを書けるファイルは 3 つあり、**サーバーごとに、
 最も優先度の高いファイルの記述だけが使われます**。あるサーバーの記述が
@@ -463,12 +493,14 @@ tools/list を取り直すだけです（起動時に失敗して動いていな
 除外が無いより悪いからです。
 
 この設定が保証するのは次のことだけです。**このランタイムは、
-あなたが除外した名前を呼び出しません。** サーバーの動作を制限するものではありません。
-サーバーの機能はそのまま残り、あなたの資格情報も使え、
-読むだけに見えるファンクションが副作用で書き込む可能性も残ります。
-改名にも追従しません。`patch_vault_file` として除外したものが `write_note` という
-名前に変わって提供されれば、また宣言されます。MCP には、
-クライアントが機能の種類で絞り込むための情報が無いので、
+あなたが除外した名前を呼び出しません。** 次のことは保証しません:
+
+- **サーバーの動作は制限しません。** サーバーの機能はそのまま残り、あなたの資格情報も
+  使え、読むだけに見えるファンクションが副作用で書き込む可能性も残ります。
+- **改名には追従しません。** `patch_vault_file` として除外したものが `write_note` という
+  名前に変わって提供されれば、また宣言されます。
+
+MCP には、クライアントが機能の種類で絞り込むための情報が無いので、
 除外したい対象はファンクション名で指定するしかありません（gem-agent ADR-0077）。
 
 ## CLI フラグ
@@ -489,11 +521,11 @@ tools/list を取り直すだけです（起動時に失敗して動いていな
 | `--mcp <on\|off>` | この実行だけ `[mcp].enabled` を上書き — `off` は MCP サーバーをまったく起動しない。`-p` をパイプラインで使うときは、たいていこれでよい（gem-agent ADR-0039） |
 | `--no-sandbox` | Seatbelt サンドボックスを無効にする（デバッグ専用）。すべての `shell_exec` にあなたの承認が必要になり、ポリシーでも auto モードでも省略できない（gem-agent ADR-0073 §5） |
 | `--add-dir <path>` | プロジェクト外のディレクトリを `write` のルートとして追加する（繰り返し指定可。`[directories].write` に加わる）。ファイルツールと write・operator レーンが、プロジェクトと同じように書き込める。永続ファイルの名前（`AGENTS.md`・`.mcp.json`・`.git/hooks` など）もプロジェクトと同じく保護する。中にある指示ファイル・MCP サーバー・skill は読み込まない（gem-agent ADR-0099） |
-| `--read-dir <path>` | ディレクトリを `read` のルートとして追加する（繰り返し指定可。`[directories].read` に加わる）。外付けボリューム上や `~/Library` の下にあっても、ファイルツールと read レーンで読める。書き込みは、operator レーンも含めてどのレーンでもできない。次のパスは受け付けず、理由を示して起動を止める: `/`、ホーム、プロジェクトを含むもの。`~/.config/nagent`・状態ディレクトリ・資格情報の置き場所の中にあるか、それを含むもの。共有の一時ディレクトリや `/dev` の中にあるか、それを含むもの。`/Volumes` や `/Network` そのもの（その中のディレクトリは追加できる。gem-agent ADR-0114）。`--add-dir` ではさらに、`~/Library` の下にあるもの（同期フォルダー — `~/Library/CloudStorage` の中のプロバイダーのアカウントのフォルダーとその下、iCloud Drive — は除く）、使っている設定ファイルを含むもの。同じく `--add-dir` では、nagent の保護対象の場所（手順書セット、`--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先 — [承認](approval.ja.md)）の中にあるか、それを含むもの。`[directories]` に書いたパスのうち、プロジェクトを含むもの、ほかのルートにすでに含まれているもの、今は存在しないもの、保護対象の場所の中にあるかそれを含む write ルートは、起動を止めずに注記を表示して無視する（gem-agent ADR-0114）。同じパスを 2 回与えても 1 つのルートになる |
+| `--read-dir <path>` | ディレクトリを `read` のルートとして追加する（繰り返し指定可。`[directories].read` に加わる）。外付けボリューム上や `~/Library` の下にあっても、ファイルツールと read レーンで読める。書き込みは、operator レーンも含めてどのレーンでもできない。`--add-dir` と `--read-dir` が受け付けないパスは[下](#追加できないディレクトリ)に示す |
 | `sessions` | 再開可能なセッション一覧。タイトルのあるセッションは、最初の依頼の代わりにタイトルを表示する |
 | `workdirs` | このプロジェクトのセッション作業ディレクトリ一覧。`workdirs clean [session-id]...` は確認のうえ削除（gem-agent ADR-0058、[sessions](sessions.ja.md) 参照） |
-| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。`worker install` で launchd に登録して起動し、`worker status`・`worker pause`・`worker resume`・`worker stop` でどの状態からでも操作し、`worker uninstall` で登録を外す。`worker preflight` は worker が使うディレクトリを一覧し、macOS のアクセス許可のダイアログを、あなたが操作しているうちに表示させる。`worker runbooks` は `[worker].runbooks` が指す手順書セットを検査し、`worker runbooks confirm <名前>` は手順書 1 本を確認済みにする。`worker reload` は worker に手順書セットを読み直させる。`worker ledger` は台帳を一覧し、`show`・`approve`（`--overrule` で評価器の拒否を覆す）・`reject`（`--reason`）・`cancel`・`retry` で 1 件を操作する（詳細設計 §11）。`worker run` は launchd が起動するコマンド、`worker exec` は worker が子ごとに起動するコマンドである（手順書の範囲に制限した `-p` のセッション。ADR-0003）。詳しくは[自律実行](worker.ja.md) |
-| `trust` | このプロジェクトの信頼状態と信頼済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（無いファイルと空のパスはエラー）。設定ファイルは `trusted_projects` と `pin_trusted_files` のためだけに読み、読めないファイルや解析できないファイルはエラーになる。起動に必要なほかの項目が揃っているか、ほかの値が正しいかは検査しない。`pin_trusted_files = false` のときは、記録の代わりに `trusted files: not compared` と表示する（gem-agent ADR-0074） |
+| `worker` | 常駐の worker（Phase 3。詳細設計 §10）。サブコマンドは[下](#worker-のサブコマンド)に示す。詳しくは[自律実行](worker.ja.md) |
+| `trust` | このプロジェクトの信頼状態と信頼済みファイルを表示。`--accept` で現在の内容を信頼済みとして記録、`--config <path>` で別の設定ファイルを読む（gem-agent ADR-0074）。設定ファイルの読み方は[下](#trust-と設定ファイル)に示す |
 | `import gem-agent\|lagent` | 以前のランタイム（gem-agent・lagent）の設定と状態を nagent の場所にコピーする。`--dry-run` は一覧を表示するだけで何も書かない。`--project` はこのプロジェクトの `.gem-agent.toml` か `.lagent.toml` を `.nagent.toml` にコピーする（[下](#gem-agent-か-lagent-から取り込む)） |
 | `migrate` | v0.11 までの書き方の `config.toml` にあるモデルの設定を、隣のモデル設定ファイルへ移す。`--dry-run` は内容を表示するだけで何も書かない。`--config <path>` は対象のファイルを指定する。`--set <名前>` はモデル設定ファイルの名前を決める。`--yes` は尋ねずに書く（[下](#v011-までの-configtoml-を移す)） |
 
@@ -501,10 +533,64 @@ tools/list を取り直すだけです（起動時に失敗して動いていな
 終わります（`-p "$UNSET"`、`--resume ""`、`--add-dir ""`、`--allow ""` など。
 詳細設計 §24）。メッセージは
 `<フラグ> was given an empty <何が>: <どうするか>` の形です。
-もし空の値を「フラグが無い」と解釈すると、`-p ""` は対話の起動になり、
-パイプの入力が利用者の入力した行として読まれ、`[agent].auto_approve` が
-効いてしまいます。`--model` だけは、値が何であっても「廃止した」という
-エラーになります。位置引数（`nagent ""`）と、空白だけの値の扱いは変わりません。
+
+- **理由**: もし空の値を「フラグが無い」と解釈すると、`-p ""` は対話の起動になり、
+  パイプの入力が利用者の入力した行として読まれ、`[agent].auto_approve` が
+  効いてしまいます。
+- **例外**: `--model` だけは、値が何であっても「廃止した」というエラーになります。
+- **変わらないもの**: 位置引数（`nagent ""`）と、空白だけの値の扱いです。
+
+### 追加できないディレクトリ
+
+`--add-dir` と `--read-dir` は、次のパスを受け付けず、理由を示して起動を止めます:
+
+- `/`、ホーム、プロジェクトを含むもの
+- `~/.config/nagent`・状態ディレクトリ・資格情報の置き場所の中にあるか、それを含むもの
+- 共有の一時ディレクトリや `/dev` の中にあるか、それを含むもの
+- `/Volumes` や `/Network` そのもの（その中のディレクトリは追加できます。gem-agent ADR-0114）
+
+`--add-dir` では、さらに次のパスも受け付けません:
+
+- `~/Library` の下にあるもの。ただし同期フォルダー（`~/Library/CloudStorage` の中の
+  プロバイダーのアカウントのフォルダーとその下、iCloud Drive）は除きます
+- 使っている設定ファイルを含むもの
+- nagent の保護対象の場所の中にあるか、それを含むもの。保護対象の場所は、手順書セット、
+  `--config` の隣のファイル、設定・状態のディレクトリのすぐ下のリンクの先です
+  （[承認](approval.ja.md)）
+
+`[directories]` に書いたパスのうち次のものは、起動を止めずに注記を表示して無視します
+（gem-agent ADR-0114）:
+
+- プロジェクトを含むもの
+- プロジェクト・作業ディレクトリ・ほかの追加ディレクトリのどれかにすでに含まれているもの
+- 今は存在しないもの
+- 保護対象の場所の中にあるか、それを含む write ルート
+
+同じパスを 2 回与えても 1 つのルートになります。
+
+### `worker` のサブコマンド
+
+| サブコマンド | 内容 |
+|---|---|
+| `worker install` | launchd に登録して起動する |
+| `worker status`・`worker pause`・`worker resume`・`worker stop` | どの状態からでも操作する |
+| `worker uninstall` | 登録を外す |
+| `worker preflight` | worker が使うディレクトリを一覧し、macOS のアクセス許可のダイアログを、あなたが操作しているうちに表示させる |
+| `worker runbooks` | `[worker].runbooks` が指す手順書セットを検査する。`worker runbooks confirm <名前>` は手順書 1 本を確認済みにする |
+| `worker reload` | worker に手順書セットを読み直させる |
+| `worker ledger` | 台帳を一覧する。`show`・`approve`（`--overrule` で評価器の拒否を覆す）・`reject`（`--reason`）・`cancel`・`retry` で 1 件を操作する（詳細設計 §11） |
+| `worker run` | launchd が起動するコマンド |
+| `worker exec` | worker が子ごとに起動するコマンド（手順書の範囲に制限した `-p` のセッション。ADR-0003） |
+
+### `trust` と設定ファイル
+
+`trust` が設定ファイルを読むのは、`trusted_projects` と `pin_trusted_files` のためだけです。
+
+- **エラーになるもの**: 読めないファイル、解析できないファイル。`--config` で指定した
+  無いファイルと空のパスもエラーです。
+- **検査しないもの**: 起動に必要なほかの項目が揃っているか、ほかの値が正しいか。
+- **`pin_trusted_files = false` のとき**: 記録の代わりに `trusted files: not compared` と
+  表示します。
 
 ## v0.11 までの config.toml を移す
 
@@ -584,54 +670,71 @@ nagent の側にすでにあるファイルは置き換えず、その項目は�
 同じ名前のスキルとメモリも、nagent の側のものを残します。終了コードは、
 コピーしなかった項目があっても 0 で、書き込みに失敗したときだけ 0 以外です。
 
-**変換。** nagent と共通のセクション（`[sandbox]`・`[agent]`・`[mcp]`・`[tui]`・
-`[telemetry]`・`[approval]`・`[hooks]`・`[directories]`）は、
-書かれたまま `config.toml` にコピーし、そこに `[model]` の `set` を追加します。
-接続先と用途の表は、モデル設定ファイル `models/gemini.toml`（gem-agent から）か
-`models/local.toml`（lagent から）に書きます（設計 §23.9）。2 つのファイルは、
-書き込む前に、nagent 自身の読み込み処理で組み合わせて検査します。
-権限は 0600 です。元のファイルのコメントはコピーされません。
-以前のランタイムがファイルではなく環境変数から取っていた値（gem-agent の
-project を `GEMAGENT_PROJECT` か `GOOGLE_CLOUD_PROJECT` から、
-モデル名を `GEMAGENT_MODEL` か `LAGENT_MODEL` から）は書き込まず、
-どのファイルのどのキーに書けばよいかを一覧に表示します。
-nagent はモデルの設定を環境変数から読まないので、そのキーを書くまで
-起動しません。gem-agent の `[gcp]` に `project` が無く、
-テレメトリが `backend = "gcp"` のときの `[telemetry.cloud_logging].project` も、
-同じ扱いです。ほかの理由で読み込めないときは、理由を示して、
-どちらのファイルも書きません。
+**変換。** 以前のランタイムの設定ファイル 1 つから、次の 2 つのファイルを書きます。権限は
+どちらも 0600 です。
+元のファイルのコメントはコピーされません。
 
-- gem-agent: `[gcp]` と `[model].safety` は `[backend.gemini]`
-  （`kind = "vertex"`）に、`[model].name`・`thinking`・`context_window` は
-  `[model.main]` に、`risk`・`summary`・`librarian` とその `_thinking` は
-  `[model.risk]`・`[model.summary]`・`[model.librarian]` になります。
-  元のファイルに書いていなかった項目は書き込まないので、
-  各用途に割り当たるモデルは gem-agent のときと同じです。
-- lagent: `[llm].provider`・`base_url`・`api_key` は `[backend.local]`
-  （`kind = "openai"`）に、`model` と `reasoning_effort` は `[model.main].name`
-  と `thinking` に、`risk_model` と `risk_reasoning_effort` は `[model.risk]`
-  に、`[model].context_window` は `[model.main].context_window` になります。
-  lagent の評価器の既定値は、`[model.risk].thinking = "none"` と明示的に書き
-  込みます。`[mcp].advertise = "deferred"` は `"on-request"` になります。
-  このとき一覧には、nagent ではモデルが MCP のツールを `mcp_call` で呼び
-  出すことと、main がローカルのモデルの場合は未検証であること（その場合は
-  `"all"` を使う）を表示します（検証したのは Gemini だけで、
-  ホスト型のモデルでも未検証です）。元のファイルに書いていなければ nagent の
-  既定の `"all"` になり、一覧にその旨を表示します。`[approval].model_tier`
-  にあたるキーは nagent に無いので、コピーしません。`--auto` のときは、
-  Review の呼び出しすべてをモデルが判定します。
-- 一覧には、移した値をすべて表示します。`api_key` は名前だけを表示し、
-  値は表示しません。
+- **`config.toml`**: nagent と共通のセクション（`[sandbox]`・`[agent]`・`[mcp]`・
+  `[tui]`・`[telemetry]`・`[approval]`・`[hooks]`・`[directories]`）を書かれたまま
+  コピーし、そこに `[model]` の `set` を追加します。
+- **モデル設定ファイル**: 接続先と用途の表を、`models/gemini.toml`（gem-agent から）か
+  `models/local.toml`（lagent から）に書きます（設計 §23.9）。
+
+2 つのファイルは、書き込む前に、nagent 自身の読み込み処理で組み合わせて検査します。
+次の場合は、書かない値やファイルがあります:
+
+- **環境変数から取っていた値**: 以前のランタイムがファイルではなく環境変数から取っていた
+  値（gem-agent の project を `GEMAGENT_PROJECT` か `GOOGLE_CLOUD_PROJECT` から、
+  モデル名を `GEMAGENT_MODEL` か `LAGENT_MODEL` から）は書き込まず、どのファイルの
+  どのキーに書けばよいかを一覧に表示します。nagent はモデルの設定を環境変数から
+  読まないので、そのキーを書くまで起動しません。
+- **Cloud Logging の project**: gem-agent の `[gcp]` に `project` が無く、テレメトリが
+  `backend = "gcp"` のときの `[telemetry.cloud_logging].project` も、同じ扱いです。
+- **ほかの理由で読み込めないとき**: 理由を示して、どちらのファイルも書きません。
+
+一覧には、移した値をすべて表示します。`api_key` は名前だけを表示し、値は表示しません。
+
+**gem-agent のキー。** 次のように移します。元のファイルに書いていなかった項目は
+書き込まないので、各用途に割り当たるモデルは gem-agent のときと同じです。
+
+| gem-agent | nagent |
+|---|---|
+| `[gcp]`、`[model].safety` | `[backend.gemini]`（`kind = "vertex"`） |
+| `[model].name`・`thinking`・`context_window` | `[model.main]` |
+| `risk`・`summary`・`librarian` とその `_thinking` | `[model.risk]`・`[model.summary]`・`[model.librarian]` |
+
+**lagent のキー。** 次のように移します:
+
+| lagent | nagent |
+|---|---|
+| `[llm].provider`・`base_url`・`api_key` | `[backend.local]`（`kind = "openai"`） |
+| `model`、`reasoning_effort` | `[model.main].name`、`thinking` |
+| `risk_model`、`risk_reasoning_effort` | `[model.risk]` |
+| `[model].context_window` | `[model.main].context_window` |
+| `[mcp].advertise = "deferred"` | `"on-request"` |
+
+- **評価器の既定値**: lagent の既定値を、`[model.risk].thinking = "none"` と明示的に
+  書き込みます。
+- **`"on-request"` になったとき**: 一覧には、nagent ではモデルが MCP のツールを
+  `mcp_call` で呼び出すことと、main がローカルのモデルの場合は未検証であること（その場合は
+  `"all"` を使う）を表示します。検証したのは Gemini だけで、ホスト型のモデルでも
+  未検証です。
+- **`advertise` を書いていないとき**: nagent の既定の `"all"` になり、一覧にその旨を
+  表示します。
+- **`[approval].model_tier`**: これにあたるキーが nagent に無いので、コピーしません。`--auto` の
+  ときは、Review の呼び出しすべてをモデルが判定します。
 
 **両方の取り込み。** 2 回目の取り込みは、`config.toml` があるので、
 それを置き換えず、取り込み元のモデル設定ファイルだけを書きます（1 回目が
-gem-agent なら `models/local.toml`）。取り込み元の残りの設定はコピーせず、
-何が書かれていたかを一覧に表示します。追加したモデル設定ファイルを使うには
-`config.toml` の `set` を書き換える必要があることも表示します。
-同じ名前のモデル設定ファイルがすでにあれば、書かずにその旨を表示します。
-`config.toml` だけを消して取り込みをやり直したときは、
-新しい `config.toml` が指すモデル設定ファイルは今回の取り込みで
-書いたものではなく、置き換えてもいないことを表示します。
+gem-agent なら `models/local.toml`）。一覧には、次のことを表示します:
+
+- **残りの設定**: 取り込み元の残りの設定はコピーせず、何が書かれていたかを表示します。
+- **追加したファイルの使い方**: 追加したモデル設定ファイルを使うには、`config.toml` の
+  `set` を書き換える必要があることを表示します。
+- **同じ名前のモデル設定ファイルがすでにあるとき**: 書かずにその旨を表示します。
+- **`config.toml` だけを消して取り込みをやり直したとき**: 新しい `config.toml` が指す
+  モデル設定ファイルは今回の取り込みで書いたものではなく、置き換えてもいないことを
+  表示します。
 
 **以前のランタイムの環境変数。** シェルに設定されているもの（`GEMAGENT_*`・
 `LAGENT_*`）の名前だけを表示し、値は表示しません。nagent はそれらを読まず、
@@ -642,11 +745,13 @@ unset してください。
 が無いプロジェクトでは、起動時に、そのファイルと取り込みのコマンドを 1 行で
 表示します。`nagent import --project` がそれを `.nagent.toml` にコピーします
 （両方のファイルがあるときは、ランタイムの名前も指定します）。
-元のファイルはそのまま残します。nagent が読み込めない内容になる場合は書き
-込まず、プロジェクトの外を指すリンクは読みません。nagent は `.nagent.toml` も、
-プロジェクトのほかのファイルと同じく、信頼した時点の内容と照合します。そのため、
-信頼済みのプロジェクトでは、次の起動で信頼するかどうかを確認します（gem-agent
-ADR-0074）。
+
+- 元のファイルはそのまま残します。
+- nagent が読み込めない内容になる場合は書き込まず、プロジェクトの外を指すリンクは
+  読みません。
+- nagent は `.nagent.toml` も、プロジェクトのほかのファイルと同じく、信頼した時点の
+  内容と照合します。そのため、信頼済みのプロジェクトでは、次の起動で信頼するかどうかを
+  確認します（gem-agent ADR-0074）。
 
 ## テレメトリ（gem-agent ADR-0035）
 
@@ -656,9 +761,13 @@ ADR-0074）。
 
 | 表 | 既定 | 送信先 |
 |---|---|---|
-| `[telemetry.local]` | 有効 | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`。イベントごとに 1 行の JSON（`time`・`event`・`session_id`・`attributes`・`resource` — 版・プロジェクト・main のプロファイルと種類）。ディレクトリは 0700、ファイルは 0600。`max_file_bytes`（16 MiB）が 1 日のファイルの上限、`retain_days`（30）が何日分のファイルを残すか（起動時に古いものを消す）。消すのは、ファイル名が日付の形のものだけ |
+| `[telemetry.local]` | 有効 | `~/.local/state/nagent/telemetry/YYYY-MM-DD.jsonl`。イベントごとに 1 行の JSON（`time`・`event`・`session_id`・`attributes`・`resource` — 版・プロジェクト・main のプロファイルと種類） |
 | `[telemetry.otlp]` | 無効 | 自分で用意したコレクターへ OpenTelemetry のログレコードを送る。`protocol`（`grpc` か `http`）・`endpoint`・`insecure`・`headers_file` |
 | `[telemetry.cloud_logging]` | 無効 | Vertex と同じ ADC で **Cloud Logging** に直接書く。コレクターの用意は不要で、Logs Explorer でのログ名は `nagent`（`logging.googleapis.com` の有効化と `roles/logging.logWriter` が必要）。`project` は有効にするなら必須で、書かなければ起動を止め、足りないキーの名前を示す。書き込み先は書かれた `project` だけで決まり、モデルの設定には従わない |
+
+ローカルのログのディレクトリは 0700、ファイルは 0600 です。`max_file_bytes`（16 MiB）が
+1 日のファイルの上限、`retain_days`（30）が何日分のファイルを残すかです。古いものは起動時に
+消します。消すのは、ファイル名が日付の形のものだけです。
 
 ローカルのログの書き込みが、セッションを待たせることはありません。
 1 行ずつキューを経由し、1 つの書き込み処理がファイルに書きます。
@@ -756,19 +865,22 @@ ADR-0074）。
 
 gem-agent のように 1 つの `[telemetry]` の表にまとめた書き方（`enabled`・
 `backend`・`endpoint`・`insecure`・`headers_file`）は、読み込み時にエラーとし、
-代わりに書く表を示します。`nagent import gem-agent` を使えば変換できます
-（`backend = "gcp"` は `[telemetry.cloud_logging]` に変換し、
-`[gcp]` の `project` をその `project` に書きます。otlp の 2 種類は、
-protocol を付けて `[telemetry.otlp]` に変換します）。
+代わりに書く表を示します。`nagent import gem-agent` を使えば変換できます:
+
+- `backend = "gcp"` は `[telemetry.cloud_logging]` に変換し、`[gcp]` の `project` を
+  その `project` に書きます。
+- otlp の 2 種類は、protocol を付けて `[telemetry.otlp]` に変換します。
 
 ## コンテンツフィルタ
 
 Vertex はリクエストとレスポンスの両方にコンテンツフィルタを適用します。
 フィルタが作動した場合、nagent は**空の応答を表示するのではなく、
 API が返した理由を示して「ブロックされた」と報告**し、**1 回だけ
-自動リトライ**します。判定の対象はその試行で生成された
-テキストなので、**フィルタの結果は毎回同じとは限らず**、
-同じリクエストでも次の試行では通ることが多いためです。
+自動リトライ**します。
+
+リトライするのは、**フィルタの結果が毎回同じとは限らず**、同じリクエストでも次の試行では
+通ることが多いためです。毎回同じにならないのは、判定の対象が、その試行で生成された
+テキストだからです。
 インシデント対応の手順書をコンテキストに含む同一のリクエストで
 実測したところ、**`[backend.<name>].safety` の設定に関係なく**、
 ブロックされる試行と通る試行がありました。
@@ -791,28 +903,37 @@ API が返した理由を示して「ブロックされた」と報告**し、**
 
 ## エンドポイント
 
-2026-09 時点で Gemini 3 系は global エンドポイントと `us` / `eu`
-マルチリージョンから提供されています（Vertex のモデルページによる; `global` と
-`us` は gemini-3.8-flash / gemini-3.7-flash で実測）。
-`us-central1` のような単一リージョン指定は 404 になります（実測）。
-既定は `global` で、データの所在地に要件がある場合は `location = "us"` または
-`"eu"` を設定してください。Gemini 2.5 系は `us-central1` 等の単一リージョンで
-動作するので、使う場合は `location` をそちらに設定してください。
+既定は `global` です。データの所在地に要件がある場合は `location = "us"` または
+`"eu"` を設定してください。使えるエンドポイントはモデルの系列で違います:
+
+- **Gemini 3 系**: 2026-09 時点で、global エンドポイントと `us` / `eu` マルチリージョンから
+  提供されています（Vertex のモデルページによる; `global` と `us` は gemini-3.8-flash /
+  gemini-3.7-flash で実測）。`us-central1` のような単一リージョン指定は 404 になります
+  （実測）。
+- **Gemini 2.5 系**: `us-central1` 等の単一リージョンで動作するので、使う場合は `location`
+  をそちらに設定してください。
+
 Vertex の一時障害（429/5xx）は指数バックオフでリトライします。
 
 ## OpenAI 互換のプロファイル
 
 `kind = "openai"` のプロファイルは、OpenAI 互換の chat/completions API に
-対応したサーバーに、標準ライブラリの HTTP クライアントで接続します。
-手元のマシンの LM Studio、mlx-serve、Ollama などのほか、
-Amazon Bedrock のようなホスト型のエンドポイントも使えます（取扱説明書 15.17）
-（SDK は使いません。lagent のクライアント、設計 §3.3）。
-`provider` が決めるのは、コンテキスト長をどこに問い合わせるかだけです。
-LM Studio は `/api/v0/models/<id>`、mlx-serve は `/v1/models`、
-Ollama は `/api/show` です。汎用の `openai` のサーバーには問い合わせ先が
-無いので、`[model.main].context_window` が必須です。429・5xx・切れた接続・途中で
-切れたストリームは、Vertex と同じバックオフで再送します。ただし、
-再送するのは応答がまだ何も届いていないときだけです。
+対応したサーバーに接続します。手元のマシンの LM Studio、mlx-serve、Ollama などのほか、
+Amazon Bedrock のようなホスト型のエンドポイントも使えます（取扱説明書 15.17）。
+接続には標準ライブラリの HTTP クライアントを使います（SDK は使いません。lagent の
+クライアント、設計 §3.3）。
+
+`provider` が決めるのは、コンテキスト長をどこに問い合わせるかだけです:
+
+| サーバー | 問い合わせ先 |
+|---|---|
+| LM Studio | `/api/v0/models/<id>` |
+| mlx-serve | `/v1/models` |
+| Ollama | `/api/show` |
+| 汎用の `openai` | 無い。`[model.main].context_window` が必須 |
+
+429・5xx・切れた接続・途中で切れたストリームは、Vertex と同じバックオフで再送します。
+ただし、再送するのは応答がまだ何も届いていないときだけです。
 
 この kind では、セッションの動作が次の点で Vertex と違います。どの違いも、
 該当する場面で表示します。
@@ -829,22 +950,29 @@ Ollama は `/api/show` です。汎用の `openai` のサーバーには問い�
 | ステータス行 | データが 90 秒届かないと、ストリームが止まった可能性があると警告します（Vertex では、切れた接続を通信層が自分で検出して報告します） |
 | システムプロンプトでモデル自身を説明する行 | Gemini ではなく、OpenAI 互換のサーバーで動くモデルだと書きます |
 
-**API キー。** 設定ディレクトリは、read レーンから読める状態です（gem-agent
-ADR-0076）。そのため、モデル設定ファイルに書いた `api_key` は、
-`cat` のような read レーンのシェルコマンドで読めます。つまり、
-そのコマンドを呼び出したモデルにも読めます。秘密にしたいキーは別のファイルに
-書き、`api_key_file` でそのファイルを指定してください（詳細設計 §10.6）。
-キーのファイルは、所有者があなたで、権限が 0600 かそれより狭く、
-サンドボックスがもともと読み取りを拒否する場所（資格情報のディレクトリである
-`~/.config/nagent/keys/`）に置きます。そうすれば read レーンから読めません。
-パスのリンクと `..` は先にすべて解決し、実際のファイルが、
-実際のホームの下の資格情報のディレクトリにあることを条件にします。
-解決した先が read レーンで読める場所になるリンクは拒否し、
-2 つ以上の名前を持つファイル（ハードリンク）も拒否します。
-ファイルを開くときはリンクをたどらず、待ち状態にもなりません（FIFO は待たずに
-拒否します）。`api_key` と `api_key_file` を両方書くとエラーです。
-環境変数 `NAGENT_API_KEY` は読みません。設定されていると nagent は起動しません
-（設計 §23.5）。
+**API キー。** 秘密にしたいキーは別のファイルに書き、`api_key_file` でそのファイルを
+指定してください（詳細設計 §10.6）。モデル設定ファイルに書いた `api_key` は、`cat` の
+ような read レーンのシェルコマンドで読めます。つまり、そのコマンドを呼び出したモデルにも
+読めます。設定ディレクトリは、read レーンから読める状態だからです（gem-agent ADR-0076）。
+
+キーのファイルは、次の条件をすべて満たすように置きます。そうすれば read レーンから
+読めません:
+
+- 所有者があなたで、権限が 0600 かそれより狭い。
+- サンドボックスがもともと読み取りを拒否する場所（資格情報のディレクトリである
+  `~/.config/nagent/keys/`）にある。
+
+nagent は、キーのファイルを次のように検査します:
+
+- **リンクと `..`**: パスの中のものを先にすべて解決し、実際のファイルが、実際のホームの下の
+  資格情報のディレクトリにあることを条件にします。解決した先が read レーンで読める場所に
+  なるリンクは拒否します。
+- **ハードリンク**: 2 つ以上の名前を持つファイルは拒否します。
+- **開き方**: ファイルを開くときはリンクをたどらず、待ち状態にもなりません（FIFO は
+  待たずに拒否します）。
+
+`api_key` と `api_key_file` を両方書くとエラーです。環境変数 `NAGENT_API_KEY` は
+読みません。設定されていると nagent は起動しません（設計 §23.5）。
 
 **トレース。** `trace` を設定すると、1 回の試行ごとに
 `<時刻>-<番号>-request.json` と `<時刻>-<番号>-response.sse` をその

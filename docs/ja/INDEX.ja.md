@@ -11,7 +11,13 @@
 
 - [機能の対応表](work/appendix/coverage-table.ja.md)、[裁定表 agent・session・llm](work/appendix/settlement-agent-session-llm.ja.md)、[裁定表 tools・config・画面・cmd](work/appendix/settlement-tools-config-ui.ja.md)
 - [テストの照合](work/test-reconciliation.ja.md)、[旧 2 本の修正の取り込み](work/upstream-fixes.ja.md)
-- 検証の記録: [agentkit](work/appendix/verification-agentkit-2026-11-29.ja.md)、[設計](work/appendix/verification-design-2026-11-30.ja.md)、[実装](work/verification-implementation-2026-11-30.ja.md)、[Phase 3 段 1 の設計](work/verification-phase3-step1-design-2026-11-30.ja.md)、[Phase 3 段 1 の実装](work/verification-phase3-step1-implementation-2026-11-30.ja.md)、[Phase 3 段 2 の設計](work/verification-phase3-step2-design-2026-11-30.ja.md)、[Phase 3 段 2 の実装](work/verification-phase3-step2-implementation-2026-11-30.ja.md)、[Phase 3 段 2b の設計](work/verification-phase3-step2b-design-2026-11-30.ja.md)、[v0.3.2](work/verification-v0.3.2-2026-12-01.ja.md)、[v0.3.3](work/verification-v0.3.3-2026-12-01.ja.md)
+- 検証の記録:
+  - [agentkit](work/appendix/verification-agentkit-2026-11-29.ja.md)
+  - [設計](work/appendix/verification-design-2026-11-30.ja.md)、[実装](work/verification-implementation-2026-11-30.ja.md)
+  - [Phase 3 段 1 の設計](work/verification-phase3-step1-design-2026-11-30.ja.md)、[Phase 3 段 1 の実装](work/verification-phase3-step1-implementation-2026-11-30.ja.md)
+  - [Phase 3 段 2 の設計](work/verification-phase3-step2-design-2026-11-30.ja.md)、[Phase 3 段 2 の実装](work/verification-phase3-step2-implementation-2026-11-30.ja.md)
+  - [Phase 3 段 2b の設計](work/verification-phase3-step2b-design-2026-11-30.ja.md)
+  - [v0.3.2](work/verification-v0.3.2-2026-12-01.ja.md)、[v0.3.3](work/verification-v0.3.3-2026-12-01.ja.md)
 - [Phase 3 段 1 の実機の測定](work/measurements-phase3-step1.ja.md)
 - [Phase 3 段 2 の実機の測定](work/measurements-phase3-step2.ja.md)
 - [issue の文案](work/issues/README.ja.md)
@@ -74,4 +80,4 @@
 - [`ADR-0007`](adr/0007-a-call-from-outside-is-a-signal-the-worker-judges.ja.md) — 外部からの呼び出しは中身の無い合図で、受けるかは worker が決める。ADR-0002 を部分的に改める（**Accepted**）
 - [`ADR-0008`](adr/0008-a-call-from-outside-can-carry-declared-inputs-as-data.ja.md) — 外部からの呼び出しは、宣言した入力をデータとして運べる。入力のある呼び出しについて ADR-0007 を改める（**Accepted**）
 - [`ADR-0009`](adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed.ja.md) — 会話は、新しい送信先を確認したうえで、別のモデルに引き継げる。会話をモデルに固定する gem-agent ADR-0005 の決まりを、nagent について改める（**Accepted**）
-- [`ADR-0010`](adr/0010-the-worker-answers-programs-in-a-versioned-json-form.ja.md) — worker は、版の付いた JSON でほかのプログラムに応答する。互換性を約束するのは `--json` の形式だけで、状態ディレクトリと文章の出力は約束しない
+- [`ADR-0010`](adr/0010-the-worker-answers-programs-in-a-versioned-json-form.ja.md) — worker は、版の付いた JSON でほかのプログラムに応答する。互換性を約束するのは `--json` の形式だけで、状態ディレクトリと文章の出力は約束しない（**Accepted**）

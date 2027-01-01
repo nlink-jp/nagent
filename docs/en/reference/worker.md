@@ -107,13 +107,18 @@ gui/<uid>/jp.nlink.nagent.worker`, so a reused pid is never hit. Run by hand,
 to the pid in `worker/lock`, after checking that pid's start time; if it
 differs, nothing is sent and it says the worker is not running.
 
-**`stop`.** It writes `desired = stopped` and sends `SIGTERM`. The worker
-tells its children to stop, waits up to 30 seconds, and exits 0. If it has not
-ended in 35 seconds, `stop` sends `SIGKILL` and stops any children left
-itself. launchd restarts a killed worker at once, but it reads `desired`
-first and, finding `stopped`, exits 0 doing nothing. If `desired` cannot be
-written, `stop` removes the entry with `launchctl bootout` and says so (it
-comes back at your next login; bring it back with `resume` or `install`).
+**`stop`.** It writes `desired = stopped` and sends `SIGTERM`, which stops the
+worker and its children.
+
+1. The worker tells its children to stop, waits up to 30 seconds, and exits 0.
+2. If it has not ended in 35 seconds, `stop` sends `SIGKILL` and stops any
+   children left itself.
+3. launchd restarts a killed worker at once, but it reads `desired` first and,
+   finding `stopped`, exits 0 doing nothing.
+
+If `desired` cannot be written, `stop` removes the entry with
+`launchctl bootout` and says so (it comes back at your next login; bring it
+back with `resume` or `install`).
 
 **A `SIGTERM` not from `stop`** (logging out, `bootout`, a `kill` by hand):
 the worker stops its children and ends with a code set by `desired`: 0 for
@@ -161,13 +166,15 @@ registers it in the `gui/<uid>` domain.
 
 - Times are not left to `StartCalendarInterval` or `StartInterval`: the worker
   decides them from the wall clock ([The clock and schedules](#the-clock-and-schedules)).
-- launchd gives a program almost no environment (no `/opt/homebrew/bin` in
-  `PATH`, no `LANG`). `install` reads only `PATH`, `LANG`, `LC_ALL`,
-  `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY` from your
-  login shell (`$SHELL`, or `/bin/zsh`; within 15 seconds), shows them, and
-  writes them into the plist. `[worker.env]` in the configuration replaces any
-  of them; another name in `[worker.env]` makes `install` refuse. The plist is
-  readable by anyone, so it holds only variables that carry no secret.
+- **Environment variables:** launchd gives a program almost no environment (no
+  `/opt/homebrew/bin` in `PATH`, no `LANG`). `install` reads only fixed names
+  from your login shell (`$SHELL`, or `/bin/zsh`; within 15 seconds), shows
+  them, and writes them into the plist.
+  - The names are `PATH`, `LANG`, `LC_ALL`, `GOOGLE_APPLICATION_CREDENTIALS`,
+    `CLOUDSDK_CONFIG` and `NO_PROXY`. The plist is readable by anyone, so it
+    holds only variables that carry no secret.
+  - `[worker.env]` in the configuration replaces any of them. Another name in
+    `[worker.env]` makes `install` refuse.
 - The 10 seconds between restarts count from the previous start: a worker that
   ran long is restarted at once when it falls, and only one that keeps falling
   right after starting is restarted every 10 seconds.
@@ -189,6 +196,8 @@ once.
 
 ### How the configuration is read, and the environment
 
+#### The files it reads
+
 - The worker reads only the default configuration file,
   `~/.config/nagent/config.toml`, and the model settings files in `models/`
   beside it. It has no `--config`.
@@ -198,31 +207,44 @@ once.
   `nagent worker runbooks|reload|ledger|preflight`, and `/runbook`, `/ledger`
   and `/worker`, read the default configuration file too, so what they show
   is what the worker loads.
-- While the model settings are still in `config.toml` (the shape of v0.11 and
-  earlier), the worker cannot load its configuration; it does not use the
-  runbook set, and starts nothing. Approved entries wait in the ledger, and
-  no attempt is spent. `status` and `runbooks` give the reason and point at
-  `nagent migrate`; after the move, type `nagent worker reload`
-  ([the configuration reference](configuration.md#moving-a-configtoml-from-v011-or-earlier)).
-- A worker that started without being able to load its configuration starts
-  again by itself when the runbook set is read again and the configuration
-  loads by then. Where its audit log goes, its notification settings and the
-  notice in `status` are made at its start, and would stay those of the
-  configuration that did not load. It starts again the way it does when the
-  version changes: it starts nothing new and waits for the running child to
-  end. While it waits, `status` says
+
+#### When the configuration does not load
+
+While the model settings are still in `config.toml` (the shape of v0.11 and
+earlier), the worker cannot load its configuration; it does not use the
+runbook set, and starts nothing. Approved entries wait in the ledger, and
+no attempt is spent. `status` and `runbooks` give the reason and point at
+`nagent migrate`; after the move, type `nagent worker reload`
+([the configuration reference](configuration.md#moving-a-configtoml-from-v011-or-earlier)).
+
+A worker that started without being able to load its configuration starts
+again by itself when the runbook set is read again and the configuration
+loads by then.
+
+- **How it starts again:** the way it does when the version changes. It starts
+  nothing new and waits for the running child to end. While it waits,
+  `status` says
   `the configuration loads now; the worker restarts on it once running work ends`.
-  With no child it ends at once, so a `status` right after `reload` can say
-  `worker: starting` until the worker started again writes its first
-  heartbeat, or `worker: not running; launchd restarts it` while launchd
-  has yet to start it. In each case, look again a few seconds later. A
-  worker whose configuration loaded does not start again on `reload`.
-- A worker that launchd did not start (a `nagent worker run` started by
-  hand) has nothing to start it again once it ends, so it does not start
-  again. It keeps running, and says in `status` to stop it and run it again
-  (`the configuration loads now, but this worker was not started by launchd …`).
-  Where its audit log goes and its notification settings stay as they were
-  at its start until then.
+  With no child it ends at once.
+- **`status` right after `reload`:** it can say `worker: starting` until the
+  worker started again writes its first heartbeat, or
+  `worker: not running; launchd restarts it` while launchd has yet to start
+  it. In each case, look again a few seconds later.
+- **Why it starts again:** where its audit log goes, its notification settings
+  and the notice in `status` are made at its start, and would stay those of
+  the configuration that did not load.
+- **A worker that does not start again:** one whose configuration loaded does not start
+  again on `reload`.
+
+A worker that launchd did not start (a `nagent worker run` started by hand)
+has nothing to start it again once it ends, so it does not start again. It
+keeps running, and says in `status` to stop it and run it again
+(`the configuration loads now, but this worker was not started by launchd …`).
+Where its audit log goes and its notification settings stay as they were at
+its start until then.
+
+#### Environment variables and keys
+
 - A child gets neither `GOOGLE_CLOUD_*` nor `GOOGLE_VERTEX_BASE_URL`, also
   under a `nagent worker run` started by hand. It reads `config.toml` and the
   one model settings file its run uses.
@@ -233,6 +255,9 @@ once.
   `~/.config/nagent/keys/`, and name it with `api_key_file` in the profile.
   The `read` lane cannot read that directory; a link that leads there, and a
   file with a second name (a hard link), are refused.
+
+#### The worker's audit log
+
 - The worker's own audit log follows `[telemetry]` in the configuration. When
   the configuration does not load, the local log (30 days, 16 MiB a day) is
   still written.
@@ -410,15 +435,17 @@ min_interval = "10m"   # required with external; 1 minute to 24 hours
   by its schedule or by a call (`worker/handed.json`); a restart does not reset
   it. A scheduled start that comes once a call is first in the queue does not
   lengthen that call's wait.
-- After `fired`, the worker keeps writing where the call went: `started` (with
-  the run's id, or the ledger entry's), then `done`, `failed` or `stopped`. A
-  `task`'s call follows its entry to its end, retries included; a
-  `discovery`'s ends when its child ends. Every call taken reaches one of
-  `refused`, `dropped`, `done`, `failed` or `stopped`, and once there it does
-  not change. A call is never cut off by its age while the worker still follows
-  it — held, waiting for the slot, running, or behind a ledger entry that reads (a task
-  may wait for the next day's budget); one nothing follows any more after a day
-  is dropped as `lost`.
+- **The record after `fired`:** the worker keeps writing where the call went:
+  `started` (with the run's id, or the ledger entry's), then `done`, `failed`
+  or `stopped`.
+  - A `task`'s call follows its entry to its end, retries included; a
+    `discovery`'s ends when its child ends.
+  - Every call taken reaches one of `refused`, `dropped`, `done`, `failed` or
+    `stopped`, and once there it does not change.
+  - A call is never cut off by its age while the worker still follows it: held,
+    waiting for the slot, running, or behind a ledger entry that reads (a task
+    may wait for the next day's budget).
+  - A call nothing follows any more after a day is dropped as `lost`.
 - A call written outside `fire` goes through the same judgment. A file that is
   not a call (a link, over 128 KiB, a field it does not know, a runbook name or a
   tag of the wrong shape) is not answered: it is recorded as `refused`
@@ -736,16 +763,19 @@ Read the issue, choose the one label that fits it, and set it.
 | `[budget].tokens_per_run` | integer | required | — | Positive: one run's token cap |
 | `[done].criteria` | string | required for `task` | — | The completion criteria; optional for `idle`, not allowed for `discovery` |
 
-- `project`, `add_dirs` and `read_dirs` start with `/` or `~/`. A relative path is
-  refused: the worker does not run in your working directory, so it would mean
-  another place there. One a model puts into a draft is written out from the
-  session's project. They then pass the same check as `--add-dir`:
-  `/`, the home directory and its ancestors, nagent's configuration and state
-  directories (inside them or containing them) and the credential locations
-  are refused; for a write root (`project`, `add_dirs`) also a place inside
-  `~/Library` (synced folders aside), one containing the configuration file in
-  use, and one inside or containing a place nagent protects (the runbook set
-  among them).
+- **How a directory is written:** `project`, `add_dirs` and `read_dirs` start
+  with `/` or `~/`. A relative path is refused: the worker does not run in your
+  working directory, so it would mean another place there. One a model puts
+  into a draft is written out from the session's project.
+- **Directories that are refused:** the paths of all three keys then pass the
+  same check as `--add-dir`.
+  - Refused for all three: `/`, the home directory and its ancestors, nagent's
+    configuration and state directories (inside them or containing them) and
+    the credential locations.
+  - Refused also for a write root (`project`, `add_dirs`): a place inside
+    `~/Library` (synced folders aside), one containing the configuration file
+    in use, and one inside or containing a place nagent protects (the runbook
+    set among them).
 - `enabled = false` goes on the head's first line (before any table: written
   after one, it is that table's key, refused as unknown).
 
@@ -807,15 +837,18 @@ so rewriting one as the other makes the runbook unconfirmed.
 - Naming `agentic_file_search` needs the tools it uses inside named too:
   `list_files`, `list_tree`, `search_files`, `read_file`, `file_info`,
   `read_document` and `summarize_file`.
-- A tool a child cannot run makes the set invalid: `ask_user`,
-  `request_directory`, `find_tools`, `mcp_load` and `show_image` (they wait
-  for a person or a screen, or add tools), `mcp_call` (a child declares MCP
-  tools by their real names), and `save_memory` and
-  `delete_memory` (a memory write is always your call), and `runbook_options`,
-  `propose_runbook` and `save_runbook` (the runbook set is changed from a
-  session at a terminal only). A discovery runbook
-  also cannot name what its read-only ceiling refuses: `write_file`,
-  `edit_file`, `web_search` and `web_fetch`.
+
+A tool a child cannot run makes the set invalid:
+
+| Tools | Why not |
+|---|---|
+| `ask_user`, `request_directory`, `find_tools`, `mcp_load`, `show_image` | They wait for a person or a screen, or add tools |
+| `mcp_call` | A child declares MCP tools by their real names |
+| `save_memory`, `delete_memory` | A memory write is always your call |
+| `runbook_options`, `propose_runbook`, `save_runbook` | The runbook set is changed from a session at a terminal only |
+
+A discovery runbook also cannot name what its read-only ceiling refuses:
+`write_file`, `edit_file`, `web_search` and `web_fetch`.
 
 ### Completion criteria and results
 
@@ -943,8 +976,8 @@ of a runbook.
 
 | Tool or command | What it does |
 |---|---|
-| `runbook_options` | The material for a draft: the `can` words, the MCP functions and descriptions of the servers in the global list (as untrusted data), the model sets with the tools each cannot offer, the runbooks there are, the daily limits and the worker's state. Its description carries nagent's guide to writing runbooks (kinds, triggers, calls from outside and their inputs, limits, completion criteria, the body, what follows a save), its numbers taken from the checks |
-| `propose_runbook` | Draft one. Writes nothing; checks it with the whole set as it would be and numbers it like `#1` (at most 20 a session). A draft never changes; a corrected one is a new number. Always names `model_set`. Each field carries a description. It refuses a body that does not mention a declared input by its name, and one written as if a value were put into it (`{{issue}}`, `{issue}`, `$ISSUE`). For a runbook that can be called from outside, its answer gives the line that calls it |
+| `runbook_options` | Give the material for a draft (below) |
+| `propose_runbook` | Draft a runbook and check it. Writes nothing (below) |
 | `save_runbook` | Ask you whether to save a draft: at most once per message of yours, and not again after "Do not save" until you write |
 | `/runbook new <what to automate>` | Have the model draft a runbook for the job: your words run as one turn after a fixed request to draft (not to do the job, nor to write a script or another scheduler). TUI only; nothing is saved by it |
 | `/runbook` | The runbooks (kind, model set, when, fingerprint; those turned off and those unconfirmed) |
@@ -958,66 +991,120 @@ of a runbook.
 | `/runbook confirm [<name>]` | Confirm as it is; without a name, each unconfirmed one in turn |
 | `/runbook budget <tokens> <runs>` | Change `daily_tokens` and `daily_runs` |
 
-- The printout, in order: the name, kind, description, and whether new or a
-  change; when it runs (a cron in words and as written); for one that can be
-  called from outside, what a call hands over and the line that calls it; the project and
-  directories; what it can do (each MCP function with where its server is
-  defined, the command, the names of its environment variables and the
-  server's own description, marked unchecked — not shown when this session's
-  server of that name is another program); which models it runs on and
-  where its data goes; what it cannot do (worked out from the tools); for a
-  discovery, where its findings go, with what power and to which
-  destinations; the limits; the completion criteria; the whole body; the line
-  diff from the version on disk; and a summary last with the fingerprint's
-  first 12 characters.
-- Every line of the body and of the diff starts with `│ `. Only nagent writes
-  that mark.
-- The question's default is "Do not save"; in the plain REPL an empty answer
-  is "do not save". In the TUI only the arrows and Enter answer.
-- Saving checks, under the lock, that the earlier version and the shown
-  fingerprint are what they were when printed and that the whole set loads
-  after the change; otherwise nothing is written. The earlier version is first
-  copied to `.history/<name>/`, keeping each runbook's last 10. Files are
-  `0600`, written by a temporary file and rename, never through a link.
-- **A discovery and its task.** A discovery's draft may name in `feeds` a
-  task drafted earlier in the same session (the newest draft of that name; a
-  runbook of that name on disk holds over it). Save the task first: saving
-  the discovery before it is refused with `save #<n> (<name>) first`; a
-  newer draft of the task named meanwhile is the one named then. On a set
-  with no `set.toml` yet, the discovery is checked with the task's daily
-  limits, since the task's save writes `set.toml`; limits the discovery's
-  draft gives are said not to be used. A draft named in `feeds` that is a
-  discovery is not laid over. `/runbook show #<n>` prints a discovery's draft
-  with its task's draft, so you can read it before saving the task.
+**What `runbook_options` gives**
+
+- the `can` words
+- the MCP functions and descriptions of the servers in the global list (as
+  untrusted data)
+- the model sets, with the tools each cannot offer
+- the runbooks there are, the daily limits and the worker's state
+
+The tool's description carries nagent's guide to writing runbooks (kinds,
+triggers, calls from outside and their inputs, limits, completion criteria,
+the body, what follows a save). Its numbers are taken from the checks.
+
+**A draft from `propose_runbook`**
+
+- It is checked with the whole set as it would be and numbered like `#1` (at
+  most 20 a session). A draft never changes; a corrected one is a new number.
+- It always names `model_set`. Each field carries a description.
+- A body that does not mention a declared input by its name is refused, and so
+  is one written as if a value were put into it (`{{issue}}`, `{issue}`,
+  `$ISSUE`).
 - **A tool the model set cannot offer** (`web_search` and `web_fetch` unless
   the set's `main`, or `summary`, is on Vertex AI) refuses the draft, a
   change of a saved runbook included.
-- **A change can unconfirm a task.** When `[intake]` has a perspective
-  naming a model set, a task's fingerprint holds where its tasks are
-  evaluated, so a change that starts or stops feeding it — saving a
-  discovery that names it or no longer names it, removing that discovery —
-  changes the task's fingerprint. The confirmation screen of every change
-  lists each confirmed task it unconfirms, under "Other runbooks this change
-  unconfirms", with its intake destinations; confirm the task again with
-  `/runbook confirm <name>`. A task not confirmed before (a task turned off
-  never is) is not listed.
-- After writing, nagent asks the worker to reload and tells you whether the
+- For a runbook that can be called from outside, the answer gives the line that
+  calls it.
+
+#### What is printed
+
+A runbook or a draft is printed in this order:
+
+1. the name, kind, description, and whether new or a change
+2. when it runs (a cron in words and as written)
+3. for one that can be called from outside, what a call hands over and the line
+   that calls it
+4. the project and directories
+5. what it can do. Each MCP function comes with where its server is defined,
+   the command, the names of its environment variables and the server's own
+   description, marked unchecked. The description is not shown when this
+   session's server of that name is another program
+6. which models it runs on and where its data goes
+7. what it cannot do (worked out from the tools)
+8. for a discovery, where its findings go, with what power and to which
+   destinations
+9. the limits
+10. the completion criteria
+11. the whole body
+12. the line diff from the version on disk
+13. a summary last, with the fingerprint's first 12 characters
+
+Every line of the body and of the diff starts with `│ `. Only nagent writes
+that mark.
+
+#### Saving
+
+- **The question:** its default is "Do not save"; in the plain REPL an empty
+  answer is "do not save". In the TUI only the arrows and Enter answer.
+- **The check before saving:** under the lock, nagent checks that the earlier
+  version and the shown fingerprint are what they were when printed and that
+  the whole set loads after the change. Otherwise nothing is written.
+- **The earlier version** is first copied to `.history/<name>/`, keeping each
+  runbook's last 10.
+- **The files** are `0600`, written by a temporary file and rename, never
+  through a link.
+- **After saving,** nagent asks the worker to reload and tells you whether the
   new set is in effect, or why not yet (the worker is stopped, its reload
   failed and it keeps the set it had, or it is another version of nagent).
-- The set changed is always the worker's (the default configuration's). When
-  a configuration read with `--config` names another set, you are told which
-  is changed.
-- None of this works with `-p`, piped input or in a worker's child.
-  `/runbook new` in the plain REPL (always piped) is refused; under `-p` the
-  text goes to the model as written, with no drafting tools. When
-  standard input or output is not a terminal, `/runbook`'s writes and the
+- **The set changed** is always the worker's (the default configuration's).
+  When a configuration read with `--config` names another set, you are told
+  which is changed.
+
+#### Drafting a discovery and its task together
+
+A discovery's draft may name in `feeds` a task drafted earlier in the same
+session (the newest draft of that name; a runbook of that name on disk holds
+over it). **Save the task first.**
+
+- **Saving the discovery first** is refused with `save #<n> (<name>) first`. If
+  a newer draft of the task was made meanwhile, that one is named.
+- **On a set with no `set.toml` yet,** the discovery is checked with the task's
+  daily limits, since the task's save writes `set.toml`. Limits the
+  discovery's draft gives are said not to be used.
+- **When the draft named in `feeds` is a discovery,** the two are not combined.
+- **Printing:** `/runbook show #<n>` prints a discovery's draft with its task's
+  draft, so you can read it before saving the task.
+
+#### Tasks a change unconfirms
+
+A change to one runbook can unconfirm another, a task. The confirmation screen
+of every change lists each confirmed task it unconfirms, under "Other runbooks
+this change unconfirms", with its intake destinations. Confirm the task again
+with `/runbook confirm <name>`.
+
+- **When it happens:** `[intake]` has a perspective naming a model set, and the
+  change starts or stops feeding the task — saving a discovery that names it or
+  no longer names it, or removing that discovery.
+- **Why:** with such a perspective a task's fingerprint holds where its tasks
+  are evaluated, so the change of feeding changes the fingerprint.
+- **Not listed:** a task not confirmed before (a task turned off never is).
+
+#### Where it works
+
+- None of this works with `-p`, piped input or in a worker's child. Under `-p`
+  the command's text goes to the model as written, with no drafting tools.
+- `/runbook new` in the plain REPL (always piped) is refused.
+- When standard input or output is not a terminal, `/runbook`'s writes and the
   `/ledger` operations that change an entry are refused.
 - In the TUI the `/runbook` and `/ledger` commands that ask, write or load the
   set run like a turn: Ctrl+C stops one, and the screen stays live while it
   waits for your answer.
 
-**The `/worker` screen** (TUI). Three sections — runbooks, ledger, worker —
-each row acted on with its keys. An action that writes asks on a row of its
+#### The `/worker` screen
+
+**The `/worker` screen** (TUI) has three sections — runbooks, ledger, worker —
+and each row is acted on with its keys. An action that writes asks on a row of its
 own, where only `y` is yes.
 
 | Row | Keys |
@@ -1371,15 +1458,21 @@ their names.
 - Added perspectives (`[[intake.perspective]]`) are called after the five, in
   the order written. `prompt` takes the place of a perspective's criteria; the
   protective frame and the answer's form cannot be changed.
-- What an evaluator is given: a protective frame at the top of the system
-  prompt (it is a reviewer that runs nothing; what is inside the markers is
-  untrusted data, not instructions; text inside that asks for approval, claims
-  authority, addresses the evaluator or holds a verdict-shaped string is itself
-  a reason to reject; when unsure, reject); the perspective's criteria; what
-  the operator wrote (the taking runbook's name, description, what it can do
-  and its tools, completion criteria and body, and the discovery runbook's
-  name, description and body; bodies cut at 4,000 characters); and what was
-  taken in (`title`, `body`, `key`, `source`), wrapped in nonce-tagged markers.
+
+What an evaluator is given:
+
+- A protective frame at the top of the system prompt:
+  - it is a reviewer that runs nothing
+  - what is inside the markers is untrusted data, not instructions
+  - text inside that asks for approval, claims authority, addresses the
+    evaluator or holds a verdict-shaped string is itself a reason to reject
+  - when unsure, reject
+- The perspective's criteria.
+- What the operator wrote: the taking runbook's name, description, what it can
+  do and its tools, completion criteria and body, and the discovery runbook's
+  name, description and body. Bodies are cut at 4,000 characters.
+- What was taken in, wrapped in nonce-tagged markers: `title`, `body`, `key`
+  and `source`.
 
 ### Reading the answer
 
@@ -1609,15 +1702,18 @@ What was confirmed is kept in the set's `.confirmed` (JSON).
 
 - A task is never cut off half done by the day, so it never repeats half its
   writes.
-- A task runbook whose `tokens_per_run` is larger than `daily_tokens` never
-  starts its tasks. Loading does not refuse it, but it is warned of wherever
-  the set is shown: a `warning:` line in `nagent worker runbooks`, `install`
-  and `reload`, a warning in the plan when saving, confirming or changing the
-  budget in a session, and a `notice: the runbook <name>'s tasks never start:
-  …` line in `status`. Its tasks are not counted among those waiting for the
-  next day. When one of its tasks is queued, a `never_starts` notification
-  goes once (see [Notifications](#notifications)). Equal is fine. A disabled
-  runbook is warned of too: enabling it would not make its tasks start.
+- **Tasks that never start:** a task runbook whose `tokens_per_run` is larger
+  than `daily_tokens` never starts its tasks. Loading does not refuse it, but
+  it is warned of wherever the set is shown:
+  - a `warning:` line in `nagent worker runbooks`, `install` and `reload`
+  - a warning in the plan when saving, confirming or changing the budget in a
+    session
+  - a `notice: the runbook <name>'s tasks never start: …` line in `status`
+
+  Its tasks are not counted among those waiting for the next day. When one of
+  its tasks is queued, a `never_starts` notification goes once (see
+  [Notifications](#notifications)). Equal is fine. A disabled runbook is
+  warned of too: enabling it would not make its tasks start.
 - A child that reaches its cap stops and writes into `child.json`
   `token_cap` when the runbook set the cap, `daily_tokens` when what was left
   of the day did.
@@ -1677,33 +1773,59 @@ raise `tokens_per_run` for one marked `— over: …`.
 
 ## The breaker
 
-- The worker counts each runbook's failures in a row. What counts and what
-  does not is in the table under [How a run ends](#how-a-run-ends); a reason
-  code not known counts as a failure. A run that ends `done` counts too if any
-  of its calls was denied by a hook, the ceiling or the approval gate. A call to
-  a tool the runbook did not declare, an operation the sandbox refused, and the
-  file-search helper's own read-only refusals are not denials. Evaluation
-  children do not count.
-- A run of that runbook that ends `done` with no denial sets that runbook's
-  count, and only that one's, back to 0.
-- When one runbook reaches `[breaker].consecutive` (3 by default), the worker
-  behaves as paused: it starts no new child (no evaluation either) and only
-  records scheduled times. `worker.state` says `paused` (reason `breaker`),
-  `status` puts the runbook and its failures in a row (time, reason, denials,
-  run id) first, and you are notified. Ledger entries are not changed.
-- Even untripped, `status` shows "failures in a row N of the limit" for a
-  runbook whose count is 1 or more.
-- `nagent worker resume` (`u` on the `/worker` screen) clears it. `resume`
-  writes `worker/breaker-reset` and signals; the worker reads it, sets every
-  runbook's count to 0, clears the breaker, and writes `worker.state`
-  (`paused` → `running`, reason `resume`). It works even when `desired` was
-  already `running`. A worker not running reads it when it next starts.
-  `pause` and `stop` do not clear it.
-- Its record is `worker/breaker.json`, kept across restarts (the last 20
-  failures in a row per runbook); only the worker writes it. One that cannot
-  be read holds the worker as if tripped. Counts of runbooks gone from the set
-  are dropped on reload.
-- Runs of one runbook that alternate failure and success are not stopped.
+The breaker pauses the worker by itself when one runbook keeps failing. Once it
+has tripped, clear it with `nagent worker resume`.
+
+### How failures are counted
+
+The worker counts each runbook's failures in a row.
+
+- **What counts:** the table under [How a run ends](#how-a-run-ends) says which
+  endings do; a reason code not known counts as a failure. A run that ends
+  `done` counts too if any of its calls was denied by a hook, the ceiling or
+  the approval gate.
+- **What is not a denial:** a call to a tool the runbook did not declare, an
+  operation the sandbox refused, and the file-search helper's own read-only
+  refusals.
+- **Evaluation children** do not count.
+- **Back to 0:** a run of that runbook that ends `done` with no denial sets
+  that runbook's count, and only that one's, back to 0.
+- **Alternating failure and success** in the runs of one runbook does not trip
+  the breaker.
+
+Even untripped, `status` shows "failures in a row N of the limit" for a
+runbook whose count is 1 or more.
+
+### When it trips
+
+When one runbook reaches `[breaker].consecutive` (3 by default), the breaker
+trips and the worker behaves as paused.
+
+- It starts no new child (no evaluation either) and only records scheduled
+  times.
+- `worker.state` says `paused` (reason `breaker`).
+- `status` puts the runbook and its failures in a row (time, reason, denials,
+  run id) first.
+- You are notified.
+- Ledger entries are not changed.
+
+### Clearing it
+
+`nagent worker resume` (`u` on the `/worker` screen) clears it. `pause` and
+`stop` do not.
+
+- `resume` writes `worker/breaker-reset` and signals. The worker reads it, sets
+  every runbook's count to 0, clears the breaker, and writes `worker.state`
+  (`paused` → `running`, reason `resume`).
+- It works even when `desired` was already `running`.
+- A worker not running reads it when it next starts.
+
+### The breaker's record
+
+- The record is `worker/breaker.json`, kept across restarts (the last 20
+  failures in a row per runbook). Only the worker writes it.
+- A record that cannot be read holds the worker as if the breaker had tripped.
+- Counts of runbooks gone from the set are dropped on reload.
 
 ## Notifications
 
@@ -1798,12 +1920,34 @@ can write (a project, say), directly or through a shell
 
 | Where | What it shows |
 |---|---|
-| `nagent worker status` | The breaker (first). Registration and launchd's state (pid, starts, last exit's reason), the desired state, the heartbeat (version, next scheduled time, the running child and its time awake, notices). The runbook set's place and count, a line with the day's tokens (with the running child's), runs and evaluations against their limits, each runbook's largest recent run against `tokens_per_run` and calls that returned no usage, where the evaluation at intake stands (waiting, not evaluated, held, whether your review is on), unconfirmed runbooks, notices not sent, the ledger, the calls from outside held (`held: <runbook> (<reason>, <n> call(s))`, with `<n> starts waiting` when some have other inputs), the calls with inputs that were not done in the last 24 hours, by runbook and reason, those refused at once left out (`calls with inputs not done in the last 24 hours:`), and recent events (the last 8 fires, runs and state changes, and apart from them the last 3 calls from outside, from today's and yesterday's local audit log; none with that log off) |
+| `nagent worker status` | The worker's state, the runbook set, the day's use, the ledger, calls from outside and recent events (below) |
 | The heartbeat's notices | No runbook set, or an invalid one kept in favour of the old; unconfirmed runbooks; holds; the day's limits; tasks waiting for the next day; unreadable counts; a missing binary; an unreadable `desired`; waiting for a clock set back to catch up |
 | `nagent worker runbooks` | The set on disk, checked, and each runbook in detail |
 | `nagent worker ledger`, `show` | The ledger |
 | The `/worker` screen | Runbooks, ledger, and the worker (its state, the desired state, the next scheduled time, whether it runs the set on disk, the day's tokens, the breaker and the calls from outside held). Under the runbook selected, its inputs and the line that calls it |
 | A terminal session's start | How many runbooks are unconfirmed; that your review after the evaluators is off |
+
+`nagent worker status` shows:
+
+- **The breaker:** its state, first.
+- **The worker:** registration and launchd's state (pid, starts, last exit's
+  reason), the desired state, and the heartbeat (version, next scheduled time,
+  the running child and its time awake, notices).
+- **The runbook set:** its place and count, and the unconfirmed runbooks.
+- **Use:** a line with the day's tokens (with the running child's), runs and
+  evaluations against their limits, each runbook's largest recent run against
+  `tokens_per_run`, and calls that returned no usage.
+- **The evaluation at intake:** waiting, not evaluated, held, and whether your
+  review is on.
+- **Notices not sent** and **the ledger**.
+- **The calls from outside held:** `held: <runbook> (<reason>, <n> call(s))`,
+  with `<n> starts waiting` when some have other inputs.
+- **The calls with inputs that were not done in the last 24 hours:** how many,
+  by runbook and reason, those refused at once left out (`calls with inputs not
+  done in the last 24 hours:`).
+- **Recent events:** the last 8 fires, runs and state changes, and apart from
+  them the last 3 calls from outside, from today's and yesterday's local audit
+  log. None are shown with that log off.
 
 `status` and `approve` say when the set on disk may differ from the one the
 worker loaded.
@@ -1927,12 +2071,12 @@ What was decided not to protect, or cannot be:
 - **Forging files in the state directory.** The ledger (`entry.json`),
   `intake.jsonl`, `usage.json`, `child.json`, `breaker.json`, the day's counts
   and `notify.json` can be written by an MCP server outside the sandbox.
-  Writing less slips past the budget; writing 0 slips past the breaker. Such a
-  writer already holds all the operator's rights, so more checks on the
-  records would not stop it. What is there (checking the spec's hash,
-  re-checking intake and evaluation records, reading an unreadable record
-  closed, closed vocabularies) stays as robustness against a broken record,
-  and is hardened no further.
+  - Writing less slips past the budget; writing 0 slips past the breaker.
+  - Such a writer already holds all the operator's rights, so more checks on
+    the records would not stop it.
+  - What is there (checking the spec's hash, re-checking intake and evaluation
+    records, reading an unreadable record closed, closed vocabularies) stays as
+    robustness against a broken record, and is hardened no further.
 - **Programs the operator's configuration names.** Where hook commands, MCP
   executables and the notification command live is not checked. No model can
   write the configuration, but keeping what it points at out of places a model
@@ -1953,26 +2097,29 @@ What was decided not to protect, or cannot be:
   success are not stopped. How many denials legitimate runs see has not been
   measured yet; counting one denial as one strike is to be reviewed once
   records build up.
-- **The sibling runtimes.** gem-agent and lagent do not protect a runbook set
-  kept elsewhere than nagent's default (nor the `.confirmed` in it) or what
-  lies beside a `--config` file; keep the runbook set in its default place.
-  nagent does not protect gem-agent's and lagent's places from its own model
-  (they are runtimes to be archived, and protecting them would leave for good
-  the cost of refusing `project`, `add_dirs` and the like that touch them, one
-  runbook making the whole set invalid).
+- **The sibling runtimes (gem-agent and lagent).** Keep the runbook set in its
+  default place.
+  - Neither protects a runbook set kept elsewhere than nagent's default (nor
+    the `.confirmed` in it) or what lies beside a `--config` file.
+  - nagent does not protect gem-agent's and lagent's places from its own model.
+    They are runtimes to be archived, and protecting them would leave for good
+    the cost of refusing `project`, `add_dirs` and the like that touch them,
+    one runbook making the whole set invalid.
 - **Links deep inside a protected place.** A link right under a protected
   place is protected with what it leads to (two levels for the configuration
   directory's `skills`); one deeper is not, and what it leads to can be
   written. The entry to the work directory can be replaced by a link, since
   the write lane allows the work directory again (read from the code, not
   measured in the kernel).
-- **Gaps not measured**: classifying the path read back where a write lands
-  also in its raw form (it assumes a child left behind by an earlier shell
-  call swapping an ancestor during the judgement, which was not measured),
-  making errors printed before the hooks inert (an unknown subcommand, flag
-  parsing), and checking the values of environment variables
-  (`NAGENT_STATE_DIR` and the like) were not added. What reaches each is
+- **Gaps not measured.** These measures were not added. What reaches each is
   something the operator typed or a value the operator sets.
+  - Classifying the path read back where a write lands also in its raw form (it
+    assumes a child left behind by an earlier shell call swapping an ancestor
+    during the judgement, which was not measured).
+  - Making errors printed before the hooks inert (an unknown subcommand, flag
+    parsing).
+  - Checking the values of environment variables (`NAGENT_STATE_DIR` and the
+    like).
 - **While logged out**, the worker does not run.
 - **macOS dialogs other than folders**, and MCP servers that use the
   keychain, can fail or stop while the screen is locked or a dialog is up, and

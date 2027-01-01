@@ -11,7 +11,13 @@ Working material (translated from the Japanese record; the issue drafts are the 
 
 - [Coverage table](work/appendix/coverage-table.md), [settlement table: agent, session, llm](work/appendix/settlement-agent-session-llm.md), [settlement table: tools, config, screen, cmd](work/appendix/settlement-tools-config-ui.md)
 - [Test reconciliation](work/test-reconciliation.md), [upstream fixes taken in](work/upstream-fixes.md)
-- Verification records: [agentkit](work/appendix/verification-agentkit-2026-11-29.md), [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md), [Phase 3 step 1 design](work/verification-phase3-step1-design-2026-11-30.md), [Phase 3 step 1 implementation](work/verification-phase3-step1-implementation-2026-11-30.md), [Phase 3 step 2 design](work/verification-phase3-step2-design-2026-11-30.md), [Phase 3 step 2 implementation](work/verification-phase3-step2-implementation-2026-11-30.md), [Phase 3 step 2b design](work/verification-phase3-step2b-design-2026-11-30.md), [v0.3.2](work/verification-v0.3.2-2026-12-01.md), [v0.3.3](work/verification-v0.3.3-2026-12-01.md)
+- Verification records:
+  - [agentkit](work/appendix/verification-agentkit-2026-11-29.md)
+  - [design](work/appendix/verification-design-2026-11-30.md), [implementation](work/verification-implementation-2026-11-30.md)
+  - [Phase 3 step 1 design](work/verification-phase3-step1-design-2026-11-30.md), [Phase 3 step 1 implementation](work/verification-phase3-step1-implementation-2026-11-30.md)
+  - [Phase 3 step 2 design](work/verification-phase3-step2-design-2026-11-30.md), [Phase 3 step 2 implementation](work/verification-phase3-step2-implementation-2026-11-30.md)
+  - [Phase 3 step 2b design](work/verification-phase3-step2b-design-2026-11-30.md)
+  - [v0.3.2](work/verification-v0.3.2-2026-12-01.md), [v0.3.3](work/verification-v0.3.3-2026-12-01.md)
 - [Phase 3 step 1 measurements on the machine](work/measurements-phase3-step1.md)
 - [Phase 3 step 2 measurements on the machine](work/measurements-phase3-step2.md)
 - [Issue drafts](work/issues/README.md)
@@ -79,4 +85,4 @@ Project references:
 - [`ADR-0007`](adr/0007-a-call-from-outside-is-a-signal-the-worker-judges.md) — a call from outside is a signal with no content, and the worker decides whether to take it; amends ADR-0002 in part (**Accepted**)
 - [`ADR-0008`](adr/0008-a-call-from-outside-can-carry-declared-inputs-as-data.md) — a call from outside can carry declared inputs, as data; amends ADR-0007 for calls with inputs (**Accepted**)
 - [`ADR-0009`](adr/0009-a-conversation-moves-to-another-model-once-its-new-destinations-are-confirmed.md) — a conversation moves to another model once its new destinations are confirmed; revises the model binding of gem-agent ADR-0005 for nagent (**Accepted**)
-- [`ADR-0010`](adr/0010-the-worker-answers-programs-in-a-versioned-json-form.md) — the worker answers other programs in a versioned JSON form; the `--json` form is promised, the state directory and the prose are not
+- [`ADR-0010`](adr/0010-the-worker-answers-programs-in-a-versioned-json-form.md) — the worker answers other programs in a versioned JSON form; the `--json` form is promised, the state directory and the prose are not (**Accepted**)

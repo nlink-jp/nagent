@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   the round limit, a wrong session or ledger ID, missing Google Cloud
   credentials.
 
+- The README, the manual and the references no longer pack many subjects into
+  one paragraph or table cell: long passages are short paragraphs, lists,
+  tables and subsections, the same in both languages.
+
 ### Fixed
 
 - The documentation, read through against the code in both languages: every

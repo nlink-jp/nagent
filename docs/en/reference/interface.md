@@ -26,67 +26,92 @@ context occupancy against the model's window (auto-detected from model
 metadata, or `[model.main].context_window`), cumulative token consumption,
 the live cache hit share (`cache NN%`), and the project directory.
 
-**Mermaid fences render in place** (gem-agent ADR-0042, gem-agent ADR-0063): a ```` ```mermaid ````
-fence in a reply is drawn as Unicode box art where it stands, at
-display time. The transcript keeps the model's source
-verbatim, and the model is told nothing about diagrams — no tool, no
-format preference, no prohibition; rendering is a view-layer concern
-like everything else the Markdown renderer does. The renderer draws
-flowchart/graph (any direction, subgraphs; node shapes are drawn as
-boxes), sequenceDiagram with ASCII labels, and erDiagram. There is no
-width or height gate: art wider than the terminal wraps there, taller
-art scrolls — overflow loses no information, and readability is the
-operator's call. What IS guarded is wrongness: every label in the
-source must appear in the art and every edge must draw exactly one
-arrowhead, or the source is shown instead, with a one-line note saying
-why. Diagram types the renderer does not know (gantt, classDiagram, …)
-pass through as source, note-free. Files the model writes are
-untouched.
+### Arguments, pipes and one-shot mode
 
-**Where the terminal draws images, a fence is a picture** (gem-agent ADR-0092):
-on iTerm2, kitty and Ghostty (`[tui].images`), mermaid-render draws the fence as
-the model wrote it — flowchart / graph, sequenceDiagram and erDiagram,
-any labels a font has — and the picture is shown with one em of its text
-as one line of the terminal's, its width from the cell's own shape. A
-picture wider than the terminal shrinks; a taller one is not shrunk (on
-kitty it is drawn in bands of at most half the screen), and its top scrolls
-into the scrollback like a long reply's. Anything the
-engine refuses — a syntax error, a construct it does not draw (nested
-subgraphs, for now), a character no font has, a limit, a PNG over 2 MiB,
-a layout that breaks its own checks — is shown as source with the note;
-it never falls back to box art. The font is `[tui.diagram]`
-(configuration.md). Elsewhere — no image protocol, `-p`, the plain REPL —
-nothing changes. Narrowing the window keeps the pictures on the screen: only
-the rows the input frame gained by re-wrapping are erased, and while the
-window's width is changing the frame is drawn short, then in full once it
-stops (gem-agent ADR-0094).
+**A positional argument** is the first interactive turn (gem-agent ADR-0064).
+`nagent "run the tests"` submits it once the banner has printed; after
+that the session is ordinary interactive nagent.
 
-A positional argument is the first interactive turn (gem-agent ADR-0064):
-`nagent "run the tests"` submits it once the banner has printed —
-through the exact typed path, so `!` shell escape, slash commands,
-`/skill` expansion and `@` mentions all work, and it lands in the
-input history — then the session is ordinary interactive nagent.
-It composes with `--continue`/`--resume`/`--auto` unchanged; combining
-it with `-p` is an error, since the two select different session
-shapes. In the piped fallback the argument runs before the first
-stdin line.
+- **How it is handled** — through the exact typed path, so `!` shell
+  escape, slash commands, `/skill` expansion and `@` mentions all work,
+  and it lands in the input history.
+- **With other flags** — it composes with `--continue`/`--resume`/`--auto`
+  unchanged. Combining it with `-p` is an error, since the two select
+  different session shapes.
+- **In the piped fallback** — the argument runs before the first stdin
+  line.
 
-A pipe on stdin without `-p` is **your own input**, as if you had typed
+**A pipe on stdin without `-p`** is **your own input**, as if you had typed
 it (gem-agent ADR-0055 §3, gem-agent ADR-0110): `!` commands and slash commands in it run,
 and its text is your instruction. Do not pipe third-party content this
-way. To hand a pipe to the model as data, use `-p`:
-`data | nagent -p "…"` attaches it and never treats it as prompt text
-(gem-agent ADR-0055). Input is read with the paste-safe reader, so lines already
+way. Input is read with the paste-safe reader, so lines already
 buffered together become one input.
 
-Piped/scripted use falls back to a plain line REPL automatically; the
-plain REPL answers the same slash commands, `/mcp reload`,
-`/skills reload`, `/auto`, `/clear` and `/compact` included — only
-`/settings` is read-only there, since editing needs the panel. One-shot mode
-(`-p "<prompt>"`) runs a single turn, answers on stdout, and denies
-mutating tools (pipe-friendly; a tool set to `"never"` in the approval
-policy never asks, so it still runs — see
+**To hand a pipe to the model as data**, use `-p`:
+`data | nagent -p "…"` attaches it and never treats it as prompt text
+(gem-agent ADR-0055).
+
+**The plain REPL**, which reads one line at a time, takes over
+automatically in piped/scripted use. It answers the same slash commands,
+`/mcp reload`, `/skills reload`, `/auto`, `/clear` and `/compact` included — only
+`/settings` is read-only there, since editing needs the panel.
+
+**One-shot mode** (`-p "<prompt>"`) runs a single turn, answers on stdout,
+and denies mutating tools (pipe-friendly; a tool set to `"never"` in the
+approval policy never asks, so it still runs — see
 [approval](approval.md)).
+
+### Mermaid diagrams
+
+In the TUI, a ```` ```mermaid ```` fence in a reply is drawn where it stands,
+as a picture or as box art.
+
+| Where | Shown as |
+|---|---|
+| the TUI on iTerm2, kitty and Ghostty (`[tui].images`) | a picture |
+| the TUI with no image protocol | Unicode box art |
+| `-p` and the plain REPL | the source, as the model wrote it |
+
+Rendering happens at display time; it is a view-layer concern like
+everything else the Markdown renderer does. The transcript keeps the
+model's source verbatim, and the model is told nothing about diagrams —
+no tool, no format preference, no prohibition. Files the model writes are
+untouched.
+
+**Box art** (gem-agent ADR-0042, gem-agent ADR-0063)
+
+- **What it draws** — flowchart/graph (any direction, subgraphs; node
+  shapes are drawn as boxes), sequenceDiagram with ASCII labels, and
+  erDiagram.
+- **Size** — there is no width or height gate: art wider than the
+  terminal wraps there, taller art scrolls. Overflow loses no
+  information, and readability is the operator's call.
+- **A wrong diagram is never shown** — every label in the source must
+  appear in the art and every edge must draw exactly one arrowhead, or
+  the source is shown instead, with a one-line note saying why.
+- **Types it does not know** — gantt, classDiagram and the like pass
+  through as source, note-free.
+
+**Pictures** (gem-agent ADR-0092)
+
+mermaid-render draws the fence as the model wrote it.
+
+- **What it draws** — flowchart / graph, sequenceDiagram, erDiagram, pie
+  chart, state diagram, gantt and mind map, with any labels a font has.
+- **Size** — one em of the picture's text is one line of the terminal's,
+  and its width comes from the cell's own shape. A picture wider than the
+  terminal shrinks. A taller one is not shrunk (on kitty it is drawn in
+  bands of at most half the screen), and its top scrolls into the
+  scrollback like a long reply's.
+- **What the engine refuses** — shown as source with the note; it never
+  falls back to box art. That covers a syntax error, a construct it does
+  not draw (nested subgraphs, for now), a character no font has, a limit,
+  a PNG over 2 MiB, and a layout that breaks its own checks.
+- **Font** — `[tui.diagram]` (configuration.md).
+- **When the window's width changes** — narrowing it keeps the pictures on
+  the screen: only the rows the input frame gained by re-wrapping are
+  erased. While the width is changing the frame is drawn short, then in
+  full once it stops (gem-agent ADR-0094).
 
 ## What prints at startup (gem-agent ADR-0078)
 
@@ -120,14 +145,21 @@ start, a policy entry that was ignored, a stale `[mcp] exclude` name,
 session work directories that have grown. Each carries the command that
 addresses it.
 
-What is *not* there is deliberate. In the TUI the project directory and
-the model are in the footer continuously; the plain REPL has no footer
-and `/settings` names both there. One-shot has neither: it prints the
-abnormal lines and nothing else, and the directory it confines the file
-tools to is the symlink-resolved form of the one you launched in. The approval policy is
-`/tools`, the risk rulebook `/riskbook`, the session list `nagent
-sessions`, and the resume command is printed again at exit. The
-ordinary-case sandbox summary is not relocated — it is dropped, and the
+**What is not there** is deliberate. Each item can be read elsewhere:
+
+| Information | Where to read it |
+|---|---|
+| the project directory and the model | the footer, continuously, in the TUI; `/settings` in the plain REPL, which has no footer |
+| the approval policy | `/tools` |
+| the risk rulebook | `/riskbook` |
+| the session list | `nagent sessions` |
+| the resume command | printed again at exit |
+
+One-shot has neither a footer nor `/settings`: it prints the abnormal
+lines and nothing else. The directory the file tools are confined to is
+the symlink-resolved form of the one you launched in.
+
+The ordinary-case sandbox summary is not relocated — it is dropped, and the
 banner speaks only when the sandbox is not ordinary. Before this rule the
 banner ran to 28 wrapped rows on a machine with a full server list, and
 nobody had decided to print them.
@@ -140,33 +172,47 @@ While a turn runs, the status line is live, not a static spinner:
 
 — elapsed time, chunks received from the stream, and seconds since the
 last one (thought and metadata chunks count — liveness, not
-visibility). A **backoff retry** after a transient error (429/5xx)
-shows `retry 2/5 (429) — waiting 1s` instead of silence. A long
-silence is normal — a long context or a large file write can keep the
-model quiet for minutes — and the line never calls it a problem. A
-connection that has really died ends the turn with an error saying
-so, about 46s after it last delivered anything; send a message to
-continue from there — what you sent and the work done so far are
-kept. There is no other timeout: a slow turn runs until it finishes
-or you press Ctrl+C. With main on a kind=openai profile, whose transport
-does not name a dead connection this way, the line switches to
-`no data for 95s — the stream may be stalled` after 90 seconds of
-silence while no tool runs (lagent's warning; design §3.3).
+visibility).
 
-Ctrl+C cancels the running turn — and the whole process GROUP of a
-shell command dies with it, so a skill's python (or anything else the
-command spawned) cannot keep the call hanging by holding the output
-pipe (gem-agent ADR-0034). The file walks stop within one syscall and return
-what they found, labelled partial; any other tool call that has not
-returned one second after the cancel is abandoned by the agent — the
-turn ends, the call may finish in the background, and the exit
-receipt counts such calls while they run (gem-agent ADR-0065). A tool that is
-waiting on you (`ask_user`) is left alone: you decide when it
-returns. If a turn still ignores cancellation, a second Ctrl+C warns
+- **Backoff retry** — after a transient error (429/5xx) the line shows
+  `retry 2/5 (429) — waiting 1s` instead of silence.
+- **A long silence** — normal: a long context or a large file write can
+  keep the model quiet for minutes, and the line never calls it a problem.
+- **A connection that has really died** — the turn ends with an error
+  saying so, about 46s after the connection last delivered anything. Send
+  a message to continue from there; what you sent and the work done so far
+  are kept.
+- **Any other timeout** — there is none: a slow turn runs until it finishes
+  or you press Ctrl+C.
+- **Main on a kind=openai profile** — its transport does not name a dead
+  connection this way, so the line switches to
+  `no data for 95s — the stream may be stalled` after 90 seconds of
+  silence while no tool runs (lagent's warning; design §3.3).
+
+### Interrupting a turn
+
+Ctrl+C cancels the running turn. What was running is handled according to
+its kind:
+
+- **A shell command** — its whole process GROUP dies with it, so a skill's
+  python (or anything else the command spawned) cannot keep the call
+  hanging by holding the output pipe (gem-agent ADR-0034).
+- **A file walk** — stops within one syscall and returns what it found,
+  labelled partial.
+- **Any other tool call** — if it has not returned one second after the
+  cancel, the agent abandons it. The turn ends, the call may finish in the
+  background, and the exit receipt counts such calls while they run
+  (gem-agent ADR-0065).
+- **A tool that is waiting on you** (`ask_user`) — left alone: you decide
+  when it returns.
+
+If a turn still ignores cancellation, a second Ctrl+C warns
 and a third quits nagent — the transcript is written per event, so
 everything up to the wedged call is already on disk. The plain REPL
 and `-p` climb the same ladder; that forced exit returns status 130,
 while a plain interrupted `-p` run exits 1 as before.
+
+### Thought summaries
 
 With `[tui].show_thoughts = true` (the default) the model's thought
 summaries also stream into the live area in the dim style, replaced as
@@ -175,15 +221,21 @@ are display-only: never written to the transcript, never replayed.
 `false` restores the quiet spinner; the heartbeat and retry visibility
 stay either way.
 
+### At the round limit
+
 **The round limit is an intervention, not a guillotine** (gem-agent ADR-0040).
-At `[agent].max_turns` a progress review runs and a dialog asks
-whether to continue — the verdict shown as evidence, with the turn's
-last eight calls under it (design B-agent-11, from lagent), answered
-like any ask dialog (digits, Esc). In auto-approve mode a confident
-"progressing" continues by itself with a visible notice; a suspected
-loop (three identical calls) raises the same dialog immediately. The
-hard cap is 3× `max_turns`, and when a turn does stop, progress is
-saved — saying "continue" resumes where it left off.
+At `[agent].max_turns` a progress review runs and a
+dialog asks whether to continue — the verdict shown as evidence, with the
+turn's last eight calls under it (design B-agent-11, from lagent). It is
+answered like any ask dialog (digits, Esc).
+
+- **In auto-approve mode** — a confident "progressing" continues by itself
+  with a visible notice.
+- **On a suspected loop** — three identical calls in a row raise the same
+  dialog immediately, without waiting for the limit.
+- **The hard cap** — 3× `max_turns`.
+- **When a turn does stop** — progress is saved; saying "continue" resumes
+  where it left off.
 
 ## Keys
 
@@ -228,11 +280,11 @@ in the input box as one message, never one LLM call per line.
 |---|---|
 | `/help` | commands, file references, shell escape, keys |
 | `/tools` | available tools with each one's LIVE approval gate |
-| `/mcp` | connected MCP servers with their scope; `/mcp reload` reconnects them (gem-agent ADR-0039). Under `[mcp].advertise = "on-request"` the listing begins with how many tools are declared to the model and how many MCP tools are callable through `mcp_call` (how many of them shown from the start), each line also says what of the server the model can call (shown from the start, loaded, withheld), the tools the librarian withheld are listed with its reason, and `/mcp load <server>` makes a server's tools callable by hand — the override for a withheld tool (gem-agent ADR-0083; design §18.10) |
+| `/mcp` | connected MCP servers with their scope; `/mcp reload` reconnects them (gem-agent ADR-0039), and `/mcp load <server>` makes a server's tools callable by the model ([below](#mcp)) |
 | `/auto` | auto-approve: `on`, `off`, or no argument to toggle (shift+tab toggles too, and works mid-run) |
-| `/readonly` | the session's lane ceiling and its watcher, two independent settings: `on` / `off` move the ceiling, `auto on` / `auto off` arm the watcher (bare `auto` arms it), and no argument shows both. `on` caps the session at the `read` lane, so nothing outside its scratch changes (with the sandbox off, or its read lane unverified, the line says which part of that it cannot promise) — a separate axis from `/auto`, which decides who answers the gate rather than what the session may reach (gem-agent ADR-0080) |
-| `/thinking` | the thinking level for this session: `minimal`, `low`, `medium`, `high`, `xhigh` (and `none` or `max` on a kind=openai main), or `default` (the model's own); no argument shows the level and where it came from. Applies from the next request and is never written to a file — a new process or `--resume` starts from config and `--thinking` again. Reaches everything that rides the main model; a slot of its own keeps its own level — any key written in `[model.risk]`, `[model.summary]` or `[model.librarian]` makes one. Which levels a model accepts is model-dependent: an unsupported one fails the next request with a hint naming `/thinking` (gem-agent ADR-0098, gem-agent ADR-0118) |
-| `/add-dir <path>` | add a directory outside the project for this process, written like the project — the same rule and probes as `--add-dir`, no approval prompt (you typed it). The rest of the line is the path (spaces need no quoting; `~` is the home; a relative path is relative to the project). A path that resolves through a link adds nothing and names its real path — type that to add it. On a read root it raises it to write; a write root around read roots absorbs them. Stays across `/clear`, never written to a file: the note says how to keep it (gem-agent ADR-0099 §11) |
+| `/readonly` | the session's lane ceiling (`on` / `off`) and its watcher (`auto on` / `auto off`); no argument shows both ([below](#readonly)) |
+| `/thinking` | the thinking level for this session; no argument shows the level and where it came from ([below](#thinking)) |
+| `/add-dir <path>` | add a directory outside the project for this process, written like the project ([below](#add-dir)) |
 | `/read-dir <path>` | the same, read only: the file tools and the read lane read it, no lane writes it |
 | `/dirs` | the project, the work directory and every added directory with its level and source (`flag`, `config`, `slash`, `request`); a bare `/add-dir` or `/read-dir` shows the same |
 | `/compact` | summarise the older part of the conversation now |
@@ -246,27 +298,115 @@ in the input box as one message, never one LLM call per line.
 | `/skills` | installed skills; `/skills reload` re-discovers them (gem-agent ADR-0039) |
 | `/skill <name> [args]` | invoke a skill directly, no extra model round |
 | `/version` | this build's version and platform, one line |
-| `/jobs` | the alarms the model set, with the time left and the memo, and its background jobs, with how long they ran or how they ended; `/jobs output <id>` shows the last lines of a job's output; `/jobs stop <id>` cancels an alarm (`a…`) or stops a job (`j…`). The one command that runs mid-turn. The TUI only — elsewhere it says so (design §20.10) |
-| `/clear` | reset the conversation history; with a background job running, an alarm set or a notice held, it asks first — cancel (Enter), keep them (the jobs' output files move to the new work directory), or stop them (design §20.11) |
+| `/jobs` | the alarms the model set and its background jobs; the TUI only, and it runs mid-turn ([below](#jobs)) |
+| `/clear` | reset the conversation history; with a background job running, an alarm set or a notice held, it asks first ([below](#clear)) |
 | `/title` | the session's title, and when automatic titling failed in this run, why; `/title <text>` sets it — at most 80 characters, refused past that, tidied as below (design §26.4) |
 | `/quit` | exit (`/exit` is an alias; Ctrl+D also works) |
+
+### `/mcp`
+
+Under `[mcp].advertise = "on-request"` the listing also says which tools
+the model can call (gem-agent ADR-0083; design §18.10):
+
+- **At the top** — how many tools are declared to the model, and how many
+  MCP tools are callable through `mcp_call` (how many of them shown from
+  the start).
+- **On each line** — what of the server the model can call (shown from the
+  start, loaded, withheld).
+- **Withheld tools** — the tools the librarian withheld are listed with its
+  reason.
+
+`/mcp load <server>` makes a server's tools callable by hand. It is also
+the override for a withheld tool.
+
+### `/readonly`
+
+It changes two independent settings (gem-agent ADR-0080):
+
+- **The lane ceiling** (`on` / `off`) — `on` caps the session at the `read`
+  lane, so nothing outside its scratch changes. With the sandbox off, or
+  its read lane unverified, the line says which part of that it cannot
+  promise.
+- **The watcher** (`auto on` / `auto off`) — bare `auto` arms it.
+
+This is a separate axis from `/auto`: `/auto` decides who answers the gate,
+`/readonly` what the session may reach.
+
+### `/thinking`
+
+The levels are `minimal`, `low`, `medium`, `high`, `xhigh` (and `none` or
+`max` on a kind=openai main), or `default` (the model's own)
+(gem-agent ADR-0098, gem-agent ADR-0118).
+
+- **How long it lasts** — it applies from the next request and is never
+  written to a file. A new process or `--resume` starts from config and
+  `--thinking` again.
+- **What it reaches** — everything that rides the main model. A slot of its
+  own keeps its own level, and any key written in `[model.risk]`,
+  `[model.summary]` or `[model.librarian]` makes one.
+- **An unsupported level** — which levels a model accepts is
+  model-dependent. An unsupported one fails the next request with a hint
+  naming `/thinking`.
+
+### `/add-dir`
+
+The rule and the probes are those of `--add-dir`. There is no approval
+prompt, since you typed it (gem-agent ADR-0099 §11).
+
+- **Writing the path** — the rest of the line is the path. Spaces need no
+  quoting, `~` is the home, and a relative path is relative to the project.
+- **A path that resolves through a link** — adds nothing and names its real
+  path; type that to add it.
+- **With read roots** — on a read root it raises it to write. A write root
+  around read roots absorbs them.
+- **How long it lasts** — it stays across `/clear` and is never written to
+  a file. The note shown when you add it says how to keep it.
+
+### `/jobs`
+
+Alarms are shown with the time left and the memo, background jobs with how
+long they ran or how they ended (design §20.10).
+
+- **`/jobs output <id>`** — shows the last lines of a job's output.
+- **`/jobs stop <id>`** — cancels an alarm (`a…`) or stops a job (`j…`).
+
+It is the one command that runs mid-turn. It works in the TUI only;
+elsewhere it says so.
+
+### `/clear`
+
+With a background job running, an alarm set or a notice held, the choices
+come in this order (design §20.11):
+
+1. cancel the reset (Enter)
+2. keep them and go on (the jobs' output files move to the new work
+   directory)
+3. stop them
+
+### The summary at exit
 
 Every interactive exit — `/quit`, Ctrl+C, Ctrl+D — ends with a
 two-line summary: the session id with the resume command, and the
 session's round/token totals. The last thing in the scrollback answers
-"how do I get back to this?". A third line names abandoned tool calls
-still running, when there are any. With audit logging enabled the
-exit first says `sending audit events… (up to 3s)` and flushes, instead
-of pausing silently (gem-agent ADR-0065), and then prints the summary, which
-stays last.
+"how do I get back to this?". A third line gives the number of
+abandoned tool calls still running, when there are any.
 
-`/usage` breaks the session down: main-loop rounds with the cache hit
-rate (and `cache written N` when the destination reports what it wrote
-to its prompt cache — design §21.4), risk-check and compaction side-calls, and per-tool lines
-(summaries, web, the file-search agent) naming the model that spent
-the tokens. A web line adds `tool results N` — the page or search
-results the provider fed back to the model, billed as input and
-usually most of the call.
+With audit logging enabled the exit first says
+`sending audit events… (up to 3s)` and flushes, instead of pausing
+silently (gem-agent ADR-0065). It then prints the summary, which stays last.
+
+### `/usage`
+
+`/usage` breaks the session's tokens down into these lines:
+
+- **The main loop** — rounds with the cache hit rate, and
+  `cache written N` when the destination reports what it wrote to its
+  prompt cache (design §21.4).
+- **Risk-check and compaction** side-calls.
+- **Per tool** (summaries, web, the file-search agent) — naming the model
+  that spent the tokens. A web line adds `tool results N`: the page or
+  search results the provider fed back to the model, billed as input and
+  usually most of the call.
 
 ## Completion
 
@@ -280,15 +420,19 @@ and when Tab cannot advance the candidates are listed:
 
 ## Shell escape
 
-`!<command>` runs a shell command directly in the operator lane of
-`shell_exec` (gem-agent ADR-0073 — the full gem-agent ADR-0001 profile, same timeout and
-output cap) without an approval prompt, since you typed it yourself. It
-re-pins nothing: if the command changed a pinned file (`AGENTS.md`,
-`.mcp.json`, a project skill), the output ends with a note and the next
-interactive start asks (gem-agent ADR-0074). The command and its output are added to the model's
-context, so `!git status` followed by "fix that" just works. The command
-is your words; the output is marked as data, like a file you attach
-(gem-agent ADR-0111).
+`!<command>` runs a shell command directly. The command and its output are
+added to the model's context, so `!git status` followed by "fix that" just
+works.
+
+- **Where it runs** — in the operator lane of `shell_exec`
+  (gem-agent ADR-0073 — the full gem-agent ADR-0001 profile, same timeout and
+  output cap).
+- **Approval** — none is asked for, since you typed the command yourself.
+- **How the model receives it** — the command is your words; the output is
+  marked as data, like a file you attach (gem-agent ADR-0111).
+- **Pins** — it re-pins nothing. If the command changed a pinned file
+  (`AGENTS.md`, `.mcp.json`, a project skill), the output ends with a note
+  and the next interactive start asks (gem-agent ADR-0074).
 
 ## The approval dialog
 
@@ -345,81 +489,117 @@ automatically: the turn is already dead.
 
 When the model calls `ask_user` mid-turn, a question dialog opens on
 the approval dialog's grammar: ←→/Tab move, Enter confirms, **digits
-1–9 select and confirm in one press**, Esc declines. Declining is
-information, not an error — the model is told you chose not to pick,
-and to ask in prose or proceed with stated judgment. The tool is
-read-only and never approval-gated (a gate on a question would be a
-dialog to permit a dialog), and a dialog arriving after Ctrl+C is
-declined automatically, exactly like an approval. Long questions wrap
-to the box and a too-tall one discloses its hidden lines — you never
-answer what you could not read. In the plain REPL
-the question becomes a numbered stderr prompt; in one-shot `-p` mode
-the tool refuses informatively — there is nobody to ask, and a
-pipeline must not hang.
+1–9 select and confirm in one press**, Esc declines.
+
+- **Declining** — information, not an error. The model is told you chose
+  not to pick, and to ask in prose or proceed with stated judgment.
+- **Approval** — the tool is read-only and never approval-gated (a gate on
+  a question would be a dialog to permit a dialog).
+- **A question arriving after Ctrl+C** — declined automatically, exactly
+  like an approval.
+- **Long questions** — wrap to the box, and a too-tall one discloses how
+  many lines are hidden, so you never answer what you could not read.
+- **The plain REPL** — the question becomes a numbered stderr prompt.
+- **One-shot `-p` mode** — the tool refuses informatively: there is nobody
+  to ask, and a pipeline must not hang.
 
 ## A waiting dialog rings the terminal (gem-agent ADR-0104)
 
-Any of these dialogs — an approval, the read-only ceiling's approval or
-question, `ask_user`, the round-limit intervention, the `/riskbook learn`
-confirmation — that has gone six seconds without a keystroke is told to
-the terminal once. `[tui].notify = "bell"` (the default) writes a BEL: a
-terminal in the background marks it (iTerm2 puts 🔔 in the window title),
-and tmux passes it on. `"osc9"` also writes an OSC 9 desktop notification,
-"nagent needs your answer", which iTerm2 shows from a window in the
-background and Terminal.app and tmux drop. `"off"` writes nothing. The
-dialog is looked at every six seconds from the moment it opens, and a
-keystroke in the six seconds before a look puts the notice off to the next
-one. Reading without pressing a key does not put it off, so a dialog you are
-still reading after six seconds rings, as Claude Code's does. A dialog gets
-one notice, never a second, and an answer cancels it. Nothing stops and
-nothing is recorded. The plain REPL and `-p` never notify.
+A dialog that has gone six seconds without a keystroke is told to the
+terminal once. This covers an approval, the read-only ceiling's approval or
+question, `ask_user`, the round-limit question, and the `/riskbook learn`
+confirmation.
+
+A setting chooses how; the default is `[tui].notify = "bell"`:
+
+| Value | What it does | What the terminal shows |
+|---|---|---|
+| `"bell"` (the default) | writes a BEL | a terminal in the background marks it (iTerm2 puts 🔔 in the window title), and tmux passes it on |
+| `"osc9"` | also writes an OSC 9 desktop notification, "nagent needs your answer" | iTerm2 shows it from a window in the background; Terminal.app and tmux drop it |
+| `"off"` | writes nothing | — |
+
+- **When it rings** — the dialog is looked at every six seconds from the
+  moment it opens, and a keystroke in the six seconds before a look puts
+  the notice off to the next one. Reading without pressing a key does not
+  put it off, so a dialog you are still reading after six seconds rings,
+  as Claude Code's does.
+- **How often** — a dialog gets one notice, never a second, and an answer
+  cancels it.
+- **Effect on the run** — nothing stops and nothing is recorded.
+- **Never** — the plain REPL and `-p` do not notify.
 
 ## Notices (design §20, nagent ADR-0004)
 
-An alarm the model set ([tools](tools.md#alarm-design-207)) or a
-background job it started ([tools](tools.md#background-jobs-design-208209))
-reaches the screen as a notice line, `◇` and the runtime's fixed text, with
-the memo — or the command and the end of the output — under it on at most
-three `│` rows; both are made inert. It reaches the model as a message
-starting `note from nagent:`, with that material attached. A job that ended
-by itself, timed out or failed starts a turn as below; one you stopped with
-`/jobs` or the read-only ceiling stopped is held for your next message; one
-the model, `/clear` or the session's end stopped sends no notice.
+A notice tells both you and the model about an alarm the model set
+([tools](tools.md#alarm-design-207)) or a background job it started
+([tools](tools.md#background-jobs-design-208209)).
 
-A notice starts a turn of its own only from the input phase (no turn,
-dialog or panel), with an empty box and no key for six seconds (the
-dialog bell's measured threshold), not after a turn you interrupted or
-that failed, and while fewer than `[background].notice_turns` turns have
-been started by notices since your last message. Otherwise it is held:
-rechecked every second while only time or the box stands in the way, and
-otherwise sent ahead of your next message, which also resets the count.
+- **On the screen** — a line of `◇` and the runtime's fixed text, with the
+  memo — or the command and the end of the output — under it on at most
+  three `│` rows. Both are made inert.
+- **To the model** — a message starting `note from nagent:`, with that
+  material attached.
+
+How a job's notice is handled depends on how the job ended:
+
+| How the job ended | Its notice |
+|---|---|
+| it ended by itself, timed out or failed | starts a turn, as below |
+| you stopped it with `/jobs`, or the read-only ceiling stopped it | is held for your next message |
+| the model, `/clear` or the session's end stopped it | is not sent |
+
+### When a notice starts a turn
+
+A notice starts a turn of its own only when all of these hold:
+
+- The session is waiting for input (no turn, dialog or panel).
+- The input box is empty and no key has been pressed for six seconds (the
+  dialog bell's measured threshold).
+- The last turn was neither interrupted nor failed.
+- Fewer than `[background].notice_turns` turns have been started by
+  notices since your last message.
+
+Otherwise it is held. While only time or the box stands in the way, it is
+rechecked every second. When another condition does, it is sent ahead of
+your next message. Your next message also resets the count of turns that
+notices started.
+
+### A turn a notice started
+
 The status line reads `answering a notice…` during such a turn.
 
-In a turn a notice started, the approval dialog opens on deny and takes
-no letter answers, and the ask dialog takes no digit: what you type may
-have been meant for the input box. The auto-mode review reads your last
-typed request labelled as an earlier turn's, with the notice and memo
-authorising nothing.
+- **Dialogs** — the approval dialog opens on deny and takes no letter
+  answers, and the ask dialog takes no digit: what you type may have been
+  meant for the input box.
+- **The auto-mode review** — reads your last typed request labelled as an
+  earlier turn's. The notice and the memo authorise nothing.
 
-The footer shows `⏱ N · ⚙ M` while alarms are set or jobs run. `/clear`
-with a job running, an alarm set or a notice held runs off the TUI's loop:
-a strict question (cancel first) whose answer the TUI applies to the held
-notices — kept ones are marked as from the previous conversation, with the
-paths of moved output files rewritten; stopped ones dropped. A closed
-terminal (SIGHUP) quits like `/quit`, stopping the jobs. At start, the TUI
-stops the jobs a killed nagent left running and prints one line saying how
-many (design §20.12).
+### The footer, `/clear` and exit with alarms or jobs
+
+- **The footer** — shows `⏱ N · ⚙ M` while alarms are set or jobs run.
+- **`/clear`** — with a job running, an alarm set or a notice held, it runs
+  off the TUI's loop. It first asks a strict question (cancel first), and
+  the TUI applies the answer to the held notices. Kept ones are marked as
+  from the previous conversation, with the paths of moved output files
+  rewritten; stopped ones are dropped.
+- **A closed terminal** (SIGHUP) — quits like `/quit`, stopping the jobs.
+- **At start** — the TUI stops the jobs a killed nagent left running and
+  prints one line saying how many (design §20.12).
 
 ## Session titles (design §26, nagent ADR-0006)
 
-An interactive session can carry a title: `/title <text>` and `--title
-<text>` set it (`--title` is refused with `-p`), and a session without one is
-titled from its first exchange after the first operator turn that ends
-without an error, by one call on the summary use (`[session].auto_title`,
-default true; usage source `session_title`). A title set by hand is never
-overwritten by an automatic one. There is no way to clear a title; `/clear`
-starts a new session without one, and an automatic call still in flight
-across `/clear` titles nothing.
+An interactive session can carry a title.
+
+- **By hand** — `/title <text>` and `--title <text>` set it (`--title` is
+  refused with `-p`). A title set by hand is never overwritten by an
+  automatic one.
+- **Automatically** — a session without a title is titled from its first
+  exchange, after the first operator turn that ends without an error, by
+  one call on the summary use (`[session].auto_title`, default true; usage
+  source `session_title`).
+- **Clearing it** — there is no way to. `/clear` starts a new session
+  without a title, and an automatic call still in flight across `/clear`
+  titles nothing.
 
 Every title — by hand, automatic, from `--title` or read back from a
 transcript — passes one function, `session.NormalizeTitle`: the characters
@@ -427,17 +607,25 @@ gem-agent ADR-0093 removes are removed, tabs, newlines and runs of spaces
 become one space, and the ends are trimmed. The limit is 80 characters (an
 automatic title is cut at 40). Print sites do not inert it again.
 
-The TUI footer shows the title after the marks (`⚡auto`, the read-only
+### Where the title shows
+
+**The TUI footer** shows the title after the marks (`⚡auto`, the read-only
 badge, background work) and ahead of the model name, in the ordinary
-foreground, cut with `…` past 32 cells; with no title the footer is as
-before. With `[tui].window_title = true` (default false) the TUI also writes
-it to the window title with `OSC 0 ; <title> BEL`, preceded the first time by
-`CSI 22;0 t` (save). When the title goes away (after `/clear`) and when the
-program returns, whatever ended it, an empty `OSC 0` and `CSI 23;0 t`
-(restore) are written — only if something was saved. iTerm2 and tmux return
-to the title before; Terminal.app returns to its default. A panic on
-nagent's own goroutines and SIGKILL leave the title. The plain REPL and `-p`
-write no window title.
+foreground, cut with `…` past 32 cells. With no title the footer is as
+before.
+
+**The window title** is written by the TUI with `[tui].window_title = true`
+(default false). The plain REPL and `-p` write no window title.
+
+- **Writing it** — `OSC 0 ; <title> BEL`, preceded the first time by
+  `CSI 22;0 t` (save).
+- **Restoring it** — when the title goes away (after `/clear`) and when the
+  program returns, whatever ended it, an empty `OSC 0` and `CSI 23;0 t`
+  (restore) are written — only if something was saved.
+- **What it returns to** — iTerm2 and tmux return to the title before;
+  Terminal.app returns to its default.
+- **When it is not restored** — a panic on nagent's own goroutines and
+  SIGKILL leave the title.
 
 ## `/settings`
 

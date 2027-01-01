@@ -55,12 +55,15 @@ nagent worker status
 
 `worker: not registered` means it is not.
 
-**The order is: update first, then move.** `nagent migrate` is a command of
-v0.12. v0.11 does not start on the settings as moved, and v0.12 does not start
-on the settings as they were, so from the update until the move is done nagent
-does not start. With the worker installed, the worker starts nothing in that
-time. Approved tasks wait in the ledger, and no attempt is spent. Runbooks
-that run by the clock do not run in that time either.
+When you have checked them, **update first, then move.** `nagent migrate` is a
+command of v0.12. v0.11 does not start on the settings as moved, and v0.12 does
+not start on the settings as they were. So from the update until the move is
+done, nagent does not start.
+
+With the worker installed, the worker starts nothing in that time either.
+
+- Approved tasks wait in the ledger, and no attempt is spent.
+- Runbooks that run by the clock do not run in that time either.
 
 ## 3. The steps
 

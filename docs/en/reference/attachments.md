@@ -1,14 +1,15 @@
 # Attachments: @-references
 
-`@<path>` attaches a file or directory to your message. The reference
-is parsed from what **you** type — never from model output or tool
-results — which is what makes the out-of-project exceptions below safe.
-Tab completes the path; anything that cannot be attached is reported
-rather than silently dropped — to you, and to the model as
-`[not attached: <path>]` with the reason quoted as data (an error's text
-can quote the file), so it never answers as if it had read a file it was
-not given (design B-agent-18) — and attached content
-reaches the model isolated as untrusted data, exactly like tool output.
+`@<path>` attaches a file or directory to your message. Tab completes the path.
+
+- **Only what you type is parsed.** A reference is never taken from model output
+  or tool results, which is what makes the out-of-project exceptions below safe.
+- **Anything that cannot be attached is reported with the reason, rather than
+  silently dropped.** The model is told too, as `[not attached: <path>]`, so it
+  never answers as if it had read a file it was not given. The reason is quoted
+  as data, because an error's text can quote the file (design B-agent-18).
+- **Attached content reaches the model isolated as untrusted data**, exactly
+  like tool output.
 
 ## Files and directories
 
@@ -58,12 +59,17 @@ only, so `@report.pdf`, audio and video are refused with the reason
 instead of being sent (design J-tools-2); images and the extracted text
 of Office files attach as here.
 
-Two paths per gem-agent ADR-0012's split: `@report.pdf` / `@data.xlsx` when you
-choose the file (absolute and ~ paths allowed — you typed them), the
-`read_document` tool when the model does (project-confined). Legacy
-.doc/.xls/.ppt are out of scope, stated loudly. PDFs cap at 12MB
-(a clipped PDF is a broken file), Office files at 32MB compressed with
-a bounded extraction budget.
+There are two paths, by who chooses the file (gem-agent ADR-0012's split):
+
+- **You choose**: `@report.pdf` / `@data.xlsx`. Absolute and ~ paths are
+  allowed, because you typed them.
+- **The model chooses**: the `read_document` tool, confined to the project.
+
+Formats and sizes:
+
+- **PDF**: up to 12MB. A clipped PDF is a broken file.
+- **Office**: up to 32MB compressed, with a bounded extraction budget.
+- **Legacy .doc/.xls/.ppt**: out of scope, stated loudly.
 
 ## Audio and video (gem-agent ADR-0027)
 
@@ -71,31 +77,47 @@ Attach recordings and clips with `@memo.m4a` / `@clip.mp4` (in-project,
 absolute, or ~ paths) — the model transcribes and understands them
 natively.
 
-With `[backend.<name>].bucket` set, media ALWAYS routes through your GCS bucket as
-a `gs://` URI (content-addressed, deduplicated, verified against the
-hash during upload, never deleted by nagent — set a bucket lifecycle
-rule): inline bytes would be re-sent with every round's history replay,
-while a URI is a few dozen bytes. Without a bucket, media attaches
-inline up to 15MB and larger files are refused naming both remedies.
-Uploads run under the turn's context, so Ctrl+C reaches them.
+How media is sent depends on whether `[backend.<name>].bucket` is set.
+
+- **Set**: media ALWAYS routes through your GCS bucket as a `gs://` URI. Inline
+  bytes would be re-sent with every round's history replay, while a URI is a few
+  dozen bytes.
+- **Not set**: media attaches inline up to 15MB. Larger files are refused, and the
+  message names both remedies: split the file, or set `bucket`.
+
+How the upload to the bucket behaves:
+
+- **Nothing is stored twice**: objects are named by the hash of their content
+  (content-addressed) and deduplicated. The hash is also verified during the
+  upload.
+- **nagent never deletes the objects**: set a bucket lifecycle rule.
+- **It can be stopped**: uploads run under the turn's context, so Ctrl+C reaches
+  them.
 
 Verified live: an inline voice memo transcribed exactly, and a
 bucket-routed video answered from both its audio track and its frames.
 
-**The roles.** The upload checks whether the object exists
-(`storage.objects.get`) and then writes it (`storage.objects.create`); it
-never deletes or overwrites. On the bucket, `roles/storage.objectCreator`
-and `roles/storage.objectViewer` give exactly these. On the project, the
-identity also needs `roles/serviceusage.serviceUsageConsumer`: the storage
-client names the configured project as the quota project, and without the
-role the upload is refused with `serviceusage.services.use`. Vertex reads
-the `gs://` object with its own service agent, not with the caller's
-credentials: a caller with no access to the bucket still had its object
-read. For a bucket in the same project that needs nothing more. Measured on
-2026-11-30 with a service account that held `roles/aiplatform.user` and
-these three and nothing else, removing each in turn: without
-`objectViewer` the existence check is refused, without `objectCreator` the
-write is. A bucket in another project was not measured.
+**The roles.** Using a bucket takes these three roles:
+
+| Granted on | Role | Used to |
+|---|---|---|
+| the bucket | `roles/storage.objectViewer` | check whether the object exists (`storage.objects.get`) |
+| the bucket | `roles/storage.objectCreator` | write it if it does not (`storage.objects.create`) |
+| the project | `roles/serviceusage.serviceUsageConsumer` | name the configured project as the quota project |
+
+- **The bucket's roles**: the upload never deletes or overwrites, so these two
+  are enough.
+- **The project's role**: it is the storage client that names the quota project.
+  Without the role the upload is refused with `serviceusage.services.use`.
+- **How Vertex reads**: Vertex reads the `gs://` object with its own service
+  agent, not with the caller's credentials: a caller with no access to the
+  bucket still had its object read. For a bucket in the same project, Vertex
+  needs no further permission.
+
+Measured on 2026-11-30 with a service account that held `roles/aiplatform.user`
+and these three and nothing else, removing each in turn: without `objectViewer`
+the existence check is refused, without `objectCreator` the write is. A bucket
+in another project was not measured.
 
 One retention consequence: a transcript that references a `gs://`
 object replays it on every turn. If your lifecycle rule deletes the

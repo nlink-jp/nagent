@@ -157,15 +157,17 @@ The terms are collected in [Appendix G](#appendix-g-glossary).
 
 ### 1.4 Before you use it
 
-- **The conversation goes to the model's server.** Your requests, the contents
-  of files the model reads, and the output of commands are sent to the server
-  the model runs on: Vertex AI in your Google Cloud project for a `vertex`
-  profile, or the OpenAI-compatible server you configured for an `openai`
-  profile — which stays on your Mac when that server is local, and goes to
-  the provider when it is a hosted one such as Amazon Bedrock
-  ([15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac)). Each use (the
-  conversation, risk review, summaries) goes to the profile it is assigned
-  ([15.3](#153-modeluse--the-models)).
+- **The conversation goes to the model's server.** What is sent is your
+  requests, the contents of files the model reads, and the output of commands.
+  The kind of the profile decides where it goes:
+  - A `vertex` profile: Vertex AI in your Google Cloud project.
+  - An `openai` profile: the OpenAI-compatible server you configured. It stays
+    on your Mac when that server is local, and goes to the provider when it is
+    a hosted one such as Amazon Bedrock
+    ([15.17](#1517-an-openai-compatible-destination-that-is-not-on-your-mac)).
+
+  Each use (the conversation, risk review, summaries and so on) goes to the
+  profile it is assigned ([15.3](#153-modeluse--the-models)).
 - **Vertex AI is charged to your Google Cloud project.** It charges according
   to the number of tokens used; a local server costs nothing but time, and a
   hosted OpenAI-compatible server is on its provider's bill.
@@ -256,11 +258,13 @@ EOF
 
 - `set` in `[model]` is the name of the model settings file to use.
   `set = "gemini"` reads `models/gemini.toml` beside `config.toml`. The name is
-  yours (lowercase letters, digits and `-`, at most 32; `default` cannot be
-  used). `.`, `_` and capitals cannot be used, so a model's version in the name
-  is written with `-`: for `muse-glimmer-1.5`, the file is
-  `models/muse-glimmer-1-5.toml` and the line is `set = "muse-glimmer-1-5"`.
-  The configuration file you give to `--config` can have any name.
+  yours to choose.
+  - It takes lowercase letters, digits and `-`, at most 32 characters.
+    `default` cannot be used.
+  - `.`, `_` and capitals cannot be used, so a model's version in the name is
+    written with `-`: for `muse-glimmer-1.5`, the file is
+    `models/muse-glimmer-1-5.toml` and the line is `set = "muse-glimmer-1-5"`.
+  - The configuration file you give to `--config` can have any name.
 - `[backend.gemini]` is a backend profile: the server a model is reached on.
   `gemini` is a name you choose; `kind = "vertex"` says it is Vertex AI.
 - `project` is the ID of the Google Cloud project that calls Vertex AI.
@@ -324,19 +328,25 @@ nagent import gem-agent --dry-run
 nagent import gem-agent
 ```
 
-The older runtime's files are only read, and a file nagent already has is
-never replaced: the list names it instead. Running the other import as well
-adds its server's model settings file (`models/gemini.toml` and
-`models/local.toml`). `config.toml` is not replaced, so to use the added one
-you change `set`; the list says so. The list also says what changes: for lagent, the risk
-model keeps `thinking = "none"`, `[approval].model_tier` has no nagent key,
-and `advertise = "deferred"` becomes `"on-request"`, under which nagent has
-the model call MCP tools through `mcp_call` — measured with Gemini only, so
-with main on an `openai` profile `"all"` is the setting to use
-([12.5](#125-when-there-are-many-tools)). The comments of the
-older file are not carried. In a project with `.gem-agent.toml` or
-`.lagent.toml`, `nagent import --project` copies it to `.nagent.toml`. The
-details are in the
+The older runtime's files are only read. A file nagent already has is never
+replaced: the list names it instead.
+
+- **The list also says what changes.** For lagent, it is this.
+  - The risk model keeps `thinking = "none"`.
+  - `[approval].model_tier` has no nagent key.
+  - `advertise = "deferred"` becomes `"on-request"`, under which the model
+    calls MCP tools through `mcp_call`. That was measured with Gemini only, so
+    with main on an `openai` profile, use `"all"`
+    ([12.5](#125-when-there-are-many-tools)).
+- **You can run the other import as well.** It adds its server's model
+  settings file (`models/gemini.toml` and `models/local.toml`). `config.toml`
+  is not replaced, so to use the added one you change `set`; the list says so.
+- **A project's configuration is imported separately.** In a project with
+  `.gem-agent.toml` or `.lagent.toml`, `nagent import --project` copies it to
+  `.nagent.toml`.
+- **The comments of the older file are not carried.**
+
+The details are in the
 [configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
 
 ### 2.5 Check that it works
@@ -401,14 +411,30 @@ Other shells are described in `nagent completion --help`.
 
 ### 2.8 Moving a configuration file from v0.11 or earlier
 
-Up to v0.11, nagent kept the model settings — the tables `[backend.<name>]`,
-`[model.<use>]` and `[models.<set>.<use>]` — in `config.toml`. They are now
+Up to v0.11, nagent kept the model settings in `config.toml`. They are now
 written in a model settings file beside it, `models/<name>.toml`
-([2.4](#24-create-the-configuration-file)). With those tables still in
-`config.toml`, nagent does not start, and points at `nagent migrate`. After
-updating, move the file like this. One page that goes in order from what to
-check before the update to going back is
-[Moving from v0.11 to v0.12](migrating-to-v0.12.md).
+([2.4](#24-create-the-configuration-file)). After updating from v0.11 or
+earlier, move them with `nagent migrate`.
+
+What moves is the tables `[backend.<name>]`, `[model.<use>]` and
+`[models.<set>.<use>]`. With those tables still in `config.toml`, nagent does
+not start, and points at `nagent migrate`.
+
+One page that goes in order from what to check before the update to going back
+is [Moving from v0.11 to v0.12](migrating-to-v0.12.md).
+
+**Before you move.**
+
+- **Unset the model settings' environment variables first.** While any of the
+  eight (`NAGENT_MODEL` and the rest) is set, every command stops,
+  `nagent migrate` included
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
+- **Values that came from the environment are not moved.** A file that left a
+  profile's `project` or main's model name to an environment variable does
+  not resolve as written, so it is not moved, and the command says so. Write
+  the value in `config.toml` and type the command again.
+- **With several configuration files**, one is moved at a time: name each with
+  `--config <path>`.
 
 **What to type.**
 
@@ -416,6 +442,34 @@ check before the update to going back is
 nagent migrate --dry-run     # shows what it would write, and writes nothing
 nagent migrate               # shows the same list, asks, then writes
 ```
+
+**How you know it is done.** The last line is `done: N file(s) written`.
+`nagent` starts, and the `model settings` line printed at startup names the
+model settings file ([4.9](#49-what-is-printed-at-startup)).
+
+**With the worker installed.** After the move, have the worker load again.
+
+```sh
+nagent worker reload
+nagent worker status
+```
+
+On `reload` the worker starts again by itself, on the configuration as moved.
+Until that is done, `status` says the following.
+
+- **While it is starting again.** A `status` right after the reload can say
+  `worker: starting` (it has just started) or
+  `worker: not running; launchd restarts it` (launchd has yet to start it).
+  Type `status` again a few seconds later.
+- **When work is running.** The worker waits for it to end, and `status` says
+  `the configuration loads now; …` meanwhile.
+
+A worker you run by hand with `nagent worker run` has nothing to start it
+again. It keeps running, and says in `status` to stop it and run it again.
+
+While the file has the old shape, the worker does not use the runbook set and
+starts nothing. Approved tasks wait in the ledger, and no attempt is spent
+([18.11](#1811-after-upgrading-nagent)).
 
 **What it writes.**
 
@@ -426,11 +480,7 @@ nagent migrate               # shows the same list, asks, then writes
 | `config.toml.before-migrate` | The file as it was |
 | `config.toml` | The same file without the model tables, with `[model]` and `set` where they were. No other line changes |
 
-**How you know it is done.** The last line is `done: N file(s) written`.
-`nagent` starts, and the `model settings` line printed at startup names the
-model settings file ([4.9](#49-what-is-printed-at-startup)).
-
-Things to know:
+**How `nagent migrate` behaves.**
 
 - **It checks before it writes.** The new files have to load, and every use
   has to resolve to the same profile, model, thinking depth and context window
@@ -443,42 +493,12 @@ Things to know:
 - **Cloud Logging's project.** With `[telemetry.cloud_logging]` enabled and no
   `project` written, the project that was being used is written there
   ([16.3](#163-sending-to-cloud-logging)).
-- **Unset the model settings' environment variables first.** While any of the
-  eight (`NAGENT_MODEL` and the rest) is set, every command stops,
-  `nagent migrate` included
-  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
-- **Values that came from the environment are not moved.** A file that left a
-  profile's `project` or main's model name to an environment variable does
-  not resolve as written, so it is not moved, and the command says so. Write
-  the value in `config.toml` and type the command again.
 - **`GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`.** If one is set in the
   shell, the command names it. nagent no longer reads them, so after the move
   the project and the location are the ones the files say. If your sessions
   were running on the variable's value, check `project` and `location` in the
   model settings file.
-- **With several configuration files**, one is moved at a time: name each with
-  `--config <path>`.
 - **Where there is no terminal**, it writes only with `--yes`.
-
-**With the worker installed.** After the move, have the worker load again.
-
-```sh
-nagent worker reload
-nagent worker status
-```
-
-While the file has the old shape, the worker does not use the runbook set and
-starts nothing. Approved tasks wait in the ledger, and no attempt is spent
-([18.11](#1811-after-upgrading-nagent)).
-On `reload` the worker starts again by itself, on the configuration as moved.
-A `status` right after it can say `worker: starting` (it has just started) or
-`worker: not running; launchd restarts it` (launchd has yet to start it)
-while the worker is starting again; type `status` again a few seconds later.
-When work is running, the worker waits for it to end, and `status` says
-`the configuration loads now; …` meanwhile.
-
-A worker you run by hand with `nagent worker run` has nothing to start it
-again. It keeps running, and says in `status` to stop it and run it again.
 
 **Moving by hand.** `nagent migrate` writes nothing, and says so, for
 spellings it cannot move: a bare `[backend]` or `[model]` table, dotted keys,
@@ -1212,13 +1232,14 @@ Some things that are useful to know:
   as `read`, the OS refuses the write and the command fails. When it fails, the
   model is told which lane is needed and resubmits the command as `write`. That
   is when you are asked for approval.
-- **More runs in the `read` lane than you might expect.** Besides `ls`, `cat`,
-  `grep`, `git status`, `git diff` and `git log`, Go compilation, vetting and
-  tests (`go build`, `go vet`, `go test`) also run in the `read` lane, because
-  their working caches are pointed at the scratch directory (a build that
-  writes an executable into the project is in the `write` lane). Caches for
-  other languages can be pointed the same way
-  ([15.4](#154-sandbox--the-sandbox)).
+- **More runs in the `read` lane than you might expect.**
+  - `ls`, `cat`, `grep`, `git status`, `git diff` and `git log` run there.
+  - Go compilation, vetting and tests (`go build`, `go vet`, `go test`) run
+    there too, because their working caches are pointed at the scratch
+    directory. A build that writes an executable into the project is in the
+    `write` lane.
+  - Caches for other languages can be pointed the same way
+    ([15.4](#154-sandbox--the-sandbox)).
 - **Some things are protected even in the `write` lane.** `AGENTS.md`,
   `CLAUDE.md`, `.mcp.json`, `.nagent.toml`, everything under `.claude/`,
   `.git/config`, `.git/hooks` and the like cannot be written from the `write`
@@ -1227,36 +1248,47 @@ Some things that are useful to know:
   `git clone`, `git remote add` and `git submodule add` are in the `operator`
   lane.
 - **nagent's own configuration, state and runbooks cannot be written from any
-  project.** The configuration directory (`~/.config/nagent`), the state
-  directory (`~/.local/state/nagent`, or where `NAGENT_STATE_DIR` puts it),
-  the configuration file in use and the `policy.toml` (with the temporary
-  file and lock its save writes) and `risk-rules.md` beside it, the model
-  settings files (`models/` in the configuration directory and beside the
-  configuration file in use), and the
-  runbook sets (`[worker].runbooks` of the default configuration and of
-  `--config`) — the link itself too, when one of them is a link or is reached
-  through one, and an entry directly inside the configuration or state
-  directory, its `skills`, a `models/` directory, or a runbook set that is a link elsewhere (a
-  dotfiles manager's per-file or per-skill links), with what it leads to — cannot be
-  written from the `read`
-  or `write` lane even when the project contains them (nagent run in
-  `~/.config`, or in a repository holding the runbook set), and a tool that
-  writes files asks you every time, even under auto-approval. The next session, the worker and its
-  children trust what is in them. The session's own work directory, which
-  lies in the state directory, is written as before. While the runbook set
-  does not exist yet, the directories on the way to it cannot be created from
-  the `write` lane either; git operations that touch them (checkout, pull) in
-  the repository holding the set go in the `operator` lane. A session
-  started in such a place says so once at startup, and its commands stay
-  confined.
+  project.** They are:
+  - the configuration directory (`~/.config/nagent`)
+  - the state directory (`~/.local/state/nagent`, or where `NAGENT_STATE_DIR`
+    puts it)
+  - the configuration file in use, and the `policy.toml` (with the temporary
+    file and lock its save writes) and `risk-rules.md` beside it
+  - the model settings files (`models/` in the configuration directory and
+    beside the configuration file in use)
+  - the runbook sets (`[worker].runbooks` of the default configuration and of
+    `--config`)
+
+  They cannot be written from the `read` or `write` lane even when the project
+  contains them (nagent run in `~/.config`, or in a repository holding the
+  runbook set). A tool that writes files asks you every time, even under
+  auto-approval. The next session, the worker and its children trust what is in
+  them.
+
+  Links are protected the same way (not written from those two lanes, and asked
+  about every time by a tool that writes files). When one of these places is
+  itself a link, or is reached through one, that link is covered. An entry
+  directly inside the configuration or state directory, its `skills`, a
+  `models/` directory or a runbook set that is a link elsewhere (a dotfiles
+  manager's per-file or per-skill links) is covered together with what it leads
+  to.
+
+  The session's own work directory, which lies in the state directory, is
+  written as before. While the runbook set does not exist yet, the directories
+  on the way to it cannot be created from the `write` lane either. In the
+  repository holding the set, git operations that touch the set (checkout,
+  pull) go in the `operator` lane. A session started in such a place says so
+  once at startup, and its commands stay confined.
 - **A tool that writes files does not land in a protected file it was not
-  judged for.** A write is judged
-  on its path as it is when the call is made. If a directory on the way is
-  replaced by a link before the write lands — by a program an earlier command
-  left running, say — and the write would now land in one of the files above
-  or in nagent's own places, it is refused and nothing is written. A link at
-  one of these names (an `AGENTS.md` kept as a link to another file, say) is
-  judged by its name too: writing it replaces the name.
+  judged for.** A write is judged on its path as it is when the call is made.
+  - **When the destination changes after the judgement.** A directory on the
+    way may be replaced by a link before the write lands (by a program an
+    earlier command left running, say). If the write would now land in one of
+    the files above or in nagent's own places, it is refused and nothing is
+    written.
+  - **When the protected name is itself a link.** An `AGENTS.md` kept as a link
+    to another file, say, is judged by its name too: writing it replaces the
+    file of that name, not the one the link leads to.
 - **In any lane, a command cannot touch your terminal.** A command cannot type
   characters into nagent's input box or answer an approval dialog.
 - **`ps` and `top` do not work inside the sandbox.** This is a macOS
@@ -1273,7 +1305,7 @@ not ask".
 
 | Operation | Why |
 |---|---|
-| Dangerous command shapes. For example `sudo`, recursive deletion (`rm -rf`), `git push`, git operations that discard work or history (`git reset --hard`, `git clean -f` and so on), piping a download straight into a shell (`curl … \| sh`), writing directly to a disk (`dd`, `diskutil` and so on), a `chmod` that opens permissions wide, shutdown and reboot, registering something to stay resident (`launchctl`, `crontab`), copying to another machine (`scp`, `rsync`), and commands that name a place where credentials are kept | Cannot be undone, or the effect reaches outside the project |
+| Dangerous command shapes (`sudo`, `git push`, `curl … \| sh` and so on; examples are below the table) | Cannot be undone, or the effect reaches outside the project |
 | `operator` lane commands | They reach instruction files and credentials |
 | Rewriting an instruction file or configuration file (`AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`, `.nagent.toml`, `.gem-agent.toml`, `.lagent.toml`, everything under `.claude/`) | What is written becomes the instructions and settings from the next session on |
 | Writing under `.git/` with a tool that writes files | The git configuration and hooks are executed outside the sandbox by the next git command |
@@ -1284,8 +1316,23 @@ not ask".
 | A tool whose per-tool policy is "always ask" (`always`) | You decided so |
 | Every shell command when the sandbox is not in effect | Nothing confines it |
 
-For these operations themselves, it asks again the next time even if you
-answer `a` or `p`. But an `a` or `p` answer does apply to that tool's other
+Examples of dangerous command shapes:
+
+- `sudo`
+- recursive deletion (`rm -rf`)
+- `git push`
+- git operations that discard work or history (`git reset --hard`,
+  `git clean -f` and so on)
+- piping a download straight into a shell (`curl … | sh`)
+- writing directly to a disk (`dd`, `diskutil` and so on)
+- a `chmod` that opens permissions wide
+- shutdown and reboot
+- registering something to stay resident (`launchctl`, `crontab`)
+- copying to another machine (`scp`, `rsync`)
+- commands that name a place where credentials are kept
+
+For the operations in the table themselves, it asks again the next time even if
+you answer `a` or `p`. But an `a` or `p` answer does apply to that tool's other
 calls. Answer `p` to a `git push` question, for example, and the write lane's
 other shell commands run without asking, in later sessions too (see the
 caution in [7.2](#72-per-tool-policy)). To allow just this operation, answer
@@ -1648,16 +1695,18 @@ This question is not "run this operation?" but "lift the mode?". If you answer
 itself then goes through ordinary approval afresh. If you answer `n`, the
 operation is denied and the same question is not repeated during that turn.
 
-**MCP server tools are not denied.** MCP servers run outside nagent's
-sandbox, so nagent cannot tell whether a given tool only reads or also
-writes. So while read-only is on, an MCP server tool **asks you every time**.
-An `a` answer and a `"never"` policy do not apply during this time: the
-dialog offers only `y`, `n` and `N`, starts on deny, and its `⚠` line says that
-no standing answer applies. When
-auto-approve mode is ON as well, the review takes your intent to "change
-nothing" into account in its judgement, and a call it approves runs without
-asking. When you want to be sure of stopping MCP tools that can write, set
-`"always"` or exclude them.
+**MCP server tools are not denied.** While read-only is on, an MCP server tool
+**asks you every time**. MCP servers run outside nagent's sandbox, so nagent
+cannot tell whether a given tool only reads or also writes.
+
+- **The answers you can give.** The dialog offers only `y`, `n` and `N`, and
+  starts on deny. An `a` answer and a `"never"` policy do not apply during this
+  time, and the `⚠` line says that no standing answer applies.
+- **When auto-approve mode is ON as well.** The review takes your intent to
+  "change nothing" into account in its judgement, and a call it approves runs
+  without asking.
+- **When you want to be sure.** To stop MCP tools that can write, set
+  `"always"` or exclude them.
 
 **Turning it ON automatically (the watcher).** With `/readonly auto on` (or
 `--auto-read-only`, or `[agent].read_only_auto = true`), when you type a
@@ -1738,16 +1787,23 @@ resume with:  nagent --resume <id or its first characters>   (or --continue for 
 ```
 
 Every start is recorded: one-shot runs (`-p`) and the worker's runs too. The
-listing marks them, `[-p]` and `[worker]`, and **`-c` passes them over**: it
-resumes the newest session that began interactively. `nagent -c -p` is the
-exception you make yourself: it continues your interactive session and
-appends the run to it, so that session stays what `-c` resumes. `--resume <id>`
-opens any of them, and resuming one does not make it interactive; a worker
-run continued that way stays among the worker's records and is removed with
-them. When the project has only such sessions, `-c` says so and points to
-`nagent sessions`. The worker's records are kept apart; one is removed once
-90 days have passed since it was last written, when the worker next runs in
-that project ([the reference](reference/worker.md#files-and-locations)).
+listing marks them, `[-p]` and `[worker]`.
+
+**`-c` resumes the newest session that began interactively.** It passes over
+one-shot runs and the worker's runs. When the project has only such sessions,
+`-c` says so and points to `nagent sessions`.
+
+**With `nagent -c -p`, which you type yourself**, the run continues your
+interactive session and is appended to its record. That session stays what
+`-c` resumes.
+
+**`--resume <id>` opens any of them.** Resuming a one-shot run or a worker run
+does not make it interactive, though. A worker run continued that way stays
+among the worker's records and is removed with them.
+
+**The worker's records are kept apart.** One is removed once 90 days have
+passed since it was last written, when the worker next runs in that project
+([the reference](reference/worker.md#files-and-locations)).
 
 Sessions recorded before v0.3.3 carry no mark and count as interactive, the
 worker's runs included: until you start an interactive session after
@@ -2041,17 +2097,19 @@ What changes and what does not:
 - **The tools follow the new profiles.** `web_search` and `web_fetch` exist
   only on a `vertex` profile; nagent says which tools left and which came.
 - **The conversation must fit.** Before switching, nagent estimates the
-  conversation against the new model's context length. If it is over,
-  automatic compaction shortens it on the new main model before the next
-  round ([8.4](#84-long-conversations-and-compaction)). With automatic
-  compaction off, or when even compacting could not bring it under — the
-  system prompt and the tool declarations alone are too large for the new
-  length, or the latest turns, which compaction keeps as they are, leave no
-  room — `/model` refuses and says why. A resume is not refused: it tells
-  you before the first round, and `/model` takes you back. The estimate is
-  corrected by what the server counted for the last request, so it is
-  closer after a turn has run: a switch refused at the very start of a
-  session may go through after one turn.
+  conversation against the new model's context length.
+  - **When it is over.** Automatic compaction shortens it on the new main model
+    before the next round ([8.4](#84-long-conversations-and-compaction)).
+  - **When compaction cannot help.** With automatic compaction off, or when
+    even compacting could not bring it under, `/model` refuses and says why.
+    Compacting is not enough when the system prompt and the tool declarations
+    alone are too large for the new length, or when the latest turns, which
+    compaction keeps as they are, leave no room.
+  - **When resuming.** A resume is not refused: it tells you before the first
+    round, and `/model` takes you back.
+  - **At the very start of a session.** A switch refused then may go through
+    after one turn. The estimate is corrected by what the server counted for
+    the last request, so it is closer after a turn has run.
 - **Documents read on Vertex stay behind.** An OpenAI-compatible server
   takes text and images only. A PDF, audio or video in an earlier message,
   or one kept in the bucket, is replaced in what is sent by a note saying it
@@ -2282,13 +2340,19 @@ which it reads content you cannot trust, `--auto` is the safer.
 
 `[agent].auto_approve = true` in the configuration file has no effect in a
 one-shot run. The thinking is that whether an unattended run is allowed to
-change things must be written, and visible, in the command that starts it. An
-operation that the `--auto` review approved and ran is left on standard error
-in the form `[↳ auto-approved (safe): …]`, and a denied one in the form
-`[denied: …]`. The model is told only the kind of reason (no `--auto`, the
-review did not approve it, not enough confidence, and so on); the sentence the
-review wrote is on the `[denied: …]` line. An operation run under `--allow` or a `"never"` policy is left
-as a `[tool] …` line, the same as any other tool.
+change things must be written, and visible, in the command that starts it.
+
+What was run and what was denied is left on standard error in these forms.
+
+| Operation | The line left |
+|---|---|
+| The `--auto` review approved it and it ran | `[↳ auto-approved (safe): …]` |
+| It was denied | `[denied: …]` |
+| It ran under `--allow` or a `"never"` policy | `[tool] …`, the same as any other tool |
+
+For a denied operation, the model is told only the kind of reason (no `--auto`,
+the review did not approve it, not enough confidence, and so on). The sentence
+the review wrote is on the `[denied: …]` line.
 
 ### 10.4 Piping your own input
 
@@ -2350,15 +2414,17 @@ The exit code does not tell you whether an operation was denied. Look at the
 - **Input.** Always add `< /dev/null` ([10.2](#102-pipe-data-in)).
 - **Project trust.** In a project where you have not yet answered the trust
   question, it runs without loading that project's instruction files or
-  `.mcp.json`. To have them loaded, start it interactively once first and
-  answer, or, if it is your own project, list it in
-  `[approval].trusted_projects`
-  ([11.4](#114-projects-trusted-without-asking)). A project listed there and
-  only ever run without anyone to ask has no record of its files' content to
-  compare with: until there is one, each run loads its files as they are, and
-  the start says `project trust: no trusted files recorded yet`. Run
-  `nagent trust --accept` in the project once, after looking at its files, so
-  that later changes are caught ([11.3](#113-asked-again-when-content-changes)).
+  `.mcp.json`. There are two ways to have them loaded.
+  - Start it interactively once first and answer the trust question.
+  - If it is your own project, list it in `[approval].trusted_projects`
+    ([11.4](#114-projects-trusted-without-asking)). Then look at the project's
+    files and run `nagent trust --accept` in the project once, so that later
+    changes are caught ([11.3](#113-asked-again-when-content-changes)).
+
+  A project listed in `trusted_projects` and only ever run without anyone to ask
+  has no record of its files' content to compare with. Until there is one, each
+  run loads its files as they are, and the start says
+  `project trust: no trusted files recorded yet`.
 - **Places that are too broad.** In the home directory or `/`, a one-shot run
   refuses to start. Change to the project directory and then run it.
 - **The model settings are read from files.** Run from cron or the like, it
@@ -3251,13 +3317,18 @@ takes the same keys:
 | `thinking` | (the model's default) | How deeply the model thinks. `minimal`, `low`, `medium`, `high`, `xhigh`; on an `openai` profile also `none` and `max`. The values available differ by model |
 | `context_window` | (automatic) | The size the model can handle at once (tokens), for `main`. Normally not written |
 
-A use other than main with nothing written is the same as main — the same
-profile, model and thinking depth; the librarian is the same as risk. Writing
-`backend`, `name` or `thinking` gives the use a slot of its own: the keys left
-out are main's, except `thinking`, which becomes that model's default.
-`context_window` alone does not (it only overrides the window shown, and is
-read for main). `/settings` shows what each
-use resolved to, and the banner at startup lists them.
+What a use other than main runs on depends on the keys written for it.
+
+- **A use with nothing written** is the same as main: the same profile, model
+  and thinking depth. The librarian is the same as risk.
+- **A use with `backend`, `name` or `thinking` written** has a slot of its own.
+  The keys left out are main's, except `thinking`, which becomes that model's
+  default.
+- **`context_window` alone** does not give a use a slot of its own. It only
+  overrides the window shown, and is read for main.
+
+`/settings` shows what each use resolved to, and the banner at startup lists
+them.
 
 **Changing the thinking depth on the spot.** These change main's depth, and
 with it that of the uses and the work riding main. `--thinking <value>` changes it
@@ -3495,21 +3566,38 @@ command = ["/Users/you/.config/nagent/notify.sh"]    # optional
 
 | Key | Default | What it is |
 |---|---|---|
-| `[worker].runbooks` | `~/.config/nagent/runbooks` | The runbook set's directory. An absolute path or one starting with `~/`; a relative one is refused, because the worker and a session would read it from different directories. A place you name that does not exist makes the set invalid (`install` refuses, and `status` says the set does not load): make it first with `mkdir -m 700`. The worker runs and starts nothing only while the default place does not exist yet. Prefer the default place: gem-agent and lagent, which may share your projects, protect `~/.config/nagent` from their models' writes, but not a set kept elsewhere |
+| `[worker].runbooks` | `~/.config/nagent/runbooks` | The runbook set's directory. An absolute path or one starting with `~/`. Prefer the default place (why, and what to mind with another place, is below the table) |
 | `[worker.env]` | (none) | Replaces, name by name, the variables `nagent worker install` reads from your login shell and writes into the launchd entry. Only `PATH`, `LANG`, `LC_ALL`, `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_CONFIG` and `NO_PROXY`; the entry is readable by anyone, so never a secret |
 | `[worker.notify].desktop` | `true` | Whether what was stopped and the rejected tasks are shown in Notification Center |
 | `[worker.notify].command` | (none) | A command of yours started for each notice: an argument array whose first element is an absolute path, run without a shell. It runs outside the sandbox with your rights, so keep it in `~/.config/nagent/`, which no model can write |
+
+**Where the runbook set is kept.** When you keep it anywhere but the default
+place, mind the following.
+
+- **A relative path is refused.** The worker and a session would read it from
+  different directories.
+- **Make the directory first, with `mkdir -m 700`.** A place you name that does
+  not exist makes the set invalid: `install` refuses, and `status` says the set
+  does not load. The worker runs and starts nothing only while the default
+  place does not exist yet.
+- **gem-agent and lagent do not protect it.** These two, which may share your
+  projects, protect `~/.config/nagent` from their models' writes, but not a set
+  kept elsewhere.
+
+**The configuration and the environment the worker reads.**
 
 - `[worker]` is set only in `~/.config/nagent/config.toml`; a project's
   `.nagent.toml` cannot set it.
 - The worker reads only the default configuration file,
   `~/.config/nagent/config.toml`, and the model settings files in `models/`
-  beside it: it has no `--config`. launchd gives it none of your shell's
-  environment, so `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL` do not reach
-  the worker's runs. The `nagent worker` commands, and `/runbook`, `/ledger`
-  and `/worker` in a session, read the default configuration file too, so
-  what they show is what the worker loads. `NAGENT_STATE_DIR` does not reach
-  the worker either: type the `nagent worker` commands without it.
+  beside it: it has no `--config`.
+- The `nagent worker` commands, and `/runbook`, `/ledger` and `/worker` in a
+  session, read the default configuration file too, so what they show is what
+  the worker loads.
+- launchd gives the worker none of your shell's environment, so
+  `GOOGLE_CLOUD_*` and `GOOGLE_VERTEX_BASE_URL` do not reach the worker's runs.
+  `NAGENT_STATE_DIR` does not reach the worker either: type the `nagent worker`
+  commands without it.
 - The model sets a runbook can run on are model settings files
   ([15.3](#153-modeluse--the-models)). A key for an OpenAI-compatible server
   goes in a `0600` file under `~/.config/nagent/keys/`, named with
@@ -3600,10 +3688,11 @@ to this destination. The cost is on that provider's bill.
   the thinking display shows nothing.
 - **`thinking` takes only the words the model takes.** Ergo takes `low`,
   `medium`, `high`, `xhigh` and `max`, and answers `none` and `minimal` with a
-  400, which nagent shows as it is. A configuration imported from lagent has
-  `[model.risk].thinking = "none"`. Pointed at Ergo as it is, the risk
-  review's calls fail and the review falls to the safe side (it asks you; in
-  `-p` it refuses). Change it before you point the use there.
+  400, which nagent shows as it is.
+- **Change a configuration imported from lagent before you point it at Ergo.**
+  It has `[model.risk].thinking = "none"`, so the risk review's calls fail on
+  Ergo as it is. The review then falls to the safe side (it asks you; in `-p`
+  it refuses).
 - **`web_search` and `web_fetch` are not registered**
   ([15.2](#152-backendname--where-to-connect)). The MCP servers (brave-search,
   web-fetch) stand in.
@@ -3654,8 +3743,8 @@ What is recorded is a **summary** of each event.
 | `tool.late_return` | A call that was given up on came back later (the tool, the outcome, the time taken, the original session ID) |
 | `approval.decision` | The outcome of the approval and where it was decided (rule, review, you) |
 | `mode.change` | Auto-approve or read-only was switched |
-| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, and the use and profile they were spent on. For a call of the main conversation, also whether the system prompt and declarations changed since the previous main call (`prefix`), whether the earlier conversation was sent unchanged or rewritten (`history`), why it was rewritten or started anew (`history_cause`: `start`, `resume`, `clear`, `compaction`, `unknown`), and the milliseconds since that call ended (`since_prev_ms`, absent when the conversation started anew). For every call, its time in milliseconds: the whole call with its retries (`call_ms`), its last attempt (`attempt_ms`) and, for a streamed answer, that attempt's first chunk (`first_chunk_ms`). The file-search agent's calls each appear with their times |
-| `prompt.composition` | Before the first main call of a session, and the first after the system prompt or the tool declarations are rebuilt (`/clear` and resuming included): why (`causes`), whether the system prompt and declarations changed since the previous main call (`prefix`: `first`, `same`, `system`, `tools`, `both`), the system prompt's bytes (`system_bytes`) and its bytes per part (the defensive paragraph, the rest of the fixed prompt, project instructions, skills, memory, the MCP server list, the forms shown from the start, the sentence telling the model to use `find_tools` and `mcp_load`, and `other`, what no part names, normally 0), and the count and bytes of the declarations, built-in and MCP apart. Sizes only, never the text |
+| `turn.end`, `model.usage` | The end of a turn, the number of tokens used, the use and profile they were spent on, and the time each call took. For a call of the main conversation, also what changed since the previous main call (the fields are below the table) |
+| `prompt.composition` | The size of the system prompt and the tool declarations, and whether they changed since the previous main call. Sizes only, never the text (the fields are below the table) |
 | `compaction`, `media.upload`, `integration.reload` | Compaction, a file upload, a reload of MCP or skills |
 | `telemetry.dropped` | How many events the local log could not write in this session; once, at its end |
 | `import.done` | What `nagent import` copied and left, as counts |
@@ -3679,17 +3768,55 @@ What is recorded is a **summary** of each event.
 the model's thinking are not recorded.** The full text remains only in the
 session record on your machine.
 
-The session record keeps the same facts for developing nagent: a
-`prompt_composition` record, the same fields on each main call's `usage`
-record, and the times on each call's `usage` record (design §19). They hold numbers and fixed words only.
-The file-search agent's summed `usage` record has no times; its calls, with
-theirs, are in the audit log only.
-
 However, `tool.call` includes the beginning of the call's arguments (120
 characters per value, up to 300 characters in all) and the purpose the model
 wrote. This means a short command is recorded in full, and content written to
 a file as far as its opening. `approval.decision` includes the reason for the
 verdict (up to 200 characters).
+
+**The fields of `model.usage`.** Besides the tokens, the use and the profile,
+it has these.
+
+- On a call of the main conversation:
+  - `prefix`: whether the system prompt and declarations changed since the
+    previous main call.
+  - `history`: whether the earlier conversation was sent unchanged or
+    rewritten.
+  - `history_cause`: why it was rewritten or started anew, one of `start`,
+    `resume`, `clear`, `compaction` and `unknown`.
+  - `since_prev_ms`: the milliseconds since the previous main call ended. Absent
+    when the conversation started anew.
+- On every call, its time in milliseconds:
+  - `call_ms`: the whole call with its retries.
+  - `attempt_ms`: its last attempt.
+  - `first_chunk_ms`: for a streamed answer, that attempt's first chunk.
+
+The file-search agent's calls each appear with their times.
+
+**When `prompt.composition` is written.** Before the first main call of a
+session, and before the first main call after the system prompt or the tool
+declarations are rebuilt (`/clear` and resuming included). Its fields are
+these.
+
+- `causes`: why it was written.
+- `prefix`: whether the system prompt and declarations changed since the
+  previous main call, one of `first`, `same`, `system`, `tools` and `both`.
+- `system_bytes`: the system prompt's bytes.
+- The bytes of each part. The parts are the defensive paragraph, the rest of
+  the fixed prompt, project instructions, skills, memory, the MCP server list,
+  the forms shown from the start, the sentence telling the model to use
+  `find_tools` and `mcp_load`, and `other`, what no part names (normally 0).
+- The count and bytes of the declarations, built-in and MCP apart.
+
+**What the session record keeps.** The session record keeps the same facts for
+developing nagent (design §19). They hold numbers and fixed words only.
+
+- A `prompt_composition` record
+- The same fields on each main call's `usage` record
+- The times on each call's `usage` record
+
+The file-search agent's summed `usage` record has no times; its calls, with
+theirs, are in the audit log only.
 
 ### 16.2 The local log
 
@@ -4124,13 +4251,16 @@ ran `install`, so settle macOS's access dialogs now: type
 
 A runbook that runs on the clock or by state (a discovery, an idle runbook, a
 task with times) runs with no approval of yours behind it. So the worker runs
-only a runbook as you last **confirmed** it. One you wrote or edited by hand,
-one whose MCP server definitions or model set destinations changed (for a
-task runbook a discovery feeds, also the model set an intake perspective names
-in `set.toml`, or that set's destination), and one
-after an upgrade to a nagent that changes how a runbook's power is worked out
-(how fingerprints are made, or the `can` list) is "unconfirmed", and the worker holds it; a task runbook that is
-unconfirmed cannot have its tasks approved.
+only a runbook as you last **confirmed** it. A runbook any of these applies to
+is "unconfirmed", and the worker holds it. While a task runbook is unconfirmed,
+its tasks cannot be approved either.
+
+- You wrote or edited it by hand.
+- Its MCP server definitions or model set destinations changed (for a task
+  runbook a discovery feeds, also when the model set an intake perspective
+  names in `set.toml`, or that set's destination, changed).
+- You upgraded to a nagent that changes how a runbook's power is worked out
+  (how fingerprints are made, or the `can` list).
 
 **What to type.** At the shell:
 
@@ -4184,11 +4314,15 @@ nagent worker status
 
 `done` after `ended` is success. `failed` is followed by the reason
 (`max_turns`, `awake_cap`, `token_cap` and so on; see
-[the reference, "How a run ends"](reference/worker.md#how-a-run-ends)). Each
-run's record (the child's output and result) stays in a directory of its own
-under `~/.local/state/nagent/worker/runs/`. A run is also recorded as a session
-of the runbook's project, listed in `nagent sessions` marked `[worker]`
-(`nagent -c` never resumes one).
+[the reference, "How a run ends"](reference/worker.md#how-a-run-ends)).
+
+A run is recorded in two places.
+
+- **Its output and result.** Those of the child the worker started stay in a
+  directory for each run under `~/.local/state/nagent/worker/runs/`.
+- **A session record.** The run is also recorded as a session of the runbook's
+  project, listed in `nagent sessions` marked `[worker]` (`nagent -c` never
+  resumes one).
 
 The example has the shape of a discovery or idle runbook. A task runbook
 with times runs from the entry put in the ledger, so a `fired ledger (on_time)`
@@ -4304,11 +4438,13 @@ the third time the task is rejected.
 A task starts only while at least its `tokens_per_run` is left of the day, so
 it is never cut off half done. So a task runbook whose `tokens_per_run` is larger
 than `daily_tokens` never starts its tasks: keep `tokens_per_run` at most
-`daily_tokens`. Loading does not refuse it, but nagent warns of it: a
-`warning:` line in `nagent worker runbooks`, `install` and `reload`, a warning
-when you save, confirm or change the budget in a session (and in
-`nagent worker runbooks confirm`), a `notice:` line in
-`nagent worker status`, and a notification when one of its tasks is queued.
+`daily_tokens`. Loading does not refuse it, but nagent warns of it:
+
+- `nagent worker runbooks`, `install` and `reload`: a `warning:` line.
+- When you save, confirm or change the budget in a session (and in
+  `nagent worker runbooks confirm`): a warning.
+- `nagent worker status`: a `notice:` line.
+- When one of its tasks is queued (`queued`): a notification.
 
 **Setting the limits.** After a few runs, look at `nagent worker status` or
 `nagent worker runbooks`: each runbook's largest recent run is shown beside its
@@ -4451,15 +4587,19 @@ issue's number, and the model drafts the declaration too.
 > another input, a number or one of a few fixed words. What you hand over stays
 > in the records, so never hand over a secret.
 
-The worker judges each call: it refuses it when you have paused it, when the
-breaker has tripped or the day's budget is used up, and holds it (and starts it
-later) while the Mac has just woken, the runbook's previous run is still going,
-or `min_interval` has not passed. Calls with all the same inputs that come while
-one is held are folded into it, so one run answers them all; calls with other
-inputs wait in line and start one at a time, in the order they came. A call with
-inputs survives a restart of the Mac. `pause` and `uninstall` drop it, and after
-`stop` it is dropped when the worker next starts: `nagent worker status` says how
-many were dropped.
+The worker judges each call, one at a time.
+
+- **It refuses the call** when you have paused the worker, when the breaker has
+  tripped, or when the day's budget is used up.
+- **It holds the call and starts it later** while the Mac has just woken, while
+  the runbook's previous run is still going, or while `min_interval` has not
+  passed since the runbook's previous start.
+
+Calls with all the same inputs that come while one is held are folded into it,
+so one run answers them all. Calls with other inputs wait in line and start one
+at a time, in the order they came. A call with inputs survives a restart of the
+Mac. `pause` and `uninstall` drop it, and after `stop` it is dropped when the
+worker next starts: `nagent worker status` says how many were dropped.
 
 `fire` exits with a fixed code a script can test: 0 taken, 3 not taken, 6 no
 answer; with `--wait` it waits for the run and exits 0 when it is done, 4 when
@@ -4549,15 +4689,19 @@ Calls from outside that were waiting to start are dropped, and it says how many:
 To remove nagent itself, type `nagent worker uninstall` **first**, then
 `brew uninstall nagent`.
 
-A worker run is recorded in two places, removed apart. Its session record
-in the runbook's project
-(`~/.local/state/nagent/sessions/projects/<project>/worker/`) is removed once
-it is 90 days past its last write, when the worker next starts a child in that
-project; if you total costs with gem-usage-lens, ingest more often than that.
-The record of the child's output and result
-(`~/.local/state/nagent/worker/runs/`) is removed by the running worker, which
-looks every hour, once it is 30 days old. Neither is removed after
-`uninstall`: delete them yourself if you do not want them.
+A worker run is recorded in two places, removed apart.
+
+- Its session record in the runbook's project
+  (`~/.local/state/nagent/sessions/projects/<project>/worker/`) is removed once
+  it is 90 days past its last write, when the worker next starts a child in
+  that project. If you total costs with gem-usage-lens, ingest more often than
+  that.
+- The record of the child's output and result
+  (`~/.local/state/nagent/worker/runs/`) is removed once it is 30 days old, by
+  the running worker, which looks every hour.
+
+Neither is removed after `uninstall`: delete them yourself if you do not want
+them.
 
 ### 18.13 Troubleshooting
 
@@ -4567,20 +4711,88 @@ looks every hour, once it is 30 days old. Neither is removed after
 | A `nagent worker` command names environment variables and stops | Variables for the model settings (`NAGENT_MODEL` and the rest) are still set in the shell. Unset them and type the command again ([15.11](#1511-model-settings-are-not-read-from-the-environment)) |
 | `install` says the runbook set does not load | `nagent worker runbooks` lists every fault. Fix them and `install` again |
 | `install` or `preflight` stops at a directory | A macOS dialog is waiting for an answer. Answer it, then type `nagent worker preflight` |
-| preflight says a directory is not permitted | The dialog was answered "Don't Allow". Allow nagent in System Settings > Privacy & Security > Files and Folders, then type `nagent worker preflight`. If nagent is not listed there, `tccutil reset SystemPolicyDocumentsFolder` (`…DesktopFolder` for the Desktop, `…DownloadsFolder` for Downloads, `…RemovableVolumes` for an external drive) clears that folder's answers for every app; then type `nagent worker preflight` |
-| The breaker stopped it (`BREAKER:`, a notification) | One runbook failed several times in a row. See why in `nagent worker status`, fix the runbook or its surroundings, and type `nagent worker resume`. For `max_turns`, `awake_cap` or `token_cap`, review the limits; for `denied`, check that the runbook has the tools it needs and whether the calls refused by the rule-and-model approval judgement were what the runbook meant |
-| A task never starts (`warning: … never start`, a `never_starts` notification) | Its runbook's `tokens_per_run` is more than the set's `daily_tokens`, so it never fits in a day. Lower the runbook's `tokens_per_run`, or raise `daily_tokens` with `/runbook budget`. After raising `daily_tokens`, a queued task starts once the day has its `tokens_per_run` left (otherwise the next day). Lowering `tokens_per_run` changes the runbook: saving it in a session confirms it, and after editing the file you confirm it again. A task approved for the old version goes back to review and starts once approved again; a task its schedule queued starts once the runbook is confirmed, but is stopped (`unconfirmed`) if the worker reads the changed runbook before it is confirmed |
+| preflight says a directory is not permitted | The dialog was answered "Don't Allow". Allow nagent in System Settings ([the steps](#when-a-directory-is-not-permitted)) |
+| The breaker stopped it (`BREAKER:`, a notification) | One runbook failed several times in a row. Fix the cause and type `nagent worker resume` ([the steps](#when-the-breaker-has-tripped)) |
+| A task never starts (`warning: … never start`, a `never_starts` notification) | Its runbook's `tokens_per_run` is more than the set's `daily_tokens`, so it never fits in a day. Change one of them ([how](#when-a-task-never-starts)) |
 | The budget is used up (a notification, the day's limits in `status`) | Nothing of that kind starts until midnight. Wait, or raise the limit: tokens and runs with `/runbook budget`, evaluations (`daily_intake`) by editing `set.toml`, checking with `nagent worker runbooks`, then typing `nagent worker reload`. A day's count that cannot be read stops it as if used up, too |
 | Nothing ran at the scheduled time | See why under `recent:` in `nagent worker status`. For `unconfirmed`, confirm the runbook. For `asleep`, `stopped` or `not_running`, the Mac slept, you had stopped the worker, or it was not running; it catches up once when it is back |
-| `nagent worker fire` exits with 3 | The line it prints says why: the runbook does not declare `external = true` (`not_external`), the worker is not running, is paused (`paused`) or stopped by the breaker (`breaker`), the runbook is unconfirmed, the day's budget is used up (`budget`), or the inputs do not fit the declaration (`input_missing` and the like; the names it declares are listed); `stale` means the call waited more than a minute to be taken (the Mac slept just after it, say). Fix that and call again: a refused call is not kept |
+| `nagent worker fire` exits with 3 | The call was not taken. The line it prints says why. Fix that and call again ([the reasons](#when-a-call-is-not-taken)) |
 | A call is `held` and nothing starts yet | It starts once what holds it is over: `waking` (the Mac has just woken), `previous_running` or `min_interval`. With inputs it waits for the next day's budget too (`budget`). `nagent worker status` shows it under `held:` |
 | A runbook is held (unconfirmed) | You edited it by hand, its MCP server definitions or model set destinations changed (for a task runbook a discovery feeds, also an intake perspective's `model_set` in `set.toml`), or you upgraded to a nagent that changes how a runbook's power is worked out. Look at it and confirm it with `nagent worker runbooks confirm <name>` |
-| A discovered task does not run | See `nagent worker ledger show <id>`. It says whether it waits for the evaluators, is not evaluated for a reason (its runbook is unconfirmed or turned off, its discovery runbook is gone), or waits for your approval under `operator_review`. For one that is queued (`queued`) and still does not run, see `nagent worker status`: if less than its `tokens_per_run` is left of the day and it waits for the next, a `notice: N queued task(s) wait for the next day: …` line says so |
+| A discovered task does not run | See what it waits for with `nagent worker ledger show <id>` ([how to read it](#when-a-discovered-task-does-not-run)) |
 | The evaluators do not answer (`evaluator_unavailable`, a notification) | The evaluator's model (the `risk` use of the taking runbook's set) cannot be reached, or does not answer in the form asked for. It is tried again after 5 and 30 minutes and rejected the third time. Fix the connection or use a model with thinking; a rejected task comes back with `--overrule` |
 | The whole set is invalid (`status` says the set does not load) | A single fault in a runbook or `set.toml` keeps the whole set out of use. `nagent worker runbooks` lists every fault. If a reload made it invalid, the worker keeps running the set it had. Removing or renaming a model settings file makes a runbook that names it invalidate the set |
 | Notifications do not arrive | Allow Script Editor in System Settings, Notifications, and try with `nagent worker preflight`; a Focus mode may hide them. For your own command, check that it is an absolute path, that it ends within 10 seconds, and the count not sent in `status` |
 | `nagent worker` commands show nothing of the running worker | `NAGENT_STATE_DIR` is set in your shell. Type them without it |
 | launchd keeps trying to start nagent after `brew uninstall` | Type `launchctl bootout gui/$(id -u)/jp.nlink.nagent.worker` and delete `~/Library/LaunchAgents/jp.nlink.nagent.worker.plist` |
+
+#### When a directory is not permitted
+
+1. Allow nagent in System Settings > Privacy & Security > Files and Folders.
+2. If nagent is not listed there, clear that folder's answers for every app.
+   For Documents, type `tccutil reset SystemPolicyDocumentsFolder`. It is
+   `…DesktopFolder` for the Desktop, `…DownloadsFolder` for Downloads and
+   `…RemovableVolumes` for an external drive.
+3. Type `nagent worker preflight`.
+
+#### When the breaker has tripped
+
+1. See why it failed in `nagent worker status`.
+2. Fix the runbook or its surroundings.
+   - For `max_turns`, `awake_cap` or `token_cap`, review the limits.
+   - For `denied`, check that the runbook has the tools it needs, and whether
+     the calls refused by the rule-and-model approval judgement were what the
+     runbook meant.
+3. Type `nagent worker resume`.
+
+#### When a task never starts
+
+Make `tokens_per_run` fit in `daily_tokens`, in one of two ways.
+
+- **Raise `daily_tokens` with `/runbook budget`.** A queued task starts once
+  the day has its `tokens_per_run` left (otherwise the next day).
+- **Lower the runbook's `tokens_per_run`.** That changes the runbook, so it has
+  to be confirmed: saving it in a session confirms it, and after editing the
+  file you confirm it again.
+
+After you lower `tokens_per_run`, the tasks already in the ledger do this.
+
+- A task approved for the old version goes back to review, and starts once
+  approved again.
+- A task its schedule queued starts once the runbook is confirmed. But it is
+  stopped (`unconfirmed`) if the worker reads the changed runbook before it is
+  confirmed.
+
+#### When a call is not taken
+
+`nagent worker fire` exits with 3 for these reasons, among others. A refused
+call is not kept, so fix the cause and call again.
+
+- The runbook does not declare `external = true` (`not_external`).
+- The worker is not running, is paused (`paused`) or was stopped by the breaker
+  (`breaker`).
+- The runbook is unconfirmed.
+- The day's budget is used up (`budget`).
+- The inputs do not fit the declaration (`input_missing` and the like). The
+  names it declares are listed.
+- The call waited more than a minute to be taken (`stale`): the Mac slept just
+  after it, say.
+
+#### When a discovered task does not run
+
+`nagent worker ledger show <id>` says one of these.
+
+- It waits for the evaluators.
+- It is not evaluated for a reason (its runbook is unconfirmed or turned off,
+  or its discovery runbook is gone).
+- It waits for your approval under `operator_review`.
+
+For one that is queued (`queued`) and still does not run, see
+`nagent worker status`. If less than its `tokens_per_run` is left of the day
+and it waits for the next, a
+`notice: N queued task(s) wait for the next day: …` line says so.
+
+#### Other symptoms
 
 For other symptoms and the finer details, see the
 [reference for autonomous runs](reference/worker.md).
@@ -4723,14 +4935,17 @@ dialog the turn opens waits for you, with deny selected
 
 ### 19.4 The bound on turns notices start
 
-A turn a notice started may set another alarm or start another job, and that
-one's notice starts another turn. `[background].notice_turns` bounds how many
-turns notices may start between two of your own messages. The default is 200:
-with an alarm every minute, a wait of about 3 hours 20 minutes. Each of those
-turns calls the model, so with a paid model lower it if you leave sessions
-unattended. At the bound, notices are held and the screen says so, naming the
-setting; your next message carries them and starts the count again. With `0`,
-a notice never starts a turn: every notice waits for your next message.
+`[background].notice_turns` bounds how many turns notices may start between two
+of your own messages. There is a bound because a turn a notice started may set
+another alarm or start another job, and that one's notice starts another turn.
+
+- **The default is 200.** With an alarm every minute, that is a wait of about 3
+  hours 20 minutes. Each of those turns calls the model, so with a paid model
+  lower it if you leave sessions unattended.
+- **At the bound**, notices are held and the screen says so, naming the
+  setting. Your next message carries them and starts the count again.
+- **With `0`**, a notice never starts a turn: every notice waits for your next
+  message.
 
 ### 19.5 Approvals in a turn a notice started
 
@@ -4828,15 +5043,18 @@ follows.
 The alarm range (10 seconds to 24 hours), the memo's length (200
 characters) and the ended jobs kept (20) are fixed.
 
-The session record has a `background` record each time an alarm is set,
-fires or is cancelled and each time a job starts, ends, is stopped, times
-out, fails or is swept — its id, who did it, the lane, the exit status, how
-long it ran, how late an alarm fired — and a `notice_turn` record each time
-notices start a turn or are held at the bound. None holds the memo or the
-command; both are in the tool call's record. The audit log has the matching
-`background.alarm`, `background.job` and `notice.turn` events, and
-`turn.end` says whether you or a notice started the turn
-([16.1](#161-what-is-recorded)).
+The session record has these records.
+
+- `background`: each time an alarm is set, fires or is cancelled, and each time
+  a job starts, ends, is stopped, times out, fails or is swept. It holds the
+  id, who did it, the lane, the exit status, how long it ran and how late an
+  alarm fired.
+- `notice_turn`: each time notices start a turn or are held at the bound.
+
+Neither holds the memo or the command; both are in the tool call's record. The
+audit log has the matching `background.alarm`, `background.job` and
+`notice.turn` events, and `turn.end` says whether you or a notice started the
+turn ([16.1](#161-what-is-recorded)).
 
 ---
 
@@ -5184,11 +5402,27 @@ passed on.
 
 | Symptom | Cause and what to do |
 |---|---|
-| It cannot be resumed | Check that you are starting in the same directory as it was recorded in. If it says it would go to destinations it has not been sent to, resume it interactively once and answer `y` ([8.10](#810-moving-the-conversation-to-another-model)). If it says "in use", the same session is open in another terminal. `-c` passes over `-p` and worker sessions; open one with `--resume <id>`. If it says there are more session files than it can list, name the session with `--resume <id>`; the listing is cut too, so the one you want may not be in it — its file is in `sessions/projects/<per-project name>/` under the state directory, named by its id. Remove old records you no longer need there: the one-shot runs, and the worker's runs from before v0.3.3, whose first request begins "You are running unattended as nagent's worker" |
+| It cannot be resumed | Check that you are starting in the same directory as it was recorded in. If the screen gives a reason, see the rows below |
+| It says it would go to destinations it has not been sent to, and cannot be resumed | Resume it interactively once and answer `y` ([8.10](#810-moving-the-conversation-to-another-model)) |
+| It says "in use" and cannot be resumed | The same session is open in another terminal |
+| `-c` does not open a one-shot run or a worker session | `-c` passes over `-p` and worker sessions. Open one with `--resume <id>` |
+| It says there are more session files than it can list | Name the session with `--resume <id>`. The listing is cut too, so the one you want may not be in it ([finding its id, and having fewer records](#when-there-are-more-records-than-it-can-list)) |
 | A one-shot run stops after printing `[stdin: waiting for piped input to end …]` | It is waiting for the input to close. Add `< /dev/null` ([10.2](#102-pipe-data-in)). With standard error thrown away (under cron, say), even that line is not seen |
 | It said "session transcript write failed" | Check the free disk space and whether `~/.local/state/nagent/` can be written to. A session whose recording stopped cannot be resumed in full. Restart nagent |
 | A session with audio or video attached gives an error later | The file placed in the bucket has been deleted. Start over with `/clear`, or summarise everything before that attachment with `/compact` |
 | Work directories have piled up | Delete them with `nagent workdirs clean` ([8.7](#87-work-directories)) |
+
+#### When there are more records than it can list
+
+The record files are in `sessions/projects/<per-project name>/` under the state
+directory, each named by its id. Find the id of a session that is not in the
+listing there.
+
+Remove old records you no longer need there. Those are:
+
+- the one-shot runs
+- the worker's runs from before v0.3.3, whose first request begins "You are
+  running unattended as nagent's worker"
 
 ### The worker
 
@@ -5243,13 +5477,18 @@ The worker's symptoms and their fixes are gathered in
 
 nagent does in one runtime what [gem-agent](https://github.com/nlink-jp/gem-agent)
 (Gemini on Vertex AI) and [lagent](https://github.com/nlink-jp/lagent) (a model
-on a local OpenAI-compatible server) each did. A `vertex` profile runs as
-gem-agent ran, an `openai` profile as lagent ran, and each use — the
-conversation, risk review, summaries, the librarian — can run on either. The
-screen, approval, the sandbox, instruction files, MCP servers, skills and hooks
-are used as before. Where the two differed, nagent follows gem-agent, keeps
-what lagent added without changing gem-agent's results, and makes what comes
-from the backend a property of the profile's kind.
+on a local OpenAI-compatible server) each did. The screen, approval, the
+sandbox, instruction files, MCP servers, skills and hooks are used as before.
+
+A `vertex` profile runs as gem-agent ran, and an `openai` profile as lagent ran.
+Each use (the conversation, risk review, summaries, the librarian) can run on
+either.
+
+The differences between the two were settled like this.
+
+- Where the two differed, nagent follows gem-agent.
+- It keeps what lagent added without changing gem-agent's results.
+- What comes from the backend stays as a property of the profile's kind.
 
 ### Copy your configuration
 
@@ -5333,18 +5572,22 @@ copied, with the reason) and `note`. The lines under an item say what it
 moved or left out. The command ends with status 0 even when items are
 skipped, and non-zero only when a write fails.
 
-**From both runtimes.** Import one, then the other. The second finds
-nagent's `config.toml`, does not replace it, and writes only its server's
-model settings file (`models/local.toml` when the first was gem-agent). The
-rest of the older configuration — the system settings — is not carried, and
-the list says what it held. To use the added model settings file, change
-`set` in `config.toml`, or keep a second configuration file that names it and
-start with `--config` ([2.4](#24-create-the-configuration-file)). It copies
-only what nagent does not have yet, so a memory or skill with the same name in
-both is kept from the first import and listed as not copied by the second. To
-keep both, rename nagent's copy (for example `tone.md` to
-`tone-gem-agent.md`) and run the second import again. Running an import again
-is safe: what is already there is skipped.
+**From both runtimes.** Import one, then the other. Running an import again is
+safe: what is already there is skipped.
+
+- **The configuration.** The second import finds nagent's `config.toml`, does
+  not replace it, and writes only its server's model settings file
+  (`models/local.toml` when the first was gem-agent). The rest of the older
+  configuration (the system settings) is not carried, and the list says what it
+  held.
+- **To use the added model settings file**, change `set` in `config.toml`, or
+  keep a second configuration file that names it and start with `--config`
+  ([2.4](#24-create-the-configuration-file)).
+- **Memories, skills and the rest.** Only what nagent does not have yet is
+  copied. A memory or skill with the same name in both is kept from the first
+  import and listed as not copied by the second. To keep both, rename nagent's
+  copy (for example `tone.md` to `tone-gem-agent.md`) and run the second import
+  again.
 
 How each configuration key is converted is in the
 [configuration reference](reference/configuration.md#importing-from-gem-agent-or-lagent).
@@ -5403,18 +5646,24 @@ These become looser than lagent:
 - A hook's JSON output without a verdict is read as one and not reported; a
   context hook's is injected.
 
-Other changes: the system prompt takes gem-agent's form (lagent's fixed bytes
-for the prefix cache, and memories in the facts message, are gone); MCP tools
-are all advertised by default (lagent's `deferred` is nagent's `on-request`,
-which `nagent import` writes, and under which MCP tools are called through
-`mcp_call`); `summarize_file` and `agentic_file_search` are
-registered on an `openai` profile too; there is no `version` subcommand
-(`--version`); an audit log is written by default. `/remember` and `/forget`
-stay. The server and the model are not read from the environment: what you
-gave with `LAGENT_BASE_URL`, `LAGENT_MODEL`, `LAGENT_API_KEY` and the like is
-written in the model settings file, the key in a file named with
-`api_key_file`
-([15.11](#1511-model-settings-are-not-read-from-the-environment)).
+These change as well:
+
+- The system prompt takes gem-agent's form. lagent's fixed bytes for the prefix
+  cache, and memories in the facts message, are gone.
+- MCP tools are all advertised by default. lagent's `deferred` is nagent's
+  `on-request`, which `nagent import` writes, and under which MCP tools are
+  called through `mcp_call`.
+- `summarize_file` and `agentic_file_search` are registered on an `openai`
+  profile too.
+- There is no `version` subcommand (use `--version`).
+- An audit log is written by default.
+- The server and the model are not read from the environment. What you gave
+  with `LAGENT_BASE_URL`, `LAGENT_MODEL`, `LAGENT_API_KEY` and the like is
+  written in the model settings file, the key in a file named with
+  `api_key_file`
+  ([15.11](#1511-model-settings-are-not-read-from-the-environment)).
+
+`/remember` and `/forget` stay.
 
 ### Variables to unset
 
