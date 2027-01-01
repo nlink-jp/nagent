@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.1] - 2027-01-01
+
 ### Changed
 
 - A model settings file's name that cannot be used (`muse-glimmer-1.5`,
@@ -21,7 +23,6 @@ All notable changes to this project are documented here. The format follows
   changed file that affects later sessions, a runbook set that does not load,
   the round limit, a wrong session or ledger ID, missing Google Cloud
   credentials.
-
 - The README, the manual and the references no longer pack many subjects into
   one paragraph or table cell: long passages are short paragraphs, lists,
   tables and subsections, the same in both languages.
