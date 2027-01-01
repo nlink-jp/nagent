@@ -127,7 +127,7 @@ func TestRenderModelSets(t *testing.T) {
 	}
 	ja := renderer(uitext.JA, fakeMCPView{same: true}).render(p)
 	jm := uitext.For(uitext.JA)
-	if !strings.Contains(ja, jm.RbModels) || !strings.Contains(ja, "モデルの組 mixed") || !strings.Contains(ja, "添付はバケット bkt-b へアップロード") {
+	if !strings.Contains(ja, jm.RbModels) || !strings.Contains(ja, "モデル設定 mixed") || !strings.Contains(ja, "添付はバケット bkt-b へアップロード") {
 		t.Errorf("ja:\n%s", ja)
 	}
 }

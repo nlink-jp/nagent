@@ -644,7 +644,18 @@ func (o *OpenAI) ChatStream(ctx context.Context, system string, messages []Messa
 		}
 		lastErr = streamErr
 	}
-	return nil, fmt.Errorf("llm: %d attempts exhausted: %w", maxStreamAttempts, lastErr)
+	return nil, fmt.Errorf("llm: %d attempts exhausted: %w", maxStreamAttempts, o.unreachable(lastErr))
+}
+
+// unreachable says what to check when err is a connection that was never
+// made: the server is not running, or the address is wrong. Any other
+// error is returned as it is.
+func (o *OpenAI) unreachable(err error) error {
+	var op *net.OpError
+	if !errors.As(err, &op) || op.Op != "dial" {
+		return err
+	}
+	return fmt.Errorf("cannot connect to the server at %s — check that it is running, and that base_url in the model settings file is right: %w", o.origin, err)
 }
 
 // stream performs one attempt. consumed reports whether any
@@ -950,7 +961,7 @@ func (o *OpenAI) getJSON(ctx context.Context, method, u string, body []byte, v a
 	}
 	hr, err := o.http.Do(req)
 	if err != nil {
-		return err
+		return o.unreachable(err)
 	}
 	defer func() { _ = hr.Body.Close() }()
 	b, err := io.ReadAll(io.LimitReader(hr.Body, 4<<20))

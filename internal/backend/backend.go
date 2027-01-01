@@ -212,7 +212,7 @@ func resolveMain(table string, profiles map[string]Profile, u UseConfig) (Use, e
 		return Use{}, fmt.Errorf("%s.backend is required when more than one profile is defined (have: %s)", key, names(profiles))
 	}
 	if u.Name == "" {
-		return Use{}, fmt.Errorf("missing required config: %s.name", key)
+		return Use{}, fmt.Errorf("missing required config: %s.name — write the model's ID there", key)
 	}
 	if !ValidThinking(p.Kind, u.Thinking) {
 		return Use{}, thinkingError(key+".thinking", p.Kind, u.Thinking)

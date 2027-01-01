@@ -32,7 +32,7 @@ func TestWorkerNotifierReadsTheMachinesConfig(t *testing.T) {
 	if n.Guarded != filepath.Dir(path) {
 		t.Fatalf("guarded %q", n.Guarded)
 	}
-	if got := n.Text(worker.Notice{Kind: worker.NotifyBreaker, Runbook: "label", Reason: "max_turns"}); !strings.Contains(got.Text, "止めました") {
+	if got := n.Text(worker.Notice{Kind: worker.NotifyBreaker, Runbook: "label", Reason: "max_turns"}); !strings.Contains(got.Text, "停止しました") {
 		t.Fatalf("%+v", got)
 	}
 }

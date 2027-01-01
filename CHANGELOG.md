@@ -12,9 +12,22 @@ All notable changes to this project are documented here. The format follows
   `my_model`) is refused with the characters that cannot be used and a name
   that would do (`muse-glimmer-1-5`), at the start, in `/model` and in
   `nagent migrate`. Which names may be used has not changed.
+- The Japanese messages and the Japanese user documentation (README, manual,
+  references, migration guide) say things in the words Japanese readers use:
+  established loanwords in place of forced translations, and plain sentences
+  in place of figures of speech. A script that matches the Japanese text of a
+  message needs its pattern updated.
+- Messages in both languages say what to do next where they did not: a
+  changed file that affects later sessions, a runbook set that does not load,
+  the round limit, a wrong session or ledger ID, missing Google Cloud
+  credentials.
 
 ### Fixed
 
+- With the model server not running, nagent advised setting `context_window`.
+  It now says it cannot connect, and to check the server and `base_url`.
+- The worker screen in a terminal of too few rows advised editing the
+  configuration file.
 - A file in `models/` whose name cannot be used was left out of the
   errors that list what is there, so it looked as if nagent did not see it.
   The errors now name it and say what to rename it to.

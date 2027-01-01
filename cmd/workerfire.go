@@ -92,7 +92,7 @@ func fireFlagError(_ *cobra.Command, err error) error {
 	case errors.As(err, &missing) && missing.GetSpecifiedShortnames() == "":
 		return fmt.Errorf("--%s needs a value", missing.GetSpecifiedName())
 	case errors.As(err, &invalid):
-		return fmt.Errorf("--%s: the value given is not one it takes", invalid.GetFlag().Name)
+		return fmt.Errorf("--%s: the value given cannot be used — `nagent worker fire --help` shows what it takes", invalid.GetFlag().Name)
 	}
 	return errors.New("a flag cannot be read; each is written with two dashes, as in --input name=value")
 }

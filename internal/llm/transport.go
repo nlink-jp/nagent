@@ -61,7 +61,7 @@ func vertexHTTPClient(ctx context.Context, base http.RoundTripper) (*http.Client
 		Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to find default credentials: %w", err)
+		return nil, fmt.Errorf("cannot load Google Cloud credentials; run `gcloud auth application-default login` to sign in: %w", err)
 	}
 	quota, err := creds.QuotaProjectID(ctx)
 	if err != nil {

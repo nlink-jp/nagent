@@ -128,7 +128,7 @@ func TestHelpListsEveryCommand(t *testing.T) {
 func TestRbRiskOpenAISaysWhatWasMeasured(t *testing.T) {
 	want := map[Lang]string{
 		EN: "tool calls are judged by a model on an OpenAI-compatible server: the local models measured as the judge approved MCP writes they should not have, and no other model on this kind has been measured",
-		JA: "道具の呼び出しは OpenAI 互換のサーバーのモデルが判定する：判定役として測ったローカルモデルは、承認すべきでない MCP の書き込みを承認した。この種類のほかのモデルは測っていない",
+		JA: "ツール呼び出しは OpenAI 互換サーバーのモデルが判定する：判定役として試験したローカルモデルは、承認すべきでない MCP の書き込みを承認した。この種類のほかのモデルは試験していない",
 	}
 	for lang, w := range want {
 		if got := For(lang).RbRiskOpenAI; got != w {

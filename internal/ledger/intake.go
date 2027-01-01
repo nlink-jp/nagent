@@ -86,7 +86,7 @@ var ErrDecided = errors.New("the entry was decided while it was evaluated")
 // (design §15.2): its result is taken only while this review stands.
 func (s *Store) BeginEvaluation(id, runID string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -110,7 +110,7 @@ func (s *Store) BeginEvaluation(id, runID string) (Entry, error) {
 // nothing (ErrDecided).
 func (s *Store) Evaluated(id string, r IntakeResult) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -167,7 +167,7 @@ func (s *Store) Evaluated(id string, r IntakeResult) (Entry, error) {
 // §15.5, Q15-7).
 func (s *Store) Reevaluate(id string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -190,7 +190,7 @@ func (s *Store) Reevaluate(id string) (Entry, error) {
 // An entry the operator rejected is refused.
 func (s *Store) Overrule(id string, d Decision, hash string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {

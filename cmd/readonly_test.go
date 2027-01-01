@@ -32,8 +32,8 @@ func TestReadOnlyOverrideResolvesBothSettings(t *testing.T) {
 		// --writable only implies it is not wanted.
 		{name: "auto with writable", autoRO: true, writable: true, ceiling: "off", auto: "on"},
 		{name: "writable in one-shot", writable: true, one: true, ceiling: "off", auto: "off"},
-		{name: "both ends", writable: true, readOnly: true, wantErr: "at most one"},
-		{name: "auto in one-shot", autoRO: true, one: true, wantErr: "needs a session"},
+		{name: "both ends", writable: true, readOnly: true, wantErr: "pass only one"},
+		{name: "auto in one-shot", autoRO: true, one: true, wantErr: "only in an interactive session"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

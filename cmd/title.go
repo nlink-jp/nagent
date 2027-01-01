@@ -261,7 +261,7 @@ func titleFlag(title string, oneShot bool) (string, error) {
 		return "", nil
 	}
 	if oneShot {
-		return "", errors.New("--title names an interactive session; -p runs are not titled")
+		return "", errors.New("--title is for interactive sessions; leave it out with -p")
 	}
 	t, err := session.CheckTitle(title)
 	switch {

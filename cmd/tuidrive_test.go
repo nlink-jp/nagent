@@ -243,7 +243,7 @@ func TestTUIClearNamesAChangedPersistentFile(t *testing.T) {
 	if !r.waitFor("history cleared", 10*time.Second) {
 		t.Fatalf("/clear did not answer:\n%s", r.screen())
 	}
-	if !r.waitFor("this session added or changed: AGENTS.md", 5*time.Second) {
+	if !r.waitFor("files that affect later sessions: AGENTS.md", 5*time.Second) {
 		t.Fatalf("the persistent-file note is not on the screen:\n%s", r.screen())
 	}
 }

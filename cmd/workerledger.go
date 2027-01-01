@@ -287,7 +287,7 @@ func runLedgerList(cmd *cobra.Command, _ []string) error {
 	asJSON := jsonFlag(cmd)
 	if state != "" {
 		if _, ok := worker.CountStates(nil)[state]; !ok {
-			return fmt.Errorf("--state %q is no state of an entry (review, queued, running, done, failed, rejected, stopped)", state)
+			return fmt.Errorf("--state %q is not a state; use one of (review, queued, running, done, failed, rejected, stopped)", state)
 		}
 		if !asJSON {
 			return errors.New("--state goes with --json")

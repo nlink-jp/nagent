@@ -526,7 +526,7 @@ func TestGrantSpeaksTheOperatorsLanguage(t *testing.T) {
 	}
 	notes := underHome(t, "notes")
 	note, err := g.grant(context.Background(), notes, false, "slash", g.currentEpoch(), nil)
-	if err != nil || !strings.Contains(note, "を足しました（読み取りのみ）") || !strings.Contains(note, "--read-dir") {
+	if err != nil || !strings.Contains(note, "を追加しました（読み取りのみ）") || !strings.Contains(note, "--read-dir") {
 		t.Errorf("note = %q %v", note, err)
 	}
 	if got := g.listing(); !strings.Contains(got, "追加: "+notes+"（読み取りのみ、このセッションで入力）") {

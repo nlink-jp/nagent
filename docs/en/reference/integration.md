@@ -59,9 +59,9 @@ entry wins. `/mcp` lists the connected servers with their scope.
 Tools appear as `mcp__<server>__<tool>`, approval-gated (relaxable per
 tool — see [approval](approval.md)). A failed call renders with its
 provenance — the server's own error, the server's rejection, or a call
-nagent could not complete — and a server that answers three
-consecutive calls in a turn with one identical error text gets named in
-a runtime note that asks the model to report to you instead of
+nagent could not complete — and when one tool answers three
+consecutive calls in a turn with one identical error text, a runtime
+note names its server and asks the model to report to you instead of
 investigating (gem-agent ADR-0075; see [tools](tools.md) for the three shapes and
 [sessions](sessions.md) for the `mcp_fault` record). Timed-out calls kill the server
 child (MCP's `notifications/cancelled` may be ignored by the receiver, so

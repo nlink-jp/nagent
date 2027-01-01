@@ -335,7 +335,7 @@ func (m *modelFile) validateProfiles() error {
 		case backend.Vertex:
 			other = []string{"provider", "base_url", "api_key", "api_key_file", "trace"}
 			if b.Project == "" {
-				return fmt.Errorf("missing required config: %s.project", key)
+				return fmt.Errorf("missing required config: %s.project — write the Google Cloud project ID there", key)
 			}
 			// An explicit `location = ""` in the file used to surface as
 			// a backend-shaped error far from its cause (gem-agent review

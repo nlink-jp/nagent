@@ -725,7 +725,7 @@ func Load(path string) ([]llm.Message, Header, int, error) {
 				return false, fmt.Errorf("%s: unreadable session header: %w", path, err)
 			}
 			if header.Schema > SchemaVersion {
-				return false, fmt.Errorf("%s was written by a newer nagent (transcript schema %d, this build reads %d)",
+				return false, fmt.Errorf("%s was written by a newer nagent (transcript schema %d, this build reads %d) — update nagent to open it",
 					filepath.Base(path), header.Schema, SchemaVersion)
 			}
 		case KindMessage:

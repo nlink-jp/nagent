@@ -120,7 +120,7 @@ func TestStallWarningKeepsTheCtrlCHintAt80Columns(t *testing.T) {
 		m.lastChunk = time.Now().Add(-(stallSeconds + 5) * time.Second)
 		found := false
 		for _, line := range strings.Split(m.View(), "\n") {
-			if !strings.Contains(line, "stalled") && !strings.Contains(line, "失速") {
+			if !strings.Contains(line, "stalled") && !strings.Contains(line, "データなし") {
 				continue
 			}
 			found = true

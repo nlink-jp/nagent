@@ -175,7 +175,7 @@ func (m Model) workerDo(row WorkerRow, a WorkerAction) tea.Cmd {
 // panel is (settingsViewIn): the same chrome and the same window.
 func (m Model) workerViewIn(height int) string {
 	if height > 0 && height < minSettingsHeight {
-		return m.st.user.Render(m.msgs.WorkerTitle) + "\n" + m.st.hint.Render(m.msgs.SettingsTooShort)
+		return m.st.user.Render(m.msgs.WorkerTitle) + "\n" + m.st.hint.Render(m.msgs.WorkerTooShort)
 	}
 	var b strings.Builder
 	b.WriteString(m.st.user.Render(m.msgs.WorkerTitle) + m.st.hint.Render(m.msgs.WorkerHint))

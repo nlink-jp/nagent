@@ -890,9 +890,6 @@ window, you notice that nagent is waiting for you.
 | Ctrl+C | While working | Stop the turn |
 | Ctrl+C | Input box | Clear the content. Exit if it is empty |
 | Ctrl+D | Input box (when empty) | Exit |
-
-With a background job running or an alarm set, an exit by Ctrl+C or Ctrl+D
-asks for a second press within 3 seconds ([19.7](#197-clear-quitting-and-resuming)).
 | ←→ / Tab | Dialog | Move between the choices |
 | Enter | Dialog | Confirm the selected answer |
 | `y` `n` `N` `a` `p` | Approval dialog | Confirm that answer ([6.3](#63-the-five-answers)) |
@@ -900,6 +897,9 @@ asks for a second press within 3 seconds ([19.7](#197-clear-quitting-and-resumin
 | ↑ / ↓ | Question dialog | Move between the choices |
 | Esc / Ctrl+C | Dialog | Deny, or decline to answer. While a dialog is up, Ctrl+C means this rather than stopping the turn |
 | ↑↓ PgUp PgDn Home End | Approval dialog | Scroll long content |
+
+With a background job running or an alarm set, an exit by Ctrl+C or Ctrl+D
+asks for a second press within 3 seconds ([19.7](#197-clear-quitting-and-resuming)).
 
 Keys pressed in the first 0.3 seconds after a dialog appears are ignored, so a
 key you were typing when it came up does not answer it.
@@ -959,7 +959,7 @@ there is a command for dealing with it, the line says so.
 | `warning: sandbox unverified: …`, `warning: read lane disabled: …` | Which check failed, before one of the lines above |
 | `project trust: …` | The project's files were not loaded, or their content changed after you trusted them ([chapter 11](#11-project-instruction-files-and-trust)) |
 | A line naming an MCP server | A server could not be started ([12.7](#127-when-something-is-wrong)) |
-| `note: changed since your previous session: …` | Instruction files, the git configuration or the like have changed since last time ([17.2](#172-the-layers-of-defence)) |
+| `note: files that affect later sessions changed since your previous session: … — look at any change you did not make` | Instruction files, the git configuration or the like have changed since last time ([17.2](#172-the-layers-of-defence)) |
 | A line giving the size of the work directories | The work directories of past sessions exceed 10 MiB ([8.7](#87-work-directories)) |
 | `note: this project has .gem-agent.toml, which nagent does not read …` | The project was configured for gem-agent or lagent; `nagent import --project` copies the file to `.nagent.toml` ([2.4](#24-create-the-configuration-file)) |
 
@@ -1343,7 +1343,7 @@ When the number of calls to the model in one turn (rounds) reaches
 by a separate model call and asks you whether to continue.
 
 ```
-│ question: round limit reached: 50 rounds used (hard cap 150) — progress review: progressing (…). Continue?
+│ question: round limit reached: the model has used 50 rounds on this turn (150 at most, however often it is extended) — progress review: progressing (…). Continue?
 │ ▶ 1) continue
 │   2) stop here
 ```

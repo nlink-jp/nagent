@@ -25,7 +25,7 @@ func modeChangeModel(t *testing.T, lang uitext.Lang) (Model, chan ApprovalAnswer
 	m = next.(Model)
 	resp := make(chan ApprovalAnswer, 1)
 	next, _ = m.Update(ApprovalRequest{Tool: "write_file", Detail: "path=test.txt",
-		Reason: "このセッションは read レーンに抑えられています", ModeChange: true, Resp: resp})
+		Reason: "このセッションで許可されているのは read レーンまでです", ModeChange: true, Resp: resp})
 	return next.(Model), resp
 }
 
@@ -34,7 +34,7 @@ func TestModeChangeDialogSaysWhatIsBeingDecided(t *testing.T) {
 		lang        uitext.Lang
 		title, cons string
 	}{
-		{uitext.JA, "read-only を解除しますか", "このセッションの残りで"},
+		{uitext.JA, "読み取り専用モードを解除しますか", "このセッションが終わるまで"},
 		{uitext.EN, "Lift read-only?", "rest of this session"},
 	} {
 		m, _ := modeChangeModel(t, tc.lang)

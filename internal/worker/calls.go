@@ -107,7 +107,7 @@ var callIDRE = regexp.MustCompile(`^[0-9a-f]{16}$`)
 var SourceRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
 
 // ErrTooManyCalls: more than MaxPendingCalls wait to be taken.
-var ErrTooManyCalls = errors.New("too many calls wait for the worker")
+var ErrTooManyCalls = errors.New("too many calls wait for the worker — try again later; `nagent worker status` shows what waits")
 
 // Call is what a caller writes: which runbook, under whose tag, when, and
 // the inputs the runbook declares (RFP addendum K). A call without inputs

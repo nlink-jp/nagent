@@ -16,7 +16,7 @@ import (
 )
 
 // ErrLocked is returned when another supervisor holds the lock.
-var ErrLocked = errors.New("another nagent worker is running")
+var ErrLocked = errors.New("another nagent worker is running — `nagent worker status` shows it")
 
 // Holder is who holds worker/lock: its pid and that process's start
 // time, so a pid reused by another process is never taken for it

@@ -430,10 +430,10 @@ func readOnlyOverride(writable, readOnly, autoRO, oneShot bool) (ceiling, auto s
 	// --auto-read-only is a different setting, so it composes with
 	// either: "start writable, and watch" is a sentence.
 	if writable && readOnly {
-		return "", "", errors.New("--writable and --read-only are the two ends of one setting; pass at most one")
+		return "", "", errors.New("--writable and --read-only contradict each other; pass only one")
 	}
 	if autoRO && oneShot {
-		return "", "", errors.New("--auto-read-only needs a session to watch; in -p pass --read-only, or --writable to say so")
+		return "", "", errors.New("--auto-read-only works only in an interactive session; with -p, pass --read-only or --writable instead")
 	}
 	switch {
 	case readOnly:

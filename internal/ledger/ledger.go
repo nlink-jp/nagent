@@ -408,7 +408,7 @@ func (s *Store) Inputs(e Entry) (map[string]string, error) {
 		return nil, nil
 	}
 	if !ValidID(e.ID) {
-		return nil, fmt.Errorf("%q is not a ledger id", e.ID)
+		return nil, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", e.ID)
 	}
 	b, err := readSmall(filepath.Join(s.entryDir(e.ID), inputsFile), maxInputsBytes)
 	if err != nil {
@@ -465,7 +465,7 @@ func (s *Store) write(e Entry) error {
 // Get reads one entry.
 func (s *Store) Get(id string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	return s.read(id)
 }
@@ -488,7 +488,7 @@ func (s *Store) read(id string) (Entry, error) {
 // Body reads the task's text.
 func (s *Store) Body(id string) (string, error) {
 	if !ValidID(id) {
-		return "", fmt.Errorf("%q is not a ledger id", id)
+		return "", fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	b, err := readSmall(filepath.Join(s.entryDir(id), bodyFile), MaxBodyBytes)
 	return string(b), err
@@ -547,7 +547,7 @@ func (s *Store) ids() ([]string, error) {
 // change other fields first.
 func (s *Store) Move(id string, from []string, to, reason string, mutate func(*Entry)) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -616,7 +616,7 @@ func (s *Store) Finish(id string, done bool, reason string) (Entry, error) {
 	}
 	defer unlock()
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	e, err := s.read(id)
 	if err != nil {
@@ -651,7 +651,7 @@ func (s *Store) BackToReview(id, reason string) (Entry, error) {
 	}
 	defer unlock()
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	e, err := s.read(id)
 	if err != nil {
@@ -677,7 +677,7 @@ func (s *Store) BackToReview(id, reason string) (Entry, error) {
 // Until step 3 the one evaluator is the operator (decision Q2).
 func (s *Store) Decide(id string, d Decision, hash string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -727,7 +727,7 @@ func (s *Store) appendEval(id string, d Decision) error {
 // Evaluations reads eval.jsonl.
 func (s *Store) Evaluations(id string) ([]Decision, error) {
 	if !ValidID(id) {
-		return nil, fmt.Errorf("%q is not a ledger id", id)
+		return nil, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	b, err := readSmall(filepath.Join(s.entryDir(id), evalFile), maxEvalBytes)
 	if errors.Is(err, os.ErrNotExist) {
@@ -751,7 +751,7 @@ func (s *Store) Evaluations(id string) ([]Decision, error) {
 // worker honours on its next tick or in its cleanup at start.
 func (s *Store) Cancel(id string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
@@ -779,7 +779,7 @@ func (s *Store) Cancel(id string) (Entry, error) {
 // runbook was removed) must not reach the queue by a retry.
 func (s *Store) Retry(id string) (Entry, error) {
 	if !ValidID(id) {
-		return Entry{}, fmt.Errorf("%q is not a ledger id", id)
+		return Entry{}, fmt.Errorf("%q is not a ledger id — `nagent worker ledger` lists them", id)
 	}
 	unlock, err := s.lock()
 	if err != nil {
