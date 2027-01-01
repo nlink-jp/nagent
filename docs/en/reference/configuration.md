@@ -672,64 +672,91 @@ a full queue, a full day's file or a failed write drops it and counts it.
 `/usage` shows the count when there is one, and each session ends with a
 `telemetry.dropped` event carrying the count for that session.
 
-Events: `session.start/end` (the start names each use's `backend`,
-`backend_kind`, `model` and `thinking` as `<use>.backend` and so on, beside
-main's `model`), `tool.call` (name, clipped detail, duration, outcome — `ok`,
-`error`, `denied`, `skipped`, `interrupted`, `abandoned` — and for
-`shell_exec` the `lane`: `read`, `write`, `operator`, prefixed `unverified:`
-or `unconfined:` when the sandbox did not back it), `tool.late_return` (an
-abandoned call that returned after all — gem-agent ADR-0065; carries
-`origin_session_id`), `approval.decision` (decision, which layer made it,
-and the lane), `mode.change` (a session setting moved mid-run — which
-setting, to what, by whom), `turn.end` (with `started_by`: `operator`, or
-`notice` for a turn a notice started), `background.alarm` (`op`
-— `alarm_set`, `alarm_fired`, `alarm_cancelled` — `by`, `late_ms`,
-`origin_session_id`; never the memo — design §20.15), `background.job`
-(`op` — `job_started`, `job_ended`, `job_stopped`, `job_timed_out`,
-`job_failed`, `swept` — `by`, `lane`, `exit_status`, `duration_ms`,
-`origin_session_id`; never the command or output), `notice.turn`
-(`outcome` — `started`, `held_at_bound` — `notices`, `chain`), `model.usage` (with the `purpose`,
-`backend` and `backend_kind` it was spent on), `compaction`,
-`media.upload`, `model.switch` (`/model` or a resume moved the conversation
-to another model settings file: `cause` — `switch`, `resume` — `outcome` —
-`switched`, `declined` — `set`, `new_destinations` and each use as in
-`session.start`; never a project or an address — design §30.11),
-`integration.reload` (an in-session `/mcp reload` or
-`/skills reload` changed the tool surface — gem-agent ADR-0039),
-`telemetry.dropped`, `import.done` (what `nagent import` did, as counts
-per kind of item), and the worker's `worker.state` (from, to, reason,
-version), `trigger.fired` (kind, schedule, runbook, for a state trigger
-its cause, when due, when fired, seconds late, outcome; for a call from
-outside its tag and how many calls), `trigger.missed`
-(kind, schedule, count, span, reason) — design §10.10 —, `trigger.call`
-(a call from outside: its id, runbook, tag, outcome, reason, and with
-inputs how many and how large together — design §27.8, §29.12) and
-`discovery.result` (counts reported, accepted, duplicate, dropped, and
-sent to a disabled runbook), `runbook.change` (a runbook, the operation,
-the new and earlier fingerprints, whether the worker loaded the new set —
-design §12.10),
-`ledger.state` (an entry's id, runbook, from, to, reason code, attempts —
-the worker's moves and the operator's), `intake.evaluation` (an entry's id,
-runbook, evaluator, verdict),
-`run.start` and `run.end` (a child's runbook, kind, run and entry ids,
-attempt; the outcome, reason code, seconds awake and missing tools) —
-design §11.13, never a runbook's body, a task's text or a summary — with service/session/project/host resource attributes
-and main's profile. Cloud Logging entries carry the `global` monitored
-resource labelled with your `project_id`, declared rather than detected:
-creating the client contacts no network, so enabling it adds nothing to
-startup (gem-agent ADR-0068). **Metadata only**: prompts, responses, file
-contents and thought summaries are never written; the local transcript
-stays the full record. A `tool.call`'s detail is cut at 300 characters and
-its declared purpose likewise, which for a shell command is the command
-line — the reason the local files are owner-only. Only your global config
-can enable a destination or set an endpoint — a project's `.nagent.toml`
-structurally cannot. OTLP auth headers come from
-`[telemetry.otlp].headers_file` — a mode-0600 JSON file (by convention
-`~/.config/nagent/auth.json`) of header name → value; a file survives
-launchd/cron/fresh shells where the environment variable does not. Unset
-falls back to the standard `OTEL_EXPORTER_OTLP_HEADERS`. Telemetry never
-blocks the session: export failures warn once on stderr and degrade
-silently; shutdown flushes with a 3s cap.
+### Events
+
+Every event also carries the service, session, project, host and main's profile
+as resource attributes. An event of a delegated agent, such as the
+file search, carries `agent` with its name. No event carries a runbook's body,
+a task's text or a summary.
+
+**The session and its model calls**
+
+| Event | When | Attributes |
+|---|---|---|
+| `session.start` | A session started | `model` (main's), `sandbox`, `auto_approve`, `mcp_servers`, `mcp_preloaded_tools` (under `advertise = "on-request"`), and for each use `<use>.backend`, `<use>.backend_kind`, `<use>.model`, `<use>.thinking` |
+| `session.end` | A session ended | — |
+| `turn.end` | A turn ended | `rounds`, `duration_ms`, `outcome`, `started_by` (`operator`, or `notice` for a turn a notice started) |
+| `model.usage` | A model call spent tokens | `purpose`, `backend`, `backend_kind`, the token counts (`prompt_tokens`, `output_tokens`, `thought_tokens`, `cached_tokens`, `cache_write_tokens`, `tool_prompt_tokens`, `total_tokens`), the times (`call_ms`, `attempt_ms`, `first_chunk_ms`, `since_prev_ms`), and on main's calls `prefix`, `history`, `history_cause` |
+| `prompt.composition` | The system prompt or the tool declarations were built, before the next call of main | `causes`, `prefix`, `system_bytes`, `part_<name>_bytes` for each part, `decl_builtin`, `decl_builtin_bytes`, `decl_mcp`, `decl_mcp_bytes`; sizes only, never the text |
+| `model.switch` | `/model` or a resume moved the conversation to another model settings file, or the move was declined | `cause` (`switch`, `resume`), `outcome` (`switched`, `declined`), `set`, `new_destinations` (a count), and each use as in `session.start`; never a project or an address (design §30.11) |
+| `compaction` | The older part of the conversation was summarised | `messages_summarised`, `messages_kept` |
+| `media.upload` | An attachment was uploaded to the bucket | `bytes`, `uri` |
+
+**Tools, approvals and settings**
+
+| Event | When | Attributes |
+|---|---|---|
+| `tool.call` | A tool was called | `tool`, `mutating`, `detail` and `purpose` (each cut at 300 characters), `duration_ms`, `outcome` (`ok`, `error`, `denied`, `skipped`, `interrupted`, `abandoned`), `via_mcp_call` (a call made through `mcp_call`), and for `shell_exec` `lane`: `read`, `write` or `operator`, prefixed `unverified:` or `unconfined:` when the sandbox did not back it |
+| `tool.late_return` | A call nagent had stopped waiting for returned after all (gem-agent ADR-0065) | `tool`, `mutating`, `duration_ms`, `outcome`, `origin_session_id` |
+| `approval.decision` | A call was approved or denied | `tool`, `decision` (`approved`, `denied`), `source` (what decided: `hook`, `ceiling`, `auto_rule`, `auto_model`, `gate`, or `operator` for lifting read-only), `must_prompt`, `reason`, `lane` |
+| `mode.change` | A session setting changed while the session ran | `setting` (`auto_approve`, `read_only`, `read_only_auto`), `to`, `by` (`operator`, `auto`) |
+| `integration.reload` | `/mcp reload` or `/skills reload` changed the tools that can be used (gem-agent ADR-0039) | `kind` (`mcp`, `skills`), `servers`, `tools` |
+
+**Alarms, background jobs and notices**
+
+| Event | When | Attributes |
+|---|---|---|
+| `background.alarm` | An alarm was set, went off or was cancelled (design §20.15) | `op` (`alarm_set`, `alarm_fired`, `alarm_cancelled`), `by`, `late_ms`, `origin_session_id`; never the memo |
+| `background.job` | A background job started or ended | `op` (`job_started`, `job_ended`, `job_stopped`, `job_timed_out`, `job_failed`, `swept`), `by`, `lane`, `exit_status`, `duration_ms`, `origin_session_id`; never the command or its output |
+| `notice.turn` | Notices started a turn, or were held at the limit | `outcome` (`started`, `held_at_bound`), `notices`, `chain` (turns started by notices since your last message) |
+
+**The worker**
+
+| Event | When | Attributes |
+|---|---|---|
+| `worker.state` | The worker's state changed | `from`, `to`, `reason`, `version` |
+| `worker.day` | The worker ran on that day; written at its start and when the day changes | `date`, `max_file_bytes` |
+| `trigger.fired` | A trigger started a runbook, or was due (design §10.10) | `kind`, `schedule`, `runbook`, `scheduled_at`, `fired_at`, `late_sec`, `outcome`; `cause` (`idle`, `ledger`) for a trigger by state; `source` (the caller's tag) and `calls` for a call from outside |
+| `trigger.missed` | Scheduled times passed without a run (design §10.10) | `kind`, `schedule`, `count`, `from`, `to`, `reason` |
+| `trigger.call` | A call from outside was judged (design §27.8, §29.12) | `call_id`, `runbook`, `source`, `outcome`, `reason`, and with inputs `inputs` (how many) and `input_bytes` (their size together); never their names or values |
+| `discovery.result` | A discovery reported the tasks it found | `runbook`, `run_id`, and the counts `reported`, `accepted`, `duplicate`, `dropped`, `runbook_disabled` (sent to a disabled runbook) |
+| `intake.evaluation` | An evaluator judged a discovered task | `id`, `runbook`, `evaluator`, `verdict`, `code`, `model_set`, `try` |
+| `ledger.state` | An entry of the ledger changed state, by the worker or by you | `id`, `runbook`, `from`, `to`, `reason`, `attempts` |
+| `runbook.change` | The runbook set changed (design §12.10) | `runbook`, `op`, `fingerprint`, `previous`, `loaded` (whether the worker loaded the new set) |
+| `run.start` | A child started a runbook (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `model_set`, `cleared_by` (what allowed it: `ledger`, `intake`, `confirmed`) |
+| `run.end` | The run ended (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `outcome`, `reason`, `awake_sec` (seconds the Mac was awake), `missing_tools`, `tokens`, `denials` |
+| `budget.usage` | What a child had spent when it ended | `run_id`, `kind`, `runbook`, `tokens`, `calls`, `unmetered` (calls that returned no usage), `web_search`, `day_total`, `daily_tokens`, `stopped` (the limit that stopped it) |
+| `budget.exhausted` | A daily limit was reached, or its count could not be read | `budget` (`tokens`, `runs`, `intake`), `used`, `limit`, `unreadable` |
+| `breaker.state` | A runbook's failures in a row changed, or the breaker tripped or was cleared | `runbook`, `count`, `limit`, `reason`, `tripped` |
+| `notify.sent` | A notification was sent to one destination | `kind`, `channel` (`desktop`, `command`), `outcome` (`sent`, `failed`, `timeout`), `count`; never its text |
+
+**The log and the import**
+
+| Event | When | Attributes |
+|---|---|---|
+| `telemetry.dropped` | The local log lost events; once, as the session ends | `dropped` (how many) |
+| `import.done` | `nagent import` finished | `from`, and a count per kind of item |
+
+**Metadata only.** Prompts, responses, file contents and thought summaries are
+never written; the local transcript stays the full record. The exception to
+keep in mind is `tool.call`: for a shell command its `detail` is the command
+line, which is why the local files are owner-only.
+
+### Destinations
+
+- **Who can set them.** Only your global config can enable a destination or set
+  an endpoint — a project's `.nagent.toml` structurally cannot.
+- **Cloud Logging.** Entries carry the `global` monitored resource labelled with
+  your `project_id`, declared rather than detected: creating the client contacts
+  no network, so enabling it adds nothing to startup (gem-agent ADR-0068).
+- **OTLP auth headers.** They come from `[telemetry.otlp].headers_file` — a
+  mode-0600 JSON file (by convention `~/.config/nagent/auth.json`) of header
+  name → value; a file survives launchd/cron/fresh shells where the environment
+  variable does not. Unset falls back to the standard
+  `OTEL_EXPORTER_OTLP_HEADERS`.
+- **Failures.** Telemetry never blocks the session: export failures warn once on
+  stderr, and the session goes on without further warnings; shutdown flushes
+  with a 3s cap.
 
 gem-agent's one-table `[telemetry]` (`enabled`, `backend`, `endpoint`,
 `insecure`, `headers_file`) is refused at load with the tables to write;

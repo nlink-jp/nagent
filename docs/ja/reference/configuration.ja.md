@@ -667,63 +667,92 @@ ADR-0074）。
 捨てた行があれば件数を `/usage` に表示します。各セッションは最後に、
 そのセッションで捨てた件数を `telemetry.dropped` イベントとして記録します。
 
-イベント: `session.start/end`（開始は、main の `model` に並べて、
-用途ごとの `backend`・`backend_kind`・`model`・`thinking` を `<用途>.backend`
-などとして持つ）・`tool.call`（名前・切り詰めた詳細・所要時間・結果 — `ok`・
-`error`・`denied`・`skipped`・`interrupted`・`abandoned` — と `shell_exec` の
-`lane`: `read`・`write`・`operator`、sandbox による制限が効いていないときは
-`unverified:` か `unconfined:` が前に付く）・`tool.late_return`（待つのをやめた
-呼び出しが、後から戻ってきた — gem-agent ADR-0065。`origin_session_id` を
-持つ）・`approval.decision`（判定、どの層が決めたか、レーン）・`mode.change`
-（実行中に変わったセッション設定 — どの設定が、何に、
-誰によって変わったか）・`turn.end`（`started_by` を持つ。`operator`、
-通知が始めたターンなら `notice`）・`background.alarm`（`op` — `alarm_set`・
-`alarm_fired`・`alarm_cancelled` — と `by`・`late_ms`・`origin_session_id`。
-メモは書かない — 詳細設計 §20.15）・`background.job`（`op` — `job_started`・
-`job_ended`・`job_stopped`・`job_timed_out`・`job_failed`・`swept` — と `by`・
-`lane`・`exit_status`・`duration_ms`・`origin_session_id`。
-コマンドも出力も書かない）・`notice.turn`（`outcome` — `started`・
-`held_at_bound` — と `notices`・`chain`）・`model.usage`（そのトークンを使った
-`purpose`・`backend`・`backend_kind` を持つ）・`compaction`・`media.upload`・
-`model.switch`（`/model` か再開が会話を別のモデル設定ファイルへ移した。
-`cause` — `switch`・`resume` —・`outcome` — `switched`・`declined` —・
-`set`・`new_destinations` と、`session.start` と同じ形の用途ごとの値。
-プロジェクトやアドレスは載せない — 詳細設計 §30.11）・`integration.reload`
-（セッション中の `/mcp reload` / `/skills reload` によって使えるツールが
-変わった — gem-agent ADR-0039）・`telemetry.dropped`・`import.done`
-（`nagent import` がしたことを、項目の種類ごとの数で）・worker の `worker.state`
-（前・後・理由・版）・`trigger.fired`（種類・予定・手順書・状態の
-トリガーならその要因・予定の時刻・発火の時刻・遅れの秒数・結果。
-外部からの呼び出しならそのタグと呼び出しの数）・`trigger.missed`（種類・予定・
-回数・期間・理由。詳細設計 §10.10）・`trigger.call`（外部からの呼び出し：
-id・手順書・タグ・結果・理由、入力つきならその数と合計の大きさ。
-詳細設計 §27.8、§29.12）・`discovery.result`（報告・受け付け・重複・破棄の
-件数と、無効にしている手順書へ送られた件数）・`runbook.change`（手順書・操作・
-新しいフィンガープリントと前のフィンガープリント・worker が新しいセットを読み
-込んだか。詳細設計 §12.10）・`ledger.state`（項目の id・手順書・前・後・理由の
-コード・試行の回数。worker と利用者の両方の操作）・`intake.evaluation`（項目の
-id・手順書・評価器・判定）・`run.start` と `run.end`（子の手順書・種類・実行と
-項目の id・試行。結果・理由のコード・スリープしていなかった秒数・使えなかった
-ツールの数）（詳細設計 §11.13。手順書の本文・タスクの文章・要約は書かない）—
-どのイベントにも、サービス/セッション/プロジェクト/ホストのリソース属性と main
-のプロファイルが付きます。Cloud Logging のエントリは `project_id` を
-ラベルにした `global` モニタードリソースを持ちます。このリソースは
-自動検出ではなく固定で指定しています。クライアントの作成時にネットワークへ
-接続しないので、有効にしても起動時間は増えません（gem-agent
-ADR-0068）。**メタデータのみ**: プロンプト・応答・ファイル内容・思考サマリは
-書きません。全文の記録は、これまでどおりローカルの transcript にあります。
-`tool.call` の詳細は 300 文字で切り、モデルが申告した目的も同じく切ります。
-シェルの呼び出しでは、この詳細はコマンド行そのものです。
-ローカルのファイルを本人だけが読める権限にしているのはこのためです。
-送信先を有効にしたり指定したりできるのは、グローバルの設定ファイルだけです。
-プロジェクトの `.nagent.toml` からは設定できない作りになっています。
-OTLP の認証ヘッダーは `[telemetry.otlp].headers_file` — モード 0600 の JSON
-ファイル（慣例として `~/.config/nagent/auth.json`、ヘッダー名 → 値）から
-読みます。ファイルにしておけば、環境変数が引き継がれない launchd・cron・新しい
-シェルからの起動でも使えます。未設定なら標準の `OTEL_EXPORTER_OTLP_HEADERS` に
-フォールバックします。テレメトリは決してセッションをブロックしません: 送信に
-失敗すると stderr に 1 回だけ警告し、以後は何も表示せずにセッションを続けます。
-終了時に残りを送り終えるのを待つのは、最大 3 秒です。
+### イベント
+
+どのイベントにも、サービス・セッション・プロジェクト・ホスト・main のプロファイルが、
+リソース属性として付きます。ファイル検索のように作業を任された
+エージェントのイベントには、その名前が `agent` として付きます。手順書の本文・
+タスクの文章・要約は、どのイベントにも記録しません。
+
+**セッションとモデルの呼び出し**
+
+| イベント | 記録するとき | 属性 |
+|---|---|---|
+| `session.start` | セッションが始まった | `model`（main のモデル）、`sandbox`、`auto_approve`、`mcp_servers`、`mcp_preloaded_tools`（`advertise = "on-request"` のとき）、用途ごとの `<use>.backend`・`<use>.backend_kind`・`<use>.model`・`<use>.thinking` |
+| `session.end` | セッションが終わった | — |
+| `turn.end` | ターンが終わった | `rounds`、`duration_ms`、`outcome`、`started_by`（`operator`。通知が始めたターンなら `notice`） |
+| `model.usage` | モデルの呼び出しでトークンを使った | `purpose`、`backend`、`backend_kind`、トークン数（`prompt_tokens`・`output_tokens`・`thought_tokens`・`cached_tokens`・`cache_write_tokens`・`tool_prompt_tokens`・`total_tokens`）、時間（`call_ms`・`attempt_ms`・`first_chunk_ms`・`since_prev_ms`）、main の呼び出しでは `prefix`・`history`・`history_cause` |
+| `prompt.composition` | システムプロンプトかツールの宣言を組み立てた（次の main の呼び出しの前に記録） | `causes`、`prefix`、`system_bytes`、部分ごとの `part_<name>_bytes`、`decl_builtin`、`decl_builtin_bytes`、`decl_mcp`、`decl_mcp_bytes`。大きさだけで、本文は記録しない |
+| `model.switch` | `/model` か再開によって会話が別のモデル設定ファイルへ移った、または移すのを取りやめた | `cause`（`switch`・`resume`）、`outcome`（`switched`・`declined`）、`set`、`new_destinations`（件数）、`session.start` と同じ形の用途ごとの値。プロジェクトやアドレスは記録しない（詳細設計 §30.11） |
+| `compaction` | 会話の古い部分を要約した | `messages_summarised`、`messages_kept` |
+| `media.upload` | 添付ファイルをバケットにアップロードした | `bytes`、`uri` |
+
+**ツール・承認・設定**
+
+| イベント | 記録するとき | 属性 |
+|---|---|---|
+| `tool.call` | ツールが呼び出された | `tool`、`mutating`、`detail` と `purpose`（それぞれ 300 文字で切る）、`duration_ms`、`outcome`（`ok`・`error`・`denied`・`skipped`・`interrupted`・`abandoned`）、`via_mcp_call`（`mcp_call` を通した呼び出し）、`shell_exec` では `lane`（`read`・`write`・`operator`。サンドボックスによる制限が効いていないときは `unverified:` か `unconfined:` が前に付く） |
+| `tool.late_return` | 待つのをやめた呼び出しが、後から戻ってきた（gem-agent ADR-0065） | `tool`、`mutating`、`duration_ms`、`outcome`、`origin_session_id` |
+| `approval.decision` | 呼び出しが承認または拒否された | `tool`、`decision`（`approved`・`denied`）、`source`（何が決めたか：`hook`・`ceiling`・`auto_rule`・`auto_model`・`gate`、読み取り専用の解除なら `operator`）、`must_prompt`、`reason`、`lane` |
+| `mode.change` | セッションの途中で設定が変わった | `setting`（`auto_approve`・`read_only`・`read_only_auto`）、`to`、`by`（`operator`・`auto`） |
+| `integration.reload` | `/mcp reload` か `/skills reload` によって、使えるツールが変わった（gem-agent ADR-0039） | `kind`（`mcp`・`skills`）、`servers`、`tools` |
+
+**アラーム・バックグラウンドジョブ・通知**
+
+| イベント | 記録するとき | 属性 |
+|---|---|---|
+| `background.alarm` | アラームが設定された、鳴った、取り消された（詳細設計 §20.15） | `op`（`alarm_set`・`alarm_fired`・`alarm_cancelled`）、`by`、`late_ms`、`origin_session_id`。メモは記録しない |
+| `background.job` | バックグラウンドジョブが始まった、終わった | `op`（`job_started`・`job_ended`・`job_stopped`・`job_timed_out`・`job_failed`・`swept`）、`by`、`lane`、`exit_status`、`duration_ms`、`origin_session_id`。コマンドも出力も記録しない |
+| `notice.turn` | 通知がターンを始めた、または上限に達して保留された | `outcome`（`started`・`held_at_bound`）、`notices`、`chain`（あなたの前の入力の後に、通知が始めたターンの数） |
+
+**worker**
+
+| イベント | 記録するとき | 属性 |
+|---|---|---|
+| `worker.state` | worker の状態が変わった | `from`、`to`、`reason`、`version` |
+| `worker.day` | worker がその日に動いていた（起動したときと、日が変わったときに記録） | `date`、`max_file_bytes` |
+| `trigger.fired` | トリガーが手順書を起動した、または予定の時刻になった（詳細設計 §10.10） | `kind`、`schedule`、`runbook`、`scheduled_at`、`fired_at`、`late_sec`、`outcome`。状態によるトリガーなら `cause`（`idle`・`ledger`）、外部からの呼び出しなら `source`（呼び出し元のタグ）と `calls`（呼び出しの数） |
+| `trigger.missed` | 予定の時刻に実行されなかった（詳細設計 §10.10） | `kind`、`schedule`、`count`、`from`、`to`、`reason` |
+| `trigger.call` | 外部からの呼び出しを判定した（詳細設計 §27.8、§29.12） | `call_id`、`runbook`、`source`、`outcome`、`reason`。入力つきなら `inputs`（数）と `input_bytes`（合計の大きさ）。入力の名前と値は記録しない |
+| `discovery.result` | 発見の手順書が、見つけたタスクを報告した | `runbook`、`run_id` と、件数の `reported`・`accepted`・`duplicate`・`dropped`・`runbook_disabled`（無効にしている手順書へ送られたもの） |
+| `intake.evaluation` | 評価器が、発見されたタスクを判定した | `id`、`runbook`、`evaluator`、`verdict`、`code`、`model_set`、`try` |
+| `ledger.state` | 台帳の項目の状態が、worker またはあなたの操作で変わった | `id`、`runbook`、`from`、`to`、`reason`、`attempts` |
+| `runbook.change` | 手順書セットが変わった（詳細設計 §12.10） | `runbook`、`op`、`fingerprint`、`previous`、`loaded`（worker が新しいセットを読み込んだか） |
+| `run.start` | 子プロセスが手順書の実行を始めた（詳細設計 §11.13） | `runbook`、`kind`、`run_id`、`entry_id`、`attempt`、`model_set`、`cleared_by`（開始を許可した根拠：`ledger`・`intake`・`confirmed`） |
+| `run.end` | その実行が終わった（詳細設計 §11.13） | `runbook`、`kind`、`run_id`、`entry_id`、`attempt`、`outcome`、`reason`、`awake_sec`（Mac がスリープしていなかった秒数）、`missing_tools`、`tokens`、`denials` |
+| `budget.usage` | 子プロセスが終わるまでに使った量 | `run_id`、`kind`、`runbook`、`tokens`、`calls`、`unmetered`（使用量が返らなかった呼び出し）、`web_search`、`day_total`、`daily_tokens`、`stopped`（停止の原因になった上限） |
+| `budget.exhausted` | 1 日の上限に達した、またはその記録を読めなかった | `budget`（`tokens`・`runs`・`intake`）、`used`、`limit`、`unreadable` |
+| `breaker.state` | 手順書の連続失敗の数が変わった、またはブレーカーが作動した、解除された | `runbook`、`count`、`limit`、`reason`、`tripped` |
+| `notify.sent` | 通知先の 1 つに通知を送った | `kind`、`channel`（`desktop`・`command`）、`outcome`（`sent`・`failed`・`timeout`）、`count`。通知の文は記録しない |
+
+**ログと取り込み**
+
+| イベント | 記録するとき | 属性 |
+|---|---|---|
+| `telemetry.dropped` | ローカルのログに書けなかったイベントがあった（セッションの終わりに 1 回） | `dropped`（件数） |
+| `import.done` | `nagent import` が終わった | `from` と、項目の種類ごとの件数 |
+
+**記録するのはメタデータだけです。** プロンプト・応答・ファイルの内容・思考サマリは
+記録しません。全文の記録は、これまでどおりローカルの transcript にあります。
+ただし `tool.call` には注意してください。シェルコマンドでは、`detail` がコマンド行
+そのものになります。ローカルのファイルを本人だけが読める権限にしているのは
+このためです。
+
+### 送信先
+
+- **設定できる場所。** 送信先を有効にしたり指定したりできるのは、グローバルの設定
+  ファイルだけです。プロジェクトの `.nagent.toml` からは設定できない作りになっています。
+- **Cloud Logging。** エントリは `project_id` をラベルにした `global` モニタード
+  リソースを持ちます。このリソースは自動検出ではなく固定で指定しています。
+  クライアントの作成時にネットワークへ接続しないので、有効にしても起動時間は
+  増えません（gem-agent ADR-0068）。
+- **OTLP の認証ヘッダー。** `[telemetry.otlp].headers_file` から読みます。モード 0600
+  の JSON ファイル（慣例として `~/.config/nagent/auth.json`、ヘッダー名 → 値）です。
+  ファイルにしておけば、環境変数が引き継がれない launchd・cron・新しいシェルからの
+  起動でも使えます。未設定なら標準の `OTEL_EXPORTER_OTLP_HEADERS` を使います。
+- **失敗したとき。** テレメトリがセッションを止めることはありません。送信に失敗すると
+  stderr に 1 回だけ警告し、以後は何も表示せずにセッションを続けます。終了時に
+  残りを送り終えるのを待つのは、最大 3 秒です。
 
 gem-agent のように 1 つの `[telemetry]` の表にまとめた書き方（`enabled`・
 `backend`・`endpoint`・`insecure`・`headers_file`）は、読み込み時にエラーとし、
