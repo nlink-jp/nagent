@@ -42,10 +42,10 @@
 - [`reference/attachments.ja.md`](reference/attachments.ja.md) —
   @ 参照: ファイル・画像・文書・音声/動画・GCS 経由の添付
 - [`reference/approval.ja.md`](reference/approval.ja.md) — MITL
-  ゲート・自動承認・ツール別ポリシー・sandbox・起動時の安全機構・
+  ゲート・自動承認・ツール別ポリシー・サンドボックス・起動時の安全機構・
   信頼できないコンテンツの隔離
-- [`reference/sessions.ja.md`](reference/sessions.ja.md) — トランス
-  クリプト・resume・状態ファイルの配置・圧縮・`/usage`・エージェントメモリ
+- [`reference/sessions.ja.md`](reference/sessions.ja.md) — transcript・
+  resume・状態ファイルの配置・圧縮・`/usage`・エージェントメモリ
 - [`reference/integration.ja.md`](reference/integration.ja.md) —
   プロジェクト指示ファイル・MCP サーバー・スキル
 - [`reference/configuration.ja.md`](reference/configuration.ja.md) —

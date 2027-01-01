@@ -7,7 +7,7 @@ describes what the code does today.
 ## Shape
 
 One binary, one process, one conversation. `main.go` hands off to
-`cmd.Execute`, which builds five things and wires them together:
+`cmd.Execute`, which builds the parts below and wires them together:
 
 ```
 cmd/            flags, config load, project resolution, wiring, REPL/TUI
@@ -283,7 +283,8 @@ wrapped evidence (gem-agent ADR-0046) — a claim, never a fact; a self-arguing
 description escalates.
 
 `/settings` shows every setting with its provenance and edits what can
-take effect now: the approval policy, auto-approve and auto-compaction.
+take effect now: the approval policy, auto-approve, auto-compaction, and the MCP servers and
+tools that are on.
 Rows that cannot take effect until restart — the theme among them — are
 shown read-only rather than offered as edits that would do nothing. Persisted policy goes to `~/.config/nagent/policy.toml`, a
 machine-owned file that wins collisions with hand-written `config.toml`
@@ -319,7 +320,10 @@ and replayed, so a compacted session resumes compacted.
 
 `--continue` picks the most recent session **of this project that has a
 conversation in it**; `--resume <id>` names one. Resume refuses a
-different project directory or a different model rather than warning.
+different project directory rather than warning. A session recorded on another
+model settings file can be resumed: a destination the conversation has not been
+sent to is confirmed first, and refused where nobody can be asked (nagent
+ADR-0009).
 Ids are validated as ids and never interpreted as paths.
 
 Memory (gem-agent ADR-0020) lives beside the sessions:

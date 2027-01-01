@@ -1,7 +1,7 @@
 # worker の状態を、プログラムから読む
 
-worker の状態を画面や別のツールに表示するための、JSON の答えの形式です。形式は変えないことを
-約束しており、バージョンが付いています（[ADR-0010](../adr/0010-the-worker-answers-programs-in-a-versioned-json-form.ja.md)）。
+worker の状態を画面や別のツールに表示するための、JSON の答えの形式です。この形式は
+互換性を約束するもので、バージョンが付いています（[ADR-0010](../adr/0010-the-worker-answers-programs-in-a-versioned-json-form.ja.md)）。
 人が読む出力は [自律実行のリファレンス](worker.ja.md) にあります。
 
 | コマンド | 答え |
@@ -74,7 +74,7 @@ nagent が書いたものではない文章は、文字列ではなく `{"text":
     応答しているかどうかは `responding` で判断します。動いていなければ `null`。
   - `runbooks`・`events_changed_at` は、worker が応答しなければ `null` です。`runbooks` は、使っている手順書
     セットが無いときも `null` です。
-    `events_changed_at` は worker が最後に出来事を記録した時刻です。この値が変わったときにだけ `events` を
+    `events_changed_at` は worker が最後にイベントを記録した時刻です。この値が変わったときにだけ `events` を
     読めば足ります。
 - **`next`**：予定ごとの次の時刻。worker が応答しなければ `null`。
 - **`held`**：保留している外部からの呼び出し。`starts` は待っている起動の数、`calls` は呼び出しの数。
@@ -102,7 +102,7 @@ nagent が書いたものではない文章は、文字列ではなく `{"text":
 
 ### 状況のコード
 
-`level` は `problem`（対処が必要なもの）・`waiting`（人の判断を待つもの）・`info`（情報だけで、対処は不要なもの）です。`subject` の
+`level` は `problem`（対処が必要なもの）・`waiting`（人の判断を待つもの）・`info`（知らせるだけのもの）です。`subject` の
 `kind` は `runbook`・`entry`・`limit`・`schedule` で、worker 全体のことなら `subject` は `null` です。`since` は
 気付いた時刻で、分からなければ `null`。分からない値と当てはまらない値は、`values` に
 入りません。`detail` は補足の文で、約束の対象ではありません。
@@ -144,7 +144,7 @@ nagent が書いたものではない文章は、文字列ではなく `{"text":
 | `evaluation_held` | `problem` | `why`（`perspectives`・`model_set`・`other`） | 評価が止まっている |
 | `evaluation_not_started` | `problem` |  | 評価の子を起動できなかった。対象は台帳の項目 |
 | `operator_review_off` | `info` |  | 評価器の後にあなたが審査する設定が、オフになっている |
-| `inputs_undone` | `problem` | `count` | 入力つきの呼び出しに、実行されなかったものがある（24 時間） |
+| `inputs_undone` | `problem` | `count` | 入力つきの呼び出しに、実行されなかったものがある（直近 24 時間） |
 | `ledger_unreadable` | `problem` |  | 台帳が読めない |
 
 ## `ledger --json`
@@ -204,22 +204,22 @@ nagent worker ledger approve <id> --expect <fingerprint>
 
 ## `events --json`
 
-`nagent worker events --since <時刻> [--until <時刻>]` は、`--since` 以後、`--until` より前の出来事を
+`nagent worker events --since <時刻> [--until <時刻>]` は、`--since` 以後、`--until` より前のイベントを
 監査ログから読みます。時刻は RFC 3339・日付（その日の 0 時）・現在からさかのぼる長さ（`36h`・`7d`）で指定します。`--until` を
 省くと現在までです。範囲は 366 日までです。
 
 - `since`・`until`：実際に使った範囲。
 - `events`：古い順。どれも `id`・`at`・`event` と、下の表のフィールドを持ちます。`id` は読み直しても変わりません。
   値が無いか、決まった形式でなければ `null` です。
-- `truncated`：真なら、5,000 件を超えたため古いものを省いています。最初の出来事の `at` をそのまま `--until` に
+- `truncated`：真なら、5,000 件を超えたため古いものを省いています。最初のイベントの `at` をそのまま `--until` に
   渡すと、残りを重なりも抜けもなく取得できます。
 - `days`：範囲の日ごとに、記録を信頼してよいか。
   - `record`：`recorded`（記録がある）・`partial`（一部が失われた：読めない行があるか、その日のファイルが
     上限の近くまで埋まったか、開けない）・`none`（worker が書いた形跡が無い）。
   - `none` になるのは、worker が動いていなかった・監査ログをオフにしていた・worker が最初に書く前に
     その日のファイルが埋まっていた・保存期限を過ぎた、のどれかで、どれなのかは
-    分かりません。`worker.day` を書かない古いバージョンが動いていた日も `none` です。出来事の無い日とは違います。
-  - `returned` が偽の日には、`truncated` で省いた出来事があります。
+    分かりません。`worker.day` を書かない古いバージョンが動いていた日も `none` です。イベントの無い日とは違います。
+  - `returned` が偽の日には、`truncated` で省いたイベントがあります。
 
 | `event` | フィールド |
 |---|---|

@@ -104,7 +104,7 @@ nagent（1 つの Go モジュール、1 つのバイナリ、macOS arm64）
 
 ### 3.5 internal/importer（nagent import）
 
-- **約束**：gem-agent か lagent の、次のものを nagent の場所へ 1 回だけ写す。設定、メモリ、信頼の固定、承認方針、リスクの規則、すべてのプロジェクトに効く指示ファイル（`~/.config/<旧>/AGENTS.md` など）、すべてのプロジェクトで使うスキル、永続ファイルの記録（`persistent.json`・`added-persistent.json`）。
+- **約束**：gem-agent か lagent の、次のものを nagent の場所へ 1 回だけ写す。設定、メモリ、信頼の固定、承認方針、リスクルール、すべてのプロジェクトに効く指示ファイル（`~/.config/<旧>/AGENTS.md` など）、すべてのプロジェクトで使うスキル、永続ファイルの記録（`persistent.json`・`added-persistent.json`）。
 - **約束**：何を写し、何を写さなかったか（と理由）を一覧で表示する。`--dry-run` では、書かずに一覧だけを表示する。
 - **返さないもの**：
   - 旧いディレクトリへの書き込み。読むだけである。

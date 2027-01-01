@@ -737,8 +737,7 @@ func (s *Sink) ToolLateReturn(name string, mutating bool, dur time.Duration, out
 }
 
 // Approval records who or what let a call through (or refused it):
-// source is operator / allowlist / policy_never / auto_rule /
-// auto_model.
+// source is hook / ceiling / operator / auto_rule / auto_model / gate.
 func (s *Sink) Approval(tool, decision, source string, mustPrompt bool, reason, lane string) {
 	attrs := []attribute.KeyValue{
 		attribute.String("tool", tool),

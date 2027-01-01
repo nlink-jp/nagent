@@ -64,7 +64,7 @@ flowchart TB
 | `nagent worker ledger approve <id> [--overrule] [--expect <fingerprint>]` | Approve an entry under review; `--overrule` overturns the evaluators' rejection. With `--expect` it approves only while the runbook still has that fingerprint (`fingerprint:` in `ledger show`), and refuses with exit code 3 when it changed |
 | `nagent worker ledger reject <id> [--reason <text>]` | Reject an entry under review |
 | `nagent worker ledger cancel <id>` | Stop an entry |
-| `nagent worker ledger retry <id>` | Put an entry that failed with no attempts left back once more |
+| `nagent worker ledger retry <id>` | Give an entry that failed with no attempts left one more attempt and queue it again; one that never passed review goes back to review |
 | `nagent worker events --since <time> [--until <time>]` | List what the worker did, from the audit log, and say which days have no record or lost some of it. A time is RFC 3339, a date, or how long ago (`36h`, `7d`) |
 
 With `--json`, `status`, `ledger`, `ledger show` and `events` answer in a
@@ -463,7 +463,7 @@ its own tools, within the budget and `min_interval`. A caller can hand over only
 the inputs declared: the runbook's body, tools, directories and models are out
 of its reach.
 
-A cron line that looks for new mail every 15 minutes when something arrived:
+A cron line that checks for new mail every 15 minutes and calls when some has arrived:
 
 ```cron
 */15 * * * * test -n "$(ls ~/inbox)" && /opt/homebrew/bin/nagent worker fire mail-triage --source cron.inbox
@@ -728,7 +728,7 @@ Read the issue, choose the one label that fits it, and set it.
 | `[trigger].catch_up` | boolean | optional | `true` | The one catch-up after a miss; only with `cron` or `every` |
 | `[trigger].idle_after` | string | required for `idle` | — | A length, at least 1 minute; `idle` only |
 | `[trigger].external` | boolean | optional | `false` | `true`: `nagent worker fire` may start it ([Calls from outside](#calls-from-outside)); not for `idle` |
-| `[trigger].min_interval` | string | required with `external` | — | 1 minute to 24 hours: the shortest time between two starts on a call; only with `external = true` |
+| `[trigger].min_interval` | string | required with `external` | — | 1 minute to 24 hours: the shortest time from the runbook's last start, by a schedule too, to a start on a call; only with `external = true` |
 | `[[trigger.input]]` | array of tables | optional | none | The values a call may hand over ([The inputs of a call](#the-inputs-of-a-call)); only with `external = true` |
 | `[limits].max_awake` | string | required | — | 1 minute to 4 hours: one run's cap, in time awake |
 | `[limits].max_turns` | integer | optional | `[agent].max_turns` | Positive; never extended |
@@ -1245,7 +1245,7 @@ per entry.
 | State | Meaning | Next |
 |---|---|---|
 | `review` (under review) | Came from a discovery; waits for evaluation or your review | Every evaluator approves → `queued` (under `operator_review`, stays in review); any rejection, or answers that never all came → `rejected`; your approval → `queued`; your rejection → `rejected`; cancel → `stopped`; runbook removed → `failed` |
-| `queued` (waiting) | Waits to run | Child started → `running`; cancel → `stopped`; fingerprint not the approved one, or never reviewed → `review`; runbook removed → `failed`; a timed task with no approval whose runbook is unconfirmed → `stopped` |
+| `queued` (waiting) | Waits to run | Child started → `running`; cancel → `stopped`; fingerprint not the approved one, or never reviewed → `review`; runbook removed → `failed`; a timed task with no approval whose runbook is unconfirmed → `stopped`; the inputs handed over cannot be read or do not fit the declaration → `stopped` |
 | `running` | A child runs | `done`, `failed`; cancel → `stopped`; stopped by the check → `review` (a timed task: `stopped`) |
 | `done` | Finished | — |
 | `failed` | With a reason; queued again at once if attempts are left | With none left, finished; `retry` → `queued` (`review` if it never passed review) |
@@ -1266,6 +1266,7 @@ What `reason` in `ledger.state` may say:
 |---|---|
 | `discovered` | A discovered task was put in the ledger (`from` empty → `review`) |
 | `time` | A timed task was put in the ledger (`from` empty → `queued`) |
+| `external` | A call from outside put a task in the ledger (`from` empty → `queued`) |
 | `approved` | You approved it (`review` → `queued`) |
 | `rejected` | You rejected it (`review` → `rejected`) |
 | `intake_approved` | Every evaluator approved it (`review` → `queued`) |
@@ -1278,6 +1279,8 @@ What `reason` in `ledger.state` may say:
 | `runbook_changed` | The fingerprint is not the approved one (`queued` → `review`) |
 | `not_reviewed` | An entry that never passed review was queued (`queued` → `review`) |
 | `unconfirmed` | A timed task with no approval whose runbook is unconfirmed (`queued` → `stopped`) |
+| `input_unreadable` | The inputs a call handed over could not be read at the start (`queued` → `stopped`) |
+| `input_undeclared`, `input_missing`, `input_invalid`, `input_too_large` | At the start, the inputs handed over did not fit what the runbook declares now (`queued` → `stopped`) |
 | `worker_restarted` | The worker fell and the run was cut off (`running` → `failed`) |
 | `model_set_missing`, `model_set_changed`, `mcp_changed` | Stopped by the check (`running` → `review`; a timed task: `stopped`) |
 | A run's reason (`reported_failed`, `no_result`, `exit_<n>`, `awake_cap`, `max_turns`, `token_cap`, `unmetered`, `start_failed`, `interrupted`) | The run failed (`running` → `failed`) |

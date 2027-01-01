@@ -151,8 +151,8 @@ Claude Code is **copied** into the global directory:
 cp -R ~/.claude/skills/meeting-notes ~/.config/nagent/skills/meeting-notes
 ```
 
-Do not link it: `~/.claude` is a credential store the shell lanes cannot
-read, and the kernel matches the resolved path, so a linked skill is
+Do not link it: `~/.claude` is a credential store the read and write lanes
+cannot read, and the kernel matches the resolved path, so a linked skill is
 discovered but its scripts fail with `Operation not permitted`
 (gem-agent ADR-0076). Discovery still follows a symlink to a directory the lanes
 can read.

@@ -24,6 +24,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The documentation, read through against the code in both languages: every
+  telemetry event is in the configuration reference, in tables (six were
+  missing); resuming on another model is not refused; `min_interval` counts
+  from a scheduled start too; `/jobs` works during a turn; the reason codes of
+  a call with inputs are listed.
 - With the model server not running, nagent advised setting `context_window`.
   It now says it cannot connect, and to check the server and `base_url`.
 - The worker screen in a terminal of too few rows advised editing the

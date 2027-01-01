@@ -435,7 +435,7 @@ Things to know:
 - **It checks before it writes.** The new files have to load, and every use
   has to resolve to the same profile, model, thinking depth and context window
   as in the old file. If the check fails, nothing is written. That is why the
-  fingerprints of approved runbooks do not change.
+  fingerprints of confirmed runbooks do not change.
 - **A file that is already there is not replaced.** If it holds exactly what
   would be written it is left and the run goes on; if not, the run stops.
   `config.toml` is replaced last, so a run that stopped part way is finished
@@ -825,7 +825,8 @@ for several minutes. That is normal.
 working, what you typed is **queued as the next message**. It is sent when the
 current turn ends normally. If the turn ends in an error or an interrupt, the
 queued text is not sent and goes back to the input box. Commands that start
-with `!` and `/` cannot be queued. Stop the turn with Ctrl+C first.
+with `!` and `/` cannot be queued. Stop the turn with Ctrl+C first. Only `/jobs`
+runs at once while the model is working.
 
 **Stopping.** Ctrl+C stops the running turn.
 
@@ -4413,8 +4414,8 @@ external = true
 min_interval = "10m"
 ```
 
-`min_interval` is the shortest time between two starts on a call (1 minute to
-24 hours). Confirm the runbook as for any change ([18.4](#184-confirming-a-runbook)),
+`min_interval` is the shortest time from the runbook's last start, by a schedule
+too, to a start on a call (1 minute to 24 hours). Confirm the runbook as for any change ([18.4](#184-confirming-a-runbook)),
 then start it from anywhere:
 
 ```sh
@@ -4505,7 +4506,7 @@ On `reload` the worker starts again by itself, on the configuration as moved
 `worker: starting`, `worker: not running; launchd restarts it` or
 `the configuration loads now; …`, type it again a few seconds later.
 
-The move does not change the fingerprints of approved runbooks:
+The move does not change the fingerprints of confirmed runbooks:
 `nagent migrate` checks, before it writes, that every use still resolves to
 the destination it had. The details are in
 [2.8](#28-moving-a-configuration-file-from-v011-or-earlier).
@@ -4686,7 +4687,7 @@ A notice **starts a turn by itself** only when all of these hold:
 
 - no turn is running, and no dialog or screen such as `/settings` is open;
 - the input box is empty and you have not pressed a key for 6 seconds;
-- the last turn was not interrupted or did not fail;
+- the last turn was neither interrupted nor failed;
 - notices have not already started as many turns as the bound allows
   ([19.4](#194-the-bound-on-turns-notices-start)).
 

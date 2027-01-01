@@ -1,8 +1,8 @@
 # Built-in tools
 
 Every tool the model can call, what it returns, and the design decision
-behind it. All file tools are confined to the project directory,
-symlink escapes included. `/tools` lists them with each one's live
+behind it. All file tools are confined to the project directory, the
+session work directory and the directories you added, symlink escapes included. `/tools` lists them with each one's live
 approval gate.
 
 Every approval-gated tool — the built-in mutating ones below and every
@@ -202,7 +202,7 @@ never silently followed.
 
 `view_image` lets the model look at an image file in the project
 mid-loop (MCP servers produce them: urlscan screenshots, pcap
-extraction) — project-confined like `read_file`, MIME sniffed from
+extraction) — confined like `read_file`, MIME sniffed from
 bytes. `read_document` reads PDFs natively (layout, tables, scans) and
 extracts Word/Excel/PowerPoint text locally with the standard library.
 Operator-side attachment routes for both live in

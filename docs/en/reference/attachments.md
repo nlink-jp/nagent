@@ -18,7 +18,7 @@ project only, symlinks included.
 
 ## Images (gem-agent ADR-0012)
 
-Screenshots are first-class input. Three ways in, plus one for the
+Screenshots are first-class input. Four ways in, plus one for the
 model:
 
 | Route | Example |

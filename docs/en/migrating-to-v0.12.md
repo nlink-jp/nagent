@@ -9,7 +9,7 @@ someone running v0.11 can follow it from the top and be done.
 - The file as it was is kept as `config.toml.before-migrate`.
 - Session records, memory, the approval settings, the MCP server definitions,
   skills, the runbook set and the ledger do not change. The fingerprints of
-  approved runbooks do not change either.
+  confirmed runbooks do not change either.
 
 Coming from a version before v0.11, check the changes of the versions in
 between in the [CHANGELOG](../../CHANGELOG.md) too.

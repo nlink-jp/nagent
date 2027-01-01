@@ -391,7 +391,7 @@ the next turn`).
 A `session_end` hook (`[[hooks.session_end]]`, no matcher) runs when the
 session ends — with `reason` `exit` — and when `/clear` closes the old
 session (`reason` `clear`, followed by the new session's `session_start`
-with `source` `startup`; gem-agent ADR-0071 §2 and §4). It receives
+with `source` `clear`; gem-agent ADR-0071 §2 and §4). It receives
 `hook_event_name`, `session_id`, `transcript_path`, `cwd` and `reason`;
 it cannot block and its output is ignored; a failure is a warning.
 
@@ -543,7 +543,7 @@ the same list, asks, and writes:
 
 Before anything is written the new files are checked: they load, and each
 use resolves to the same profile, model, thinking level and context window
-as the old file gave it — for each set too. So approved runbook entries keep
+as the old file gave it — for each set too. So confirmed runbook entries keep
 their fingerprints. If the check does not hold, or the file writes its model
 settings in a way that cannot be moved as text (a bare `[backend]` or
 `[model]` table, dotted keys, an inline table), nothing is written and the
@@ -723,8 +723,8 @@ a task's text or a summary.
 | `intake.evaluation` | An evaluator judged a discovered task | `id`, `runbook`, `evaluator`, `verdict`, `code`, `model_set`, `try` |
 | `ledger.state` | An entry of the ledger changed state, by the worker or by you | `id`, `runbook`, `from`, `to`, `reason`, `attempts` |
 | `runbook.change` | The runbook set changed (design §12.10) | `runbook`, `op`, `fingerprint`, `previous`, `loaded` (whether the worker loaded the new set) |
-| `run.start` | A child started a runbook (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `model_set`, `cleared_by` (what allowed it: `ledger`, `intake`, `confirmed`) |
-| `run.end` | The run ended (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `outcome`, `reason`, `awake_sec` (seconds the Mac was awake), `missing_tools`, `tokens`, `denials` |
+| `run.start` | A child started a runbook, or the evaluation of a discovered task (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `model_set`, `cleared_by` (what allowed it: `ledger`, `intake`, `confirmed`) |
+| `run.end` | The run or the evaluation ended (design §11.13) | `runbook`, `kind`, `run_id`, `entry_id`, `attempt`, `outcome`, `reason`, `awake_sec` (seconds the Mac was awake), `missing_tools`, `tokens`, `denials` |
 | `budget.usage` | What a child had spent when it ended | `run_id`, `kind`, `runbook`, `tokens`, `calls`, `unmetered` (calls that returned no usage), `web_search`, `day_total`, `daily_tokens`, `stopped` (the limit that stopped it) |
 | `budget.exhausted` | A daily limit was reached, or its count could not be read | `budget` (`tokens`, `runs`, `intake`), `used`, `limit`, `unreadable` |
 | `breaker.state` | A runbook's failures in a row changed, or the breaker tripped or was cleared | `runbook`, `count`, `limit`, `reason`, `tripped` |
@@ -734,7 +734,7 @@ a task's text or a summary.
 
 | Event | When | Attributes |
 |---|---|---|
-| `telemetry.dropped` | The local log lost events; once, as the session ends | `dropped` (how many) |
+| `telemetry.dropped` | The session ended, with the local log on; written once, also when nothing was lost | `dropped` (how many events the local log lost in this session; 0 when none) |
 | `import.done` | `nagent import` finished | `from`, and a count per kind of item |
 
 **Metadata only.** Prompts, responses, file contents and thought summaries are

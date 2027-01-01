@@ -206,8 +206,8 @@ is yours to answer, and the banner says which expectation failed.
 
 The credential list is a bounded set (`sandbox.CredentialFilters`):
 `~/.ssh`, `~/.aws`, `~/.kube`, `~/.gnupg`, `~/.config/gcloud`,
-`~/.config/gh`, `~/.config/mcp-bridge`, `~/.config/nagent/keys` (the worker's
-`api_key_file`s), `~/.gemini`, `~/.codex`,
+`~/.config/gh`, `~/.config/mcp-bridge`, `~/.config/nagent/keys` (where the
+keys `api_key_file` names are kept), `~/.gemini`, `~/.codex`,
 `~/.claude`, `~/.azure`, `~/.terraform.d`, `~/Library/Keychains`,
 `~/.docker/config.json`, `~/.git-credentials`, the shell histories,
 `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.vault-token`, `~/.claude.json`,
@@ -288,9 +288,9 @@ that.
 through the file tools is *blocked* — a hook or a config value there
 runs outside the sandbox on your next git command. A write to
 `AGENTS.md`, `AGENT.md`, `CLAUDE.md`, `GEMINI.md`, `.mcp.json`,
-`.nagent.toml`, the sibling runtime's `.lagent.toml` (the two share
-projects, and a file only one of them protects is a file the other's
-model may rewrite) or anything under `.claude/` through `write_file` or
+`.nagent.toml`, the sibling runtimes' `.gem-agent.toml` and `.lagent.toml`
+(the runtimes share projects, and a file only one of them protects is a
+file another's model may rewrite) or anything under `.claude/` through `write_file` or
 `edit_file` is *uncertain* and skips tier 2: the edit persists into
 what every later session takes instructions or configuration from, so
 the party that proposed it cannot be its judge (the memory rule below,
@@ -379,8 +379,8 @@ description approved).
 
 Both outcomes are explained: auto-approved calls print their reason,
 and an escalated call's dialog carries a `⚠` line naming the tier that
-objected and why — `blocked by rule (always asks): …` for the
-deterministic floor, `escalated by risk review: …` for a model
+objected and why — `auto-approve blocked by rule (always asks): …` for the
+deterministic floor, `auto-approve escalated by risk review: …` for a model
 judgment, and `auto-approve escalated: …` for a call the ladder never
 put to the model, which today means a memory write.
 
@@ -565,8 +565,8 @@ clobber each other's decisions.
 ## One-shot mode (`-p`) — gem-agent ADR-0053
 
 One-shot mode has nobody to answer an approval prompt, so by default
-every gated call is denied, with the reason on stderr. Two controls
-open it up, by increasing risk appetite:
+every gated call is denied, with the reason on stderr. These open
+it up, by increasing risk appetite:
 
 - **A standing `"never"` policy** (above) — right for read-only
   lookups you always want in pipelines.
@@ -641,7 +641,7 @@ you have settled deterministically, the per-tool policy above
 no model involved. The rulebook is for what policy cannot express.
 Accordingly the floors are untouched: Block-tier calls never consult
 the reviewer, pre-tool hooks still run first, memory writes still
-always ask, and manual mode is unchanged entirely. Prose urging
+always go to the approval gate, and manual mode is unchanged entirely. Prose urging
 blanket approval is itself treated as a reason to escalate — a real
 blanket bypass belongs in policy, where it is mechanical and visible.
 
